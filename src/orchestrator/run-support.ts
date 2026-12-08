@@ -177,7 +177,13 @@ export async function recoverOrphanedRuns(
         // The process that ran it is gone; only its end is counted here.
         { status: orphan.status, costUsd: 0, error: orphan.error },
       );
-    if (orphan.role === "agent" && orphan.status === "failed")
+    // Reflect and score runs report to Nakara, never to the foreman.
+    if (
+      orphan.role === "agent" &&
+      orphan.status === "failed" &&
+      run?.agent_type !== "REFLECT" &&
+      run?.agent_type !== "SCORE"
+    )
       store.addEvent(orphan.item_id, "agent_report", {
         runId: String(orphan.id),
         agent: orphan.agent,

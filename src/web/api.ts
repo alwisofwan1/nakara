@@ -137,6 +137,7 @@ export type {
   ItemViewDto,
   LessonDto,
   OutcomesDto,
+  ScorerDto,
   StageGroup,
   Tone,
 } from "./items.ts";

@@ -1346,6 +1346,36 @@ test("migration 025 adds the Daily Budget and the runs_ended index, and down tak
   assert.deepEqual(rows(db), before);
 });
 
+test("migration 026 adds the scores table, one judgment per run and scorer, and down takes it away with nothing else", (t) => {
+  const dir = tempDir(t);
+  const db = new DatabaseSync(join(dir, "nakara.db"));
+  t.after(() => db.close());
+  migrate(db, {
+    defaultBudgetUsd: 15,
+    factory: stubFactorySeed,
+    migrations: MIGRATIONS.slice(0, 25),
+  });
+  db.exec(`
+    INSERT INTO work_items (title, request, source, budget_usd, created_at, updated_at, factory_id)
+      VALUES ('a', 'r', 'manual', 5, 't', 't', 1);
+    INSERT INTO runs (item_id, role, agent, agent_type, harness, status, input, started_at)
+      VALUES (1, 'agent', 'implement', 'IMPLEMENT', 'claude', 'succeeded', 'i', 't'),
+             (1, 'agent', 'implement-proof', 'SCORE', 'claude', 'queued', 'i', 't');`);
+  const version25 = schema(db);
+  const before = rows(db);
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 26) });
+  assert.equal(schemaVersion(db), 26);
+  const add = () =>
+    db.exec(
+      "INSERT INTO scores (item_id, run_id, score_run_id, scorer, agent, created_at) VALUES (1, 1, 2, 'implement-proof', 'implement', 't')",
+    );
+  add();
+  assert.throws(add, /UNIQUE/);
+  assert.equal(migrateDown(db, 25), 25);
+  assert.deepEqual(schema(db), version25);
+  assert.deepEqual(rows(db), before);
+});
+
 /**
  * A database at version 23 whose factory 2, with the newest messages,
  * approvals, events and runs, was deleted, and whose newest evidence was

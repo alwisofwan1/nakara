@@ -121,6 +121,19 @@ export function agentSystemPrompt(
   item: WorkItem,
   evidence: Proof[] = [],
 ): string {
+  if (agent.type === "SCORE")
+    return `# Nakara runtime contract (${agent.name}, SCORE)
+
+You are the "${agent.name}" scorer of the software factory "${def.factory.name}", judging a run of work item #${item.id}. Nakara started you; **your final message is your judgment**, which Nakara records. No one answers questions in it.
+
+## Workspace
+Your working directory holds the factory repositories:
+${reposBlock(ws)}
+- You are read-only. Do not edit files, commit, push, or post on GitHub. Read with \`git\` and \`gh pr view\` / \`gh pr diff\`.
+
+---
+
+`;
   const branch = `nakara/${item.id}-${slugify(item.title)}`;
   const reviewer = agent.type === "REVIEW";
   return `# Nakara runtime contract (${agent.name}, ${agent.type})

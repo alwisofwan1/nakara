@@ -30,6 +30,7 @@ import { slackNotifications } from "./migrations/022-slack-notifications.ts";
 import { noIdReuse } from "./migrations/023-no-id-reuse.ts";
 import { noRowIdReuse } from "./migrations/024-no-row-id-reuse.ts";
 import { dailyBudget } from "./migrations/025-daily-budget.ts";
+import { scores } from "./migrations/026-scores.ts";
 
 export interface MigrationContext {
   /** The budget of items that predate per-item budgets. */
@@ -83,6 +84,7 @@ export const MIGRATIONS: readonly Migration[] = [
   noIdReuse,
   noRowIdReuse,
   dailyBudget,
+  scores,
 ];
 
 export const schemaVersion = (db: DatabaseSync): number =>

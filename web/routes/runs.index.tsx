@@ -80,6 +80,10 @@ const TILES: Record<RunRowDto["agentType"], { tone: string; path: string }> = {
     tone: "bg-surface-muted text-muted",
     path: "M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V16h8v-1.3A7 7 0 0 0 12 2Z",
   },
+  SCORE: {
+    tone: "bg-surface-muted text-muted",
+    path: "M3 3v18h18M7 15l4-4 3 3 5-6",
+  },
 };
 
 function AgentTile({ type }: { type: RunRowDto["agentType"] }) {

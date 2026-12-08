@@ -172,6 +172,7 @@ export class FactoryRepository extends Repository {
         "events",
         "evidence",
         "learnings",
+        "scores",
         "runs",
         "stage_transitions",
       ])

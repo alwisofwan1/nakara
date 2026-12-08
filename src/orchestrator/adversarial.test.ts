@@ -154,6 +154,8 @@ test("an attacking agent container cannot run code on the host, make it write th
   const def = loaded.definition;
   def.factory.repositories = [{ owner: "acme", name: "widgets" }];
   def.factory.agentDefaults.runner = undefined;
+  // Only the attacked runs: a sampled report would queue a score run.
+  def.scorers.clear();
   const allow = ["example.com"];
   def.runners.set("sandbox", {
     platform: { os: "linux", linux: { dockerImage: image } },
