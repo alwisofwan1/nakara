@@ -14,6 +14,7 @@ import {
   runLabels,
   sweepContainers,
   ensureEgress,
+  PROXY_SCRIPT,
 } from "./docker.ts";
 import { run } from "./workspace.ts";
 
@@ -222,6 +223,12 @@ async function fakeDocker(dir: string) {
     bin,
     `#!/bin/sh
 echo "$1 $2" >> "${dir}/log"
+case "$1" in
+  cp)
+    if [ -f "${dir}/cp-fails" ]; then echo "Error: no space" >&2; exit 1; fi
+    echo "$2 -> $3" >> "${dir}/copied"; exit 0 ;;
+  start) touch "${dir}/started"; exit 0 ;;
+esac
 case "$1 $2" in
   "version --format") cat "${dir}/version" 2>/dev/null || echo 29.4.1 ;;
   "network inspect") [ -f "${dir}/net" ] || exit 1 ;;
@@ -231,7 +238,7 @@ case "$1 $2" in
     touch "${dir}/connected" ;;
   "inspect --format") [ -f "${dir}/proxy" ] && echo true || exit 1 ;;
   "rm --force") rm -f "${dir}/proxy" "${dir}/connected" ;;
-  "run --detach")
+  "create --init")
     if [ -f "${dir}/proxy" ]; then echo "Conflict. The container name is already in use" >&2; exit 1; fi
     touch "${dir}/proxy" ;;
   "run --rm") [ -f "${dir}/connected" ] || exit 1 ;;
@@ -254,16 +261,24 @@ test("ensureEgress sets up the network and proxy and waits until it is reachable
     const egress = await ensureEgress(["a.example.com"], "img");
     assert.match(egress.network, /^nakara-egress-[0-9a-f]{12}$/);
     assert.equal(egress.proxy, "http://egress-proxy:3128");
+    const proxy = `${egress.network}-proxy`;
     assert.deepEqual(await log(), [
       "version --format",
       "network inspect",
       "network create",
       "inspect --format",
       "rm --force",
-      "run --detach",
+      "create --init",
+      `cp ${PROXY_SCRIPT}`,
       "network connect",
+      `start ${proxy}`,
       "run --rm",
     ]);
+    // The proxy runs its own copy of the script, not a file of this release.
+    assert.equal(
+      await readFile(join(dir, "copied"), "utf8"),
+      `${PROXY_SCRIPT} -> ${proxy}:/nakara-egress-proxy.ts\n`,
+    );
   });
 });
 
@@ -274,12 +289,14 @@ test("a proxy that is running but off the network is replaced", async (t) => {
   await writeFile(join(dir, "net"), "");
   await writeFile(join(dir, "proxy"), "");
   await withEnv({ PATH: `${dir}:${process.env.PATH}` }, async () => {
-    await ensureEgress(["b.example.com"], "img");
+    const egress = await ensureEgress(["b.example.com"], "img");
     assert.deepEqual((await log()).slice(3), [
       "run --rm",
       "rm --force",
-      "run --detach",
+      "create --init",
+      `cp ${PROXY_SCRIPT}`,
       "network connect",
+      `start ${egress.network}-proxy`,
       "run --rm",
     ]);
   });
@@ -294,6 +311,19 @@ test("a failed network connect removes the proxy and fails the run", async (t) =
     await assert.rejects(ensureEgress(["c.example.com"], "img"), /boom/);
   });
   assert.equal(existsSync(join(dir, "proxy")), false);
+});
+
+test("a script that cannot be copied in removes the proxy and fails the run", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nakara-docker-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const log = await fakeDocker(dir);
+  await writeFile(join(dir, "cp-fails"), "");
+  await withEnv({ PATH: `${dir}:${process.env.PATH}` }, async () => {
+    await assert.rejects(ensureEgress(["d.example.com"], "img"), /no space/);
+  });
+  assert.equal(existsSync(join(dir, "proxy")), false);
+  assert.equal(existsSync(join(dir, "started")), false);
+  assert.ok(!(await log()).includes("network connect"));
 });
 
 test("Docker before v26 is refused before any network is created", async (t) => {
