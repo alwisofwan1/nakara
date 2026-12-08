@@ -945,7 +945,8 @@ the agent's runner:
   agent token and the definition page and `/healthz` warn.
   Network: containers run on an internal Docker network with no route out.
   Their only exit is a proxy container (`nakara-egress-*-proxy`, started from
-  the runner image with `node`) that forwards to the hosts in the runner's
+  the runner image with `node` and its own copy of the proxy script, so it does
+  not depend on a release directory that a deploy may prune) that forwards to the hosts in the runner's
   `egress.allow` (HTTPS on port 443, plain HTTP on 80) and refuses the rest.
   Entries are host names or `*.domain.tld` for subdomains; `*`, `*.com`,
   schemes, ports and paths are rejected. Without `egress`, the allowlist is the

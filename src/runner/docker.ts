@@ -141,7 +141,9 @@ export const HARNESS_HOSTS: Record<"claude" | "codex" | "qwen", string[]> = {
   qwen: [],
 };
 
-const PROXY_SCRIPT = join(import.meta.dirname, "egress-proxy.ts");
+export const PROXY_SCRIPT = join(import.meta.dirname, "egress-proxy.ts");
+/** Where the proxy container holds its copy of the script. */
+const PROXY_IN_CONTAINER = "/nakara-egress-proxy.ts";
 const PROXY_ALIAS = "egress-proxy";
 /** On every egress network and proxy, so stale ones are easy to find and remove. */
 const EGRESS_LABEL = "nakara.egress";
@@ -172,7 +174,15 @@ export const dockerSupportsEgress = (version: string | null) =>
  */
 export function ensureEgress(allow: string[], image: string): Promise<Egress> {
   const network = `nakara-egress-${createHash("sha256")
-    .update(JSON.stringify([image, readFileSync(PROXY_SCRIPT, "utf8"), allow]))
+    .update(
+      JSON.stringify([
+        image,
+        readFileSync(PROXY_SCRIPT, "utf8"),
+        allow,
+        // Proxies from before the script was copied in mount it from a release.
+        "copied",
+      ]),
+    )
     .digest("hex")
     .slice(0, 12)}`;
   const inFlight = pending.get(network);
@@ -198,12 +208,14 @@ export function ensureEgress(allow: string[], image: string): Promise<Egress> {
       () => true,
       () => false,
     );
+  // The script is copied into the proxy, not mounted: a container restarted
+  // after its release was pruned would find no file, and Docker would create
+  // the missing mount source on the host as a root-owned directory.
   const start = async () => {
     await removeContainer(proxy);
     try {
       await docker([
-        "run",
-        "--detach",
+        "create",
         "--init",
         "--name",
         proxy,
@@ -215,18 +227,17 @@ export function ensureEgress(allow: string[], image: string): Promise<Egress> {
         `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`,
         "--env",
         `NAKARA_EGRESS_ALLOW=${allow.join(",")}`,
-        "-v",
-        `${PROXY_SCRIPT}:${PROXY_SCRIPT}:ro`,
         image,
         "node",
-        PROXY_SCRIPT,
+        PROXY_IN_CONTAINER,
       ]);
     } catch (error) {
-      // Another Nakara process started it first; the reachability check decides.
+      // Another Nakara process created it first; the reachability check decides.
       if (/already in use/.test(stderrOf(error))) return;
       throw error;
     }
     try {
+      await docker(["cp", PROXY_SCRIPT, `${proxy}:${PROXY_IN_CONTAINER}`]);
       await docker([
         "network",
         "connect",
@@ -235,9 +246,9 @@ export function ensureEgress(allow: string[], image: string): Promise<Egress> {
         network,
         proxy,
       ]);
+      await docker(["start", proxy]);
     } catch (error) {
-      if (/already exists/.test(stderrOf(error))) return;
-      // A proxy off the network would look running but serve nobody.
+      // A proxy without its script or off the network would serve nobody.
       await removeContainer(proxy);
       throw error;
     }
