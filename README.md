@@ -35,6 +35,13 @@ agents run Claude Code headless (`claude -p`) in a git clone per work item.
   - a work item with a PR completes only after a human merges it (one without a PR, such as an answered question, completes with a summary), and nothing in the factory merges.
 - **Follow-ups keep context.** A follow-up resumes the agent's own Claude Code
   session, as Warp's foreman procedure requires.
+- **CI failures carry their logs.** When a PR's checks fail, the foreman's
+  `checks_updated` event carries the end of each failed GitHub Actions job's
+  log (at most three jobs, the last lines of each failed step), read with
+  your gh login like the checks themselves. The foreman passes it to the
+  implementation agent with the follow-up, as untrusted output of the PR's
+  own code. A check from another CI app, or a log that cannot be read, is
+  reported by name only.
 - **Human PR feedback starts a revision.** With the PR checks, at the same
   interval (`NAKARA_POLL_SECONDS`), Nakara reads the open, unmerged PR of each
   open work item: reviews that request changes or comment with a body, inline

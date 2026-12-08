@@ -106,7 +106,7 @@ if (${commentFails} && process.argv[2] === "issue") { console.error("comment fai
       .map((line) => JSON.parse(line));
     const expected = Array.from({ length: fails ? 1 : 2 }, () => [
       ["api", "repos/alwisofwan1/nakara-sandbox/pulls/1"],
-      ["pr", "checks", action.prUrl, "--json", "name,bucket"],
+      ["pr", "checks", action.prUrl, "--json", "name,bucket,link"],
       ["pr", "ready", action.prUrl],
     ]).flat();
     if (mirror)

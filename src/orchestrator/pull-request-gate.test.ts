@@ -357,3 +357,77 @@ test("the same PR in another spelling keeps its failed verify at record() and re
   assert.equal(gate.policyFor(current()).verifyFailed, null);
   assert.equal(reviewRefused(), false);
 });
+
+test("a failed check's log end goes to the foreman with the refusal, on handoff and poll", async (t) => {
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  t.after(() => store.close());
+  let bucket: PrCheck["bucket"] = "fail";
+  let logs: () => Promise<string | null> = async () => "### CI\nboom";
+  const asked: PrCheck[][] = [];
+  const gate = new PullRequestGate(
+    store,
+    {
+      readPrHead: async () => ({ sha: "abc1234", branch: "nakara/1-x" }),
+      onPr: async () => true,
+      readPrState: async () => "OPEN",
+      readPrChecks: async () => [
+        {
+          name: "CI",
+          bucket,
+          link: "https://github.com/o/r/actions/runs/9/job/1",
+        },
+      ],
+      readFailedLogs: async (checks) => {
+        asked.push(checks);
+        return logs();
+      },
+    },
+    new Logger({ write: () => {}, secrets: [] }),
+  );
+  const item = store.createItem({ title: "PR", request: "", source: "manual" });
+  const drain = () => {
+    const events = store.pendingEvents(item.id);
+    store.markEventsProcessed(events.map((e) => e.id));
+    return events.map((e) => JSON.parse(e.payload));
+  };
+  gate.record(item.id, PR1);
+
+  // A refused handoff on failed checks.
+  await gate.handoff(item.id, PR1);
+  const [refusal] = drain();
+  assert.match(refusal.message, /^Checks failed: CI\./);
+  assert.equal(refusal.log, "### CI\nboom");
+  assert.equal(
+    asked.at(-1)?.[0]?.link,
+    "https://github.com/o/r/actions/runs/9/job/1",
+  );
+
+  // Pending checks that finish failing, polled.
+  bucket = "pending";
+  await gate.handoff(item.id, PR1);
+  assert.deepEqual(drain(), []);
+  bucket = "fail";
+  logs = async () => "### CI\nagain";
+  await gate.poll(item.id);
+  assert.equal(drain()[0]?.log, "### CI\nagain");
+
+  // A log that cannot be read leaves the refusal as it was.
+  logs = async () => {
+    throw new Error("HTTP 502");
+  };
+  await gate.handoff(item.id, PR1);
+  const [bare] = drain();
+  assert.match(bare.message, /^Checks failed/);
+  assert.equal(bare.log, undefined);
+
+  // Passing checks read no logs.
+  const before = asked.length;
+  bucket = "pending";
+  await gate.handoff(item.id, PR1);
+  bucket = "pass";
+  await gate.poll(item.id);
+  assert.deepEqual(drain(), [
+    { prUrl: PR1, message: "Checks passed. Retry handoff." },
+  ]);
+  assert.equal(asked.length, before);
+});
