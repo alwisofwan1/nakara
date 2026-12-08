@@ -26,7 +26,10 @@ export type GhApi = (path: string) => Promise<string>;
 
 const key = (slug: string) => `repo:${slug}`;
 
-export function readRepoStatus(store: Store, slug: string): RepoStatus | null {
+export function readRepoStatus(
+  store: Pick<Store, "getKv">,
+  slug: string,
+): RepoStatus | null {
   const value = store.getKv(key(slug));
   return value ? JSON.parse(value) : null;
 }

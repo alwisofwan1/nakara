@@ -837,6 +837,85 @@ test("each factory names its agent token source in /healthz and its definition p
   );
 });
 
+test("/healthz and the definition page warn where the agent token cannot read CI, from the stored check alone", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nakara-registry-"));
+  const secondDir = join(dir, "second");
+  await copyDefinition(secondDir, "Second", ["client/app"]);
+  const saved = process.env.NAKARA_AGENT_GH_TOKEN__SECOND;
+  process.env.NAKARA_AGENT_GH_TOKEN__SECOND = "github_pat_second_value";
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  store.repos.factories.createFactory({
+    ...stubFactorySeed(),
+    slug: "second",
+    name: "Second",
+    definition_dir: secondDir,
+  });
+  const config = loadConfig({
+    NAKARA_GITHUB_MIRROR: "false",
+    NAKARA_BACKUP_DIR: join(dir, "backups"),
+  });
+  const registry = new FactoryRegistry(store, config, {
+    log: new Logger({ write: () => {} }),
+    metrics: new Metrics(),
+  });
+  t.after(async () => {
+    if (saved === undefined) delete process.env.NAKARA_AGENT_GH_TOKEN__SECOND;
+    else process.env.NAKARA_AGENT_GH_TOKEN__SECOND = saved;
+    await registry.drain(0);
+    store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  await registry.start();
+  // Offline: the token can push, but GitHub refuses it the Actions API.
+  let calls = 0;
+  for (const factory of registry.factories) {
+    factory.probeRepository = async () => ({ defaultBranch: "main" });
+    factory.agentTokenGh = async (args) => {
+      calls++;
+      return /actions\/runs/.test(args[1] ?? "")
+        ? {
+            ok: false,
+            stdout: "",
+            stderr:
+              "gh: Resource not accessible by personal access token (HTTP 403)",
+          }
+        : { ok: true, stdout: "true\n", stderr: "" };
+    };
+  }
+  await registry.checkRepositories();
+  const checked = calls;
+  assert.ok(checked > 0);
+
+  const app = createApp(
+    registry,
+    new GithubPoller(registry.default),
+    config,
+    "test",
+  );
+  const health = await (
+    await app.request("/healthz", {}, {
+      incoming: { socket: { remoteAddress: "127.0.0.1" } },
+    } as HttpBindings)
+  ).text();
+  const warning =
+    "The agent token can't read the workflow runs, logs and artifacts of client/app: give it Actions read on that repository. Agents of second cannot see why its checks fail.";
+  assert.ok(
+    (JSON.parse(health) as { warnings: string[] }).warnings.includes(warning),
+    health,
+  );
+  const page = await (
+    await createApi(registry, config).request("/f/second/definition")
+  ).text();
+  assert.ok(
+    (JSON.parse(page) as { security: string[] }).security.includes(warning),
+    page,
+  );
+  // The pages read the stored check; they never ask GitHub.
+  assert.equal(calls, checked);
+  for (const out of [health, page])
+    assert.ok(!out.includes("github_pat_second_value"), out);
+});
+
 test("each registered factory applies its actions on GitHub with its own agent token", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "nakara-registry-"));
   const log = join(dir, "gh.log");

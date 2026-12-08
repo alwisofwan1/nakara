@@ -8,6 +8,7 @@ import { execFile } from "node:child_process";
 
 import type { Store } from "../db.ts";
 import type { Definition } from "../definition/load.ts";
+import { readRepoStatus } from "./repos.ts";
 
 export const SHARED_AGENT_TOKEN = "NAKARA_AGENT_GH_TOKEN";
 
@@ -188,12 +189,76 @@ export function pushAccess(
   );
 }
 
+/**
+ * What an agent reads to see CI, and the fine-grained permission that grants
+ * it. Check runs have no fine-grained permission of their own: GitHub serves
+ * them to a token that can read the repository, or refuses them.
+ */
+const CI_READS: {
+  path: (repo: string, branch: string) => string;
+  what: string;
+  permission: string | null;
+}[] = [
+  {
+    path: (repo) => `repos/${repo}/actions/runs?per_page=1`,
+    what: "workflow runs, logs and artifacts",
+    permission: "Actions read",
+  },
+  {
+    path: (repo, branch) =>
+      `repos/${repo}/commits/${encodeURIComponent(branch)}/status`,
+    what: "commit statuses",
+    permission: "Commit statuses read",
+  },
+  {
+    path: (repo, branch) =>
+      `repos/${repo}/commits/${encodeURIComponent(branch)}/check-runs?per_page=1`,
+    what: "check runs",
+    permission: null,
+  },
+];
+
+/**
+ * Whether `token` can read the CI of `repo` on `branch` (`gh pr checks`,
+ * `gh run view`), one cheap request per kind. Returns the warning naming
+ * what is unreadable and the permission that grants it, or null. Only a
+ * refusal counts: any other failure leaves the question open.
+ */
+export async function ciAccess(
+  gh: Gh,
+  token: string | undefined,
+  repo: string,
+  branch: string,
+): Promise<string | null> {
+  const env = token ? { GH_TOKEN: token, GITHUB_TOKEN: "" } : undefined;
+  const refused = (
+    await Promise.all(
+      CI_READS.map(async (read) => {
+        const result = await gh(["api", read.path(repo, branch)], env);
+        return !result.ok && /HTTP 40[34]/.test(result.stderr) ? [read] : [];
+      }),
+    )
+  ).flat();
+  if (!refused.length) return null;
+  const permissions = refused.flatMap((r) =>
+    r.permission ? [r.permission] : [],
+  );
+  const what = refused.map((r) => r.what);
+  return `The agent token can't read the ${[what.slice(0, -1).join(", "), what.at(-1)].filter(Boolean).join(" and ")} of ${repo}${
+    permissions.length
+      ? `: give it ${permissions.join(" and ")} on that repository.`
+      : "."
+  }`;
+}
+
 /** What the last check found for a factory's agent token. */
 export interface AgentTokenCheck {
   checkedAt: string;
   source: AgentTokenSource;
   /** One line per repository the token cannot push to. */
   problems: string[];
+  /** One line per repository whose CI the token cannot read; missing in checks before it existed. */
+  ciProblems?: string[];
 }
 
 const checkKey = (slug: string | undefined) =>
@@ -227,21 +292,36 @@ export async function checkAgentToken(
   const repos = def.factory.repositories
     .filter((r) => !r.deferred)
     .map((r) => `${r.owner}/${r.name}`);
-  const problems =
-    docker && token.source !== "none" && repos.length
-      ? (
-          await pushAccess(
-            gh,
-            agentTokenSecret(slug, env),
-            token.source === "personal" ? "personal gh token" : "agent token",
-            repos,
+  const asked = docker && token.source !== "none" && repos.length > 0;
+  const secret = agentTokenSecret(slug, env);
+  const access = asked
+    ? await pushAccess(
+        gh,
+        secret,
+        token.source === "personal" ? "personal gh token" : "agent token",
+        repos,
+      )
+    : [];
+  // CI only where the token reaches the repository and its default branch is
+  // known from the repository check; the personal login reads what you can.
+  const ciProblems =
+    token.source === "personal"
+      ? []
+      : (
+          await Promise.all(
+            access.map((r) => {
+              const branch = readRepoStatus(store, r.repo)?.defaultBranch;
+              return r.canPush && branch
+                ? ciAccess(gh, secret, r.repo, branch)
+                : null;
+            }),
           )
-        ).flatMap((r) => (r.message ? [r.message] : []))
-      : [];
+        ).flatMap((problem) => (problem ? [problem] : []));
   const check: AgentTokenCheck = {
     checkedAt: new Date().toISOString(),
     source: token.source,
-    problems,
+    problems: access.flatMap((r) => (r.message ? [r.message] : [])),
+    ciProblems,
   };
   store.setKv(checkKey(slug), JSON.stringify(check));
 }
@@ -254,8 +334,14 @@ export function agentTokenWarnings(
 ): string[] {
   const check = readAgentTokenCheck(store, slug);
   if (!check || check.source !== agentTokenOf(slug, env).source) return [];
-  return check.problems.map(
-    (problem) =>
-      `${problem} Agents of ${slug ?? "this factory"} could not push branches or open pull requests there.`,
-  );
+  const agents = `Agents of ${slug ?? "this factory"}`;
+  return [
+    ...check.problems.map(
+      (problem) =>
+        `${problem} ${agents} could not push branches or open pull requests there.`,
+    ),
+    ...(check.ciProblems ?? []).map(
+      (problem) => `${problem} ${agents} cannot see why its checks fail.`,
+    ),
+  ];
 }
