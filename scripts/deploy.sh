@@ -43,10 +43,14 @@ ln -sfn "$dir" "$releases/current.next"
 mv -T "$releases/current.next" "$releases/current"
 echo "current release: $sha"
 
-# Prune older builds. The new release and the one still running until the
-# restart always stay.
+if [ "$restart" = 1 ]; then systemctl --user restart nakara; fi
+
+# Prune older builds, after the restart: a build that cannot be removed (a
+# root-owned path Docker created there) must not keep the new release from
+# going live. The new release and the one it replaced always stay.
 ls -1t "$releases" | grep -vx -e current -e "$sha" -e "$previous" |
   tail -n +"$((keep + 1))" |
-  while read -r old; do rm -rf "${releases:?}/$old"; done
-
-if [ "$restart" = 1 ]; then systemctl --user restart nakara; fi
+  while read -r old; do
+    rm -rf "${releases:?}/$old" 2>/dev/null ||
+      echo "deploy: could not remove $releases/$old; remove it by hand" >&2
+  done
