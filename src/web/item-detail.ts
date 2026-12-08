@@ -482,8 +482,12 @@ export function itemDetail(
   // Stable: same-instant entries keep messages, then runs, then approvals.
   conversation.sort((a, b) => a.at.localeCompare(b.at));
 
-  const issueUrl =
-    item.issue_url ?? (item.source === "github" ? item.source_url : null);
+  // A workflow run's item comes from GitHub too, but its source is no issue.
+  const sourceIssue =
+    item.source === "github" && /\/issues\/\d+$/.test(item.source_url ?? "")
+      ? item.source_url
+      : null;
+  const issueUrl = item.issue_url ?? sourceIssue;
   const specPr = approvals.findLast((a) => a.kind === "spec" && a.ref_url);
   return {
     factory,

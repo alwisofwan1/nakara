@@ -6,12 +6,26 @@
 // - pull_request_merged / pull_request_closed for every factory PR
 // - pr_feedback: reviews and comments on an open factory PR by people with
 //   write access (orchestrator/pr-feedback.ts)
+// - github/workflow_run_completed: a completed Actions run that matches the
+//   trigger's filters becomes a work item (workflow-runs.ts)
 import { filterList } from "../definition/load.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { PrFeedbackPoller } from "../orchestrator/pr-feedback.ts";
 import { PullRequestGate } from "../orchestrator/pull-request-gate.ts";
 import { run } from "../runner/workspace.ts";
 import { hasWriteAccess } from "../runner/write-access.ts";
+import {
+  DEFAULT_CONCLUSIONS,
+  DEFAULT_EVENTS,
+  GH_WORKFLOW_RUNS,
+  type RunCursor,
+  runRef,
+  runsKey,
+  selectRuns,
+  type WorkflowRunIO,
+  workflowPrefix,
+  workflowRunWork,
+} from "./workflow-runs.ts";
 
 interface Issue {
   number: number;
@@ -143,7 +157,13 @@ export class GithubPoller {
   private readonly prs: PullRequestGate;
   /** Reads the human feedback on the same PRs, with each factory's agent token. */
   private readonly feedback: PrFeedbackPoller;
-  constructor(factories: Factory | readonly Factory[]) {
+  /** Reads Actions runs for workflow_run_completed triggers; tests replace it. */
+  private readonly workflowRuns: WorkflowRunIO;
+  constructor(
+    factories: Factory | readonly Factory[],
+    workflowRuns: WorkflowRunIO = GH_WORKFLOW_RUNS,
+  ) {
+    this.workflowRuns = workflowRuns;
     this.factories = Array.isArray(factories) ? [...factories] : [factories];
     // biome-ignore lint/style/noNonNullAssertion: A registry has at least one factory.
     this.factory = this.factories[0]!;
@@ -236,6 +256,21 @@ export class GithubPoller {
     for (const automation of def.automations) {
       if (!automation.frontmatter.enabled) continue;
       for (const trigger of automation.frontmatter.triggers) {
+        if (
+          trigger.provider === "github" &&
+          trigger.event === "workflow_run_completed"
+        ) {
+          for (const repo of filterList(trigger.filter?.repos) ?? factoryRepos)
+            await this.intakeRuns(
+              factory,
+              repo,
+              automation.name,
+              trigger.filter,
+            ).catch((e: unknown) =>
+              fail(`${repo} [workflow runs]: ${String(e)}`),
+            );
+          continue;
+        }
         if (trigger.provider !== "github" || trigger.event !== "issue_labeled")
           continue;
         const repos = filterList(trigger.filter?.repos) ?? factoryRepos;
@@ -331,6 +366,68 @@ export class GithubPoller {
       if (edits.length)
         this.factory.store.addMessage(item.id, "factory", editNote(edits));
     }
+  }
+
+  /**
+   * Turn the repository's newly completed Actions runs that match the
+   * trigger into work items: one open item per workflow, so a branch that
+   * stays red does not queue an item per push.
+   */
+  private async intakeRuns(
+    factory: Factory,
+    repo: string,
+    automation: string,
+    filter: Record<string, unknown> | undefined,
+  ): Promise<void> {
+    const store = this.factory.store;
+    // deleteFactory removes the cursors of a deleted factory.
+    const key = `${runsKey(factory.record?.id ?? 0)}${automation}:${repo}`;
+    const saved = store.getKv(key);
+    const cursor = saved ? (JSON.parse(saved) as RunCursor) : null;
+    const branches = filterList(filter?.branches) ?? [
+      await this.workflowRuns.defaultBranch(repo),
+    ];
+    const runs = cursor
+      ? await this.workflowRuns.runs(
+          repo,
+          branches.length === 1 ? (branches[0] ?? null) : null,
+        )
+      : [];
+    const selected = selectRuns(
+      runs,
+      {
+        repo,
+        branches,
+        conclusions: filterList(filter?.conclusions) ?? DEFAULT_CONCLUSIONS,
+        workflows: filterList(filter?.workflows) ?? [],
+        events: filterList(filter?.events) ?? DEFAULT_EVENTS,
+      },
+      cursor,
+      new Date(),
+    );
+    for (const run of selected.matches) {
+      const ref = runRef(repo, run);
+      const prefix = workflowPrefix(repo, run.workflow_id);
+      const open = store
+        .items({ open: true, factoryId: factory.record?.id })
+        .some(
+          (i) =>
+            i.automation === automation && i.source_ref?.startsWith(prefix),
+        );
+      if (open || store.itemBySourceRef(ref)) continue;
+      const log = await this.workflowRuns.failedLog(repo, run.id);
+      factory.createWorkItem({
+        ...workflowRunWork(repo, run, log),
+        requester: null,
+        source: "github",
+        sourceRef: ref,
+        sourceUrl: run.html_url,
+        repo,
+        automation,
+      });
+    }
+    // Saved once the matches are items: a failed poll judges them again.
+    store.setKv(key, JSON.stringify(selected.cursor));
   }
 
   /**

@@ -597,6 +597,38 @@ The factory definition stays in the checkout (`NAKARA_DEFINITION_DIR` in the
 unit), so edits from the UI survive a deploy; `git pull` the checkout to update
 it.
 
+### CI and scheduled automations
+
+The factory ships automations that start work with no requester. All are off
+(`enabled: false`); turn one on from the Automations page or its file.
+
+- `ci-red-default-branch` (`github/workflow_run_completed`): a failed GitHub
+  Actions run on a factory repository's default branch becomes a work item
+  that diagnoses and fixes it, or opens an issue when the cause is outside the
+  code. The request carries the run's link and the end of its failed jobs'
+  logs, as data.
+- `dependency-audit` (weekly schedule): audits each repository's dependencies;
+  safe updates in a draft PR, the rest in an issue.
+- `flaky-test-hunt` (weekly schedule): finds jobs that failed and passed on a
+  rerun of the same commit; fixes or issues per flaky test.
+
+`github/workflow_run_completed` polls `repos/<repo>/actions/runs` with the
+GitHub intake. Its `filter` takes lists of names:
+
+| Filter | Default |
+|---|---|
+| `repos` | the factory repositories |
+| `branches` | each repository's default branch |
+| `conclusions` | `failure` (also `timed_out`, `cancelled`, `startup_failure`, …) |
+| `workflows` | every workflow (by name) |
+| `events` | `push`, `schedule`, `workflow_dispatch` |
+
+A run from another repository never matches, so a fork's pull request whose
+branch is also called `main` starts nothing, and pull request runs are left
+out by default. Only runs created after the automation first polled count. Each
+run is judged once, and while a workflow's work item is open, its later runs
+start no second one.
+
 ### Telegram
 
 Factory messages go to one Telegram chat. Spec approvals arrive with Approve / Request
@@ -662,7 +694,7 @@ What this version supports:
 |---|---|---|
 | `factory.yaml` | `repositories` (with `verify`, `runner` and `verifyTimeoutMinutes` as a Nakara extension; see [Verify commands](#verify-commands)), `alias`, `agentDefaults`, `secrets`, `mcpServers` (`command`/`url`, `{{NAME}}` substitution of declared secrets, `tools` as a Nakara extension) | `integrations`, `cloudProviders`, `selfImprovement` |
 | `agents/*/agent.md` | all agent types, `harness` `claude`/`codex`/`qwen` (qwen is a Nakara extension), `fallback` (Nakara extension, also in `agentDefaults`; see [Harness fallback](#harness-fallback)), `model` shorthand (`opus`/`sonnet`/`haiku`, `auto`), `secrets`, `mcpServers`, `spawnableBy`, `idleTimeoutMinutes`, per-agent skills | codex for the foreman or with `mcpServers` |
-| `automations/*` | `github/issue_labeled` (polling), `nakara/manual`, `telegram/message` (long polling, one trusted chat), `slack/message` (Socket Mode, `filter.members` required), `schedule/cron_fired` (5-field UTC cron or `@hourly`, `@daily`/`@midnight`, `@weekly`, `@monthly`; no month/day names; missed minutes are not caught up) | Linear/Jira, other GitHub events |
+| `automations/*` | `github/issue_labeled` (polling), `nakara/manual`, `telegram/message` (long polling, one trusted chat), `slack/message` (Socket Mode, `filter.members` required), `github/workflow_run_completed` (polling; see [CI and scheduled automations](#ci-and-scheduled-automations)), `schedule/cron_fired` (5-field UTC cron or `@hourly`, `@daily`/`@midnight`, `@weekly`, `@monthly`; no month/day names; missed minutes are not caught up) | Linear/Jira, other GitHub events, webhooks |
 | `runners/*` | `setupCommands` once per clone; `linux.dockerImage` runs agents in a container (no image = host); `instanceShape` as container CPU/memory limits; `egress.allow` (Nakara extension) as the hosts containers may reach | macOS/Windows |
 | `scorers/*` | `agents`, `labels`, `passingScore`, `samplingRate`, `model`: see [Scorers](#scorers) | |
 | `benchmarks/*` | parsed and validated | execution |

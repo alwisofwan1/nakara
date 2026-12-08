@@ -208,7 +208,8 @@ test("a bot labeler is refused unless the trigger names it", async (t) => {
 
   const trigger =
     // biome-ignore lint/style/noNonNullAssertion: The default definition has its issue-labeled automation.
-    gh.factory.definition!.automations[0]!.frontmatter.triggers[0]!;
+    gh.factory.definition!.automations.find((a) => a.name === "issue-labeled")!
+      .frontmatter.triggers[0]!;
   trigger.filter = { bots: ["template-bot[bot]"] };
   await gh.setScenario({
     ...scenario,

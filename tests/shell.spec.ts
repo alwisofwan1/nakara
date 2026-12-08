@@ -323,10 +323,16 @@ test("automations table, details, work item links and mobile layout", async ({
   await expect(
     page.getByRole("heading", { name: "Automations", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("row")).toHaveCount(7);
+  await expect(page.getByRole("row")).toHaveCount(10);
   await expect(
     page.getByText("github · issue labeled", { exact: true }),
   ).toBeVisible();
+  await expect(
+    page.getByText("github · workflow run completed", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("switch", { name: "CI red on the default branch enabled" }),
+  ).not.toBeChecked();
   await expect(
     page.getByRole("switch", { name: "Slack request enabled" }),
   ).not.toBeChecked();

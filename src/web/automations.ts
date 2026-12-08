@@ -1,3 +1,7 @@
+import {
+  DEFAULT_CONCLUSIONS,
+  DEFAULT_EVENTS,
+} from "../intake/workflow-runs.ts";
 import { z } from "zod";
 import type { Store } from "../db.ts";
 import { type AutomationDef, filterList } from "../definition/load.ts";
@@ -181,13 +185,22 @@ export function readAutomations(
         const filter = trigger.filter ?? {};
         const labeled =
           trigger.provider === "github" && trigger.event === "issue_labeled";
+        const runs =
+          trigger.provider === "github" &&
+          trigger.event === "workflow_run_completed";
         return {
           provider: trigger.provider,
           event: trigger.event,
           filter:
             labeled && label !== undefined && filter.labels === undefined
               ? { labels: [label], ...filter }
-              : filter,
+              : runs
+                ? {
+                    conclusions: DEFAULT_CONCLUSIONS,
+                    events: DEFAULT_EVENTS,
+                    ...filter,
+                  }
+                : filter,
           cron,
           nextFire: cron ? nextFire(cron, now) : null,
         };
