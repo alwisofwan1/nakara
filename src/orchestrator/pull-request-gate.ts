@@ -12,6 +12,7 @@ import {
   checksRefusal,
   checksStatus,
   type PrCheck,
+  readFailedLogs,
   readPrChecks,
 } from "../domain/checks.ts";
 import { gateEvidence, type PolicyState } from "../domain/policy.ts";
@@ -42,6 +43,8 @@ const PUSH_ONLY_USED = "used";
 /** GitHub as the gate reads it; tests replace it. */
 export interface PullRequestPort extends PrIO {
   readPrChecks(prUrl: string): Promise<PrCheck[]>;
+  /** The end of the failed GitHub Actions jobs' logs; null when none could be read. Absent: no logs. */
+  readFailedLogs?(checks: PrCheck[]): Promise<string | null>;
   /** The state `gh pr view` reports: OPEN, MERGED or CLOSED. */
   readPrState(prUrl: string): Promise<string>;
 }
@@ -49,6 +52,7 @@ export interface PullRequestPort extends PrIO {
 export const GH_PULL_REQUESTS: PullRequestPort = {
   ...GH_PR,
   readPrChecks: (prUrl) => readPrChecks(prUrl),
+  readFailedLogs: (checks) => readFailedLogs(checks),
   async readPrState(prUrl) {
     const out = await run(
       "gh",
@@ -243,8 +247,9 @@ export class PullRequestGate {
     let reason: string | null;
     let status: string | null;
     let pending: boolean;
+    let checks: PrCheck[];
     try {
-      const checks = await this.io.readPrChecks(prUrl);
+      checks = await this.io.readPrChecks(prUrl);
       reason = checksRefusal(checks);
       status = checksStatus(checks, prUrl);
       const failed = checks.some(
@@ -264,14 +269,36 @@ export class PullRequestGate {
       // The refusal instructs the foreman (via checks_updated, now or when
       // pending checks finish); the operator only sees the CI status.
       if (status) this.store.addMessage(itemId, "factory", status);
-      if (!pending)
+      if (!pending) {
+        const log = await this.failedLogs(checks, itemId, prUrl);
         this.store.addEvent(itemId, "checks_updated", {
           prUrl,
           message: reason,
+          ...(log ? { log } : {}),
         });
+      }
       return refused;
     }
     return { ok: true, headSha };
+  }
+
+  /** The failed jobs' log ends for the foreman; null when none, never a throw. */
+  private async failedLogs(
+    checks: PrCheck[],
+    itemId: number,
+    prUrl: string,
+  ): Promise<string | null> {
+    if (!this.io.readFailedLogs) return null;
+    try {
+      return await this.io.readFailedLogs(checks);
+    } catch (error) {
+      this.log.warn("pr_checks.log_read_failed", {
+        item_id: itemId,
+        pr_url: prUrl,
+        error,
+      });
+      return null;
+    }
   }
 
   /**
@@ -300,6 +327,9 @@ export class PullRequestGate {
       try {
         const checks = await this.io.readPrChecks(url);
         if (!checks.some((c) => c.bucket === "pending")) {
+          const log = checksRefusal(checks)
+            ? await this.failedLogs(checks, itemId, url)
+            : null;
           store.transaction(() => {
             if (!tracked() || store.getKv(waitKey) !== url) return;
             store.setKv(waitKey, "");
@@ -308,6 +338,7 @@ export class PullRequestGate {
             store.addEvent(itemId, "checks_updated", {
               prUrl: url,
               message: message ?? "Checks passed. Retry handoff.",
+              ...(message && log ? { log } : {}),
             });
           });
         }
