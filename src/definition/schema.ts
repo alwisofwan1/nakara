@@ -133,7 +133,14 @@ export const agentFrontmatterSchema = z
     agentType: z
       .string()
       .transform((t) => (t === "MAIN" ? "FOREMAN" : t))
-      .pipe(z.enum(AGENT_TYPES))
+      .pipe(
+        z
+          .enum(AGENT_TYPES)
+          .refine(
+            (t) => t !== "SCORE",
+            "SCORE runs come from scorers/, not agents/",
+          ),
+      )
       .default("CUSTOM"),
     spawnableBy: z.array(z.string()).optional(),
     required_repos: z.array(repoRef).optional(),

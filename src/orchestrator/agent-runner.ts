@@ -54,6 +54,7 @@ import {
   waitForReset,
 } from "./limit-wait.ts";
 import { applyReflection, countUnchecked } from "./reflect.ts";
+import { applyScore, queueScores } from "./score.ts";
 import {
   ended,
   harnessBins,
@@ -136,7 +137,11 @@ export class AgentRunner {
     const queued = this.store.runById(scheduled.id)!;
     // biome-ignore lint/style/noNonNullAssertion: Preserve the existing required-record assumption instead of silently skipping missing data.
     const item = this.store.item(queued.item_id)!;
-    const agent = def.agents.get(queued.agent);
+    // A score run's agent is its scorer's judge.
+    const agent =
+      queued.agent_type === "SCORE"
+        ? def.scorers.get(queued.agent)?.agent
+        : def.agents.get(queued.agent);
     // Mark started before any await so the next pump cannot start it twice.
     const logPath = join(
       internalDir(this.config.workDir, item.id),
@@ -160,8 +165,11 @@ export class AgentRunner {
     // Registered before any await so the run can be stopped while it prepares.
     const controller = new AbortController();
     this.control.controllers.set(queued.id, controller);
-    // A reflect run reports to the Inbox, not the foreman: it must not wake a turn.
-    const reports = queued.agent_type !== "REFLECT";
+    // A reflect run reports to the Inbox and a score run to its scores, not
+    // the foreman: neither must wake a turn.
+    const reports =
+      queued.agent_type !== "REFLECT" && queued.agent_type !== "SCORE";
+
     const fail = (error: string) => {
       this.control.controllers.delete(queued.id);
       this.control.stopped.delete(queued.id);
@@ -182,7 +190,9 @@ export class AgentRunner {
           status: "failed",
           error,
         });
-      else countUnchecked(this.store, item.factory_id);
+      // A score run that never ran counts as a failed judgment by itself (scores.ts).
+      else if (queued.agent_type === "REFLECT")
+        countUnchecked(this.store, item.factory_id);
       recordEnd({ status: "failed", costUsd: 0, error });
     };
     if (!agent)
@@ -264,7 +274,10 @@ export class AgentRunner {
     // Recorded before the harness starts: the run page diffs a live run against it.
     const started = await startSnapshots(ws.repos);
     this.store.setRunSnapshots(queued.id, started);
-    const readOnly = agent.type === "REVIEW" || agent.type === "REFLECT";
+    const readOnly =
+      agent.type === "REVIEW" ||
+      agent.type === "REFLECT" ||
+      agent.type === "SCORE";
     // A follow-up queued behind a running turn resumes the session that turn left behind.
     const session = queued.session_id
       ? (this.store.latestAgentSession(item.id, agent.name, queued.id) ??
@@ -408,7 +421,17 @@ export class AgentRunner {
       if (proof?.proofs.length)
         this.store.addEvidence(item.id, queued.id, proof.proofs);
       if (verified) recordVerify(this.store, item.id, verified);
-      if (!reports) {
+      if (queued.agent_type === "SCORE") {
+        const done = applyScore(this.store, def, queued, {
+          ok: status === "succeeded",
+          report: outcome.result,
+          error: stopped ? STOPPED : (outcome.error ?? status),
+        });
+        log.info("score.done", {
+          label: done.label ?? undefined,
+          reason: done.reason ?? undefined,
+        });
+      } else if (!reports) {
         if (status !== "succeeded") countUnchecked(this.store, item.factory_id);
         else {
           const done = applyReflection(
@@ -435,6 +458,11 @@ export class AgentRunner {
           verify: verified ? verifySummary(verified) : undefined,
           proof: proof?.summary,
         });
+      // A sampled report is judged; the foreman does not wait for it.
+      if (reports && status === "succeeded") {
+        const finished = this.store.runById(queued.id);
+        if (finished) queueScores(this.store, def, item, finished);
+      }
       // A verify that could not run says nothing about the change: the Operator decides.
       if (verified?.status === "error" && status === "succeeded") {
         this.store.updateItem(item.id, { status: "paused" });

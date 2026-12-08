@@ -102,6 +102,7 @@ export const AGENT_LOOK: Record<AgentType, { icon: Icon; tone: Tone }> = {
   VERIFY: { icon: "check", tone: "handoff" },
   CUSTOM: { icon: "bot", tone: "muted" },
   REFLECT: { icon: "sparkles", tone: "muted" },
+  SCORE: { icon: "check", tone: "muted" },
 };
 
 const NEEDS_YOU_LABEL: Record<Exclude<NeedsYouKind, "none">, string> = {
@@ -294,6 +295,21 @@ export interface ActivityDto {
   lessons: LessonDto[];
   /** Corrections no reflect run checked: recurrences among them went uncounted. */
   uncheckedCorrections: number;
+  /** Each scorer's judgments of sampled agent reports (#75). */
+  scores: ScorerDto[];
+}
+
+export interface ScorerDto {
+  scorer: string;
+  /** Sampled runs, judged or not. */
+  sampled: number;
+  scored: number;
+  /** Judgments that ended without a valid label. */
+  failed: number;
+  passed: number;
+  /** passed ÷ scored; null until one was judged. */
+  passRate: number | null;
+  meanScore: number | null;
 }
 
 export interface LessonDto {
@@ -337,6 +353,13 @@ export function readOutcomes(store: Store, factoryId?: number): OutcomesDto {
   };
 }
 
+export function readScores(store: Store, factoryId?: number): ScorerDto[] {
+  return store.repos.scores.totals(factoryId).map((t) => ({
+    ...t,
+    passRate: t.scored ? t.passed / t.scored : null,
+  }));
+}
+
 /** Closed items are history; only the latest are listed. */
 export const CLOSED_LIMIT = 200;
 
@@ -353,6 +376,7 @@ export function readActivity(store: Store, factoryId?: number): ActivityDto {
       costUsd: store.totalCost(factoryId),
     },
     outcomes: readOutcomes(store, factoryId),
+    scores: readScores(store, factoryId),
     lessons: store.approvedLearnings(factoryId).map((l) => ({
       id: l.id,
       lines: JSON.parse(l.lines) as string[],

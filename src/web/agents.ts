@@ -64,7 +64,7 @@ export const newAgentInput = z
         AGENT_NAME,
         "Use lowercase letters, digits, - and _, starting with a letter or digit (not new)",
       ),
-    type: z.enum(AGENT_TYPES),
+    type: z.enum(AGENT_TYPES).exclude(["SCORE"]),
     description: z.string().trim().max(2_000).nullable(),
     prompt: z.string().max(200_000),
   })

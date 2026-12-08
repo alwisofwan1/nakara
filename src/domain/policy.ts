@@ -120,6 +120,8 @@ export const AGENT_TYPES = [
   "CUSTOM",
   // Started by Nakara after a correction (#162), never by the foreman.
   "REFLECT",
+  // Started by Nakara to judge a sampled agent report (#75); no agent.md declares it.
+  "SCORE",
 ] as const;
 export type AgentType = (typeof AGENT_TYPES)[number];
 
@@ -505,6 +507,11 @@ function checkAgentWork(
     case "REFLECT":
       return refuse(
         "Nakara starts reflect runs itself after a correction; the foreman does not dispatch them.",
+      );
+
+    case "SCORE":
+      return refuse(
+        "Nakara starts score runs itself on sampled agent reports; the foreman does not dispatch them.",
       );
 
     case "IMPLEMENT":

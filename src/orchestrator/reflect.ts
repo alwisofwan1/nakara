@@ -149,7 +149,7 @@ export type Reflection = {
 };
 
 /** The last JSON object of a reflect run's report: its last ```json block, or the text from its first `{`. */
-function lastJson(report: string): unknown {
+export function lastJson(report: string): unknown {
   const fenced = [...report.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)].at(
     -1,
   )?.[1];

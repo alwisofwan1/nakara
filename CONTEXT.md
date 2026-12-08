@@ -141,6 +141,13 @@ The result of a **Review**: accepted, revision needed, or human decision needed.
 An **Agent Run** that proves a change works by running it, without stating a **Review Verdict**.
 _Avoid_: using "review" for this
 
+**Scorer**:
+A judge in the **Definition** that grades a sampled share of some **Agents**' succeeded **Agent Runs** against its rubric, with one of its labels; a label's score at or above the passing score passes.
+_Avoid_: evaluator, grader
+
+**Score Run**:
+A **Run** that Nakara starts, never the **Foreman**, in which a **Scorer** judges one **Agent Run**. It is read-only; its result is a score, not an **Event**, and it does not count toward the **Work Item**'s run limit, though its cost counts toward the **Budget**.
+
 **Budget**:
 The spending cap of a **Work Item**, failed **Runs** included.
 
@@ -193,6 +200,7 @@ A line in the conversation of a **Work Item**, written by the factory or a human
 - A **Work Item** belongs to exactly one **Factory** and has many **Events**, **Runs**, **Messages** and **Approvals**
 - An **Event** is handled by exactly one **Foreman Turn**; a **Foreman Turn** may dispatch **Agent Runs**
 - An **Agent Run**'s report is an **Event** that wakes the next **Foreman Turn**
+- A **Scorer** samples each succeeded **Agent Run** of its **Agents** at most once; a sampled one gets one **Score Run**
 - A **Work Item** gets a capped number of **Reviews** (one by default) and **Revisions**; a review run that is stopped or fails before stating a **Review Verdict** is not a **Review** and does not count
 - A **Work Item** with a **Pull Request** reaches complete only after a human merges it; one without a **Pull Request** completes with a summary
 

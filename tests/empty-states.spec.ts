@@ -18,6 +18,7 @@ const noItems = (page: Page) =>
         },
         lessons: [],
         uncheckedCorrections: 0,
+        scores: [],
       },
     }),
   );

@@ -70,6 +70,48 @@ test("Activity shows what closed work came to, and nothing before a PR closes", 
   await expect(strip).toBeHidden();
 });
 
+test("Activity shows each scorer's judgments of sampled reports", async ({
+  page,
+}, testInfo) => {
+  const live = await (await page.request.get("./api/f/default/items")).json();
+  await page.route("**/api/f/default/items", (route) =>
+    route.fulfill({
+      json: {
+        ...live,
+        scores: [
+          {
+            scorer: "implement-proof",
+            sampled: 9,
+            scored: 7,
+            failed: 1,
+            passed: 5,
+            passRate: 5 / 7,
+            meanScore: 0.785,
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("./activity");
+  const strip = page
+    .getByRole("region", { name: "Scores" })
+    .getByLabel("Scorer implement-proof");
+  for (const [label, value, note] of [
+    ["Scorer", "implement-proof", "9 sampled, 1 judging"],
+    ["Pass rate", "71%", "5 of 7 judged"],
+    ["Mean score", "0.79", "0 to 1"],
+    ["Not judged", "1", "score runs without a label"],
+  ])
+    await expect(strip.locator("div").filter({ hasText: label })).toHaveText(
+      new RegExp(`${label}\\s*${value}\\s*${note}`),
+    );
+  await expect(page.getByRole("region", { name: "Scores" })).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("scores.png"),
+    fullPage: true,
+  });
+});
+
 test("a page that fails to render shows its error inside the shell", async ({
   page,
 }) => {

@@ -141,8 +141,9 @@ export class RunRepository extends Repository {
       input.counts_review ?? 0,
     );
     // Every run counts toward the item's run limit, however it ends, except
-    // a reflect run: Nakara starts it, so it must not use up the item's work.
-    if (input.agent_type !== "REFLECT") this.workItems.countRun(input.item_id);
+    // a reflect or score run: Nakara starts it, so it must not use up the item's work.
+    if (input.agent_type !== "REFLECT" && input.agent_type !== "SCORE")
+      this.workItems.countRun(input.item_id);
     this.changed();
     this.runChanged(id);
     // biome-ignore lint/style/noNonNullAssertion: The synchronous insert or aggregate query guarantees a row; preserve the existing runtime behavior.
@@ -403,6 +404,13 @@ export class RunRepository extends Repository {
             counts_review: run.counts_review,
           })
         : undefined;
+    // The judgment of an interrupted score run waits on the run that continues it.
+    if (resume && run.agent_type === "SCORE")
+      this.run(
+        "UPDATE scores SET score_run_id = ? WHERE score_run_id = ?",
+        resume.id,
+        id,
+      );
     const recorded = resume
       ? `${error} Run #${resume.id} continues it in the same session.`
       : error;

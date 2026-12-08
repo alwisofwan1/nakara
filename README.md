@@ -664,7 +664,26 @@ What this version supports:
 | `agents/*/agent.md` | all agent types, `harness` `claude`/`codex`/`qwen` (qwen is a Nakara extension), `fallback` (Nakara extension, also in `agentDefaults`; see [Harness fallback](#harness-fallback)), `model` shorthand (`opus`/`sonnet`/`haiku`, `auto`), `secrets`, `mcpServers`, `spawnableBy`, `idleTimeoutMinutes`, per-agent skills | codex for the foreman or with `mcpServers` |
 | `automations/*` | `github/issue_labeled` (polling), `nakara/manual`, `telegram/message` (long polling, one trusted chat), `slack/message` (Socket Mode, `filter.members` required), `schedule/cron_fired` (5-field UTC cron or `@hourly`, `@daily`/`@midnight`, `@weekly`, `@monthly`; no month/day names; missed minutes are not caught up) | Linear/Jira, other GitHub events |
 | `runners/*` | `setupCommands` once per clone; `linux.dockerImage` runs agents in a container (no image = host); `instanceShape` as container CPU/memory limits; `egress.allow` (Nakara extension) as the hosts containers may reach | macOS/Windows |
-| `scorers/*`, `benchmarks/*` | parsed and validated | execution |
+| `scorers/*` | `agents`, `labels`, `passingScore`, `samplingRate`, `model`: see [Scorers](#scorers) | |
+| `benchmarks/*` | parsed and validated | execution |
+
+### Scorers
+
+A scorer judges a sampled share of some agents' reports against its rubric,
+so a factory can show whether its agents prove their work, not only claim it.
+`scorers/<name>/scorer.md` holds the rubric in its body and, in its frontmatter,
+the `agents` it judges, its `labels` (each a `value` and a `score` from 0 to 1),
+the `passingScore`, the `samplingRate` (percent, default 25) and the `model`.
+
+When a run of one of those agents succeeds with a report, Nakara draws whether
+to sample it (a stable draw per run and scorer) and, if so, queues a score run:
+read-only, on the scorer's model, with the report and the work item as data.
+Its last JSON object names a label, which Nakara stores with its score. A score
+run never wakes the foreman and does not count toward the item's run limit; its
+cost counts toward the budget and the Daily Budget. A factory's Activity page
+shows each scorer's sampled runs, pass rate and mean score. The example
+`factory/scorers/implement-proof` judges whether an implement report backs its
+claims with evidence.
 
 ### Harness fallback
 

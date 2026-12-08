@@ -6,6 +6,7 @@ import type {
   ItemViewDto,
   LessonDto,
   OutcomesDto,
+  ScorerDto,
   StageGroup,
   Tone,
 } from "../../src/web/api.ts";
@@ -148,6 +149,7 @@ function Activity() {
         </div>
       </div>
       {data && data.outcomes.prs > 0 && <Outcomes outcomes={data.outcomes} />}
+      {data && data.scores.length > 0 && <Scores scores={data.scores} />}
       {data && data.lessons.length > 0 && (
         <Lessons lessons={data.lessons} unchecked={data.uncheckedCorrections} />
       )}
@@ -295,6 +297,57 @@ function Outcomes({ outcomes: o }: { outcomes: OutcomesDto }) {
           </div>
         ))}
       </dl>
+    </section>
+  );
+}
+
+/** Each scorer's judgments of sampled agent reports: does the work prove itself? */
+function Scores({ scores }: { scores: ScorerDto[] }) {
+  return (
+    <section aria-label="Scores" className="grid gap-sm">
+      {scores.map((s) => (
+        <dl
+          key={s.scorer}
+          className="outcomes"
+          aria-label={`Scorer ${s.scorer}`}
+        >
+          <div>
+            <dt className="text-small text-muted">Scorer</dt>
+            <dd className="text-title font-bold">{s.scorer}</dd>
+            <dd className="text-tiny text-muted">
+              {s.sampled} sampled
+              {s.sampled - s.scored - s.failed > 0
+                ? `, ${s.sampled - s.scored - s.failed} judging`
+                : ""}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-small text-muted">Pass rate</dt>
+            <dd className="text-title font-bold tabular-nums">
+              {s.passRate === null ? "—" : `${Math.round(s.passRate * 100)}%`}
+            </dd>
+            <dd className="text-tiny text-muted">
+              {s.passed} of {s.scored} judged
+            </dd>
+          </div>
+          <div>
+            <dt className="text-small text-muted">Mean score</dt>
+            <dd className="text-title font-bold tabular-nums">
+              {s.meanScore === null ? "—" : s.meanScore.toFixed(2)}
+            </dd>
+            <dd className="text-tiny text-muted">0 to 1</dd>
+          </div>
+          <div title="The score run failed, was stopped, or its report named no label of the scorer.">
+            <dt className="text-small text-muted">Not judged</dt>
+            <dd
+              className={`text-title font-bold tabular-nums ${s.failed ? "text-attention" : ""}`}
+            >
+              {s.failed}
+            </dd>
+            <dd className="text-tiny text-muted">score runs without a label</dd>
+          </div>
+        </dl>
+      ))}
     </section>
   );
 }
