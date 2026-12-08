@@ -8,6 +8,7 @@ import type {
 } from "../db.ts";
 import { LEARNING_MAX_LINES, LEARNING_MAX_CHARS } from "../definition/write.ts";
 import { z } from "zod";
+import { dailyBudgetHeld } from "../orchestrator/daily-budget.ts";
 import {
   type ChipDto,
   type Icon,
@@ -61,6 +62,15 @@ export interface InboxReachDto {
   added: string[];
 }
 
+/** A factory its Daily Budget holds while work waits: nothing starts until it resets or the Operator raises it. */
+export interface InboxBudgetDto {
+  factory: string;
+  spentUsd: number;
+  capUsd: number;
+  /** The next 00:00 UTC. */
+  resetsAt: string;
+}
+
 /** A lesson a reflect run proposed after a correction; approving writes it to the factory's learnings skill. */
 export interface InboxLessonDto {
   id: number;
@@ -80,6 +90,8 @@ export interface InboxDto {
   entries: InboxEntryDto[];
   /** Held reloads, one per factory at most. */
   reach: InboxReachDto[];
+  /** Factories their Daily Budget holds while work waits, one entry each. */
+  budget: InboxBudgetDto[];
   /** Pending lessons, oldest first. */
   lessons: InboxLessonDto[];
   counts: Record<InboxKind | "all", number>;
@@ -225,6 +237,33 @@ function pendingReach(
     });
 }
 
+/**
+ * The factories, every one or the one with factoryId, that their Daily
+ * Budget holds while work waits for them: an item with pending events (its
+ * next Foreman Turn) or a queued agent run.
+ */
+function heldByBudget(
+  store: Store,
+  factoryId: number | null | undefined,
+  now: Date,
+): InboxBudgetDto[] {
+  const waiting = new Set(
+    [
+      ...store.itemsWithPendingEvents(),
+      ...store.queuedRuns().map((run) => run.item_id),
+    ].flatMap((itemId) => store.item(itemId)?.factory_id ?? []),
+  );
+  return store.repos.factories
+    .factories()
+    .filter(
+      (f) => (factoryId == null || f.id === factoryId) && waiting.has(f.id),
+    )
+    .flatMap((f) => {
+      const hold = dailyBudgetHeld(store, f.id, now);
+      return hold ? [{ factory: f.slug, ...hold }] : [];
+    });
+}
+
 /** Pending lessons of every factory, or of the one with factoryId. */
 function pendingLessons(
   store: Store,
@@ -261,6 +300,7 @@ export const inboxQuery = z.object({
 export function readInbox(
   store: Store,
   filter: { factoryId?: number | null } = {},
+  now: Date = new Date(),
 ): InboxDto {
   const slugs = new Map(
     store.repos.factories.factories().map((f) => [f.id, f.slug]),
@@ -279,22 +319,24 @@ export function readInbox(
     .filter((entry) => entry !== null)
     .sort((a, b) => b.at.localeCompare(a.at) || b.itemId - a.itemId);
   const reach = pendingReach(store, filter.factoryId);
+  const budget = heldByBudget(store, filter.factoryId, now);
   const lessons = pendingLessons(store, filter.factoryId);
   const counts = {
-    all: entries.length + reach.length + lessons.length,
+    all: entries.length + reach.length + budget.length + lessons.length,
     question: 0,
     spec: 0,
     pr: 0,
     failed: 0,
   };
   for (const entry of entries) counts[entry.kind]++;
-  return { entries, reach, lessons, counts };
+  return { entries, reach, budget, lessons, counts };
 }
 
 /** The sidebar badge: how many open items need you, without building the entries. */
-export function inboxCount(store: Store): number {
+export function inboxCount(store: Store, now: Date = new Date()): number {
   return (
     pendingReach(store, null).length +
+    heldByBudget(store, null, now).length +
     store.pendingLearnings().length +
     store
       .items({ open: true })

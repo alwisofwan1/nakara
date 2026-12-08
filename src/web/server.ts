@@ -24,6 +24,14 @@ import { securityWarnings } from "./definition.ts";
 import { readFactories, type SlackChannels } from "./factories.ts";
 import type { FetchPullRequest } from "./pull-request.ts";
 import type { WizardDeps } from "./wizard.ts";
+import { dailySpend } from "../orchestrator/daily-budget.ts";
+import type { Store } from "../db.ts";
+
+/** A factory's Daily Budget in /healthz: its cap (null: none) and what its Runs cost today. */
+const dailyHealth = (store: Store, factoryId: number, now: Date) => {
+  const { capUsd, spentUsd } = dailySpend(store, factoryId, now);
+  return { dailyBudgetUsd: capUsd, dailySpendUsd: spentUsd };
+};
 
 type Env = { Bindings: HttpBindings };
 
@@ -240,6 +248,7 @@ export function createApp(
             definition: Boolean(f.definition),
             // The source only, never the value.
             agentToken: agentTokenOf(f.record?.slug).source,
+            ...(f.record ? dailyHealth(store, f.record.id, f.now()) : {}),
           },
         ]),
       ),

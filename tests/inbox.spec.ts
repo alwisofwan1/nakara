@@ -181,6 +181,7 @@ test("an empty inbox says nothing needs you", async ({ page }, testInfo) => {
       json: {
         entries: [],
         reach: [],
+        budget: [],
         lessons: [],
         counts: { all: 0, question: 0, spec: 0, pr: 0, failed: 0 },
       },
@@ -232,6 +233,7 @@ test("a proposed lesson is approved with edited lines, or rejected with a reason
       json: {
         entries: [],
         reach: [],
+        budget: [],
         lessons: [lesson],
         counts: { all: 1, question: 0, spec: 0, pr: 0, failed: 0 },
       },
@@ -267,4 +269,39 @@ test("a proposed lesson is approved with edited lines, or rejected with a reason
     { decision: "approve", lines: ["Run npm test.", "Cite the issue."] },
     { decision: "reject", reason: "too vague" },
   ]);
+});
+
+test("a factory held by its daily budget shows in the Inbox with a link to raise it", async ({
+  page,
+}, testInfo) => {
+  await page.route("**/api/inbox", (route) =>
+    route.fulfill({
+      json: {
+        entries: [],
+        reach: [],
+        budget: [
+          {
+            factory: "default",
+            spentUsd: 6.25,
+            capUsd: 5,
+            resetsAt: "2026-12-09T00:00:00.000Z",
+          },
+        ],
+        lessons: [],
+        counts: { all: 1, question: 0, spec: 0, pr: 0, failed: 0 },
+      },
+    }),
+  );
+  await page.goto("./inbox");
+  const held = page.getByRole("list", { name: "Daily budget" });
+  await expect(held).toContainText("Daily budget reached");
+  await expect(held).toContainText("Its Runs cost $6.25 today, of $5.00.");
+  await expect(held).toContainText("(00:00 UTC)");
+  await expect(
+    held.getByRole("link", { name: "Raise the daily budget" }),
+  ).toHaveAttribute("href", /\/f\/default\/settings#settings-daily-budget$/);
+  await page.screenshot({
+    path: testInfo.outputPath("inbox-daily-budget.png"),
+    fullPage: true,
+  });
 });

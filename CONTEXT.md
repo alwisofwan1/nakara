@@ -144,6 +144,10 @@ _Avoid_: using "review" for this
 **Budget**:
 The spending cap of a **Work Item**, failed **Runs** included.
 
+**Daily Budget**:
+The spending cap of a **Factory** per UTC day, failed **Runs** included: at the cap it starts no new **Run** until 00:00 UTC, as when it is paused. A **Run** counts toward the day it ended.
+_Avoid_: daily limit, quota
+
 **Policy**:
 The rules in code that allow or refuse every **Foreman** action.
 _Avoid_: Guardrail (as a noun for a single rule, use "policy rule")

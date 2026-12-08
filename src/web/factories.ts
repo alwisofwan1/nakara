@@ -6,7 +6,7 @@ import {
   type AgentDefaultsForm,
   FACTORY_DESCRIPTION_MAX,
 } from "../definition/write.ts";
-import { SPEC_RULES } from "../domain/policy.ts";
+import { SPEC_RULES, utcDay } from "../domain/policy.ts";
 import type { IntakeDto } from "./automations.ts";
 import { FOLDER, OWNER, REPO } from "./wizard.ts";
 
@@ -30,7 +30,7 @@ export type FactoryDto = ReturnType<typeof readFactories>[number];
 
 /** A factory's Settings page; undefined for an unknown slug. */
 export function readFactorySettings(
-  repos: Pick<Repositories, "factories" | "factorySettings">,
+  repos: Pick<Repositories, "factories" | "factorySettings" | "runs">,
   slug: string,
   running: {
     /** The `owner/name` repositories of the applied definition. */
@@ -85,6 +85,8 @@ export function readFactorySettings(
     intake: running.intake,
     // What new Work Items copy; null-saved limits show their default.
     limits: factorySettings.settings(record.id),
+    // What the factory's Runs cost since 00:00 UTC, against limits.dailyBudget.
+    dailySpendUsd: repos.runs.spentSince(record.id, utcDay(new Date()).start),
     ...pauseState(factorySettings.pausedAt(record.id)),
     // Where "something needs you" goes, and which events send it.
     notifications: {
@@ -144,6 +146,8 @@ export const limitsInput = z.strictObject({
   // CI passes) has no field: no input can turn it off.
   gateReview: z.boolean().nullable().optional(),
   gateVerification: z.boolean().nullable().optional(),
+  // The Daily Budget is read live, not copied: 0 is no cap, null the default.
+  dailyBudgetUsd: limit(0, 1000, 0.5),
 });
 
 /** What Settings needs of the Slack bridge: a channel name as Slack's channel ID. */

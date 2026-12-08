@@ -63,6 +63,8 @@ const env = z.object({
   NAKARA_MAX_REVISIONS: num(DEFAULT_MAX_REVISIONS),
   /** Runs a work item may start: foreman turns and agent runs, failed and interrupted ones included. */
   NAKARA_MAX_RUNS: z.coerce.number().int().min(1).default(DEFAULT_MAX_RUNS),
+  /** A factory's Daily Budget in USD when it saved none; unset or 0 is no cap. */
+  NAKARA_DAILY_BUDGET_USD: z.coerce.number().min(0).optional(),
   NAKARA_CONCURRENCY: num(2),
   NAKARA_POLL_SECONDS: num(60),
   /** Safety-net scheduler interval; the scheduler also runs after every state change. */
@@ -160,6 +162,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env) {
       maxRevisions: e.NAKARA_MAX_REVISIONS,
       maxRuns: e.NAKARA_MAX_RUNS,
     },
+    dailyBudgetUsd: e.NAKARA_DAILY_BUDGET_USD || null,
     concurrency: e.NAKARA_CONCURRENCY,
     pollSeconds: e.NAKARA_POLL_SECONDS,
     pumpSeconds: e.NAKARA_PUMP_SECONDS,

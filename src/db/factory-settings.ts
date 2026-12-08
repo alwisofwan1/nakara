@@ -12,6 +12,19 @@ export interface FactoryLimits {
   maxRuns: number;
 }
 
+/**
+ * A factory's Daily Budget: the cap on what its Runs cost per UTC day. It is
+ * read live, not copied by Work Items (ADR-0006).
+ */
+export interface DailyBudgetSetting {
+  /** The cap in effect; null when there is none. */
+  usd: number | null;
+  /** The Operator's value, 0 for "no cap"; null uses the default. */
+  saved: number | null;
+  /** `NAKARA_DAILY_BUDGET_USD`; null when unset. */
+  default: number | null;
+}
+
 /** A factory's effective limits, and the environment defaults they fall back to. */
 export interface FactoryLimitSettings extends FactoryLimits {
   /** Whether the factory writes a Spec before code; `when_asked` when unsaved. */
@@ -19,6 +32,7 @@ export interface FactoryLimitSettings extends FactoryLimits {
   /** The checks the factory adds to its Handoff Gate; none when unsaved. */
   gateChecks: GateCheck[];
   defaults: FactoryLimits;
+  dailyBudget: DailyBudgetSetting;
 }
 
 /** A limits edit: an omitted key stays, `null` resets it to the default. */
@@ -27,6 +41,8 @@ export type LimitsEdit = { [K in keyof FactoryLimits]?: number | null } & {
   /** Add (true) or remove (false or null) a Handoff Gate check; CI has no switch. */
   gateReview?: boolean | null;
   gateVerification?: boolean | null;
+  /** The Daily Budget in USD, 0 for no cap; null returns to the default. */
+  dailyBudgetUsd?: number | null;
 };
 
 const COLUMNS = {
@@ -74,10 +90,32 @@ const DEFAULT_SPEC_RULE: SpecRule = "when_asked";
  */
 export class FactorySettingsRepository extends Repository {
   private readonly defaults: FactoryLimits;
+  private readonly dailyBudgetDefault: number | null;
 
-  constructor(db: DatabaseSync, notifier: Notifier, defaults: FactoryLimits) {
+  constructor(
+    db: DatabaseSync,
+    notifier: Notifier,
+    defaults: FactoryLimits,
+    /** `NAKARA_DAILY_BUDGET_USD`; null or 0 is no cap. */
+    dailyBudgetDefault: number | null = null,
+  ) {
     super(db, notifier);
     this.defaults = { ...defaults };
+    this.dailyBudgetDefault = dailyBudgetDefault || null;
+  }
+
+  /** The factory's Daily Budget: a saved value wins, 0 meaning none; NULL uses the default. */
+  dailyBudget(factoryId: number): DailyBudgetSetting {
+    const saved =
+      this.get<{ daily_budget_usd: number | null }>(
+        "SELECT daily_budget_usd FROM factory_settings WHERE factory_id = ?",
+        factoryId,
+      )?.daily_budget_usd ?? null;
+    return {
+      usd: saved === null ? this.dailyBudgetDefault : saved || null,
+      saved,
+      default: this.dailyBudgetDefault,
+    };
   }
 
   /** The factory's effective limits and the defaults; the defaults alone when it saved none. */
@@ -99,6 +137,7 @@ export class FactorySettingsRepository extends Repository {
         ...(row?.gate_verification ? (["verification"] as const) : []),
       ],
       defaults: { ...this.defaults },
+      dailyBudget: this.dailyBudget(factoryId),
     };
   }
 
@@ -109,6 +148,7 @@ export class FactorySettingsRepository extends Repository {
       specRule: "spec_rule",
       gateReview: "gate_review",
       gateVerification: "gate_verification",
+      dailyBudgetUsd: "daily_budget_usd",
     } as const;
     const keys = (Object.keys(all) as (keyof typeof all)[]).filter(
       (key) => edit[key] !== undefined,

@@ -24,6 +24,7 @@ import { GithubPoller } from "../intake/github.ts";
 import { Logger } from "../telemetry/log.ts";
 import { Metrics } from "../telemetry/metrics.ts";
 import { createApi } from "../web/api.ts";
+import { inboxCount, readInbox } from "../web/inbox.ts";
 import { createApp } from "../web/test-support.ts";
 import type { StatusDto } from "../web/status.ts";
 import type { Factory } from "./factory.ts";
@@ -234,6 +235,145 @@ test("the concurrency limit is shared across factories", async (t) => {
   release.get(b1.id)?.();
   await until(() => running.size === 0);
   assert.equal(peak, 2);
+});
+
+test("a factory at its Daily Budget starts no Run until 00:00 UTC or a raised cap, while another factory's work runs", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nakara-registry-"));
+  const secondDir = join(dir, "second");
+  await copyDefinition(secondDir, "Second", ["acme/second"]);
+  const { store, registry, first, second } = twoFactories(
+    secondDir,
+    join(dir, "backups"),
+    { NAKARA_CONCURRENCY: "4" },
+  );
+  t.after(async () => {
+    await registry.drain(0);
+    store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  let clock = new Date("2026-12-08T12:00:00Z");
+  const started: string[] = [];
+  for (const factory of registry.factories) {
+    factory.now = () => clock;
+    factory.agentRun = async (run: ScheduledRun) => {
+      started.push(`run ${run.id}`);
+      store.markRunStarted(run.id, "");
+      store.finishRun(run.id, {
+        status: "succeeded",
+        result: "done",
+        error: null,
+        cost_usd: 0,
+        num_turns: 1,
+        duration_ms: 1,
+        session_id: null,
+        log_path: null,
+      });
+    };
+    factory.foremanTurn = async (itemId) => {
+      started.push(`turn ${itemId}`);
+      store.markEventsProcessed(store.pendingEvents(itemId).map((e) => e.id));
+    };
+  }
+  await registry.start();
+  const item = (factory: Factory) =>
+    store.createItem({
+      title: "Work",
+      request: "r",
+      source: "manual",
+      factoryId: factory.record?.id,
+    }).id;
+  const secondId = second.record?.id as number;
+  // Second spent $6 today against a $5 cap; first has no cap.
+  store.repos.factorySettings.saveLimits(secondId, { dailyBudgetUsd: 5 });
+  const spent = queueRun(store, item(second));
+  store.db
+    .prepare(
+      "UPDATE runs SET status = 'succeeded', cost_usd = 6, ended_at = ? WHERE id = ?",
+    )
+    .run("2026-12-08T09:00:00.000Z", spent.id);
+
+  const held = item(second);
+  const heldRun = queueRun(store, held);
+  store.addEvent(held, "human_message", { message: "Go on" });
+  const free = item(first);
+  const freeRun = queueRun(store, free);
+  await registry.pump();
+  await until(() => started.includes(`run ${freeRun.id}`));
+  assert.equal(second.canStart, false);
+  assert.deepEqual(second.dailyBudgetHold, {
+    spentUsd: 6,
+    capUsd: 5,
+    resetsAt: "2026-12-09T00:00:00.000Z",
+  });
+  assert.equal(store.runById(heldRun.id)?.status, "queued");
+  assert.ok(!started.includes(`turn ${held}`));
+  assert.deepEqual(readInbox(store, {}, clock).budget, [
+    {
+      factory: "second",
+      spentUsd: 6,
+      capUsd: 5,
+      resetsAt: "2026-12-09T00:00:00.000Z",
+    },
+  ]);
+  assert.equal(
+    inboxCount(store, clock),
+    readInbox(store, {}, clock).counts.all,
+  );
+
+  // /healthz reports each factory's cap and what it spent today.
+  const config = loadConfig({ NAKARA_GITHUB_MIRROR: "false" });
+  const app = createApp(
+    registry,
+    new GithubPoller(registry.default),
+    config,
+    "test",
+  );
+  const health = (await (
+    await app.request("/healthz", {}, {
+      incoming: { socket: { remoteAddress: "127.0.0.1" } },
+    } as HttpBindings)
+  ).json()) as { factories: Record<string, object> };
+  assert.deepEqual(health.factories.second, {
+    definition: true,
+    agentToken: "none",
+    dailyBudgetUsd: 5,
+    dailySpendUsd: 6,
+  });
+  assert.deepEqual(health.factories.default, {
+    definition: true,
+    agentToken: "none",
+    dailyBudgetUsd: null,
+    dailySpendUsd: 0,
+  });
+
+  // Settings refuses a negative cap; raising it lets held work start at once.
+  const api = createApi(registry, config);
+  const save = (json: object) =>
+    api.request("/f/second/settings/limits", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(json),
+    });
+  assert.equal((await save({ dailyBudgetUsd: -1 })).status, 400);
+  const saved = await save({ dailyBudgetUsd: 10 });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(
+    ((await saved.json()) as { dailyBudget: object }).dailyBudget,
+    { usd: 10, saved: 10, default: null },
+  );
+  await until(() => started.includes(`run ${heldRun.id}`));
+  await until(() => started.includes(`turn ${held}`));
+  assert.deepEqual(readInbox(store, {}, clock).budget, []);
+
+  // Back at the cap, new work waits; the next UTC day starts it.
+  store.repos.factorySettings.saveLimits(secondId, { dailyBudgetUsd: 5 });
+  const later = queueRun(store, item(second));
+  await registry.pump();
+  assert.equal(store.runById(later.id)?.status, "queued");
+  clock = new Date("2026-12-09T00:00:01Z");
+  await registry.pump();
+  await until(() => started.includes(`run ${later.id}`));
+  assert.equal(second.dailyBudgetHold, null);
 });
 
 test("a saved concurrency applies on the next pass: raising it starts a queued run, lowering it stops none and starts nothing until the running count is under it", async (t) => {
