@@ -94,6 +94,20 @@ export class RunRepository extends Repository {
     this.notifier.notify({ type: "run", id: String(id) });
   }
 
+  /** What the factory's Runs that ended at or after `since` (ISO time) cost, failed ones included. */
+  spentSince(factoryId: number, since: string): number {
+    // CROSS JOIN keeps runs the outer loop, so runs_ended reads only today's
+    // runs; a plain JOIN walks every run the factory ever had.
+    return (
+      this.get<{ spent: number | null }>(
+        `SELECT SUM(r.cost_usd) AS spent FROM runs r CROSS JOIN work_items w ON w.id = r.item_id
+         WHERE r.ended_at >= ? AND w.factory_id = ?`,
+        since,
+        factoryId,
+      )?.spent ?? 0
+    );
+  }
+
   /** Agent runs are created queued and started when capacity allows; foreman turns start running. */
   createRun(
     input: Pick<

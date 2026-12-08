@@ -8,6 +8,7 @@ import {
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type {
+  InboxBudgetDto,
   InboxEntryDto,
   InboxKind,
   InboxLessonDto,
@@ -22,6 +23,7 @@ import {
   inboxQuery,
 } from "../lib/api";
 import { EmptyState } from "../ui/empty-state";
+import { timeOfDay } from "../lib/format";
 import { FactoryFilter, FactoryTag, factorySearch } from "../app/factory";
 import { Icon, type IconName } from "../ui/icons";
 import { useToast } from "../app/toast";
@@ -182,6 +184,15 @@ function Inbox() {
               ))}
             </ul>
           )}
+          {!kind && data.budget.length > 0 && (
+            <ul className="grid gap-sm" aria-label="Daily budget">
+              {data.budget.map((held) => (
+                <li key={held.factory}>
+                  <BudgetRow held={held} />
+                </li>
+              ))}
+            </ul>
+          )}
           {!kind && data.lessons.length > 0 && (
             <ul className="grid gap-sm" aria-label="Lessons">
               {data.lessons.map((lesson) => (
@@ -286,6 +297,34 @@ function ReachRow({ held }: { held: InboxReachDto }) {
     </section>
   );
 }
+
+/** A factory its Daily Budget holds while work waits: it resumes at 00:00 UTC, or now when the Operator raises the cap. */
+function BudgetRow({ held }: { held: InboxBudgetDto }) {
+  return (
+    <section className="grid gap-sm rounded-control bg-surface-muted p-md">
+      <h3 className="flex items-center gap-sm text-small font-semibold text-attention">
+        <Icon name="circle-alert" className="h-md w-md" />
+        Daily budget reached
+        <FactoryTag slug={held.factory} />
+      </h3>
+      <p className="text-small text-muted">
+        Its Runs cost {money(held.spentUsd)} today, of {money(held.capUsd)}.
+        Work waits until {timeOfDay(held.resetsAt)} (00:00 UTC), or until you
+        raise the cap.
+      </p>
+      <Link
+        to="/f/$slug/settings"
+        params={{ slug: held.factory }}
+        hash="settings-daily-budget"
+        className="justify-self-start text-small font-medium text-accent"
+      >
+        Raise the daily budget
+      </Link>
+    </section>
+  );
+}
+
+const money = (usd: number) => `$${usd.toFixed(2)}`;
 
 /** A lesson a reflect run proposed: approving writes it to the factory's learnings skill. */
 function LessonRow({ lesson }: { lesson: InboxLessonDto }) {

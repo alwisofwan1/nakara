@@ -155,6 +155,7 @@ export type {
   VerifyRepoDto,
 } from "./setup.ts";
 export type {
+  InboxBudgetDto,
   InboxDto,
   InboxEntryDto,
   InboxEventDto,
@@ -793,7 +794,10 @@ function createFactoryApi(
         const id = c.var.factory.record?.id;
         if (id === undefined)
           return c.json(apiError("not_found", "Factory not found"), 404);
-        store.repos.factorySettings.saveLimits(id, c.req.valid("json"));
+        const edit = c.req.valid("json");
+        store.repos.factorySettings.saveLimits(id, edit);
+        // A raised Daily Budget lets held work start now, not at the next interval.
+        if (edit.dailyBudgetUsd !== undefined) void c.var.factory.pump();
         return c.json(store.repos.factorySettings.settings(id), 200);
       })
       // The Slack channel "something needs you" goes to, and which events

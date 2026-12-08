@@ -32,6 +32,9 @@ import {
 } from "./factories.ts";
 import { createApp } from "./test-support.ts";
 
+/** A factory without a saved Daily Budget, on an instance without NAKARA_DAILY_BUDGET_USD. */
+const NO_DAILY_BUDGET = { usd: null, saved: null, default: null };
+
 const exec = promisify(execFile);
 const exists = (path: string) =>
   stat(path).then(
@@ -133,7 +136,9 @@ test("factory settings: the record, its definition and its active items", () => 
           maxRevisions: 2,
           maxRuns: 50,
         },
+        dailyBudget: NO_DAILY_BUDGET,
       },
+      dailySpendUsd: 0,
       paused: false,
       pausedAt: null,
       notifications: {
@@ -390,6 +395,7 @@ test("limits: a factory without settings uses the env defaults, a saved one its 
     specRule: "when_asked",
     gateChecks: [],
     defaults,
+    dailyBudget: NO_DAILY_BUDGET,
   });
 
   const saved = await call("PUT", "f/harbor/settings/limits", {
@@ -408,6 +414,7 @@ test("limits: a factory without settings uses the env defaults, a saved one its 
       specRule: "when_asked",
       gateChecks: [],
       defaults,
+      dailyBudget: NO_DAILY_BUDGET,
     },
   });
   assert.deepEqual(limitsOf(create(harborId)), [5, 3, 0, 120]);
@@ -440,6 +447,7 @@ test("limits: a factory without settings uses the env defaults, a saved one its 
     specRule: "when_asked",
     gateChecks: [],
     defaults,
+    dailyBudget: NO_DAILY_BUDGET,
   });
   assert.deepEqual(limitsOf(create(harborId)), [15, 3, 4, 120]);
 });

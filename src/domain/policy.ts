@@ -667,3 +667,36 @@ export function gateEvidence(
     verificationPassed: latest("VERIFY")?.status === "succeeded",
   };
 }
+
+/** The UTC day a Daily Budget counts: when it started, and the next 00:00 UTC, when it resets. */
+export function utcDay(now: Date): { start: string; resetsAt: string } {
+  const start = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  return {
+    start: new Date(start).toISOString(),
+    resetsAt: new Date(start + 24 * 3_600_000).toISOString(),
+  };
+}
+
+/** A factory held by its Daily Budget: what its runs cost today, its cap, and when it resets. */
+export interface DailyBudgetHold {
+  spentUsd: number;
+  capUsd: number;
+  resetsAt: string;
+}
+
+/**
+ * Whether a factory that spent `spentUsd` today starts no new Run: at or
+ * above its Daily Budget it waits for 00:00 UTC. A null cap holds nothing.
+ */
+export function dailyBudgetHold(
+  spentUsd: number,
+  capUsd: number | null,
+  now: Date,
+): DailyBudgetHold | null {
+  if (capUsd === null || spentUsd < capUsd) return null;
+  return { spentUsd, capUsd, resetsAt: utcDay(now).resetsAt };
+}

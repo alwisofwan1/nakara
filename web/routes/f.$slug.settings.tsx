@@ -33,6 +33,7 @@ import {
   type RevisionQueue,
   revisionQueue,
 } from "../features/settings/agent-defaults";
+import { DailyBudgetSection } from "../features/settings/daily-budget-section";
 import { HandoffGateRow } from "../features/settings/handoff-gate-row";
 import { NotificationsSection } from "../features/settings/notifications-section";
 import { RepositoriesSection } from "../features/settings/repositories-section";
@@ -88,6 +89,11 @@ function SettingsPage() {
       )}
       <WhereWorkComesFrom slug={data.slug} intake={data.intake} />
       <Limits settings={data} />
+      <DailyBudgetSection
+        slug={data.slug}
+        budget={data.limits.dailyBudget}
+        spentUsd={data.dailySpendUsd}
+      />
       <NotificationsSection
         slug={data.slug}
         notifications={data.notifications}

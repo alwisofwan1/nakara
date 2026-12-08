@@ -122,3 +122,12 @@ test("the Work Item page uses indexes", () => {
     store.events(openItem);
   });
 });
+
+test("the Daily Budget's spend query uses an index", () => {
+  assertIndexed(() => {
+    store.repos.runs.spentSince(
+      store.repos.factories.defaultFactory().id,
+      new Date().toISOString().slice(0, 10),
+    );
+  });
+});

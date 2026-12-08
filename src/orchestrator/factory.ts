@@ -1,4 +1,6 @@
 import type { Config } from "../config.ts";
+import { dailyBudgetHeld } from "./daily-budget.ts";
+import type { DailyBudgetHold } from "../domain/policy.ts";
 import type { FactoryRecord, ScheduledRun, Store, WorkItem } from "../db.ts";
 import type { Definition, LoadResult } from "../definition/load.ts";
 import type { Action } from "../domain/policy.ts";
@@ -380,9 +382,26 @@ export class Factory {
       : null;
   }
 
-  /** Its work may start: a valid definition is loaded and the factory is not paused. */
+  /** The clock the Daily Budget reads; replaced in tests. */
+  now: () => Date = () => new Date();
+
+  /** The factory's Daily Budget holds its new Runs; null while it does not, and always when standalone. */
+  get dailyBudgetHold(): DailyBudgetHold | null {
+    return this.record
+      ? dailyBudgetHeld(this.store, this.record.id, this.now())
+      : null;
+  }
+
+  /**
+   * Its work may start: a valid definition is loaded, the factory is not
+   * paused, and its Daily Budget does not hold it.
+   */
   get canStart(): boolean {
-    return Boolean(this.definition) && this.pausedAt === null;
+    return (
+      Boolean(this.definition) &&
+      this.pausedAt === null &&
+      this.dailyBudgetHold === null
+    );
   }
 
   /**

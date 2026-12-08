@@ -30,6 +30,7 @@ const store = (() => {
       defaultMaxRuns: config.limits.maxRuns,
       defaultMaxReviews: config.limits.maxReviews,
       defaultMaxRevisions: config.limits.maxRevisions,
+      defaultDailyBudgetUsd: config.dailyBudgetUsd,
       backup: config.backup,
       factory: factorySeed,
     });

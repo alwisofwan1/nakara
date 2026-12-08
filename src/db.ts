@@ -131,6 +131,8 @@ export class Store {
       defaultMaxReviews?: number;
       /** The default revision limit; DEFAULT_MAX_REVISIONS when omitted. */
       defaultMaxRevisions?: number;
+      /** A factory's Daily Budget when it saved none (`NAKARA_DAILY_BUDGET_USD`); null or omitted is no cap. */
+      defaultDailyBudgetUsd?: number | null;
       backup?: { dir: string; keep: number };
       /** The database's lock, already taken with lockDatabase(); close() releases it. */
       lock?: DatabaseSync;
@@ -180,12 +182,17 @@ export class Store {
       if (this.lock) unlockDatabase(this.lock);
       throw error;
     }
-    const factorySettings = new FactorySettingsRepository(db, this.notifier, {
-      budgetUsd: this.defaultBudgetUsd,
-      maxReviews: this.defaultMaxReviews,
-      maxRevisions: this.defaultMaxRevisions,
-      maxRuns: this.defaultMaxRuns,
-    });
+    const factorySettings = new FactorySettingsRepository(
+      db,
+      this.notifier,
+      {
+        budgetUsd: this.defaultBudgetUsd,
+        maxReviews: this.defaultMaxReviews,
+        maxRevisions: this.defaultMaxRevisions,
+        maxRuns: this.defaultMaxRuns,
+      },
+      options.defaultDailyBudgetUsd ?? null,
+    );
     const items = new ItemRepository(db, this.notifier, factorySettings);
     this.repos = {
       factories: new FactoryRepository(db, this.notifier),

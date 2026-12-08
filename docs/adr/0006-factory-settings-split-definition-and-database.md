@@ -13,6 +13,7 @@ The Settings page grows from rename/delete/move to every per-factory choice the 
 4. **Pause stops starts, not runs.** A paused factory still takes intake, but the scheduler starts no Foreman Turn for it; Runs already started finish. Resume wakes the waiting items.
 5. **No separate intake switches.** GitHub-label, Slack and Telegram intake already come from Automations with `github/issue_labeled`, `slack/message` and `telegram/message` Triggers. "Where work comes from" on Settings lists those Automations with their existing enabled switch instead of adding a second switch that could disagree.
 6. **Only a human merges, and the Merge button is a human.** The Operator may merge a Pull Request at **Handoff** from the Work Item page; Nakara runs `gh pr merge` with its own token only on that click. Agents and the Foreman stay unable to merge (`run-support.ts`, `CODEX_RULES`).
+7. **The Daily Budget is read live, not copied (#73).** It caps what a whole Factory spends per UTC day, not one Work Item, so no Work Item has a copy to keep: `factory_settings.daily_budget_usd` (NULL falls back to `NAKARA_DAILY_BUDGET_USD`, 0 is no cap) is read on every scheduler pass, and a saved value applies at once, to work in flight too, like the instance's concurrency. At the cap it stops starts, not runs, as rule 4 does.
 
 ## Considered options
 

@@ -113,6 +113,7 @@ test("inbox lists every kind with counts, summaries and options, without writes"
     assert.deepEqual(readInbox(store), {
       entries: [],
       reach: [],
+      budget: [],
       lessons: [],
       counts: { all: 0, question: 0, spec: 0, pr: 0, failed: 0 },
     });

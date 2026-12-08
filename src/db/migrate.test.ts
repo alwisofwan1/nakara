@@ -36,6 +36,19 @@ const freshSchema = () => {
   return result;
 };
 
+/** The schema of a new database migrated up to `version`, for tests of an older migration that later ones would change. */
+const schemaAt = (version: number) => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db, {
+    defaultBudgetUsd: 15,
+    factory: stubFactorySeed,
+    migrations: MIGRATIONS.slice(0, version),
+  });
+  const result = schema(db);
+  db.close();
+  return result;
+};
+
 /** The schema versioned migrations started from. */
 const baselineSchema = () => {
   const db = new DatabaseSync(":memory:");
@@ -1150,12 +1163,13 @@ test("migration 023 keeps every row and id, and a deleted factory's or item's id
   t.after(() => db.close());
   const before = rows(db);
   // Without 023, SQLite would give the next factory 3 and the next item 4,
-  // and they would inherit the keys left behind.
-  migrate(db, { defaultBudgetUsd: 15 });
-  assert.equal(schemaVersion(db), MIGRATIONS.length);
+  // and they would inherit the keys left behind. Up to 024 only: a later
+  // migration that adds a column changes the rows on purpose.
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 24) });
+  assert.equal(schemaVersion(db), 24);
   assert.deepEqual(rows(db), before);
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
-  assert.deepEqual(schema(db), freshSchema());
+  assert.deepEqual(schema(db), schemaAt(24));
 
   const store = new Store(join(dir, "nakara.db"), { defaultBudgetUsd: 15 });
   t.after(() => store.close());
@@ -1272,7 +1286,8 @@ test("migration 023 down restores version 22 with every row, and up again", (t) 
   const db = withFreedIds(join(dir, "nakara.db"));
   t.after(() => db.close());
   const version22 = schema(db);
-  migrate(db, { defaultBudgetUsd: 15 });
+  // Up to 024 only, as in the test above.
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 24) });
   db.exec(
     `INSERT INTO factories (slug, name, avatar_color, foreman_handle, definition_dir, definition_mode, created_at)
      VALUES ('four', 'four', '#000', 'four', '/f', 'managed', 't')`,
@@ -1294,9 +1309,41 @@ test("migration 023 down restores version 22 with every row, and up again", (t) 
     0,
   );
 
-  migrate(db, { defaultBudgetUsd: 15 });
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 24) });
   assert.deepEqual(rows(db), before);
-  assert.deepEqual(schema(db), freshSchema());
+  assert.deepEqual(schema(db), schemaAt(24));
+});
+
+test("migration 025 adds the Daily Budget and the runs_ended index, and down takes them away with nothing else", (t) => {
+  const dir = tempDir(t);
+  const db = new DatabaseSync(join(dir, "nakara.db"));
+  t.after(() => db.close());
+  migrate(db, {
+    defaultBudgetUsd: 15,
+    factory: stubFactorySeed,
+    migrations: MIGRATIONS.slice(0, 24),
+  });
+  db.exec(
+    "INSERT INTO factory_settings (factory_id, budget_usd, updated_at) VALUES (1, 9, 't')",
+  );
+  const version24 = schema(db);
+  const before = rows(db);
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 25) });
+  assert.equal(schemaVersion(db), 25);
+  assert.equal(
+    db.prepare("SELECT daily_budget_usd FROM factory_settings").get()
+      ?.daily_budget_usd,
+    null,
+  );
+  assert.ok(
+    db
+      .prepare("SELECT name FROM sqlite_master WHERE name = 'runs_ended'")
+      .get(),
+  );
+  db.exec("UPDATE factory_settings SET daily_budget_usd = 5");
+  assert.equal(migrateDown(db, 24), 24);
+  assert.deepEqual(schema(db), version24);
+  assert.deepEqual(rows(db), before);
 });
 
 /**
