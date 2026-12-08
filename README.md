@@ -860,8 +860,10 @@ the agent's runner:
   and Actions and Commit statuses read, so agents can read their pull
   requests' CI (`gh pr checks`, `gh run view --log-failed`, `gh run
   download`) (Metadata read is implied). Do not grant Administration or
-  Workflows. A fine-grained token has no Checks permission to grant: whether
-  GitHub serves it check runs shows in the check below.
+  Workflows. A fine-grained token has no Checks permission to grant, and on
+  a private repository GitHub refuses it check runs: results of CI apps
+  other than GitHub Actions stay hidden from agents there, while GitHub
+  Actions results stay readable through the Actions API.
   A fine-grained token has exactly one resource owner (your account or one
   organization), so one token cannot cover factories whose repositories live
   under different owners: give each such factory its own token, named after its
@@ -876,10 +878,12 @@ the agent's runner:
   (own, shared, personal), never a value. The Setup page, the definition
   page and `/healthz` name each factory's source and, after each repository
   check (every 10 minutes), warn when that token cannot push to one of the
-  factory's repositories, or cannot read its workflow runs, commit statuses
-  or check runs on the default branch (naming the permission that grants
-  them). The page and `/healthz` read the stored result; they never ask
-  GitHub themselves. The New factory wizard checks the repositories with
+  factory's repositories, or cannot read its workflow runs or commit
+  statuses on the default branch (naming the permission that grants them),
+  or its check runs while workflow runs are unreadable too. Refused check
+  runs alone, which no permission fixes, are a note on the repository in the
+  definition page and on Setup, not a warning. The pages and `/healthz` read
+  the stored result; they never ask GitHub themselves. The New factory wizard checks the repositories with
   the token the factory will get. Nakara marks a factory's pull requests ready
   and mirrors its updates on issues with the same token (with neither an own
   nor a shared token, with your gh login); it reads checks and PR state with

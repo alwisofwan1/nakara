@@ -9,6 +9,7 @@ import { hostForemanAllowed } from "../orchestrator/foreman-runner.ts";
 import {
   type AgentTokenSource,
   agentTokenLabel,
+  agentTokenNotes,
   agentTokenOf,
   agentTokenWarnings,
 } from "../runner/agent-token.ts";
@@ -27,6 +28,8 @@ export interface RepositoryDto {
   defaultBranch: string | null;
   fetchedAt: string | null;
   error: string | null;
+  /** What the agent token cannot read here that no permission fixes; shown, never a warning. */
+  note: string | null;
 }
 
 /** Where a factory's agent token comes from: the source and the variable's name, never the value. */
@@ -236,6 +239,7 @@ export function readDefinition(
 ): DefinitionDto {
   const def = state.definition;
   const errors = state.problems.errors.map(problemDto);
+  const notes = agentTokenNotes(store, state.slug);
   return {
     dir: state.dir,
     mode: state.mode ?? null,
@@ -265,6 +269,7 @@ export function readDefinition(
         defaultBranch: status?.defaultBranch ?? null,
         fetchedAt: status?.fetchedAt ?? null,
         error: repo.deferred ? null : (status?.error ?? null),
+        note: repo.deferred ? null : (notes.get(slug) ?? null),
       };
     }),
     security: securityWarnings(store, def, state.slug),

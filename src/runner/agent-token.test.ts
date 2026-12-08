@@ -5,6 +5,7 @@ import { Store } from "../db.ts";
 import { loadDefinition } from "../definition/load.ts";
 import {
   agentTokenOf,
+  agentTokenNotes,
   agentTokenSecret,
   agentTokenWarnings,
   checkAgentToken,
@@ -189,12 +190,32 @@ test("the token check warns when the token cannot read a repository's CI, naming
   assert.match(warning ?? "", /Agents of box cannot see why its checks fail/);
   assert.ok(!(refused.store.getKv("agent-token:box") ?? "").includes("secret"));
 
-  // Check runs alone refused: no permission to name.
+  // Check runs alone refused (a private repository): no permission fixes it,
+  // and workflow runs still read, so a note and no warning.
   const checks = await run(/check-runs/);
-  assert.match(
-    agentTokenWarnings(checks.store, "box", env)[0] ?? "",
-    /can't read the check runs of acme\/app\. Agents/,
+  assert.deepEqual(agentTokenWarnings(checks.store, "box", env), []);
+  assert.deepEqual(
+    [...agentTokenNotes(checks.store, "box", env)],
+    [
+      [
+        "acme/app",
+        "Check runs of acme/app are not readable with a fine-grained token; agents read GitHub Actions results through the Actions API instead.",
+      ],
+    ],
   );
+  // Once the factory runs with another token, the note no longer applies.
+  assert.equal(
+    agentTokenNotes(checks.store, "box", { NAKARA_AGENT_GH_TOKEN__BOX: "x" })
+      .size,
+    0,
+  );
+
+  // Check runs and workflow runs refused: the warning names both, and no note.
+  const both = await run(/check-runs|actions/);
+  assert.deepEqual(agentTokenWarnings(both.store, "box", env), [
+    "The agent token can't read the workflow runs, logs and artifacts and check runs of acme/app: give it Actions read on that repository. Agents of box cannot see why its checks fail.",
+  ]);
+  assert.equal(agentTokenNotes(both.store, "box", env).size, 0);
 
   // A failure that is not a refusal leaves the question open.
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });

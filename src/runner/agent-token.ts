@@ -192,25 +192,30 @@ export function pushAccess(
 /**
  * What an agent reads to see CI, and the fine-grained permission that grants
  * it. Check runs have no fine-grained permission of their own: GitHub serves
- * them to a token that can read the repository, or refuses them.
+ * them to a token that can read the repository, or refuses them (as on a
+ * private repository).
  */
 const CI_READS: {
+  kind: "actions" | "statuses" | "checks";
   path: (repo: string, branch: string) => string;
   what: string;
   permission: string | null;
 }[] = [
   {
+    kind: "actions",
     path: (repo) => `repos/${repo}/actions/runs?per_page=1`,
     what: "workflow runs, logs and artifacts",
     permission: "Actions read",
   },
   {
+    kind: "statuses",
     path: (repo, branch) =>
       `repos/${repo}/commits/${encodeURIComponent(branch)}/status`,
     what: "commit statuses",
     permission: "Commit statuses read",
   },
   {
+    kind: "checks",
     path: (repo, branch) =>
       `repos/${repo}/commits/${encodeURIComponent(branch)}/check-runs?per_page=1`,
     what: "check runs",
@@ -218,20 +223,28 @@ const CI_READS: {
   },
 ];
 
+export interface CiAccess {
+  /** What the token cannot read and the permission that grants it; null when nothing the Operator can grant is missing. */
+  warning: string | null;
+  /** Check runs refused while workflow runs read: no permission fixes it, and agents still see GitHub Actions. */
+  note: string | null;
+}
+
 /**
  * Whether `token` can read the CI of `repo` on `branch` (`gh pr checks`,
- * `gh run view`), one cheap request per kind. Returns the warning naming
- * what is unreadable and the permission that grants it, or null. Only a
- * refusal counts: any other failure leaves the question open.
+ * `gh run view`), one cheap request per kind. Only a refusal counts: any
+ * other failure leaves the question open. Refused check runs alone are a
+ * note, not a warning: a fine-grained token has no permission for them, and
+ * with Actions read agents still read GitHub Actions results.
  */
 export async function ciAccess(
   gh: Gh,
   token: string | undefined,
   repo: string,
   branch: string,
-): Promise<string | null> {
+): Promise<CiAccess> {
   const env = token ? { GH_TOKEN: token, GITHUB_TOKEN: "" } : undefined;
-  const refused = (
+  let refused = (
     await Promise.all(
       CI_READS.map(async (read) => {
         const result = await gh(["api", read.path(repo, branch)], env);
@@ -239,16 +252,24 @@ export async function ciAccess(
       }),
     )
   ).flat();
-  if (!refused.length) return null;
+  const actions = !refused.some((r) => r.kind === "actions");
+  const checks = refused.some((r) => r.kind === "checks");
+  const note =
+    checks && actions
+      ? `Check runs of ${repo} are not readable with a fine-grained token; agents read GitHub Actions results through the Actions API instead.`
+      : null;
+  if (note) refused = refused.filter((r) => r.kind !== "checks");
+  if (!refused.length) return { warning: null, note };
   const permissions = refused.flatMap((r) =>
     r.permission ? [r.permission] : [],
   );
   const what = refused.map((r) => r.what);
-  return `The agent token can't read the ${[what.slice(0, -1).join(", "), what.at(-1)].filter(Boolean).join(" and ")} of ${repo}${
+  const warning = `The agent token can't read the ${[what.slice(0, -1).join(", "), what.at(-1)].filter(Boolean).join(" and ")} of ${repo}${
     permissions.length
       ? `: give it ${permissions.join(" and ")} on that repository.`
       : "."
   }`;
+  return { warning, note };
 }
 
 /** What the last check found for a factory's agent token. */
@@ -259,6 +280,8 @@ export interface AgentTokenCheck {
   problems: string[];
   /** One line per repository whose CI the token cannot read; missing in checks before it existed. */
   ciProblems?: string[];
+  /** Repositories whose check runs only are unreadable, with the note to show; missing in checks before it existed. */
+  ciNotes?: { repo: string; note: string }[];
 }
 
 const checkKey = (slug: string | undefined) =>
@@ -304,24 +327,26 @@ export async function checkAgentToken(
     : [];
   // CI only where the token reaches the repository and its default branch is
   // known from the repository check; the personal login reads what you can.
-  const ciProblems =
+  const ci =
     token.source === "personal"
       ? []
-      : (
-          await Promise.all(
-            access.map((r) => {
-              const branch = readRepoStatus(store, r.repo)?.defaultBranch;
-              return r.canPush && branch
-                ? ciAccess(gh, secret, r.repo, branch)
-                : null;
-            }),
-          )
-        ).flatMap((problem) => (problem ? [problem] : []));
+      : await Promise.all(
+          access.map(async (r) => {
+            const branch = readRepoStatus(store, r.repo)?.defaultBranch;
+            return {
+              repo: r.repo,
+              ...(r.canPush && branch
+                ? await ciAccess(gh, secret, r.repo, branch)
+                : { warning: null, note: null }),
+            };
+          }),
+        );
   const check: AgentTokenCheck = {
     checkedAt: new Date().toISOString(),
     source: token.source,
     problems: access.flatMap((r) => (r.message ? [r.message] : [])),
-    ciProblems,
+    ciProblems: ci.flatMap((c) => (c.warning ? [c.warning] : [])),
+    ciNotes: ci.flatMap(({ repo, note }) => (note ? [{ repo, note }] : [])),
   };
   store.setKv(checkKey(slug), JSON.stringify(check));
 }
@@ -344,4 +369,16 @@ export function agentTokenWarnings(
       (problem) => `${problem} ${agents} cannot see why its checks fail.`,
     ),
   ];
+}
+
+/** The CI notes of the last check by repository, while the source it checked is still the one in use: shown, but no warning. */
+export function agentTokenNotes(
+  store: Pick<Store, "getKv">,
+  slug: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): Map<string, string> {
+  const check = readAgentTokenCheck(store, slug);
+  if (!check || check.source !== agentTokenOf(slug, env).source)
+    return new Map();
+  return new Map((check.ciNotes ?? []).map(({ repo, note }) => [repo, note]));
 }

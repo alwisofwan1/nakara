@@ -116,6 +116,7 @@ test("read model projects repositories, defaults, MCP servers and a file tree wi
     fetchedAt: null,
     error:
       "gh: GraphQL: Could not resolve to a Repository with the name 'alwisofwan1/nakara'. (repository)",
+    note: null,
   });
   assert.equal(later?.state, "deferred");
   assert.deepEqual(dto.agentDefaults, [
