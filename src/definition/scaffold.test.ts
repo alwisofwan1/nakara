@@ -225,6 +225,9 @@ for (const template of TEMPLATES)
       automations,
       template.kind === "import"
         ? [
+            "ci-red-default-branch",
+            "dependency-audit",
+            "flaky-test-hunt",
             "issue-labeled",
             "slack-request",
             "telegram-request",

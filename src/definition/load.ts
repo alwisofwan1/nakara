@@ -486,9 +486,30 @@ const SUPPORTED_TRIGGERS = new Set([
   "github:issue_labeled",
   "github:pull_request_merged",
   "github:pull_request_closed",
+  "github:workflow_run_completed",
   "schedule:cron_fired",
   "telegram:message",
   "slack:message",
+]);
+/** The filters of a github/workflow_run_completed trigger (intake/workflow-runs.ts). */
+const RUN_FILTERS = new Set([
+  "repos",
+  "branches",
+  "conclusions",
+  "workflows",
+  "events",
+]);
+/** What a completed GitHub Actions run can conclude. */
+const RUN_CONCLUSIONS = new Set([
+  "success",
+  "failure",
+  "cancelled",
+  "timed_out",
+  "action_required",
+  "neutral",
+  "skipped",
+  "stale",
+  "startup_failure",
 ]);
 /** A Slack member ID, as in a profile's "Copy member ID". */
 const SLACK_MEMBER = /^[UW][A-Z0-9]{2,}$/;
@@ -881,6 +902,40 @@ export async function loadDefinition(
             line(["triggers", i]),
           ),
         );
+      if (t.provider === "github" && t.event === "workflow_run_completed")
+        for (const [key, value] of Object.entries(t.filter ?? {})) {
+          const at = line(["triggers", i, "filter", key]);
+          if (!RUN_FILTERS.has(key))
+            errors.push(
+              problem(
+                path,
+                `workflow_run_completed has no filter "${key}" (it has ${[...RUN_FILTERS].join(", ")})`,
+                at,
+              ),
+            );
+          else if (
+            !(Array.isArray(value) ? value : [value]).every(
+              (v) => typeof v === "string" && v !== "",
+            )
+          )
+            errors.push(
+              problem(
+                path,
+                `filter.${key} must be a name or a list of names`,
+                at,
+              ),
+            );
+          else if (key === "conclusions")
+            for (const c of filterList(value) ?? [])
+              if (!RUN_CONCLUSIONS.has(c))
+                errors.push(
+                  problem(
+                    path,
+                    `"${c}" is not a run conclusion (${[...RUN_CONCLUSIONS].join(", ")})`,
+                    at,
+                  ),
+                );
+        }
       if (t.provider === "slack") {
         const members = t.filter?.members;
         if (

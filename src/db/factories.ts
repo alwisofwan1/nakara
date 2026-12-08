@@ -155,6 +155,12 @@ export class FactoryRepository extends Repository {
         `reach:${id}:`,
         `reach:${id}:`,
       );
+      // Its workflow_run_completed cursors (intake/workflow-runs.ts runsKey).
+      this.run(
+        "DELETE FROM kv WHERE substr(key, 1, length(?)) = ?",
+        `github:runs:${id}:`,
+        `github:runs:${id}:`,
+      );
       // Per-item state owned elsewhere: `<prefix><item>` or `<prefix><item>:…`.
       for (const prefix of itemKeyPrefixes)
         this.run(
