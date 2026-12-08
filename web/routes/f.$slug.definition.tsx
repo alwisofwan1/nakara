@@ -405,6 +405,7 @@ function Repository({ repo }: { repo: Definition["repositories"][number] }) {
         <span className="dot" aria-hidden="true" />
         {status}
       </span>
+      {repo.note && <p className="w-full text-small text-muted">{repo.note}</p>}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { sandboxOf } from "../definition/reach.ts";
 import {
   agentTokenLabel,
   agentTokenOf,
+  agentTokenNotes,
   agentTokenWarnings,
   factoryTokenVariable,
 } from "../runner/agent-token.ts";
@@ -310,6 +311,7 @@ export async function readSetup(
     if (dockerFactories.includes(f)) {
       const token = agentTokenOf(f.slug, env);
       const problems = agentTokenWarnings(input.store, f.slug, env);
+      const notes = [...agentTokenNotes(input.store, f.slug, env).values()];
       const own = factoryTokenVariable(f.slug);
       add(
         "Factories",
@@ -322,9 +324,11 @@ export async function readSetup(
             : "ok",
         token.source === "none"
           ? "No agent token: its docker agent runs fail."
-          : [`Agents use the ${agentTokenLabel(token)}.`, ...problems].join(
-              " ",
-            ),
+          : [
+              `Agents use the ${agentTokenLabel(token)}.`,
+              ...problems,
+              ...notes,
+            ].join(" "),
         token.source === "none" || token.source === "personal"
           ? `Set ${own} (this factory only) or NAKARA_AGENT_GH_TOKEN. ${ENV_FILE}`
           : problems.length
