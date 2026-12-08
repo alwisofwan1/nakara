@@ -856,8 +856,12 @@ the agent's runner:
   `NAKARA_AGENT_GH_TOKEN__<SLUG>`, when set, else from the shared
   `NAKARA_AGENT_GH_TOKEN`; without either, docker agent runs fail. Make it a
   fine-grained token with access to the factory repositories only and these
-  repository permissions: Contents, Pull requests and Issues read/write
-  (Metadata read is implied). Do not grant Administration or Workflows.
+  repository permissions: Contents, Pull requests and Issues read/write,
+  and Actions and Commit statuses read, so agents can read their pull
+  requests' CI (`gh pr checks`, `gh run view --log-failed`, `gh run
+  download`) (Metadata read is implied). Do not grant Administration or
+  Workflows. A fine-grained token has no Checks permission to grant: whether
+  GitHub serves it check runs shows in the check below.
   A fine-grained token has exactly one resource owner (your account or one
   organization), so one token cannot cover factories whose repositories live
   under different owners: give each such factory its own token, named after its
@@ -872,12 +876,14 @@ the agent's runner:
   (own, shared, personal), never a value. The Setup page, the definition
   page and `/healthz` name each factory's source and, after each repository
   check (every 10 minutes), warn when that token cannot push to one of the
-  factory's repositories. The New factory wizard checks the repositories with
+  factory's repositories, or cannot read its workflow runs, commit statuses
+  or check runs on the default branch (naming the permission that grants
+  them). The page and `/healthz` read the stored result; they never ask
+  GitHub themselves. The New factory wizard checks the repositories with
   the token the factory will get. Nakara marks a factory's pull requests ready
   and mirrors its updates on issues with the same token (with neither an own
   nor a shared token, with your gh login); it reads checks and PR state with
-  your gh login, since the agent token has no Checks or Commit statuses
-  permission. It reads the reviews and comments on the pull requests of a
+  your gh login. It reads the reviews and comments on the pull requests of a
   factory's work items, the login its tokens act as, and each commenter's
   repository permission with that factory's agent token: Pull requests and
   Issues read and Metadata read, which the permissions above already grant.

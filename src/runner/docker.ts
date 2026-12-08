@@ -375,7 +375,7 @@ export async function agentCredentials(
     env.GH_TOKEN = await run("gh", ["auth", "token"]);
   else
     throw new Error(
-      `The Docker runner needs ${slug ? `${factoryTokenVariable(slug)} or ` : ""}NAKARA_AGENT_GH_TOKEN in Nakara's environment: a fine-grained token limited to the factory repositories with Contents, Pull requests and Issues read/write. To give agents your own \`gh auth token\` instead, set NAKARA_ALLOW_PERSONAL_GH_TOKEN=1.`,
+      `The Docker runner needs ${slug ? `${factoryTokenVariable(slug)} or ` : ""}NAKARA_AGENT_GH_TOKEN in Nakara's environment: a fine-grained token limited to the factory repositories with Contents, Pull requests and Issues read/write, and Actions and Commit statuses read. To give agents your own \`gh auth token\` instead, set NAKARA_ALLOW_PERSONAL_GH_TOKEN=1.`,
     );
   const name = await run("git", ["config", "--global", "user.name"]).catch(
     () => "",

@@ -232,7 +232,7 @@ export async function readSetup(
         "Agent GitHub token",
         "fail",
         "NAKARA_AGENT_GH_TOKEN is not set, so docker agent runs of factories without their own token fail.",
-        `Create a fine-grained token with Contents, Pull requests and Issues read/write on the factory repositories, as NAKARA_AGENT_GH_TOKEN or a factory's own NAKARA_AGENT_GH_TOKEN__<SLUG>. ${ENV_FILE}`,
+        `Create a fine-grained token with Contents, Pull requests and Issues read/write, and Actions and Commit statuses read on the factory repositories, as NAKARA_AGENT_GH_TOKEN or a factory's own NAKARA_AGENT_GH_TOKEN__<SLUG>. ${ENV_FILE}`,
       );
     add(
       "Credentials",
@@ -328,7 +328,7 @@ export async function readSetup(
         token.source === "none" || token.source === "personal"
           ? `Set ${own} (this factory only) or NAKARA_AGENT_GH_TOKEN. ${ENV_FILE}`
           : problems.length
-            ? `Give ${token.variable} Contents, Pull requests and Issues read/write on these repositories. A fine-grained token has one resource owner${token.source === "own" ? ", so they must all be under that owner." : `: for repositories under another owner, give this factory its own token, ${own}.`}`
+            ? `Give ${token.variable} Contents, Pull requests and Issues read/write, and Actions and Commit statuses read on these repositories. A fine-grained token has one resource owner${token.source === "own" ? ", so they must all be under that owner." : `: for repositories under another owner, give this factory its own token, ${own}.`}`
             : null,
       );
     }
