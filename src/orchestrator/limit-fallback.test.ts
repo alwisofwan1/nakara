@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -345,12 +351,22 @@ test("a foreman turn refused by a limit keeps its events and waits for the reset
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   process.env.NAKARA_ALLOW_HOST_FOREMAN = "1";
   t.after(() => delete process.env.NAKARA_ALLOW_HOST_FOREMAN);
-  const fake = join(dir, "claude");
+  // The fixture's reset is a fixed date that has passed, which waits only a
+  // minute: replay it with a reset two hours from now.
+  const resetsAt = Math.floor(Date.now() / 1000) + 2 * 3600;
+  const reset = new Date(resetsAt * 1000).toISOString();
+  const transcript = join(dir, "claude-usage-limit.jsonl");
   writeFileSync(
-    fake,
-    `#!/bin/sh\ncat > /dev/null\ncat '${join(FIXTURES, "claude-usage-limit.jsonl")}'\n`,
-    { mode: 0o755 },
+    transcript,
+    readFileSync(join(FIXTURES, "claude-usage-limit.jsonl"), "utf8").replace(
+      /"resetsAt":\d+/g,
+      `"resetsAt":${resetsAt}`,
+    ),
   );
+  const fake = join(dir, "claude");
+  writeFileSync(fake, `#!/bin/sh\ncat > /dev/null\ncat '${transcript}'\n`, {
+    mode: 0o755,
+  });
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
   t.after(() => store.db.close());
   const factory = new Factory(
@@ -374,12 +390,12 @@ test("a foreman turn refused by a limit keeps its events and waits for the reset
   assert.equal(store.item(item.id)?.status, "paused");
   const wait = limitWait(store, item.id);
   assert.equal(wait?.foreman, true);
-  assert.equal(wait?.until, "2026-11-28T14:00:00.000Z");
+  assert.equal(wait?.until, reset);
   assert.match(
     store.messages(item.id).at(-1)?.body ?? "",
     /^The foreman \(run #\d+\) hit the claude rate or usage limit: You've hit your session limit/,
   );
-  resumeDue(store, quietTelemetry().log, Date.parse("2026-11-28T14:01:00Z"));
+  resumeDue(store, quietTelemetry().log, resetsAt * 1000 + 60_000);
   assert.equal(store.item(item.id)?.status, "active");
   assert.equal(store.pendingEvents(item.id).length, 1);
 });
