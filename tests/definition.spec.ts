@@ -474,14 +474,38 @@ test("automation switch, instructions and Run now write the definition and creat
     "automations/telegram-request/automation.md",
   );
   const original = await readFile(path, "utf8");
+  // While toasts show, the page scrolls on by the toast stack's height.
+  const workspace = page.locator(".workspace");
+  await expect(workspace).toHaveCSS("padding-bottom", "0px");
   try {
     await toggle.click();
-    await expect(
-      page
-        .locator(".toast")
-        .getByText("Telegram request disabled", { exact: true }),
-    ).toBeVisible();
+    const disabled = page
+      .locator(".toast")
+      .filter({ hasText: "Telegram request disabled" });
+    await expect(disabled).toBeVisible();
     await expect(toggle).not.toBeChecked();
+    // Hovered, the toast stays; scrolled to the end, the last row's switch
+    // sits above the whole stack and nothing covers it.
+    await disabled.hover();
+    await expect(workspace).not.toHaveCSS("padding-bottom", "0px");
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    const last = page.getByRole("switch", { name: "Nightly digest enabled" });
+    const stack = await page.locator(".toast-viewport").boundingBox();
+    const box = await last.boundingBox();
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(
+      stack?.y ?? 0,
+    );
+    expect(
+      await last.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return (
+          document.elementFromPoint(x + width / 2, y + height / 2) === element
+        );
+      }),
+    ).toBe(true);
+    await disabled.getByRole("button", { name: "Dismiss" }).click();
+    await expect(disabled).toHaveCount(0);
+    await expect(workspace).toHaveCSS("padding-bottom", "0px");
     expect(await readFile(path, "utf8")).toContain("enabled: false\n---");
     await page.screenshot({
       path: testInfo.outputPath("automations-toggle-desktop.png"),
