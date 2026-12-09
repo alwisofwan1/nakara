@@ -127,11 +127,11 @@ export function RepositoriesSection({
       </div>
       <ul aria-label="Repositories" className="grid border-t-0">
         {repoRows(file.repositories, pendingReach, file.verify).map((row) => (
-          <li key={row.repo} className="box-row grid gap-xs">
-            <div className="flex flex-wrap items-center gap-md">
+          <li key={row.repo} className="box-row grid gap-1">
+            <div className="flex flex-wrap items-center gap-3">
               <code className="flex-1">{row.repo}</code>
               {row.pending && (
-                <span className="chip text-attention">
+                <span className="chip text-attn">
                   Waits for approval on the{" "}
                   <Link
                     to="/f/$slug/definition"
@@ -158,21 +158,21 @@ export function RepositoriesSection({
               </button>
             </div>
             {!row.removable && (
-              <p className="text-small text-muted">
+              <p className="text-meta text-muted">
                 A factory keeps at least one repository; add another before
                 removing this one.
               </p>
             )}
             {row.verify.length > 0 && (
-              <div className="grid gap-xs">
-                <p className="text-small text-muted">
+              <div className="grid gap-1">
+                <p className="text-meta text-muted">
                   Verify: Nakara runs these on the PR head after each
                   implementation run, in order, and stops at the first failure.
                   Edit them in factory.yaml.
                 </p>
                 <ol
                   aria-label={`Verify commands of ${row.repo}`}
-                  className="grid gap-xs text-small"
+                  className="grid gap-1 text-meta"
                 >
                   {row.verify.map((command, index) => (
                     // biome-ignore lint/suspicious/noArrayIndexKey: The same command may run twice; the list is read-only.
@@ -188,7 +188,7 @@ export function RepositoriesSection({
         ))}
       </ul>
       <form
-        className="box-row grid gap-xs"
+        className="box-row grid gap-1"
         onSubmit={(event) => {
           event.preventDefault();
           add();
@@ -197,7 +197,7 @@ export function RepositoriesSection({
         <label htmlFor="settings-add-repository" className="field-label">
           Add repository
         </label>
-        <div className="flex flex-wrap items-center gap-sm">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             id="settings-add-repository"
             className="input flex-1"
@@ -227,7 +227,7 @@ export function RepositoriesSection({
           </p>
         )}
         {refusal("add")}
-        <p className="text-small text-muted">
+        <p className="text-meta text-muted">
           Nakara checks that the agent token can push to it. A new repository
           widens what agents reach, so it waits for your approval.
         </p>
@@ -240,7 +240,7 @@ export function RepositoriesSection({
 function Refusal({ error }: { error: Error }) {
   const problems = error instanceof ApiError ? error.problems : [];
   return (
-    <div role="alert" className="grid gap-xs">
+    <div role="alert" className="grid gap-1">
       {problems.length ? (
         problems.map((problem, index) => (
           <p key={problemKey(problem, index)} className="form-error">

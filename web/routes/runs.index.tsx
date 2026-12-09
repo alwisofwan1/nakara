@@ -39,11 +39,11 @@ export const Route = createFileRoute("/runs/")({
 
 const STATUS_TONE: Record<RunStatus, string> = {
   running: "bg-building-soft text-building",
-  queued: "bg-surface-muted text-muted",
-  failed: "bg-bad-bg text-bad",
-  succeeded: "bg-handoff-soft text-handoff",
-  cancelled: "bg-surface-muted text-muted",
-  interrupted: "bg-surface-muted text-muted",
+  queued: "bg-soft text-muted",
+  failed: "bg-bad-soft text-bad",
+  succeeded: "bg-ok-soft text-ok",
+  cancelled: "bg-soft text-muted",
+  interrupted: "bg-soft text-muted",
 };
 
 /** Agent tiles follow the mockups: one tone and glyph per agent type. */
@@ -53,11 +53,11 @@ const TILES: Record<RunRowDto["agentType"], { tone: string; path: string }> = {
     path: "M3 3h8v8H3zM13 13h8v8h-8zM7 11v4a2 2 0 0 0 2 2h4",
   },
   TRIAGE: {
-    tone: "bg-surface-muted text-muted",
+    tone: "bg-soft text-muted",
     path: "M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM21 21l-4.3-4.3",
   },
   SPEC: {
-    tone: "bg-attention-soft text-attention",
+    tone: "bg-attn-soft text-attn",
     path: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M16 13H8M16 17H8",
   },
   IMPLEMENT: {
@@ -69,19 +69,19 @@ const TILES: Record<RunRowDto["agentType"], { tone: string; path: string }> = {
     path: "M6 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM18 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM13 6h3a2 2 0 0 1 2 2v7M6 9v12",
   },
   VERIFY: {
-    tone: "bg-handoff-soft text-handoff",
+    tone: "bg-ok-soft text-ok",
     path: "M20 6 9 17l-5-5",
   },
   CUSTOM: {
-    tone: "bg-surface-muted text-text",
+    tone: "bg-soft text-text",
     path: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z",
   },
   REFLECT: {
-    tone: "bg-surface-muted text-muted",
+    tone: "bg-soft text-muted",
     path: "M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V16h8v-1.3A7 7 0 0 0 12 2Z",
   },
   SCORE: {
-    tone: "bg-surface-muted text-muted",
+    tone: "bg-soft text-muted",
     path: "M3 3v18h18M7 15l4-4 3 3 5-6",
   },
 };
@@ -90,10 +90,10 @@ function AgentTile({ type }: { type: RunRowDto["agentType"] }) {
   const tile = TILES[type] ?? TILES.CUSTOM;
   return (
     <span
-      className={`flex h-xxl w-xxl shrink-0 items-center justify-center rounded-control ${tile.tone}`}
+      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-control ${tile.tone}`}
     >
       <svg
-        className="h-lg w-lg"
+        className="h-4 w-4"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -123,11 +123,11 @@ function RunRow({ run, now }: { run: RunRowDto; now: number }) {
   const duration = runDuration(run, now);
   const label = STATUSES.find(([status]) => status === run.status)?.[1];
   return (
-    <li className="flex items-start gap-md border-b border-line py-md">
+    <li className="flex items-start gap-3 border-b border-line py-3">
       <AgentTile type={run.agentType} />
-      <div className="flex min-w-0 flex-1 flex-col gap-xs md:flex-row md:items-start md:justify-between md:gap-lg">
+      <div className="flex min-w-0 flex-1 flex-col gap-1 md:flex-row md:items-start md:justify-between md:gap-4">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-sm">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               className="font-semibold text-text hover:underline"
               to="/runs/$runId"
@@ -136,15 +136,15 @@ function RunRow({ run, now }: { run: RunRowDto; now: number }) {
               {run.agent} <span className="text-muted">run #{run.id}</span>
             </Link>
             <span
-              className={`rounded-control px-sm text-tiny ${STATUS_TONE[run.status]}`}
+              className={`rounded-control px-2 text-caption ${STATUS_TONE[run.status]}`}
             >
               {label}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-sm">
+          <div className="flex flex-wrap items-center gap-2">
             <FactoryTag slug={run.factory} />
             <Link
-              className="text-small text-accent hover:underline"
+              className="text-meta text-accent hover:underline"
               to="/items/$itemId"
               params={{ itemId: String(run.itemId) }}
             >
@@ -152,7 +152,7 @@ function RunRow({ run, now }: { run: RunRowDto; now: number }) {
             </Link>
           </div>
         </div>
-        <dl className="flex flex-wrap gap-x-lg text-small text-muted md:shrink-0 md:justify-end">
+        <dl className="flex flex-wrap gap-x-4 text-meta text-muted md:shrink-0 md:justify-end">
           <RunMeta run={run} duration={duration} now={now} />
         </dl>
       </div>
@@ -221,16 +221,16 @@ function Runs() {
       ? [filter.agent, ...agents]
       : agents;
   const pill = (active: boolean) =>
-    `rounded-control border px-md py-xs text-small ${
+    `rounded-control border px-3 py-1 text-meta ${
       active
         ? "border-text bg-text text-bg"
-        : "border-line text-text hover:bg-surface-muted"
+        : "border-line text-text hover:bg-soft"
     }`;
   return (
     <section>
-      <h1 className="mb-lg text-heading font-semibold">Runs</h1>
-      <div className="mb-lg flex flex-wrap items-center gap-md">
-        <nav className="flex flex-wrap gap-sm" aria-label="Filter by status">
+      <h1 className="mb-4 text-page-title font-semibold">Runs</h1>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <nav className="flex flex-wrap gap-2" aria-label="Filter by status">
           <Link
             className={pill(!filter.status)}
             search={(prev) => ({ ...prev, status: undefined })}
@@ -251,10 +251,10 @@ function Runs() {
             </Link>
           ))}
         </nav>
-        <label className="flex items-center gap-sm text-small text-muted">
+        <label className="flex items-center gap-2 text-meta text-muted">
           Agent
           <select
-            className="rounded-control border border-line bg-bg px-sm py-xs text-small text-text"
+            className="rounded-control border border-line bg-bg px-2 py-1 text-meta text-text"
             value={filter.agent ?? ""}
             onChange={(event) =>
               navigate({
@@ -289,7 +289,7 @@ function Runs() {
               ))}
             </ul>
             {data.truncated && (
-              <p className="mt-md text-small text-muted">
+              <p className="mt-3 text-meta text-muted">
                 Showing the latest {data.runs.length} runs.
               </p>
             )}

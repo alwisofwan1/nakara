@@ -6,6 +6,8 @@ import { NotFound, Pending, RouteError } from "./app/fallbacks";
 import { routeTree } from "./routeTree.gen";
 import { basePath } from "./app/runtime";
 import { ApiError } from "./lib/api";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./style.css";
 
 const client = new QueryClient({

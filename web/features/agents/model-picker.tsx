@@ -139,7 +139,7 @@ export function ModelPicker({
         {value.effort && (
           <span className="text-muted">{effortLabel(value.effort)}</span>
         )}
-        <Icon name="chevron-down" className="h-md w-md text-muted" />
+        <Icon name="chevron-down" className="h-3 w-3 text-muted" />
       </button>
       {open && (
         <div
@@ -148,7 +148,7 @@ export function ModelPicker({
           role="dialog"
           aria-label="Choose a model"
         >
-          <div className="flex gap-xs border-b border-line p-xs" role="tablist">
+          <div className="flex gap-1 border-b border-line p-1" role="tablist">
             {PROVIDERS.map((p) => (
               <button
                 key={p.harness}
@@ -169,9 +169,9 @@ export function ModelPicker({
           {listed !== null && (
             <label
               htmlFor={searchId}
-              className="flex items-center gap-sm border-b border-line px-md py-sm"
+              className="flex items-center gap-2 border-b border-line px-3 py-2"
             >
-              <Icon name="search" className="h-md w-md text-muted" />
+              <Icon name="search" className="h-3 w-3 text-muted" />
               <input
                 id={searchId}
                 className="w-full bg-bg outline-none"
@@ -193,7 +193,7 @@ export function ModelPicker({
               }
             >
               <span>Default ({defaultLabel})</span>
-              {inherited && <Icon name="check" className="h-md w-md" />}
+              {inherited && <Icon name="check" className="h-3 w-3" />}
             </button>
             {listed === null ? (
               <button
@@ -206,23 +206,23 @@ export function ModelPicker({
               >
                 <span className="grid">
                   <span>Qwen (gateway model)</span>
-                  <span className="text-tiny text-muted">
+                  <span className="text-caption text-muted">
                     The gateway serves one model; its other names are aliases of
                     it.
                   </span>
                 </span>
                 {current === "qwen" && !inherited && (
-                  <Icon name="check" className="h-md w-md" />
+                  <Icon name="check" className="h-3 w-3" />
                 )}
               </button>
             ) : models.isPending ? (
-              <p className="px-md py-sm text-muted">
+              <p className="px-3 py-2 text-muted">
                 Asking {tab} for its models…
               </p>
             ) : (
               <>
                 {models.error && (
-                  <p className="px-md py-sm text-attention" role="alert">
+                  <p className="px-3 py-2 text-attn" role="alert">
                     {models.error.message}{" "}
                     <button
                       type="button"
@@ -246,9 +246,9 @@ export function ModelPicker({
                     >
                       <span className="grid">
                         <span>{m.label}</span>
-                        <span className="text-tiny text-muted">{m.id}</span>
+                        <span className="text-caption text-muted">{m.id}</span>
                       </span>
-                      {active && <Icon name="check" className="h-md w-md" />}
+                      {active && <Icon name="check" className="h-3 w-3" />}
                     </button>
                   );
                 })}
@@ -265,9 +265,9 @@ export function ModelPicker({
             )}
           </div>
           {selected && selected.efforts.length > 0 && (
-            <fieldset className="grid gap-xs border-t border-line px-md py-sm">
+            <fieldset className="grid gap-1 border-t border-line px-3 py-2">
               <legend className="text-muted">Reasoning</legend>
-              <div className="flex flex-wrap gap-xs">
+              <div className="flex flex-wrap gap-1">
                 {[null, ...selected.efforts].map((e) => (
                   <button
                     key={e ?? "default"}

@@ -27,10 +27,10 @@ const MAX = 10;
 
 function InstanceSettings() {
   return (
-    <section className="grid gap-xl">
-      <div className="grid gap-xs">
-        <h1 className="text-heading font-semibold">Settings</h1>
-        <p className="text-small text-muted">
+    <section className="grid gap-6">
+      <div className="grid gap-1">
+        <h1 className="text-page-title font-semibold">Settings</h1>
+        <p className="text-meta text-muted">
           Settings of this Nakara, shared by every factory. Each factory has its
           own Settings page under its name in the sidebar.
         </p>
@@ -97,7 +97,7 @@ function Runs() {
           <code>NAKARA_CONCURRENCY</code>. A change applies without a restart.
         </p>
       </div>
-      <div className="box-row grid gap-xs">
+      <div className="box-row grid gap-1">
         <div className="limit-row">
           <label htmlFor="settings-concurrency" className="field-label">
             Concurrent agent runs
@@ -138,8 +138,8 @@ function Runs() {
           </p>
         )}
       </div>
-      <dl className="box-row grid gap-xs">
-        <div className="flex flex-wrap justify-between gap-md">
+      <dl className="box-row grid gap-1">
+        <div className="flex flex-wrap justify-between gap-3">
           <dt className="text-muted">In use now</dt>
           <dd>
             {busy === undefined
@@ -147,7 +147,7 @@ function Runs() {
               : `${busy} of ${concurrency.concurrency} slots`}
           </dd>
         </div>
-        <div className="flex flex-wrap justify-between gap-md">
+        <div className="flex flex-wrap justify-between gap-3">
           <dt className="text-muted">Default</dt>
           <dd>
             {concurrency.default}

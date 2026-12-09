@@ -38,7 +38,7 @@ export function SpecRuleRow({
   // The pressed option follows the click until the saved rule arrives.
   const shown = save.isPending ? save.variables : rule;
   return (
-    <div className="box-row grid gap-xs">
+    <div className="box-row grid gap-1">
       <div className="limit-row">
         <span id="spec-rule-label" className="field-label">
           Spec before code

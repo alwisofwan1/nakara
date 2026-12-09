@@ -16,10 +16,10 @@ export function EmptyState({
   return (
     <section className="empty-state" aria-label={title}>
       <span className="empty-state-icon">
-        <Icon name={icon} className="h-xl w-xl" />
+        <Icon name={icon} className="h-6 w-6" />
       </span>
       <h2 className="text-body font-bold">{title}</h2>
-      <p className="max-w-modal text-small text-muted">{children}</p>
+      <p className="max-w-modal text-meta text-muted">{children}</p>
       {action}
     </section>
   );

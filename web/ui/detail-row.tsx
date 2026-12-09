@@ -12,8 +12,8 @@ export function DetailRow({
 }) {
   return (
     <div className="detail-row">
-      <dt className="grid gap-xs">
-        <span className="flex items-center gap-sm text-muted">
+      <dt className="grid gap-1">
+        <span className="flex items-center gap-2 text-muted">
           {label}
           {inherited && <span className="agent-chip">Default</span>}
         </span>

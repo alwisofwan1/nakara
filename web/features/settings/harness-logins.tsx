@@ -58,11 +58,11 @@ export function CodexLoginPanel({ login }: { login: CodexLogin | null }) {
     previous.current = status;
   }, [status, client]);
   if (status === "starting")
-    return <p className="text-small text-muted">Asking Codex for a code…</p>;
+    return <p className="text-meta text-muted">Asking Codex for a code…</p>;
   if (status === "waiting" && login)
     return (
-      <div className="grid gap-sm" aria-live="polite">
-        <ol className="grid gap-xs text-small">
+      <div className="grid gap-2" aria-live="polite">
+        <ol className="grid gap-1 text-meta">
           <li>
             1. Open{" "}
             <a
@@ -75,17 +75,17 @@ export function CodexLoginPanel({ login }: { login: CodexLogin | null }) {
             </a>{" "}
             and sign in with the ChatGPT account the factory should use.
           </li>
-          <li className="flex flex-wrap items-center gap-sm">
+          <li className="flex flex-wrap items-center gap-2">
             2. Enter this code:
             <code
-              className="rounded-control bg-surface-muted px-sm py-xs text-body font-semibold"
+              className="rounded-control bg-soft px-2 py-1 text-body font-semibold"
               data-testid="codex-login-code"
             >
               {login.code}
             </code>
             <button
               type="button"
-              className="text-small text-accent"
+              className="text-meta text-accent"
               onClick={() => {
                 void navigator.clipboard?.writeText(login.code ?? "");
                 toast({ title: "Code copied", tone: "ok" });
@@ -95,7 +95,7 @@ export function CodexLoginPanel({ login }: { login: CodexLogin | null }) {
             </button>
           </li>
         </ol>
-        <p className="text-small text-muted">
+        <p className="text-meta text-muted">
           This page updates once you are signed in. The code expires in 15
           minutes.
         </p>
@@ -110,9 +110,9 @@ export function CodexLoginPanel({ login }: { login: CodexLogin | null }) {
       </div>
     );
   return (
-    <div className="grid gap-sm">
+    <div className="grid gap-2">
       {status === "succeeded" && (
-        <p className="text-small font-medium">Logged in. New runs use it.</p>
+        <p className="text-meta font-medium">Logged in. New runs use it.</p>
       )}
       {status === "failed" && login?.error && (
         <p className="form-error" role="alert">
@@ -160,13 +160,15 @@ export function HarnessLoginsSection() {
       {data?.map((h) => (
         <div
           key={h.harness}
-          className="box-row grid gap-sm"
+          className="box-row grid gap-2"
           data-testid={`harness-login-${h.harness}`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold">{NAME[h.harness]}</h3>
             {h.failure ? (
-              <span className="chip bg-bad-bg text-bad">Needs a new login</span>
+              <span className="chip bg-bad-soft text-bad">
+                Needs a new login
+              </span>
             ) : (
               <span className="chip border border-line">
                 {h.loggedInAt
@@ -176,7 +178,7 @@ export function HarnessLoginsSection() {
             )}
           </div>
           {h.failure && (
-            <p className="text-small text-muted">
+            <p className="text-meta text-muted">
               <Link
                 to="/runs/$runId"
                 params={{ runId: String(h.failure.runId) }}
@@ -190,7 +192,7 @@ export function HarnessLoginsSection() {
           {h.harness === "codex" ? (
             <CodexLoginPanel login={h.login} />
           ) : (
-            <p className="text-small text-muted">
+            <p className="text-meta text-muted">
               Run <code>claude setup-token</code> on the server and set{" "}
               <code>CLAUDE_CODE_OAUTH_TOKEN</code> in Nakara's environment, then
               restart Nakara.

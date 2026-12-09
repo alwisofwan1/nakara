@@ -70,7 +70,7 @@ function NewAgentPage() {
       <Link
         to="/f/$slug/agents"
         params={{ slug }}
-        className="text-small text-muted"
+        className="text-meta text-muted"
       >
         ← Agents
       </Link>
@@ -80,9 +80,9 @@ function NewAgentPage() {
           if (validName) create.mutate();
         }}
       >
-        <div className="my-lg flex flex-wrap items-center gap-md">
-          <h1 className="text-heading font-semibold">New agent</h1>
-          <div className="ml-auto flex gap-sm">
+        <div className="my-4 flex flex-wrap items-center gap-3">
+          <h1 className="text-page-title font-semibold">New agent</h1>
+          <div className="ml-auto flex gap-2">
             <Link to="/f/$slug/agents" params={{ slug }} className="ghost">
               Cancel
             </Link>
@@ -96,13 +96,13 @@ function NewAgentPage() {
           </div>
         </div>
         {create.error && (
-          <div role="alert" className="banner bad mb-lg">
-            <p className="flex items-start gap-sm font-semibold">
+          <div role="alert" className="banner bad mb-4">
+            <p className="flex items-start gap-2 font-semibold">
               <Icon name="circle-alert" className="icon" />
               {create.error.message}
             </p>
             {problems.length > 0 && (
-              <ul className="grid gap-xs">
+              <ul className="grid gap-1">
                 {problems.map((problem, index) => (
                   <li key={problemKey(problem, index)} className="problem">
                     <code>{problemLocation(problem)}</code> {problem.message}
@@ -129,15 +129,13 @@ function NewAgentPage() {
               onChange={(e) => edit({ name: e.target.value })}
             />
             {name && !validName ? (
-              <p className="mt-sm text-small text-attention">
+              <p className="mt-2 text-meta text-attn">
                 Use lowercase letters, digits, - and _, starting with a letter
                 or digit, and not <code>new</code>.
               </p>
             ) : (
               name && (
-                <p className="field-hint mt-sm">
-                  Writes agents/{name}/agent.md
-                </p>
+                <p className="field-hint mt-2">Writes agents/{name}/agent.md</p>
               )
             )}
           </DetailRow>
@@ -177,7 +175,7 @@ function NewAgentPage() {
             />
           </DetailRow>
         </dl>
-        <label className="field py-xl">
+        <label className="field py-6">
           <span className="field-label">Prompt</span>
           <textarea
             className="input agent-prompt-input"
@@ -188,7 +186,7 @@ function NewAgentPage() {
             onChange={(e) => edit({ prompt: e.target.value })}
           />
         </label>
-        <p className="text-small text-muted">
+        <p className="text-meta text-muted">
           Harness, model, runner and the other settings use the factory's
           defaults; change them on the agent's Settings tab after it is created.
         </p>

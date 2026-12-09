@@ -93,8 +93,8 @@ function Blueprint() {
 
   return (
     <section>
-      <h1 className="mb-md text-heading font-semibold">Blueprint</h1>
-      <p className="mb-xl text-muted">
+      <h1 className="mb-3 text-page-title font-semibold">Blueprint</h1>
+      <p className="mb-6 text-muted">
         The stages a work item moves through and the moves the foreman makes.
         Counts start when Nakara began recording stage moves.
       </p>
@@ -169,13 +169,13 @@ function Blueprint() {
                   aria-pressed={selected === stage}
                   onClick={() => setSelected(selected === stage ? null : stage)}
                 >
-                  <span className="flex justify-between gap-sm">
+                  <span className="flex justify-between gap-2">
                     <span className="font-semibold">{label}</span>
                     <span className="text-muted">
                       {plural(s?.runs ?? 0, "run")}
                     </span>
                   </span>
-                  <span className="flex justify-between gap-sm text-muted">
+                  <span className="flex justify-between gap-2 text-muted">
                     <span>{who}</span>
                     {(s?.open ?? 0) > 0 && <span>{s?.open} open</span>}
                   </span>
@@ -216,15 +216,13 @@ function Blueprint() {
               Transitions
               {selected ? ` · ${LABEL[selected]}` : ""} ({listed.length})
             </h2>
-            <ul className="grid gap-xs text-small">
+            <ul className="grid gap-1 text-meta">
               {listed.map((t) => (
-                <li key={`${t.from}-${t.to}`} className="flex gap-sm">
+                <li key={`${t.from}-${t.to}`} className="flex gap-2">
                   <span>
                     {LABEL[t.from as Stage]} → {LABEL[t.to]}
                   </span>
-                  {!t.designed && (
-                    <span className="text-attention">off path</span>
-                  )}
+                  {!t.designed && <span className="text-attn">off path</span>}
                   <span className="ml-auto text-muted">{t.count}×</span>
                 </li>
               ))}

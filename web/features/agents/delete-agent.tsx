@@ -45,8 +45,8 @@ export function DeleteAgent({
       <h2 id="danger-zone" className="font-semibold text-bad">
         Danger zone
       </h2>
-      <div className="flex flex-wrap items-center gap-md">
-        <p className="flex-1 text-small text-muted">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="flex-1 text-meta text-muted">
           Delete agents/{name} with its agent.md and skills. The foreman can no
           longer dispatch it; past runs stay in the history.
         </p>
@@ -64,7 +64,7 @@ export function DeleteAgent({
             <Dialog.Overlay className="modal-overlay" />
             <Dialog.Content className="modal">
               <div className="modal-head">
-                <Dialog.Title className="text-title font-bold">
+                <Dialog.Title className="text-heading font-bold">
                   Delete {name}?
                 </Dialog.Title>
                 <Dialog.Close className="icon-button" aria-label="Close">
@@ -72,7 +72,7 @@ export function DeleteAgent({
                 </Dialog.Close>
               </div>
               <div className="modal-body">
-                <Dialog.Description className="text-small">
+                <Dialog.Description className="text-meta">
                   agents/{name} is deleted from disk and the definition is
                   reloaded. This cannot be undone from Nakara; restore it from
                   git if the definition is tracked.
@@ -81,7 +81,7 @@ export function DeleteAgent({
                   <div className="form-error" role="alert">
                     <p>{remove.error.message}</p>
                     {problems.length > 0 && (
-                      <ul className="mt-xs grid gap-xs">
+                      <ul className="mt-1 grid gap-1">
                         {problems.map((problem, index) => (
                           <li key={problemKey(problem, index)}>
                             <code>{problemLocation(problem)}</code>

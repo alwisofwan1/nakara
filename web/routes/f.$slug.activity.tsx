@@ -89,19 +89,19 @@ function Activity() {
   );
 
   return (
-    <section className="grid gap-lg">
-      <div className="flex flex-wrap items-baseline gap-md">
-        <h1 className="text-heading font-bold">Activity</h1>
+    <section className="grid gap-4">
+      <div className="flex flex-wrap items-baseline gap-3">
+        <h1 className="text-page-title font-bold">Activity</h1>
         {data && (
-          <p className="text-small text-muted">
+          <p className="text-meta text-muted">
             {data.summary.open} open · {data.summary.needsYou} need you · $
             {data.summary.costUsd.toFixed(2)} total
           </p>
         )}
-        <div className="ml-auto flex flex-wrap gap-sm">
+        <div className="ml-auto flex flex-wrap gap-2">
           <DropdownMenu.Root>
             <DropdownMenu.Trigger className="filter-button">
-              <Icon name="list-filter" className="h-md w-md text-muted" />
+              <Icon name="list-filter" className="h-3 w-3 text-muted" />
               Source: {source ? SOURCE_LABEL[source] : "all"}
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
@@ -143,7 +143,7 @@ function Activity() {
               })
             }
           >
-            <Icon name="eye-off" className="h-md w-md text-muted" />
+            <Icon name="eye-off" className="h-3 w-3 text-muted" />
             Hide complete
           </button>
         </div>
@@ -161,7 +161,7 @@ function Activity() {
             <Link
               to="/f/$slug/definition"
               params={{ slug }}
-              className="primary flex items-center gap-xs"
+              className="primary flex items-center gap-1"
             >
               <Icon name="plus" className="h-icon w-icon" />
               Add repository
@@ -186,7 +186,7 @@ function Activity() {
               <Link
                 to="."
                 search={(prev) => ({ ...prev, new: 1 })}
-                className="primary flex items-center gap-xs"
+                className="primary flex items-center gap-1"
               >
                 <Icon name="plus" className="h-icon w-icon" />
                 New work
@@ -200,24 +200,24 @@ function Activity() {
       ) : items.length === 0 ? (
         <p className="text-muted">No work items match these filters.</p>
       ) : (
-        <div className="grid gap-xs">
+        <div className="grid gap-1">
           {GROUPS.map(({ group, label, tone }) => {
             const rows = items.filter((item) => item.group === group);
             if (rows.length === 0) return null;
             const expanded = !collapsed.has(group);
             return (
-              <section key={group} aria-label={label} className="grid gap-xs">
+              <section key={group} aria-label={label} className="grid gap-1">
                 <h2>
                   <button
                     type="button"
                     aria-expanded={expanded}
                     aria-controls={`group-${group}`}
                     onClick={() => toggle(group)}
-                    className={`flex w-full items-center gap-sm rounded-control px-md py-sm text-body font-semibold ${TONE[tone]}`}
+                    className={`flex w-full items-center gap-2 rounded-control px-3 py-2 text-body font-semibold ${TONE[tone]}`}
                   >
                     <Icon
                       name="chevron-down"
-                      className={`h-lg w-lg ${expanded ? "" : "-rotate-90"}`}
+                      className={`h-4 w-4 ${expanded ? "" : "-rotate-90"}`}
                     />
                     {label} <span className="font-normal">{rows.length}</span>
                   </button>
@@ -225,7 +225,7 @@ function Activity() {
                 <ul
                   id={`group-${group}`}
                   hidden={!expanded}
-                  className="grid gap-xs"
+                  className="grid gap-1"
                 >
                   {rows.map((item) => (
                     <Row key={item.id} item={item} />
@@ -291,9 +291,9 @@ function Outcomes({ outcomes: o }: { outcomes: OutcomesDto }) {
       <dl className="outcomes">
         {stats.map((s) => (
           <div key={s.label} title={s.title}>
-            <dt className="text-small text-muted">{s.label}</dt>
-            <dd className="text-title font-bold tabular-nums">{s.value}</dd>
-            <dd className="text-tiny text-muted">{s.note}</dd>
+            <dt className="text-meta text-muted">{s.label}</dt>
+            <dd className="text-heading font-bold tabular-nums">{s.value}</dd>
+            <dd className="text-caption text-muted">{s.note}</dd>
           </div>
         ))}
       </dl>
@@ -304,7 +304,7 @@ function Outcomes({ outcomes: o }: { outcomes: OutcomesDto }) {
 /** Each scorer's judgments of sampled agent reports: does the work prove itself? */
 function Scores({ scores }: { scores: ScorerDto[] }) {
   return (
-    <section aria-label="Scores" className="grid gap-sm">
+    <section aria-label="Scores" className="grid gap-2">
       {scores.map((s) => (
         <dl
           key={s.scorer}
@@ -312,9 +312,9 @@ function Scores({ scores }: { scores: ScorerDto[] }) {
           aria-label={`Scorer ${s.scorer}`}
         >
           <div>
-            <dt className="text-small text-muted">Scorer</dt>
-            <dd className="text-title font-bold">{s.scorer}</dd>
-            <dd className="text-tiny text-muted">
+            <dt className="text-meta text-muted">Scorer</dt>
+            <dd className="text-heading font-bold">{s.scorer}</dd>
+            <dd className="text-caption text-muted">
               {s.sampled} sampled
               {s.sampled - s.scored - s.failed > 0
                 ? `, ${s.sampled - s.scored - s.failed} judging`
@@ -322,29 +322,31 @@ function Scores({ scores }: { scores: ScorerDto[] }) {
             </dd>
           </div>
           <div>
-            <dt className="text-small text-muted">Pass rate</dt>
-            <dd className="text-title font-bold tabular-nums">
+            <dt className="text-meta text-muted">Pass rate</dt>
+            <dd className="text-heading font-bold tabular-nums">
               {s.passRate === null ? "—" : `${Math.round(s.passRate * 100)}%`}
             </dd>
-            <dd className="text-tiny text-muted">
+            <dd className="text-caption text-muted">
               {s.passed} of {s.scored} judged
             </dd>
           </div>
           <div>
-            <dt className="text-small text-muted">Mean score</dt>
-            <dd className="text-title font-bold tabular-nums">
+            <dt className="text-meta text-muted">Mean score</dt>
+            <dd className="text-heading font-bold tabular-nums">
               {s.meanScore === null ? "—" : s.meanScore.toFixed(2)}
             </dd>
-            <dd className="text-tiny text-muted">0 to 1</dd>
+            <dd className="text-caption text-muted">0 to 1</dd>
           </div>
           <div title="The score run failed, was stopped, or its report named no label of the scorer.">
-            <dt className="text-small text-muted">Not judged</dt>
+            <dt className="text-meta text-muted">Not judged</dt>
             <dd
-              className={`text-title font-bold tabular-nums ${s.failed ? "text-attention" : ""}`}
+              className={`text-heading font-bold tabular-nums ${s.failed ? "text-attn" : ""}`}
             >
               {s.failed}
             </dd>
-            <dd className="text-tiny text-muted">score runs without a label</dd>
+            <dd className="text-caption text-muted">
+              score runs without a label
+            </dd>
           </div>
         </dl>
       ))}
@@ -362,39 +364,39 @@ function Lessons({
 }) {
   const recurrences = lessons.reduce((sum, l) => sum + l.recurrences, 0);
   return (
-    <section aria-label="Lessons" className="grid gap-sm">
+    <section aria-label="Lessons" className="grid gap-2">
       <dl className="outcomes">
         <div>
-          <dt className="text-small text-muted">Approved lessons</dt>
-          <dd className="text-title font-bold tabular-nums">
+          <dt className="text-meta text-muted">Approved lessons</dt>
+          <dd className="text-heading font-bold tabular-nums">
             {lessons.length}
           </dd>
-          <dd className="text-tiny text-muted">in the learnings skill</dd>
+          <dd className="text-caption text-muted">in the learnings skill</dd>
         </div>
         <div>
-          <dt className="text-small text-muted">Recurrences</dt>
+          <dt className="text-meta text-muted">Recurrences</dt>
           <dd
-            className={`text-title font-bold tabular-nums ${recurrences ? "text-bad" : ""}`}
+            className={`text-heading font-bold tabular-nums ${recurrences ? "text-bad" : ""}`}
           >
             {recurrences}
           </dd>
-          <dd className="text-tiny text-muted">mistakes that came back</dd>
+          <dd className="text-caption text-muted">mistakes that came back</dd>
         </div>
         <div title="A proposal still waited, the budget was spent, the reflect run failed, or the factory had no reflect agent. Check these corrections yourself before trusting 0 recurrences.">
-          <dt className="text-small text-muted">Not checked</dt>
+          <dt className="text-meta text-muted">Not checked</dt>
           <dd
-            className={`text-title font-bold tabular-nums ${unchecked ? "text-attention" : ""}`}
+            className={`text-heading font-bold tabular-nums ${unchecked ? "text-attn" : ""}`}
           >
             {unchecked}
           </dd>
-          <dd className="text-tiny text-muted">
+          <dd className="text-caption text-muted">
             corrections no reflect run saw
           </dd>
         </div>
       </dl>
-      <ul className="grid gap-xs text-small">
+      <ul className="grid gap-1 text-meta">
         {lessons.map((l) => (
-          <li key={l.id} className="flex items-baseline gap-sm">
+          <li key={l.id} className="flex items-baseline gap-2">
             <span
               className={`shrink-0 tabular-nums ${l.recurrences ? "text-bad" : "text-muted"}`}
               title="Recurrences"
@@ -415,17 +417,17 @@ function Lessons({
 function Row({ item }: { item: ItemViewDto }) {
   const { agent, needsYou } = item;
   return (
-    <li className="flex items-center gap-md rounded-control px-md py-sm hover:bg-surface-muted">
+    <li className="flex items-center gap-3 rounded-control px-3 py-2 hover:bg-soft">
       <span
         className={`flex h-tile w-tile shrink-0 items-center justify-center rounded-control ${TONE[agent.tone]}`}
         title={`${agent.name}${agent.running ? " (running)" : ""}`}
       >
-        <Icon name={agent.icon} className="h-lg w-lg" />
+        <Icon name={agent.icon} className="h-4 w-4" />
         <span className="sr-only">{agent.name}</span>
       </span>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-md gap-y-xs">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
         <p className="min-w-0 grow basis-title">
-          <span className="mr-md text-small text-muted">#{item.id}</span>
+          <span className="mr-3 text-meta text-muted">#{item.id}</span>
           <Link
             className="font-medium hover:underline"
             to="/items/$itemId"
@@ -434,12 +436,12 @@ function Row({ item }: { item: ItemViewDto }) {
             {item.title}
           </Link>
         </p>
-        <span className="flex flex-wrap items-center gap-sm">
+        <span className="flex flex-wrap items-center gap-2">
           {needsYou.label && (
             <span
               className={`chip font-medium ${TONE[NEEDS_YOU_TONE[needsYou.kind]]}`}
             >
-              <Icon name="circle-alert" className="h-md w-md" />
+              <Icon name="circle-alert" className="h-3 w-3" />
               {needsYou.label}
             </span>
           )}
@@ -450,23 +452,23 @@ function Row({ item }: { item: ItemViewDto }) {
                 className="chip border border-line hover:underline"
                 href={chip.url}
               >
-                <Icon name={chip.icon} className="h-md w-md" />
+                <Icon name={chip.icon} className="h-3 w-3" />
                 {chip.label}
               </a>
             ) : (
               <span key={chip.kind} className="chip border border-line">
-                <Icon name={chip.icon} className="h-md w-md" />
+                <Icon name={chip.icon} className="h-3 w-3" />
                 {chip.label}
               </span>
             ),
           )}
         </span>
-        <span className="ml-auto flex gap-md">
-          <span className="w-cost text-right text-small text-muted tabular-nums">
+        <span className="ml-auto flex gap-3">
+          <span className="w-cost text-right text-meta text-muted tabular-nums">
             ${item.budget.usedUsd.toFixed(2)}
           </span>
           <time
-            className="w-age text-right text-small text-muted"
+            className="w-age text-right text-meta text-muted"
             dateTime={item.updatedAt}
             title={item.updatedAt}
           >

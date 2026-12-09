@@ -52,7 +52,7 @@ export function AdoptDefinition({
         <Dialog.Overlay className="modal-overlay" />
         <Dialog.Content className="modal">
           <div className="modal-head">
-            <Dialog.Title className="text-title font-bold">
+            <Dialog.Title className="text-heading font-bold">
               Let Nakara manage the definition?
             </Dialog.Title>
             <Dialog.Close className="icon-button" aria-label="Close">
@@ -60,7 +60,7 @@ export function AdoptDefinition({
             </Dialog.Close>
           </div>
           <div className="modal-body">
-            <Dialog.Description className="text-small">
+            <Dialog.Description className="text-meta">
               Nakara copies the definition's files from {dir} into a folder of
               its own, where every edit on the web is a commit, and the factory
               runs them from there. Later edits in the repository folder are no
@@ -71,7 +71,7 @@ export function AdoptDefinition({
               <div className="form-error" role="alert">
                 <p>{adopt.error.message}</p>
                 {problems.length > 0 && (
-                  <ul className="mt-xs grid gap-xs">
+                  <ul className="mt-1 grid gap-1">
                     {problems.map((problem, index) => (
                       <li key={problemKey(problem, index)}>
                         <code>{problemLocation(problem)}</code>{" "}

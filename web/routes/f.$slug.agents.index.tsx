@@ -15,7 +15,7 @@ function Agents() {
   const { data } = useSuspenseQuery(agentsQuery(slug));
   return (
     <section>
-      <h1 className="mb-xl text-heading font-semibold">Agents</h1>
+      <h1 className="mb-6 text-page-title font-semibold">Agents</h1>
       {!data.length ? (
         <EmptyState
           icon="bot"
@@ -24,7 +24,7 @@ function Agents() {
             <Link
               to="/f/$slug/agents/new"
               params={{ slug }}
-              className="primary flex items-center gap-xs"
+              className="primary flex items-center gap-1"
             >
               <Icon name="plus" className="h-icon w-icon" />
               New agent
@@ -54,7 +54,7 @@ function Agents() {
                   </span>
                   <span className="agent-name">
                     <strong>{agent.name}</strong>
-                    <span className="block text-small text-muted">
+                    <span className="block text-meta text-muted">
                       {agent.description}
                     </span>
                   </span>

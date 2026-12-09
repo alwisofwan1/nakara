@@ -119,7 +119,7 @@ function Wizard() {
           aria-label="Close the wizard"
           onClick={close}
         >
-          <Icon name="x" className="h-lg w-lg" />
+          <Icon name="x" className="h-4 w-4" />
         </button>
       </div>
       {step === 1 && (
@@ -194,11 +194,11 @@ function Wizard() {
         <div className="wizard-foot">
           <button
             type="button"
-            className="ghost flex items-center gap-xs"
+            className="ghost flex items-center gap-1"
             disabled={step === 1 || create.isPending}
             onClick={() => update({ step: step - 1 })}
           >
-            <Icon name="arrow-left" className="h-lg w-lg" />
+            <Icon name="arrow-left" className="h-4 w-4" />
             Back
           </button>
           {create.isError && (
@@ -262,28 +262,28 @@ function CodeHost({
           <>
             <div className={`wizard-host ${login.loggedIn ? "connected" : ""}`}>
               <span className="wizard-logo">
-                <Icon name="github" className="h-xl w-xl" />
+                <Icon name="github" className="h-6 w-6" />
               </span>
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">GitHub</p>
-                <p className="text-small text-muted">
+                <p className="text-meta text-muted">
                   {login.loggedIn
                     ? `gh: logged in as ${login.account}${login.detail ? ` (${login.detail})` : ""}`
                     : `gh: ${login.detail}`}
                 </p>
               </div>
               {login.loggedIn ? (
-                <span className="chip bg-handoff-soft text-handoff">
+                <span className="chip bg-ok-soft text-ok">
                   <Icon name="check" className="h-icon w-icon" />
                   Connected
                 </span>
               ) : (
-                <span className="chip bg-bad-bg text-bad">Not logged in</span>
+                <span className="chip bg-bad-soft text-bad">Not logged in</span>
               )}
             </div>
             {!login.loggedIn && (
               <div role="alert" className="banner attention">
-                <p className="flex items-start gap-sm">
+                <p className="flex items-start gap-2">
                   <Icon name="info" className="icon" />
                   <span>
                     gh is not logged in. Run <code>gh auth login</code> on the
@@ -316,7 +316,7 @@ function CodeHost({
             <AgentToken token={github.data.agentToken} />
           </>
         )}
-        <div className="flex flex-wrap gap-md">
+        <div className="flex flex-wrap gap-3">
           {(
             [
               ["gitlab", "GitLab"],
@@ -325,11 +325,11 @@ function CodeHost({
           ).map(([icon, label]) => (
             <div
               key={label}
-              className="flex flex-1 items-center gap-sm rounded-control border border-line p-md text-small"
+              className="flex flex-1 items-center gap-2 rounded-control border border-line p-3 text-meta"
             >
-              <Icon name={icon} className="h-lg w-lg text-muted" />
+              <Icon name={icon} className="h-4 w-4 text-muted" />
               <span className="flex-1">{label}</span>
-              <span className="text-tiny text-muted">Not yet</span>
+              <span className="text-caption text-muted">Not yet</span>
             </div>
           ))}
         </div>
@@ -355,25 +355,25 @@ function Recheck({ busy, onClick }: { busy: boolean; onClick: () => void }) {
 const tokenChip = (token: AgentTokenDto): [string, string] =>
   token.state === "set"
     ? token.fineGrained
-      ? ["Set · fine-grained", "bg-handoff-soft text-handoff"]
-      : ["Set · classic", "bg-attention-soft text-attention"]
-    : ["Not set · gh login", "bg-attention-soft text-attention"];
+      ? ["Set · fine-grained", "bg-ok-soft text-ok"]
+      : ["Set · classic", "bg-attn-soft text-attn"]
+    : ["Not set · gh login", "bg-attn-soft text-attn"];
 
 function AgentToken({ token }: { token: AgentTokenDto }) {
   const [label, tone] = tokenChip(token);
   return (
     <section
-      className="grid gap-sm rounded-control bg-surface-muted p-lg"
+      className="grid gap-2 rounded-control bg-soft p-4"
       aria-label="Agent token"
     >
-      <p className="flex items-center gap-sm text-small">
+      <p className="flex items-center gap-2 text-meta">
         <Icon name="key-round" className="h-icon w-icon" />
         <span className="flex-1">
           Agent token (<code>NAKARA_AGENT_GH_TOKEN</code>)
         </span>
-        <span className={`chip text-tiny ${tone}`}>{label}</span>
+        <span className={`chip text-caption ${tone}`}>{label}</span>
       </p>
-      <p className="text-small">
+      <p className="text-meta">
         {token.state === "set"
           ? "Agents push and open PRs with this token, not your gh login. It must include every repository you pick in the next step (Contents, Pull requests, Issues: read/write)."
           : "Not set: agents running outside Docker push and open PRs with your gh login, so the repositories you pick in the next step are checked with it. To limit them, set a fine-grained token for those repositories (Contents, Pull requests, Issues: read/write) in Nakara's environment and restart Nakara."}{" "}
@@ -423,16 +423,16 @@ function Repositories({
         the factory all of them.
       </Heading>
       <section className="wizard-card" aria-label="Factory">
-        <div className="grid gap-xs">
+        <div className="grid gap-1">
           <h2 className="font-semibold">Repositories the factory can access</h2>
-          <p className="text-small text-muted">
+          <p className="text-meta text-muted">
             Agents get a worktree of each. Pick repos that ship together; don't
             split the same repositories across factories by team.
           </p>
         </div>
         {repos.length > 0 && (
           <ul
-            className="flex flex-wrap gap-sm"
+            className="flex flex-wrap gap-2"
             aria-label="Selected repositories"
           >
             {repos.map((repo) => {
@@ -440,7 +440,7 @@ function Repositories({
               return (
                 <li
                   key={repo}
-                  className={`chip py-xs ${flagged ? "bg-attention-soft text-attention" : "bg-accent-soft text-accent"}`}
+                  className={`chip py-1 ${flagged ? "bg-attn-soft text-attn" : "bg-accent-soft text-accent"}`}
                 >
                   {flagged && (
                     <Icon name="circle-alert" className="h-icon w-icon" />
@@ -461,14 +461,14 @@ function Repositories({
         )}
         {hidden.length > 0 && (
           <div role="alert" className="banner attention">
-            <p className="flex items-start gap-sm font-semibold">
+            <p className="flex items-start gap-2 font-semibold">
               <Icon name="circle-alert" className="icon" />
               Agents can't reach{" "}
               {hidden.length === 1
                 ? "this repository"
                 : `${hidden.length} of these repositories`}
             </p>
-            <ul className="grid gap-xs">
+            <ul className="grid gap-1">
               {hidden.map((h) => (
                 <li key={h.repo}>{h.message}</li>
               ))}
@@ -480,8 +480,8 @@ function Repositories({
             </p>
           </div>
         )}
-        <div className="flex items-center gap-sm rounded-control border border-line px-md py-sm">
-          <Icon name="search" className="h-lg w-lg text-muted" />
+        <div className="flex items-center gap-2 rounded-control border border-line px-3 py-2">
+          <Icon name="search" className="h-4 w-4 text-muted" />
           <input
             className="min-w-0 flex-1 bg-bg text-body outline-none"
             aria-label="Search repositories"
@@ -499,7 +499,7 @@ function Repositories({
             <Icon name="refresh" className="h-icon w-icon" />
           </button>
         </div>
-        <div className="grid gap-xs">
+        <div className="grid gap-1">
           {list.isPending && <p role="status">Listing repositories…</p>}
           {list.isError && (
             <p role="alert" className="form-error">
@@ -509,7 +509,7 @@ function Repositories({
           {list.data && (
             <ul className="wizard-results" aria-label="Repositories">
               {matches.length === 0 && (
-                <li className="px-md py-sm text-small text-muted">
+                <li className="px-3 py-2 text-meta text-muted">
                   No repository of {owner} matches.
                 </li>
               )}
@@ -523,7 +523,7 @@ function Repositories({
                     />
                     <span className="grid min-w-0">
                       <span>{r.repo}</span>
-                      <span className="text-small text-muted">
+                      <span className="text-meta text-muted">
                         {[
                           r.private ? "private" : "public",
                           r.language,
@@ -538,7 +538,7 @@ function Repositories({
               ))}
             </ul>
           )}
-          <p className="text-small text-muted">
+          <p className="text-meta text-muted">
             Missing a repo? gh lists the repositories {owner} owns that your
             login can see; pick another owner in the previous step.
           </p>
@@ -577,7 +577,7 @@ function FactoryDetails({
 }) {
   return (
     <>
-      <div className="flex items-start gap-md">
+      <div className="flex items-start gap-3">
         <span
           className="wizard-avatar"
           style={{ backgroundColor: color }}
@@ -600,7 +600,7 @@ function FactoryDetails({
             aria-describedby="factory-name-check"
             onChange={(event) => onName(event.target.value)}
           />
-          <span id="factory-name-check" className="text-small">
+          <span id="factory-name-check" className="text-meta">
             {checkError ? (
               <span role="alert" className="text-bad">
                 {checkError}
@@ -629,9 +629,9 @@ function FactoryDetails({
           onChange={(event) => onDescription(event.target.value)}
         />
       </label>
-      <fieldset className="grid gap-sm">
-        <legend className="field-label mb-sm">Avatar color</legend>
-        <div className="flex flex-wrap gap-md">
+      <fieldset className="grid gap-2">
+        <legend className="field-label mb-2">Avatar color</legend>
+        <div className="flex flex-wrap gap-3">
           {AVATAR_COLORS.map((c) => (
             <label
               key={c}
