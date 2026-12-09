@@ -469,11 +469,12 @@ test("automation switch, instructions and Run now write the definition and creat
     return;
   }
   const baseURL = testInfo.project.use.baseURL ?? "";
-  const path = join(
-    smokeDefinitionDir(Number(new URL(baseURL).port)),
-    "automations/telegram-request/automation.md",
-  );
+  const dir = smokeDefinitionDir(Number(new URL(baseURL).port));
+  const path = join(dir, "automations/telegram-request/automation.md");
   const original = await readFile(path, "utf8");
+  // The last row's switch saves its file too; a failed run must not leave it off.
+  const digestPath = join(dir, "automations/nightly-digest/automation.md");
+  const digest = await readFile(digestPath, "utf8");
   // While toasts show, the page scrolls on by the toast stack's height.
   const workspace = page.locator(".workspace");
   await expect(workspace).toHaveCSS("padding-bottom", "0px");
@@ -507,6 +508,8 @@ test("automation switch, instructions and Run now write the definition and creat
     await expect(
       toasts.filter({ hasText: "Nightly digest disabled" }),
     ).toBeVisible();
+    // The click landed while the Telegram toast still showed.
+    await expect(disabled).toBeVisible();
     await expect(last).not.toBeChecked();
     await expect(last).toBeEnabled();
     await last.click();
@@ -652,6 +655,7 @@ test("automation switch, instructions and Run now write the definition and creat
     ).toBeVisible();
   } finally {
     await writeFile(path, original);
+    await writeFile(digestPath, digest);
     await request.post("./api/f/default/definition/reload");
   }
   expect(errors).toEqual([]);
