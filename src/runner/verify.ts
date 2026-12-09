@@ -235,6 +235,10 @@ export async function runVerify(
     await write(
       `# Verify of ${job.owner}/${job.name} at ${job.head} on ${job.runner} (${image})\n`,
     );
+    // The plan this verify runs, read from the live definition (#91).
+    await write(
+      `# Plan: ${job.commands.join(" → ")} · timeout ${Math.round(job.timeoutMs / 60_000)} min\n`,
+    );
     await rm(root, { recursive: true, force: true });
     await mkdir(join(root, ".home"), { recursive: true });
     const path = join(root, job.name);

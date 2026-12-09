@@ -168,7 +168,10 @@ test("each verify command runs in its own fresh container of the runner's image,
     seen.push(readFileSync(join(cwd, "README.md"), "utf8"));
     return { code: 0, output: "ok\n" };
   });
-  const outcome = await f.verify({ commands: ["npm ci", "npm test"] });
+  const outcome = await f.verify({
+    commands: ["npm ci", "npm test"],
+    timeoutMs: 45 * 60_000,
+  });
   assert.equal(outcome.status, "passed", JSON.stringify(outcome));
   assert.deepEqual(
     outcome.commands.map((c) => [c.command, c.ok]),
@@ -232,6 +235,13 @@ test("each verify command runs in its own fresh container of the runner's image,
       assert.match(key, /^(PATH|HOME|DOCKER_\w+)$/, key);
     assert.equal(env.DOCKER_HOST, "unix:///run/docker.sock");
   }
+  // The header, then the plan: every command in order and the timeout in minutes.
+  const [header, plan] = f.log().split("\n");
+  assert.equal(
+    header,
+    `# Verify of acme/widgets at ${f.head} on std (nakara-agent:test)`,
+  );
+  assert.equal(plan, "# Plan: npm ci → npm test · timeout 45 min");
   assert.match(f.log(), /\$ npm ci\nok\n/);
   // The checkout is gone once the verify ends.
   assert.equal(existsSync(f.root), false);
