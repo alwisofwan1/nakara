@@ -291,7 +291,7 @@ export function renderEvent(
     case "verify_rerun":
       return `## Verify re-run by the operator\nThe operator re-ran Nakara's verify on the PR head, without a revision.\n\n${p.summary}`;
     case "review_limit_raised":
-      return `## Review limit raised\nThe operator raised the review limit to ${p.maxReviews} (${p.reviewCount} used), so you can run the review again, dispatched or as a follow_up. Close any question you asked about the limit and continue the work.`;
+      return `## Review limit raised\nThe operator raised the review limit to ${p.maxReviews} (${p.reviewCount} used), so you can run the review again, dispatched or as a follow_up.${p.answered ? ` This answers your question, which is now closed:\n\n> ${p.answered.replace(/\n/g, "\n> ")}\n\n` : " "}Continue the work.`;
     case "pr_verified":
       return `## Checked by Nakara\nNakara verified the head of the pull request you recorded: the run that opened it ended before the PR was recorded, so nothing had verified it.\n\n${p.summary}`;
     case "run_limit_raised":
