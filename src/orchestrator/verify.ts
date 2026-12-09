@@ -51,6 +51,35 @@ export function verifyConfig(
   };
 }
 
+/**
+ * The verify plan of a PR's repository, from the definition live now (#91):
+ * an Operator who fixes the verify list or its timeout while a run works
+ * sees the fix in that run's verify. When the live definition does not list
+ * the repository (or none is loaded), the definition the run started with
+ * decides. A repository listed without verify commands has none.
+ */
+export function currentVerify(
+  live: Definition | null,
+  started: Definition,
+  prUrl: string,
+): {
+  def: Definition;
+  config: NonNullable<ReturnType<typeof verifyConfig>>;
+} | null {
+  const pr = parsePrUrl(prUrl);
+  const listed =
+    live &&
+    pr &&
+    live.factory.repositories.some(
+      (r) =>
+        r.owner.toLowerCase() === pr.owner.toLowerCase() &&
+        r.name.toLowerCase() === pr.name.toLowerCase(),
+    );
+  const def = listed ? live : started;
+  const config = verifyConfig(def, prUrl);
+  return config ? { def, config } : null;
+}
+
 /** The item's latest verify, or null when none ran on its current PR. */
 export function latestVerify(
   store: Store,
@@ -121,7 +150,7 @@ export function verifySummary(r: VerifyResult): string {
       `Verify FAILED on ${where}: \`${r.failed}\` failed.`,
       lines.join("\n"),
       `Last lines of its output (at most 200):\n${f}text\n${tail}\n${f}`,
-      `${fullOutput} Review and handoff are refused while this verify fails. Send the implementation agent a follow_up with the failure; it counts toward the revision cap. Nakara verifies again when that run reports success.`,
+      `${fullOutput} Review and handoff are refused while this verify fails. Send the implementation agent a follow_up with the failure; it counts toward the revision cap. Nakara verifies again when that run reports success, or when the Operator presses Re-run verify on the work item's page; nothing else runs it again. When the failure is not from the change (the verify setup, a flaky test), ask_human whether the Operator re-runs verify after fixing the cause, instead of spending a revision.`,
     ].join("\n\n");
   }
   return [
@@ -135,7 +164,7 @@ export function verifySummary(r: VerifyResult): string {
 
 /** What the Operator reads when a verify could not run. */
 export const verifyPaused = (r: VerifyResult) =>
-  `Nakara could not run the verify commands of ${r.repo} on ${short(r.head)}: ${r.reason}\nReview and handoff wait for you. Fix the cause (the runner, Docker, or verifyTimeoutMinutes in factory.yaml), then send a message to go on without this verify; the next implementation run verifies again.`;
+  `Nakara could not run the verify commands of ${r.repo} on ${short(r.head)}: ${r.reason}\nReview and handoff wait for you. Fix the cause (the runner, Docker, or verifyTimeoutMinutes in factory.yaml), then press Re-run verify on the work item's page, or send a message to go on without this verify; the next implementation run verifies again.`;
 
 /** Where a run's verify output is kept: beside its log, `run-<id>.verify.log`. */
 export const verifyLogPath = (runLog: string) =>

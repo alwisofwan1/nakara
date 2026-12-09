@@ -16,7 +16,11 @@ import { type TestContext, test } from "node:test";
 import { loadConfig } from "../config.ts";
 import { Store } from "../db.ts";
 import { uncheckedKey } from "../db/learnings.ts";
-import { HARNESS_DEFAULT, loadDefinition } from "../definition/load.ts";
+import {
+  type Definition,
+  HARNESS_DEFAULT,
+  loadDefinition,
+} from "../definition/load.ts";
 import { type Action, check } from "../domain/policy.ts";
 import type { PrIO } from "../domain/pushed.ts";
 import type { runTurn } from "../harness/claude.ts";
@@ -913,4 +917,152 @@ test("an unsampled report or an agent no scorer judges queues no score run", asy
     store.runs(item.id).filter((r) => r.agent_type === "SCORE").length,
     0,
   );
+});
+
+test("verify uses the live definition's commands and timeout, so a fix made while the run works applies to its verify", async (t) => {
+  const f = await fixture(t);
+  const PR = "https://github.com/acme/widgets/pull/1";
+  f.store.updateItem(f.item.id, { pr_url: PR });
+  f.def.factory.repositories = [
+    { owner: "acme", name: "widgets", verify: ["npm test"] },
+  ];
+  let live: Definition = f.def;
+  const head = () =>
+    execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: f.worktree,
+      encoding: "utf8",
+    }).trim();
+  const pr: PrIO = {
+    readPrHead: async () => ({ sha: head(), branch: "nakara/1-snapshots" }),
+    onPr: async (_url, sha, h) => sha === h.sha,
+  };
+  const jobs: VerifyJob[] = [];
+  await new AgentRunner(
+    f.store,
+    f.config,
+    new RunControl(),
+    () => live,
+    undefined,
+    async () => {
+      // The Operator fixes the verify list while the run works.
+      live = {
+        ...f.def,
+        factory: {
+          ...f.def.factory,
+          repositories: [
+            {
+              owner: "acme",
+              name: "widgets",
+              verify: ["npm run build", "npm test"],
+              verifyTimeoutMinutes: 45,
+            },
+          ],
+        },
+      };
+      return succeeded;
+    },
+    pr,
+    undefined,
+    async (job) => {
+      jobs.push(job);
+      return { status: "passed", commands: [] };
+    },
+  ).run(f.queued);
+  assert.deepEqual(jobs[0]?.commands, ["npm run build", "npm test"]);
+  assert.equal(jobs[0]?.timeoutMs, 45 * 60_000);
+});
+
+test("the Operator re-runs a failed verify on the PR head: no revision, the foreman hears it, and review is allowed once it passes", async (t) => {
+  const v = await verifyFixture(t, ["npm test"], {
+    status: "failed",
+    commands: [{ command: "npm test", ok: false, durationMs: 1 }],
+    failed: "npm test",
+    tail: "dist/web not found",
+  });
+  assert.equal(v.review().ok, false);
+  const head = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: v.worktree,
+    encoding: "utf8",
+  }).trim();
+  const jobs: VerifyJob[] = [];
+  let outcome: Awaited<ReturnType<Verifier>> = {
+    status: "passed",
+    commands: [{ command: "npm test", ok: true, durationMs: 1 }],
+  };
+  const runner = new AgentRunner(
+    v.store,
+    v.config,
+    new RunControl(),
+    () => v.def,
+    undefined,
+    async () => succeeded,
+    {
+      readPrHead: async () => ({ sha: head, branch: "nakara/1-snapshots" }),
+      onPr: async () => true,
+    },
+    undefined,
+    async (job) => {
+      jobs.push(job);
+      return outcome;
+    },
+  );
+
+  // Not while a run of the item is queued: that run verifies on its own.
+  const queued = v.store.createRun({
+    item_id: v.item.id,
+    role: "agent",
+    agent: "implement",
+    agent_type: "IMPLEMENT",
+    harness: "claude",
+    model: null,
+    input: "Again",
+    session_id: null,
+    status: "queued",
+  });
+  const busy = runner.reverify(v.item.id);
+  assert.equal(busy.ok, false);
+  assert.match(!busy.ok ? busy.reason : "", /running or queued/);
+  v.store.cancelQueuedRuns(v.item.id);
+  assert.equal(v.store.runById(queued.id)?.status, "cancelled");
+
+  // The live plan, on the PR head, with the output beside the implementation run's log.
+  v.def.factory.repositories = [
+    { owner: "acme", name: "widgets", verify: ["npm run build", "npm test"] },
+  ];
+  const started = runner.reverify(v.item.id);
+  assert.ok(started.ok);
+  assert.ok(runner.isReverifying(v.item.id));
+  // A second press while it runs is refused.
+  assert.equal(runner.reverify(v.item.id).ok, false);
+  await (started.ok && started.done);
+  assert.equal(runner.isReverifying(v.item.id), false);
+  assert.deepEqual(jobs[0]?.commands, ["npm run build", "npm test"]);
+  assert.equal(jobs[0]?.head, head);
+  assert.match(
+    jobs[0]?.logPath ?? "",
+    new RegExp(`run-${v.queued.id}\\.verify\\.log$`),
+  );
+
+  const item = v.store.item(v.item.id);
+  assert.equal(item?.revision_count, v.item.revision_count);
+  assert.ok(v.review().ok);
+  const [event] = v.store
+    .pendingEvents(v.item.id)
+    .filter((e) => e.kind === "verify_rerun");
+  assert.ok(event);
+  assert.match(
+    renderEvent(event, v.store.item(v.item.id)!, v.def),
+    /## Verify re-run by the operator\n[\s\S]*Verify passed on acme\/widgets/,
+  );
+  assert.ok(
+    v.store
+      .messages(v.item.id)
+      .some((m) => m.author === "human" && /Re-running verify/.test(m.body)),
+  );
+
+  // A repository without verify commands has nothing to re-run.
+  outcome = { status: "passed", commands: [] };
+  v.def.factory.repositories = [{ owner: "acme", name: "widgets" }];
+  const none = runner.reverify(v.item.id);
+  assert.match(!none.ok ? none.reason : "", /no verify commands/);
 });

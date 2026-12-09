@@ -288,6 +288,8 @@ export function renderEvent(
       return `## Run stopped by the operator\nThe operator stopped ${p.role === "foreman" ? "your previous turn" : `\`${p.agent}\``} (run #${p.runId}) while it was running. The work item is not cancelled. Any work the run left behind stays in the workspace.${p.role !== "foreman" && givenBack ? `\n${givenBack}` : ""}`;
     case "budget_raised":
       return `## Budget raised\nThe operator raised the budget to $${p.budgetUsd} ($${p.costUsd} spent). Continue the work.`;
+    case "verify_rerun":
+      return `## Verify re-run by the operator\nThe operator re-ran Nakara's verify on the PR head, without a revision.\n\n${p.summary}`;
     case "run_limit_raised":
       return `## Run limit raised\nThe operator raised the run limit to ${p.maxRuns} runs (${p.runCount} used). Continue the work.`;
   }

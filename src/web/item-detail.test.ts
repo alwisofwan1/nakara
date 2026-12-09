@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { type Run, Store, type WorkItem } from "../db.ts";
 import type { AgentType } from "../domain/policy.ts";
 import { type ActionCardDto, readItem } from "./item-detail.ts";
+import { recordVerify } from "../orchestrator/verify.ts";
 import { pullRequestDto } from "./pull-request.ts";
 
 const SPEC_PR = "https://github.com/acme/app/pull/12";
@@ -509,4 +510,41 @@ test("pull request DTO summarises checks", () => {
   );
   assert.equal(checks({ state: "PENDING" }), "pending");
   assert.equal(checks({ status: "QUEUED", conclusion: "" }), "pending");
+});
+
+test("the item page shows Nakara's latest verify of an open PR, and whether a re-run is in progress", () => {
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  try {
+    const item = store.createItem({
+      title: "T",
+      request: "R",
+      source: "manual",
+    });
+    assert.equal(readItem(store, item.id)?.verify, null);
+    store.updateItem(item.id, {
+      pr_url: "https://github.com/acme/widgets/pull/1",
+    });
+    recordVerify(store, item.id, {
+      status: "failed",
+      commands: [],
+      failed: "npm test",
+      prUrl: "https://github.com/acme/widgets/pull/1",
+      head: "3e15a96f00000000000000000000000000000000",
+      repo: "acme/widgets",
+      runId: 7,
+    });
+    assert.deepEqual(readItem(store, item.id, true)?.verify, {
+      status: "failed",
+      repo: "acme/widgets",
+      head: "3e15a96",
+      failed: "npm test",
+      reason: null,
+      runId: 7,
+      rerunning: true,
+    });
+    store.updateItem(item.id, { pr_merged: 1 });
+    assert.equal(readItem(store, item.id)?.verify, null);
+  } finally {
+    store.db.close();
+  }
 });

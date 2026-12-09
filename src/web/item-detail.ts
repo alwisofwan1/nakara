@@ -1,4 +1,6 @@
 import type { Approval, Message, Run, Store, WorkItem } from "../db.ts";
+import { short } from "../domain/pushed.ts";
+import { latestVerify } from "../orchestrator/verify.ts";
 import {
   GATE_CHECK_LABEL,
   type GateCheck,
@@ -163,6 +165,24 @@ export interface ItemDetailDto extends ItemViewDto {
   };
   runs: ItemRunDto[];
   closed: boolean;
+  /** Nakara's latest verify of the PR head (#91); null when none counts now. */
+  verify: ItemVerifyDto | null;
+}
+
+export interface ItemVerifyDto {
+  status: "passed" | "failed" | "error";
+  /** owner/name */
+  repo: string;
+  /** The short PR head it ran on. */
+  head: string;
+  /** The command that failed. */
+  failed: string | null;
+  /** Why it could not run. */
+  reason: string | null;
+  /** The run whose page holds the output. */
+  runId: number;
+  /** The Operator's re-run is in progress. */
+  rerunning: boolean;
 }
 
 const STEP_LABEL: Record<ProgressStepKey, string> = {
@@ -528,17 +548,40 @@ export function itemDetail(
     },
     runs: runRows(runs),
     closed: item.stage === "complete" || item.stage === "cancelled",
+    // readItem fills it from the store.
+    verify: null,
   };
 }
 
-export function readItem(store: Store, id: number): ItemDetailDto | undefined {
+export function readItem(
+  store: Store,
+  id: number,
+  /** Whether the Operator's re-run of its verify is in progress. */
+  rerunning = false,
+): ItemDetailDto | undefined {
   const item = store.item(id);
   if (!item) return undefined;
-  return itemDetail(
+  const detail = itemDetail(
     item,
     store.runs(id),
     store.approvals(id),
     store.messages(id),
     store.repos.factories.factoryById(item.factory_id)?.slug,
   );
+  const v = latestVerify(store, id);
+  return {
+    ...detail,
+    verify:
+      v && item.pr_url && !item.pr_merged
+        ? {
+            status: v.status,
+            repo: v.repo,
+            head: short(v.head),
+            failed: v.failed ?? null,
+            reason: v.reason ?? null,
+            runId: v.runId,
+            rerunning,
+          }
+        : null,
+  };
 }

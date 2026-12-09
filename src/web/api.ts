@@ -1199,7 +1199,8 @@ export function createApi(
       );
     })
     .get("/items/:id", itemParam, (c) => {
-      const dto = readItem(store, c.req.valid("param").id);
+      const { id } = c.req.valid("param");
+      const dto = readItem(store, id, orchestrator(id).isReverifying(id));
       if (!dto)
         return c.json(apiError("not_found", "Work item not found"), 404);
       return c.json(dto, 200);
@@ -1279,6 +1280,17 @@ export function createApi(
         { item: { id: result.item.id, budgetUsd: result.item.budget_usd } },
         200,
       );
+    })
+    // Runs the item's verify again on its PR head now, with the live
+    // definition; it answers at once and the result arrives as a message.
+    .post("/items/:id/reverify", itemParam, (c) => {
+      const { id } = c.req.valid("param");
+      const result = orchestrator(id).reverify(id);
+      if (!result.ok)
+        return result.code === "not_found"
+          ? c.json(apiError("not_found", result.reason), 404)
+          : c.json(apiError("policy", result.reason), 409);
+      return c.json({ started: true }, 202);
     })
     .post("/items/:id/raise-run-limit", itemParam, (c) => {
       const { id } = c.req.valid("param");

@@ -7,6 +7,7 @@ import { formatDuration, relativeTime, runDuration } from "../lib/format";
 import { Icon } from "../ui/icons";
 import {
   ActionCard,
+  VerifyCard,
   BudgetBar,
   CancelButton,
   FormError,
@@ -100,6 +101,7 @@ function ItemView({ item }: { item: Item }) {
             <Entry key={`${entry.kind}:${entry.id}`} entry={entry} now={now} />
           ))}
           <ActionCard item={item} now={now} />
+          <VerifyCard item={item} />
           {!item.closed && <Composer itemId={item.id} />}
         </section>
         <Properties item={item} now={now} />

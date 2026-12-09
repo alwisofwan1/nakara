@@ -11,7 +11,8 @@ export type EventKind =
   | "pr_feedback"
   | "run_stopped"
   | "budget_raised"
-  | "run_limit_raised";
+  | "run_limit_raised"
+  | "verify_rerun";
 
 export interface ItemEvent {
   id: number;
