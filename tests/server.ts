@@ -60,6 +60,12 @@ const copyFactory = async (dest: string) => {
 const dir = smokeDefinitionDir(Number(process.env.NAKARA_PORT));
 await rm(dir, { recursive: true, force: true });
 await copyFactory(dir);
+// Its Nightly digest has a file, so the Automations page's last switch saves.
+await mkdir(join(dir, "automations", "nightly-digest"));
+await writeFile(
+  join(dir, "automations", "nightly-digest", "automation.md"),
+  '---\ndisplayName: Nightly digest\nenabled: true\ntriggers:\n  - provider: schedule\n    event: cron_fired\n    schedule:\n      cron: "0 6 * * *"\n---\nSummarize yesterday\'s work.\n',
+);
 // A second factory with its own copy, which the factories smoke test breaks and restores.
 const harborDir = smokeHarborDir(Number(process.env.NAKARA_PORT));
 await rm(harborDir, { recursive: true, force: true });
@@ -179,6 +185,14 @@ function prepare(definition: NonNullable<Factory["definition"]>) {
     },
   });
   // An enabled schedule for Run now; the smoke server starts no scheduler.
+  // The default factory has its file: listed last, it stays the last row.
+  const digest = definition.automations.findIndex(
+    (automation) => automation.name === "nightly-digest",
+  );
+  if (digest >= 0) {
+    definition.automations.push(...definition.automations.splice(digest, 1));
+    return;
+  }
   definition.automations.push({
     name: "nightly-digest",
     agent: definition.foreman.name,

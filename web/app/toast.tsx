@@ -1,5 +1,12 @@
 import * as Toast from "@radix-ui/react-toast";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 export interface Notice {
   title: string;
@@ -12,8 +19,35 @@ export interface Notice {
 const ToastContext = createContext<(notice: Notice) => void>(() => {});
 export const useToast = () => useContext(ToastContext);
 
+/**
+ * While toasts show, the page may scroll on by the toast stack's height
+ * (`--toast-space` on the root), so its last row can sit above them. The
+ * empty viewport keeps its padding, so the space counts only while it holds a
+ * toast; a toast that closes or is swiped away shrinks it, which measures again.
+ */
+function useToastSpace() {
+  const viewport = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const element = viewport.current;
+    if (!element) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      const space = element.childElementCount ? element.offsetHeight : 0;
+      if (space) root.style.setProperty("--toast-space", `${space}px`);
+      else root.style.removeProperty("--toast-space");
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--toast-space");
+    };
+  }, []);
+  return viewport;
+}
+
 export function Toaster({ children }: { children: ReactNode }) {
   const [notices, setNotices] = useState<(Notice & { id: number })[]>([]);
+  const viewport = useToastSpace();
   const show = (notice: Notice) =>
     setNotices((list) => [
       ...list,
@@ -52,7 +86,7 @@ export function Toaster({ children }: { children: ReactNode }) {
           </Toast.Close>
         </Toast.Root>
       ))}
-      <Toast.Viewport className="toast-viewport" />
+      <Toast.Viewport ref={viewport} className="toast-viewport" />
     </Toast.Provider>
   );
 }

@@ -141,6 +141,8 @@
   }
   .workspace {
     min-width: 0;
+    /* The window scrolls: while toasts show, the page ends above them. */
+    padding-bottom: var(--toast-space, 0px);
   }
   .page-header {
     @apply flex min-h-header flex-wrap items-center gap-md border-line border-b px-xl py-md;

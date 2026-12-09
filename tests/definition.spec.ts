@@ -545,19 +545,69 @@ test("automation switch, instructions and Run now write the definition and creat
     return;
   }
   const baseURL = testInfo.project.use.baseURL ?? "";
-  const path = join(
-    smokeDefinitionDir(Number(new URL(baseURL).port)),
-    "automations/telegram-request/automation.md",
-  );
+  const dir = smokeDefinitionDir(Number(new URL(baseURL).port));
+  const path = join(dir, "automations/telegram-request/automation.md");
   const original = await readFile(path, "utf8");
+  // The last row's switch saves its file too; a failed run must not leave it off.
+  const digestPath = join(dir, "automations/nightly-digest/automation.md");
+  const digest = await readFile(digestPath, "utf8");
+  // While toasts show, the page scrolls on by the toast stack's height.
+  const workspace = page.locator(".workspace");
+  await expect(workspace).toHaveCSS("padding-bottom", "0px");
   try {
     await toggle.click();
-    await expect(
-      page
-        .locator(".toast")
-        .getByText("Telegram request disabled", { exact: true }),
-    ).toBeVisible();
+    const toasts = page.locator(".toast");
+    const disabled = toasts.filter({ hasText: "Telegram request disabled" });
+    await expect(disabled).toBeVisible();
     await expect(toggle).not.toBeChecked();
+    // Hovered, the toast stays; scrolled to the end, the last row's switch
+    // sits above the whole stack and nothing covers it.
+    await disabled.hover();
+    await expect(workspace).not.toHaveCSS("padding-bottom", "0px");
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    const last = page.getByRole("switch", { name: "Nightly digest enabled" });
+    const stack = await page.locator(".toast-viewport").boundingBox();
+    const box = await last.boundingBox();
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(
+      stack?.y ?? 0,
+    );
+    expect(
+      await last.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return (
+          document.elementFromPoint(x + width / 2, y + height / 2) === element
+        );
+      }),
+    ).toBe(true);
+    // With a toast still showing, the last row switches off and on again.
+    await last.click();
+    await expect(
+      toasts.filter({ hasText: "Nightly digest disabled" }),
+    ).toBeVisible();
+    // The click landed while the Telegram toast still showed.
+    await expect(disabled).toBeVisible();
+    await expect(last).not.toBeChecked();
+    await expect(last).toBeEnabled();
+    await last.click();
+    const swiped = toasts.filter({ hasText: "Nightly digest enabled" });
+    await expect(swiped).toBeVisible();
+    await expect(last).toBeChecked();
+    // Swiped right, the last toast goes, and the space with it.
+    await swiped.hover();
+    while ((await toasts.count()) > 1)
+      await toasts.first().getByRole("button", { name: "Dismiss" }).click();
+    const from = await swiped.boundingBox();
+    if (!from) throw new Error("The toast has no box");
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 300, from.y + from.height / 2, {
+      steps: 10,
+    });
+    // Held down, the toast is paused: it can only go by the swipe.
+    await expect(swiped).toHaveAttribute("data-swipe", "move");
+    await page.mouse.up();
+    await expect(toasts).toHaveCount(0);
+    await expect(workspace).toHaveCSS("padding-bottom", "0px");
     expect(await readFile(path, "utf8")).toContain("enabled: false\n---");
     await page.screenshot({
       path: testInfo.outputPath("automations-toggle-desktop.png"),
@@ -682,6 +732,7 @@ test("automation switch, instructions and Run now write the definition and creat
     ).toBeVisible();
   } finally {
     await writeFile(path, original);
+    await writeFile(digestPath, digest);
     await request.post("./api/f/default/definition/reload");
   }
   expect(errors).toEqual([]);
