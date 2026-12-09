@@ -36,7 +36,13 @@ const PATHS: Record<
   | "key-round"
   | "info"
   | "cloud"
-  | "gitlab",
+  | "gitlab"
+  | "play"
+  | "wrench"
+  | "sun"
+  | "moon"
+  | "menu"
+  | "logo",
   ReactNode
 > = {
   sparkles: (
@@ -122,6 +128,20 @@ const PATHS: Record<
       <circle cx="20" cy="19" r="2" />
     </>
   ),
+  play: <path d="M6 3l14 9-14 9V3z" />,
+  wrench: (
+    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+  ),
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+    </>
+  ),
+  moon: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
+  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  // Nakara's mark: a hammer.
+  logo: <path d="m14 5 5 5-3 3-5-5 3-3ZM12 10 4 18l2 2 8-8M14 5l2-2 5 5-2 2" />,
   inbox: (
     <>
       <path d="M22 12h-6l-2 3h-4l-2-3H2" />

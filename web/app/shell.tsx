@@ -12,12 +12,14 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { statusQuery } from "../lib/api";
 import { backupStale, plural, relativeTime } from "../lib/format";
 import { FactoryAvatar, PausedChip, useFactories } from "./factory";
 import { Icon } from "../ui/icons";
+import { Rail } from "./rail";
 import { useChangeEvents } from "./live-events";
 import { NewWorkDialog } from "../features/new-work/newWork";
 import { defaultFactory } from "./runtime";
@@ -60,47 +62,8 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const factories = useFactories();
   return (
     <>
-      <Link className="brand" to="/" onClick={onNavigate}>
-        <svg
-          className="logo"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          aria-hidden="true"
-        >
-          <path d="m14 5 5 5-3 3-5-5 3-3ZM12 10 4 18l2 2 8-8M14 5l2-2 5 5-2 2" />
-        </svg>
-        Nakara
-      </Link>
+      {/* Inbox, Runs and Setup are on the rail. */}
       <nav aria-label="Workspace">
-        <Link
-          className="nav-link"
-          to="/inbox"
-          activeOptions={{ includeSearch: false }}
-          activeProps={{ "aria-current": "page" }}
-          onClick={onNavigate}
-        >
-          Inbox
-          {Boolean(data?.inbox) && <span className="badge">{data?.inbox}</span>}
-        </Link>
-        <Link
-          className="nav-link"
-          to="/runs"
-          activeOptions={{ includeSearch: false }}
-          activeProps={{ "aria-current": "page" }}
-          onClick={onNavigate}
-        >
-          Runs
-        </Link>
-        <Link
-          className="nav-link"
-          to="/setup"
-          activeProps={{ "aria-current": "page" }}
-          onClick={onNavigate}
-        >
-          Setup
-        </Link>
         <Link
           className="nav-link"
           to="/settings"
@@ -281,90 +244,118 @@ export function Shell({ children }: { children: ReactNode }) {
     document.title = pageTitle;
   }, [pageTitle]);
   useChangeEvents();
+  // Wide enough for the rail, the menu button hides and its drawer closes;
+  // the breakpoint lives in style.css only.
+  const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const desktop = matchMedia("(min-width: 701px)");
+    if (!open) return;
     const close = () => {
-      if (desktop.matches) setOpen(false);
+      const button = trigger.current;
+      if (button && getComputedStyle(button).display === "none") setOpen(false);
     };
-    desktop.addEventListener("change", close);
-    return () => desktop.removeEventListener("change", close);
-  }, []);
+    addEventListener("resize", close);
+    return () => removeEventListener("resize", close);
+  }, [open]);
   return (
     <Toaster>
       <div className="shell">
-        <aside className="sidebar desktop-sidebar" aria-label="Sidebar">
-          <Navigation />
-        </aside>
-        <div className="workspace">
-          <header className="page-header">
-            <Dialog.Root open={open} onOpenChange={setOpen}>
-              <Dialog.Trigger
-                className="menu-button ghost"
-                aria-label="Open navigation menu"
+        <header className="top-bar">
+          <Dialog.Root open={open} onOpenChange={setOpen}>
+            <Dialog.Trigger
+              ref={trigger}
+              className="top-bar-button menu-button"
+              aria-label="Open navigation menu"
+            >
+              <Icon name="menu" className="size-icon-rail" />
+            </Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Overlay className="menu-overlay" />
+              <Dialog.Content
+                className="mobile-drawer"
+                aria-describedby={undefined}
               >
-                ☰
-              </Dialog.Trigger>
-              <Dialog.Portal>
-                <Dialog.Overlay className="menu-overlay" />
-                <Dialog.Content
-                  className="sidebar mobile-sidebar"
-                  aria-describedby={undefined}
-                >
-                  <Dialog.Title className="sr-only">Navigation</Dialog.Title>
+                <Dialog.Title className="sr-only">Navigation</Dialog.Title>
+                <Rail
+                  onNewWork={() => {
+                    setOpen(false);
+                    setNewWork(true);
+                  }}
+                  onNavigate={() => setOpen(false)}
+                />
+                <div className="sidebar mobile-sidebar">
                   <Dialog.Close className="ghost close-menu">
                     Close menu
                   </Dialog.Close>
                   <Navigation onNavigate={() => setOpen(false)} />
-                </Dialog.Content>
-              </Dialog.Portal>
-            </Dialog.Root>
-            <div className="header-title">
-              <nav className="breadcrumb" aria-label="Breadcrumb">
-                <Link to="/f/$slug/activity" params={{ slug: factory.slug }}>
-                  {factory.name}
-                </Link>
-                {trail.map((crumb, index, all) => (
-                  <span
-                    className="contents"
-                    key={`${crumb.href ?? ""}:${crumb.label}`}
-                  >
-                    <span aria-hidden="true">/</span>
-                    {crumb.href && index < all.length - 1 ? (
-                      <Link to={crumb.href}>{crumb.label}</Link>
-                    ) : (
-                      <span aria-current="page">{crumb.label}</span>
-                    )}
-                  </span>
-                ))}
-              </nav>
-              {/* factory.yaml's description, under the factory name. */}
-              {factory.description && (
-                <p className="header-description" title={factory.description}>
-                  {factory.description}
-                </p>
-              )}
-            </div>
-            {factory.paused && <PausedChip />}
-            <button
-              type="button"
-              className="new-work"
-              onClick={() => setNewWork(true)}
-            >
-              New work
-            </button>
-            <NewWorkDialog
-              slug={factory.slug}
-              open={newWork}
-              onOpenChange={setNewWork}
-            />
-          </header>
-          <main>
-            <Warnings />
-            <CrumbsContext.Provider value={setPage}>
-              {children}
-            </CrumbsContext.Provider>
-          </main>
+                </div>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+          {/* The search slot; the command palette fills it. */}
+          <span className="flex-1" />
+          <button
+            type="button"
+            className="top-bar-button new-work"
+            aria-label="New work"
+            title="New work"
+            onClick={() => setNewWork(true)}
+          >
+            <Icon name="plus" className="size-icon-rail" />
+          </button>
+        </header>
+        <div className="desktop-rail">
+          <Rail onNewWork={() => setNewWork(true)} />
         </div>
+        <div className="frame">
+          {/* The column runs the frame's height; the sidebar stays in view. */}
+          <div className="sidebar-column">
+            <aside className="sidebar desktop-sidebar" aria-label="Sidebar">
+              <Navigation />
+            </aside>
+          </div>
+          <div className="workspace">
+            <header className="page-header">
+              <div className="header-title">
+                <nav className="breadcrumb" aria-label="Breadcrumb">
+                  <Link to="/f/$slug/activity" params={{ slug: factory.slug }}>
+                    {factory.name}
+                  </Link>
+                  {trail.map((crumb, index, all) => (
+                    <span
+                      className="contents"
+                      key={`${crumb.href ?? ""}:${crumb.label}`}
+                    >
+                      <span aria-hidden="true">/</span>
+                      {crumb.href && index < all.length - 1 ? (
+                        <Link to={crumb.href}>{crumb.label}</Link>
+                      ) : (
+                        <span aria-current="page">{crumb.label}</span>
+                      )}
+                    </span>
+                  ))}
+                </nav>
+                {/* factory.yaml's description, under the factory name. */}
+                {factory.description && (
+                  <p className="header-description" title={factory.description}>
+                    {factory.description}
+                  </p>
+                )}
+              </div>
+              {factory.paused && <PausedChip />}
+            </header>
+            <main>
+              <Warnings />
+              <CrumbsContext.Provider value={setPage}>
+                {children}
+              </CrumbsContext.Provider>
+            </main>
+          </div>
+        </div>
+        <NewWorkDialog
+          slug={factory.slug}
+          open={newWork}
+          onOpenChange={setNewWork}
+        />
       </div>
     </Toaster>
   );

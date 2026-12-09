@@ -93,7 +93,7 @@ export function Linkified({ text }: { text: string }) {
 export function Tile({ icon, tone }: { icon: IconName; tone: Tone }) {
   return (
     <span
-      className={`flex h-tile w-tile shrink-0 items-center justify-center rounded-control ${TONE[tone]}`}
+      className={`flex h-row-tile w-row-tile shrink-0 items-center justify-center rounded-control ${TONE[tone]}`}
     >
       <Icon name={icon} className="h-3 w-3" />
     </span>
