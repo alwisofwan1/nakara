@@ -235,6 +235,16 @@ export async function runVerify(
     await write(
       `# Verify of ${job.owner}/${job.name} at ${job.head} on ${job.runner} (${image})\n`,
     );
+    // The plan this verify runs, read from the live definition (#91), on one
+    // line: redacted first, then its backslashes escaped so a literal `\n`
+    // stays apart from a multiline command's escaped line breaks.
+    const plan = redact(
+      `# Plan: ${job.commands.join(" → ")} · timeout ${Math.round(job.timeoutMs / 60_000)} min`,
+      secrets,
+    ) as string;
+    await log.write(
+      `${plan.replaceAll("\\", "\\\\").replaceAll("\r", "\\r").replaceAll("\n", "\\n")}\n`,
+    );
     await rm(root, { recursive: true, force: true });
     await mkdir(join(root, ".home"), { recursive: true });
     const path = join(root, job.name);

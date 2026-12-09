@@ -168,7 +168,10 @@ test("each verify command runs in its own fresh container of the runner's image,
     seen.push(readFileSync(join(cwd, "README.md"), "utf8"));
     return { code: 0, output: "ok\n" };
   });
-  const outcome = await f.verify({ commands: ["npm ci", "npm test"] });
+  const outcome = await f.verify({
+    commands: ["npm ci", "npm test"],
+    timeoutMs: 45 * 60_000,
+  });
   assert.equal(outcome.status, "passed", JSON.stringify(outcome));
   assert.deepEqual(
     outcome.commands.map((c) => [c.command, c.ok]),
@@ -232,9 +235,40 @@ test("each verify command runs in its own fresh container of the runner's image,
       assert.match(key, /^(PATH|HOME|DOCKER_\w+)$/, key);
     assert.equal(env.DOCKER_HOST, "unix:///run/docker.sock");
   }
+  // The header, then the plan: every command in order and the timeout in minutes.
+  const [header, plan] = f.log().split("\n");
+  assert.equal(
+    header,
+    `# Verify of acme/widgets at ${f.head} on std (nakara-agent:test)`,
+  );
+  assert.equal(plan, "# Plan: npm ci → npm test · timeout 45 min");
   assert.match(f.log(), /\$ npm ci\nok\n/);
   // The checkout is gone once the verify ends.
   assert.equal(existsSync(f.root), false);
+});
+
+test("a multiline command keeps the whole plan, timeout included, on the log's second line, redacted", async (t) => {
+  const secret = `ghp_${"p".repeat(36)}`;
+  const f = fixture(t, () => ({ code: 0, output: "" }));
+  const outcome = await f.verify({
+    commands: [
+      "npm ci",
+      `set -e\r\necho ${secret}\nnpm test`,
+      // A literal backslash and `n`, not a line break: it must read differently.
+      String.raw`printf 'a\nb'`,
+    ],
+    timeoutMs: 30 * 60_000,
+  });
+  assert.equal(outcome.status, "passed", JSON.stringify(outcome));
+  const lines = f.log().split("\n");
+  assert.match(lines[0] ?? "", /^# Verify of acme\/widgets /);
+  assert.equal(
+    lines[1],
+    String.raw`# Plan: npm ci → set -e\r\necho [redacted]\nnpm test → printf 'a\\nb' · timeout 30 min`,
+  );
+  // The real line break and the literal `\n` render differently.
+  assert.match(lines[1] ?? "", /echo \[redacted\]\\nnpm test/);
+  assert.match(lines[1] ?? "", /printf 'a\\\\nb'/);
 });
 
 test("verify stops at the first failing command and returns the tail of its output, redacted", async (t) => {
