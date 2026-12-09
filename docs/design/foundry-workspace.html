@@ -1,0 +1,1784 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Foundry Workspace</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@100..900&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: Slack-shaped shell. Channel sidebar, one content column, and a thread panel or settings drawer on the right. */
+:root{
+  --bg:#ffffff; --side:#ffffff; --chrome:#efeef4; --panel:#fbfbfd; --soft:#f2f1f6; --hover:#ecebf3; --line:#e9e7ef; --line2:#d8d5e1;
+  --text:#18161f; --muted:#5f5c6b; --faint:#8a8797;
+  --accent:#6d4aff; --accent-btn:#6d4aff; --accent-soft:#f1edff; --accent-line:#d8cdff;
+  --attn:#9c4705; --attn-dot:#f59e0b; --attn-soft:#fff7e9; --attn-line:#f9dfaa;
+  --ok:#15803d; --ok-soft:#e8f6ed; --bad:#c42b2b; --bad-soft:#fdeeee; --bad-line:#f4c4c4;
+  --building:#2563eb; --reviewing:#be185d;
+  --human-bg:#ece6dc; --human-fg:#5b4a2e; --me-bg:#ebe5ff; --me-fg:#3b2a8f;
+  --code-bg:#f8f7fb; --log-bg:#16141d; --log-text:#dcd9e5; --log-faint:#7f7b8e;
+  --scrim:rgba(20,18,28,.32);
+  --shadow-sm:0 1px 2px rgba(24,22,31,.06);
+  --shadow:0 1px 2px rgba(24,22,31,.04),0 6px 20px rgba(24,22,31,.07);
+  --shadow-lg:0 2px 6px rgba(24,22,31,.06),0 24px 60px rgba(24,22,31,.16);
+  --font:"Geist",Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#111015; --side:#111015; --chrome:#1c1b22; --panel:#121117; --soft:#1b1a22; --hover:#22202b; --line:#24222d; --line2:#34313f;
+  --text:#ecebf2; --muted:#a6a3b3; --faint:#7f7c8e;
+  --accent:#9a86ff; --accent-btn:#7256ff; --accent-soft:rgba(140,118,255,.14); --accent-line:rgba(140,118,255,.38);
+  --attn:#fbbf24; --attn-soft:rgba(245,165,36,.09); --attn-line:rgba(245,165,36,.26);
+  --ok:#4ade80; --ok-soft:rgba(74,222,128,.1); --bad:#ff8080; --bad-soft:rgba(255,107,107,.1); --bad-line:rgba(255,107,107,.3);
+  --building:#60a5fa; --reviewing:#f472b6;
+  --human-bg:#3a3226; --human-fg:#f0dfc0; --me-bg:#2b2350; --me-fg:#d9d0ff;
+  --code-bg:#15141b; --log-bg:#09080c; --scrim:rgba(0,0,0,.55);
+  --shadow-sm:0 1px 2px rgba(0,0,0,.4); --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.4); --shadow-lg:0 24px 64px rgba(0,0,0,.6);
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#111015; --side:#111015; --chrome:#1c1b22; --panel:#121117; --soft:#1b1a22; --hover:#22202b; --line:#24222d; --line2:#34313f;
+  --text:#ecebf2; --muted:#a6a3b3; --faint:#7f7c8e;
+  --accent:#9a86ff; --accent-btn:#7256ff; --accent-soft:rgba(140,118,255,.14); --accent-line:rgba(140,118,255,.38);
+  --attn:#fbbf24; --attn-soft:rgba(245,165,36,.09); --attn-line:rgba(245,165,36,.26);
+  --ok:#4ade80; --ok-soft:rgba(74,222,128,.1); --bad:#ff8080; --bad-soft:rgba(255,107,107,.1); --bad-line:rgba(255,107,107,.3);
+  --building:#60a5fa; --reviewing:#f472b6;
+  --human-bg:#3a3226; --human-fg:#f0dfc0; --me-bg:#2b2350; --me-fg:#d9d0ff;
+  --code-bg:#15141b; --log-bg:#09080c; --scrim:rgba(0,0,0,.55);
+  --shadow-sm:0 1px 2px rgba(0,0,0,.4); --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.4); --shadow-lg:0 24px 64px rgba(0,0,0,.6);
+  color-scheme:dark;
+}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 var(--font);-webkit-font-smoothing:antialiased;overflow:hidden;font-feature-settings:"ss01"}
+*{box-sizing:border-box}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left}
+button:disabled{cursor:default}
+input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{flex:none}
+.mono{font-family:var(--mono);font-size:.92em}
+.faint{color:var(--faint)} .muted{color:var(--muted)} .small{font-size:12.5px} .grow{flex:1}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.app{display:flex;height:100%;position:relative}
+
+/* Shell: top search bar, icon rail, then sidebar + main as one rounded frame */
+.app{display:flex;flex-direction:column;height:100%;background:var(--chrome)}
+.top{height:46px;flex:none;display:flex;align-items:center;gap:10px;padding:0 10px}
+.search{flex:1;max-width:640px;margin:0 auto;height:30px;display:flex;align-items:center;gap:9px;padding:0 6px 0 11px;border-radius:8px;background:var(--bg);border:1px solid var(--line);color:var(--faint);font-size:13px;transition:border-color .15s}
+.search:hover{border-color:var(--line2)}
+.search .lbl{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kbd{font-family:var(--mono);font-size:11px;line-height:18px;padding:0 6px;border-radius:5px;border:1px solid var(--line);background:var(--bg);color:var(--muted)}
+.body{flex:1;min-height:0;display:flex;padding:0 8px 8px 0}
+.navwrap{display:flex;flex:none;min-height:0}
+.rail{width:68px;flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;padding:2px 0 4px}
+.rlogo{width:36px;height:36px;border-radius:10px;background:var(--text);color:var(--bg);display:grid;place-items:center;margin-bottom:8px}
+.ritem{width:62px;display:flex;flex-direction:column;align-items:center;gap:3px;padding:2px 0;font-size:11px;font-weight:600;color:var(--muted);position:relative;text-align:center}
+.ritem .ri{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;transition:background .12s}
+.ritem:hover{color:var(--text)}
+.ritem:hover .ri{background:var(--hover)}
+.ritem.on{color:var(--text)}
+.ritem.on .ri{background:var(--bg);color:var(--accent);box-shadow:var(--shadow-sm),inset 0 0 0 1px var(--line)}
+.ritem .badge{position:absolute;top:-3px;right:7px;box-shadow:0 0 0 2px var(--chrome)}
+.ritem .rdot{position:absolute;top:2px;right:14px;box-shadow:0 0 0 2px var(--chrome)}
+.badge.live-b{background:#22c55e;color:#04210f}
+.rail .grow{flex:1}
+.rbtn{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--hover);color:var(--muted);transition:color .12s}
+.rbtn:hover{color:var(--text)}
+.rme{position:relative;margin-top:4px}
+.rme .dot{position:absolute;right:-2px;bottom:-2px;background:#22c55e;box-shadow:0 0 0 2px var(--chrome)}
+.side{width:256px;flex:none;background:var(--side);border:1px solid var(--line);border-right:0;border-radius:12px 0 0 12px;display:flex;flex-direction:column;min-height:0}
+.ws{display:flex;align-items:center;gap:2px;padding:12px 8px 8px 12px}
+.ws-name{flex:1;min-width:0;display:flex;align-items:center;gap:6px;height:32px;padding:0 4px;border-radius:7px;font-size:17px;font-weight:700;letter-spacing:-.015em}
+.ws-name:hover{background:var(--hover)}
+.find{display:flex;align-items:center;gap:8px;margin:0 12px 4px;height:30px;padding:0 10px;border-radius:7px;border:1px solid var(--line);color:var(--faint);font-size:13px;transition:border-color .12s,color .12s}
+.find:hover{border-color:var(--line2);color:var(--muted)}
+.side-scroll{flex:1;overflow:auto;padding:10px 8px 14px;display:flex;flex-direction:column;gap:16px}
+.sgroup{display:flex;flex-direction:column;gap:1px}
+.sitem{display:flex;align-items:center;gap:9px;width:100%;height:30px;padding:0 10px;border-radius:7px;color:var(--muted);font-size:14.5px;transition:background .12s,color .12s}
+.sitem:hover{background:var(--hover);color:var(--text)}
+.sitem.bold{color:var(--text);font-weight:650}
+.sitem.on,.sitem.on:hover{background:var(--accent-btn);color:#fff}
+.sitem .ic{width:18px;display:grid;place-items:center;color:inherit;opacity:.75}
+.sitem .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sitem .hash{width:18px;text-align:center;color:inherit;opacity:.6}
+.sitem.add{color:var(--faint)}
+.sec{display:flex;align-items:center;gap:9px;height:30px;padding:0 4px 0 10px;font-size:14.5px;color:var(--muted)}
+.sec span{flex:1}
+.sec .ib{opacity:0;transition:opacity .12s}
+.sgroup:hover .sec .ib,.sec .ib:focus-visible{opacity:1}
+.badge{min-width:20px;height:18px;padding:0 6px;border-radius:999px;background:var(--attn-dot);color:#2b1700;font-size:11px;font-weight:700;display:inline-grid;place-items:center}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block;background:var(--c,var(--faint))}
+.dot.live{background:#22c55e;animation:pulse 1.8s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.45)}70%{box-shadow:0 0 0 6px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;background:var(--bg);border:1px solid var(--line);border-radius:0 12px 12px 0;overflow:hidden}
+.content{flex:1;min-height:0;display:flex;flex-direction:column}
+.mob{display:none!important}
+
+/* Buttons and controls */
+.btn{height:34px;padding:0 13px;border-radius:9px;display:inline-flex;align-items:center;gap:7px;font-weight:550;white-space:nowrap;border:1px solid var(--line2);background:var(--bg);transition:background .15s,border-color .15s,transform .08s;flex:none}
+.btn:hover{background:var(--soft)}
+.btn:active{transform:scale(.98)}
+.btn.primary{background:var(--accent-btn);border-color:transparent;color:#fff}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.45;transform:none;filter:none}
+.btn.sm{height:30px;padding:0 10px;font-size:13px;border-radius:8px}
+.btn.ghost{border-color:transparent;background:none}
+.btn.ghost:hover{background:var(--soft)}
+.btn.danger{color:var(--bad);border-color:var(--bad-line);background:var(--bad-soft)}
+.btn.dtext{color:var(--bad)}
+.ib{width:32px;height:32px;border-radius:8px;display:inline-grid;place-items:center;color:var(--muted);transition:background .12s,color .12s;flex:none}
+.ib:hover{background:var(--soft);color:var(--text)}
+.ib.sm{width:28px;height:28px}
+.link{color:var(--accent);font-weight:550}
+.link:hover{text-decoration:underline}
+.input,.select,.textarea{width:100%;border:1px solid var(--line2);border-radius:9px;background:var(--bg);padding:0 11px;height:36px;outline:0;transition:border-color .15s,box-shadow .15s}
+.textarea{height:auto;padding:9px 11px;resize:vertical;line-height:1.5}
+.textarea.code{font-family:var(--mono);font-size:12.5px;min-height:190px}
+.input:focus,.select:focus,.textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.input[readonly]{background:var(--soft);color:var(--muted)}
+.input.bad{border-color:var(--bad)}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field>label,.flabel{font-size:13px;font-weight:600}
+.hint{font-size:12.5px;color:var(--faint)}
+.err{font-size:12.5px;color:var(--bad)}
+.seg{display:inline-flex;flex-wrap:wrap;padding:3px;border-radius:10px;background:var(--soft);gap:2px}
+.seg button{height:28px;padding:0 12px;border-radius:7px;font-size:13px;font-weight:550;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--bg);color:var(--text);box-shadow:var(--shadow-sm)}
+.switch{width:36px;height:21px;border-radius:999px;background:var(--line2);position:relative;transition:background .18s;flex:none}
+.switch::after{content:"";position:absolute;top:2.5px;left:2.5px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .18s}
+.switch.on{background:var(--accent-btn)}
+.switch.on::after{transform:translateX(15px)}
+.switch.locked{opacity:.55}
+.check{display:flex;align-items:center;gap:9px;font-size:13.5px;cursor:pointer}
+.check input{width:16px;height:16px;accent-color:var(--accent-btn);margin:0}
+
+/* Pills, tags, avatars */
+.pills{display:flex;flex-wrap:wrap;gap:6px}
+.pill{height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--line);font-size:12.5px;font-weight:550;color:var(--muted);display:inline-flex;align-items:center;gap:6px;transition:all .15s}
+.pill:hover{border-color:var(--line2);color:var(--text)}
+.pill.on{background:var(--text);border-color:var(--text);color:var(--bg)}
+.pill .n{opacity:.65;font-variant-numeric:tabular-nums}
+.tag{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:6px;background:var(--soft);font-size:12px;font-weight:550;color:var(--muted);white-space:nowrap}
+.tag.attn{background:var(--attn-soft);color:var(--attn);box-shadow:inset 0 0 0 1px var(--attn-line)}
+.tag.ok{background:var(--ok-soft);color:var(--ok)}
+.tag.bad{background:var(--bad-soft);color:var(--bad)}
+.tag.prop{background:transparent;color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent-line);height:19px;font-size:11px;padding:0 6px;margin-left:6px;vertical-align:1px}
+.tag.acc{background:var(--accent-soft);color:var(--accent)}
+.av{width:36px;height:36px;border-radius:10px;background:var(--c);color:#fff;font-weight:700;font-size:13px;display:inline-grid;place-items:center;flex:none;letter-spacing:-.01em}
+.av.sm{width:22px;height:22px;border-radius:6px;font-size:10.5px}
+.av.xs{width:18px;height:18px;border-radius:5px;font-size:10px}
+.av.lg{width:44px;height:44px;border-radius:12px;font-size:16px}
+.av.human{background:var(--human-bg);color:var(--human-fg)}
+.av.me{background:var(--me-bg);color:var(--me-fg)}
+.av.bot{background:var(--soft);color:var(--muted)}
+.stack{display:inline-flex;align-items:center;gap:8px;padding:4px 10px 4px 5px;border-radius:9px;border:1px solid var(--line);font-size:12.5px;font-weight:600;color:var(--muted)}
+.stack:hover{background:var(--soft)}
+.stack .avs{display:flex}
+.stack .avs .av{margin-left:-5px;box-shadow:0 0 0 2px var(--bg)}
+.stack .avs .av:first-child{margin-left:0}
+.status{height:26px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:650;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none}
+.st-wait{background:var(--attn-soft);color:var(--attn);box-shadow:inset 0 0 0 1px var(--attn-line)}
+.st-active{background:var(--soft);color:var(--text)}
+.st-paused{background:var(--bad-soft);color:var(--bad)}
+.st-done{background:var(--soft);color:var(--faint)}
+
+/* Split layout: list + thread */
+.split{flex:1;min-height:0;display:flex}
+.list{width:384px;flex:none;border-right:1px solid var(--line);overflow:auto;min-width:0}
+.list-head{padding:20px 18px 12px 20px;display:flex;flex-direction:column;gap:12px;position:sticky;top:0;background:var(--bg);z-index:2}
+.h-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.h1{margin:0;font-size:21px;font-weight:700;letter-spacing:-.02em;text-wrap:balance}
+.h2{margin:0;font-size:17px;font-weight:700;letter-spacing:-.015em}
+.group{padding:4px 10px 14px}
+.glabel{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--faint)}
+.row{display:flex;align-items:flex-start;gap:12px;width:100%;padding:11px 10px;border-radius:12px;position:relative;transition:background .12s}
+.row:hover{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}
+.row.sel{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-line)}
+.row.done{opacity:.62}
+.fsq{width:34px;height:34px;border-radius:10px;background:var(--c);color:#fff;font-weight:700;font-size:13px;display:grid;place-items:center;flex:none}
+.fsq.xs{width:18px;height:18px;border-radius:5px;font-size:10px}
+.fsq.sm{width:24px;height:24px;border-radius:7px;font-size:12px}
+.fsq.lg{width:40px;height:40px;border-radius:11px;font-size:16px}
+.row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.row-top{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--faint)}
+.row-top .t{margin-left:auto;white-space:nowrap}
+.row-title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row.unread .row-title{font-weight:750}
+.row-sub{display:flex;align-items:center;gap:7px;margin-top:4px;min-width:0}
+.prev{flex:1;min-width:0;font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.udot{position:absolute;right:12px;bottom:16px;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.fold{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border-radius:8px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--faint)}
+.fold:hover{color:var(--text);background:var(--soft)}
+.chev{transition:transform .2s}
+.chev.open{transform:rotate(90deg)}
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--muted);text-align:center;padding:40px 20px}
+.empty .big{width:54px;height:54px;border-radius:16px;background:var(--soft);display:grid;place-items:center;color:var(--accent)}
+.empty b{color:var(--text);font-size:16px}
+.note{display:flex;gap:10px;align-items:center;padding:12px 10px;color:var(--muted);font-size:13px}
+
+/* Thread */
+.thread{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg);min-height:0}
+.th-head{padding:14px 20px 14px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px;flex:none}
+.th-top{display:flex;align-items:center;gap:8px}
+.th-meta{flex:1;min-width:0;display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.th-title{margin:0;font-size:19px;font-weight:700;letter-spacing:-.018em;line-height:1.3;text-wrap:balance}
+.facts{display:flex;flex-wrap:wrap;gap:4px 16px}
+.fact{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.fact.mobonly{display:none}
+.fact b{color:var(--text);font-weight:600}
+.mini{width:46px;height:5px;border-radius:5px;background:var(--line);overflow:hidden;display:inline-block}
+.mini i{display:block;height:100%;background:var(--c);border-radius:5px}
+.steps{display:flex;gap:3px}
+.step{flex:1;display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--faint);min-width:0}
+.step i{display:block;height:4px;border-radius:4px;background:var(--line);transition:background .4s}
+.step.done i{background:var(--muted);opacity:.55}
+.step.cur i{background:var(--accent)}
+.step.cur{color:var(--text);font-weight:650}
+.step span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.feed{flex:1;overflow:auto;padding:8px 0 16px;min-height:0}
+.msg{display:flex;gap:12px;padding:7px 20px;animation:rise .28s ease both}
+.msg:hover{background:var(--panel)}
+@keyframes rise{from{opacity:.0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.mbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.mhead{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.mname{font-weight:700}
+.mtime{font-size:12px;color:var(--faint)}
+.htag{font-size:11px;font-weight:550;color:var(--muted);padding:0 6px;line-height:18px;border-radius:5px;background:var(--soft)}
+.mtext{max-width:680px}
+.day{display:flex;align-items:center;gap:12px;padding:14px 20px 6px;font-size:12px;font-weight:600;color:var(--muted)}
+.day::before,.day::after{content:"";flex:1;height:1px;background:var(--line)}
+.day span{padding:2px 10px;border:1px solid var(--line);border-radius:999px;background:var(--bg)}
+.newline{display:flex;align-items:center;gap:10px;padding:6px 20px;font-size:11px;font-weight:700;color:#e5484d;letter-spacing:.07em;text-transform:uppercase}
+.newline::before{content:"";flex:1;height:1px;background:#e5484d;opacity:.5}
+.event{display:flex;align-items:center;gap:10px;padding:4px 20px 4px 26px;font-size:13px;color:var(--muted)}
+.event .ic{width:24px;height:24px;border-radius:50%;background:var(--soft);display:grid;place-items:center;color:var(--faint);flex:none}
+.runcard{margin-top:6px;max-width:600px;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+.runcard:hover{border-color:var(--line2)}
+.runhead{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;min-height:42px}
+.runtitle{font-weight:600;flex:1;display:flex;align-items:center;gap:8px;min-width:0}
+.runstat{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap}
+.okc{color:var(--ok)} .badc{color:var(--bad)}
+.log{background:var(--log-bg);color:var(--log-text);font-family:var(--mono);font-size:12px;line-height:1.75;padding:12px 14px;display:flex;flex-direction:column;overflow-x:auto}
+.log .ln{display:flex;gap:12px;white-space:pre}
+.log .ln span:first-child{color:var(--log-faint);user-select:none}
+.log .ln.err span:last-child{color:#ff8a8a}
+.cursor{display:inline-block;width:7px;height:14px;background:var(--log-text);vertical-align:-2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.ask{margin:6px 20px 6px 68px;max-width:640px;border-radius:14px;background:var(--attn-soft);box-shadow:inset 0 0 0 1px var(--attn-line);padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px;animation:rise .28s ease both}
+.asklabel{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700;color:var(--attn);text-transform:uppercase;letter-spacing:.07em}
+.asktitle{font-size:15px;font-weight:650}
+.asklist{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.filechip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:7px;background:var(--bg);border:1px solid var(--line);font-size:12px;color:var(--muted)}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:34px;padding:0 13px;border-radius:9px;background:var(--bg);border:1px solid var(--line2);font-weight:550;font-size:13px;transition:all .15s}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.resolved{display:flex;align-items:center;gap:10px;margin:4px 20px 4px 68px;padding:9px 12px;border-radius:10px;background:var(--soft);font-size:13px;color:var(--muted);max-width:640px}
+.resolved .ic{color:var(--ok);display:inline-flex}
+.typing{display:flex;align-items:center;gap:10px;padding:8px 20px;font-size:13px;color:var(--muted)}
+.dots{display:inline-flex;gap:3px}
+.dots i{width:5px;height:5px;border-radius:50%;background:var(--faint);animation:bounce 1.2s infinite}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes bounce{0%,60%,100%{transform:none;opacity:.5}30%{transform:translateY(-4px);opacity:1}}
+.composer{flex:none;padding:0 20px 16px;position:relative}
+.cbox{border:1px solid var(--line2);border-radius:14px;background:var(--bg);transition:border-color .15s,box-shadow .15s}
+.cbox:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.cbox textarea{display:block;width:100%;min-height:44px;max-height:160px;resize:none;border:0;outline:0;background:transparent;padding:12px 14px 2px;line-height:1.5}
+.cbox textarea::placeholder{color:var(--faint)}
+.cfoot{display:flex;align-items:center;gap:6px;padding:4px 8px 8px}
+.chint{flex:1;font-size:12px;color:var(--faint);padding-left:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.send{width:32px;height:32px;border-radius:9px;background:var(--accent-btn);color:#fff;display:grid;place-items:center;transition:opacity .15s;flex:none}
+.send:disabled{opacity:.3}
+.mentions{position:absolute;left:20px;bottom:calc(100% - 8px);width:300px;border:1px solid var(--line);border-radius:12px;background:var(--bg);box-shadow:var(--shadow);padding:6px;z-index:5}
+.mention{display:flex;align-items:center;gap:10px;width:100%;padding:8px;border-radius:8px}
+.mention:hover,.mention.first{background:var(--accent-soft)}
+
+/* Channel */
+.ch{flex:1;min-height:0;display:flex;flex-direction:column}
+.ch-head{flex:none;padding:10px 16px 0 20px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
+.ch-top{display:flex;align-items:center;gap:10px;min-height:36px}
+.ch-id{flex:1;min-width:0}
+.ch-name{margin:0;font-size:17px;font-weight:700;letter-spacing:-.015em;display:flex;align-items:center;gap:8px}
+.ch-name .h{color:var(--faint);font-weight:500}
+.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.tab{height:38px;padding:0 10px;font-size:13.5px;font-weight:550;color:var(--muted);border-bottom:2px solid transparent;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--text);border-bottom-color:var(--accent)}
+.tab.on svg{color:var(--accent)}
+.tcount{font-size:11px;font-weight:650;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--soft);color:var(--muted);display:inline-grid;place-items:center}
+.tcount.attn{background:var(--attn-dot);color:#2b1700}
+.chsplit{flex:1;min-height:0;display:flex}
+.feedpane{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.chsplit .thread{flex:0 0 460px;max-width:52%;border-left:1px solid var(--line)}
+.chsplit .thread .steps .step:not(.cur) span{visibility:hidden}
+.chsplit .thread .th-title{font-size:17px}
+.chsplit .thread .ask,.chsplit .thread .resolved{margin-left:20px}
+.posts{flex:1;overflow:auto;padding:6px 0 14px;min-height:0}
+.post{display:flex;gap:12px;width:100%;padding:10px 20px;position:relative;transition:background .12s}
+.post:hover{background:var(--panel)}
+.post.sel{background:var(--accent-soft)}
+.post.needs::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--attn-dot)}
+.pbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ptitle{font-weight:650;font-size:15px}
+.pdesc{max-width:720px;color:var(--text)}
+.pmeta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+.replies{display:inline-flex;align-items:center;gap:8px;margin-top:6px;padding:4px 10px 4px 4px;border-radius:8px;border:1px solid transparent;align-self:flex-start}
+.post:hover .replies{background:var(--bg);border-color:var(--line)}
+.replies .avs{display:flex;gap:3px}
+.replies .cnt{font-size:13px;font-weight:650;color:var(--accent)}
+.replies .last{font-size:12px;color:var(--faint)}
+.banner{margin:12px 20px 0;padding:10px 14px;border-radius:12px;display:flex;align-items:center;gap:10px;background:var(--bad-soft);color:var(--bad);font-weight:550}
+.banner span{flex:1}
+
+/* Pages (tabs other than Threads) */
+.page{flex:1;overflow:auto;min-height:0;padding:24px 24px 56px}
+.page-in{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.phead{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.phead p{margin:4px 0 0;color:var(--muted);max-width:640px}
+.card{border:1px solid var(--line);border-radius:14px;background:var(--bg);min-width:0}
+.card-h{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);font-weight:650;font-size:13.5px}
+.card-b{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.kv{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px}
+.kv span:first-child{color:var(--muted)}
+.tblwrap{overflow-x:auto}
+.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
+.tbl th{text-align:left;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--faint);padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:12px 14px;border-top:1px solid var(--line);vertical-align:middle}
+.tbl tr:first-child td{border-top:0}
+.tbl tr.click{cursor:pointer}
+.tbl tr.click:hover td{background:var(--panel)}
+
+/* Blueprint */
+.flow{display:flex;align-items:stretch;gap:0;overflow-x:auto;padding-bottom:4px}
+.node{flex:1;min-width:118px;border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:4px;background:var(--bg);transition:border-color .15s,box-shadow .15s}
+.node:hover{border-color:var(--line2);box-shadow:var(--shadow-sm)}
+.node.on{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.node-top{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.node-big{font-size:26px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.node-sub{font-size:12px;color:var(--faint)}
+.node-open{align-self:flex-start;margin-top:4px}
+.arrow{display:grid;place-items:center;width:22px;color:var(--faint);flex:none}
+.bar{height:6px;border-radius:6px;background:var(--line);overflow:hidden;min-width:60px}
+.bar i{display:block;height:100%;border-radius:6px;background:var(--c,var(--accent))}
+
+/* Agents */
+.agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+.acard{border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;background:var(--bg);transition:border-color .15s,box-shadow .15s,transform .15s;text-align:left;width:100%}
+.acard:hover{border-color:var(--line2);box-shadow:var(--shadow);transform:translateY(-1px)}
+.acard.new{border-style:dashed;align-items:center;justify-content:center;color:var(--muted);min-height:170px}
+.acard .top{display:flex;align-items:center;gap:12px;height:auto;padding:0;border:0}
+.acard .desc{color:var(--muted);font-size:13px;min-height:40px}
+.acard .chips{display:flex;flex-wrap:wrap;gap:6px}
+.acard .foot{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--faint);border-top:1px solid var(--line);padding-top:10px}
+
+/* Definition */
+.def{display:grid;grid-template-columns:230px minmax(0,1fr);gap:16px;align-items:start}
+.tree{display:flex;flex-direction:column;gap:1px;border:1px solid var(--line);border-radius:14px;padding:8px}
+.tree .dir{display:flex;align-items:center;gap:8px;padding:6px 8px 2px;font-size:12px;font-weight:600;color:var(--faint)}
+.tfile{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 8px;border-radius:7px;font-family:var(--mono);font-size:12.5px;color:var(--muted)}
+.tfile.in{padding-left:22px}
+.tfile:hover{background:var(--soft);color:var(--text)}
+.tfile.on{background:var(--accent-soft);color:var(--accent)}
+.code-h{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px;flex-wrap:wrap}
+.code-b{margin:0;padding:14px 16px;font-family:var(--mono);font-size:12.5px;line-height:1.7;background:var(--code-bg);overflow:auto;max-height:520px;border-radius:0 0 14px 14px;white-space:pre}
+.code-b .k{color:var(--accent)} .code-b .c{color:var(--faint);font-style:italic} .code-b .s{color:var(--ok)}
+.alert{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:var(--attn-soft);box-shadow:inset 0 0 0 1px var(--attn-line);flex-wrap:wrap}
+.alert .t{flex:1;min-width:220px}
+.alert .t b{display:block}
+.alert>svg{color:var(--attn)}
+
+/* Settings */
+.settings{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:28px;width:100%}
+.ssec h3{margin:0 0 4px;font-size:15px;font-weight:700}
+.ssec>p{margin:0 0 6px;color:var(--muted);font-size:13px}
+.srow{display:grid;grid-template-columns:minmax(0,250px) minmax(0,1fr);gap:24px;padding:16px 0;border-top:1px solid var(--line)}
+.slabel{font-weight:600;font-size:13.5px}
+.shelp{font-size:12.5px;color:var(--faint);margin-top:2px}
+.sctl{display:flex;flex-direction:column;gap:8px;align-items:flex-start;min-width:0}
+.sctl .input,.sctl .select{max-width:380px}
+.inrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.swatches{display:flex;gap:8px;flex-wrap:wrap}
+.sw{width:28px;height:28px;border-radius:8px;background:var(--c);box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
+.sw.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--c)}
+.repo{display:flex;align-items:center;gap:10px;width:100%;max-width:440px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+.danger-card{border:1px solid var(--bad-line);border-radius:14px;padding:4px 16px}
+.danger-card .srow:first-child{border-top:0}
+.prefix{display:flex;align-items:center;max-width:380px;width:100%}
+.prefix span{height:36px;display:grid;place-items:center;padding:0 10px;border:1px solid var(--line2);border-right:0;border-radius:9px 0 0 9px;background:var(--soft);color:var(--muted)}
+.prefix .input{border-radius:0 9px 9px 0}
+
+/* Runs + setup */
+.rrow{display:grid;grid-template-columns:22px minmax(0,1.1fr) minmax(0,1.6fr) 120px 150px 70px 16px;align-items:center;gap:14px;width:100%;padding:12px 16px;border-top:1px solid var(--line)}
+.rrow:hover{background:var(--panel)}
+.rrow.head{border-top:0;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--faint);background:var(--panel)}
+.rrow.head:hover{background:var(--panel)}
+.ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.check-row{display:flex;align-items:center;gap:14px;padding:14px 16px;border-top:1px solid var(--line)}
+.check-row:first-child{border-top:0}
+.cic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none}
+.cic.ok{background:var(--ok-soft);color:var(--ok)} .cic.bad{background:var(--bad-soft);color:var(--bad)}
+
+/* Overlays */
+.overlay{position:fixed;inset:0;z-index:50;display:flex}
+.scrim{position:absolute;inset:0;background:var(--scrim);backdrop-filter:blur(2px);animation:fade .18s ease both;cursor:default}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.drawer{position:relative;margin-left:auto;width:min(540px,100%);height:100%;background:var(--bg);border-left:1px solid var(--line);box-shadow:var(--shadow-lg);display:flex;flex-direction:column;animation:slide .22s cubic-bezier(.2,.8,.2,1) both}
+@keyframes slide{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
+.dhead{display:flex;align-items:center;gap:12px;padding:16px 18px;border-bottom:1px solid var(--line)}
+.dh-title{font-size:16px;font-weight:700}
+.dbody{flex:1;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:18px}
+.dfoot{display:flex;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid var(--line);flex-wrap:wrap}
+.modal-wrap{justify-content:center;align-items:flex-start;padding:9vh 16px 16px}
+.modal{position:relative;width:min(600px,100%);max-height:84vh;background:var(--bg);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;overflow:hidden;animation:pop .2s cubic-bezier(.2,.9,.3,1.2) both}
+.modal.wide{width:min(720px,100%)}
+@keyframes pop{from{opacity:0;transform:scale(.97) translateY(-6px)}to{opacity:1;transform:none}}
+.mhd{display:flex;align-items:center;gap:10px;padding:16px 18px;border-bottom:1px solid var(--line)}
+.mhd h2{margin:0;font-size:16px;font-weight:700;flex:1}
+.mbd{flex:1;overflow:auto;padding:18px;display:flex;flex-direction:column;gap:16px}
+.mft{display:flex;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
+.pinput{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.pinput input{flex:1;border:0;outline:0;background:transparent;font-size:16px}
+.plist{max-height:400px;overflow:auto;padding:6px}
+.pgroup{padding:8px 10px 4px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--faint)}
+.pitem{display:flex;align-items:center;gap:12px;width:100%;padding:8px 10px;border-radius:9px;min-height:42px}
+.pitem:hover,.pitem.on{background:var(--accent-soft)}
+.pic{width:28px;height:28px;border-radius:7px;background:var(--soft);display:grid;place-items:center;color:var(--muted);flex:none;font-weight:650;font-size:12px}
+.wsteps{display:flex;gap:6px;padding:14px 18px 0}
+.wstep{flex:1;display:flex;flex-direction:column;gap:6px;font-size:11.5px;color:var(--faint);font-weight:550;min-width:0}
+.wstep i{height:4px;border-radius:4px;background:var(--line)}
+.wstep.done i,.wstep.cur i{background:var(--accent)}
+.wstep.cur{color:var(--text)}
+.wstep span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opt{display:flex;align-items:flex-start;gap:12px;width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:12px;transition:border-color .15s,background .15s}
+.opt:hover{border-color:var(--line2)}
+.opt.on{border-color:var(--accent);background:var(--accent-soft)}
+.opt.off{opacity:.5;cursor:not-allowed}
+.opt .ot{flex:1;min-width:0}
+.opt .ot b{display:block;font-weight:650}
+.opt .ot span{font-size:12.5px;color:var(--muted)}
+.box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--line2);display:grid;place-items:center;flex:none;margin-top:1px;color:#fff}
+.opt.on .box{background:var(--accent-btn);border-color:var(--accent-btn)}
+.preview{border:1px dashed var(--line2);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px 10px 12px;border-radius:12px;box-shadow:var(--shadow-lg);display:flex;align-items:center;gap:10px;font-weight:550;z-index:70;animation:toast .3s cubic-bezier(.2,.9,.3,1.2) both;max-width:calc(100% - 32px)}
+@keyframes toast{from{opacity:0;transform:translate(-50%,12px) scale(.96)}to{opacity:1;transform:translate(-50%,0)}}
+.navscrim{display:none}
+
+/* Activity, lessons, run tools, status footer */
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.stat{border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.stat b{font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
+.lesson{margin:2px 0 8px;padding:12px;border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;gap:8px}
+.chip.dk{font-family:var(--font);background:transparent;color:var(--log-text);border-color:#3a3845}
+.chip.dk:hover{border-color:var(--log-text);color:#fff}
+.chip.dk:disabled{opacity:.4}
+.chip.danger-dk{color:#ff8a8a;border-color:#5a2a2a}
+.fu{display:flex;gap:8px;margin-top:10px}
+.fu input{flex:1;min-width:0;height:34px;border-radius:9px;border:1px solid #3a3845;background:transparent;color:var(--log-text);padding:0 10px;font-family:var(--font);outline:0}
+.fu input:focus{border-color:var(--accent)}
+.diff{margin-top:10px;border:1px solid #2a2833;border-radius:8px;overflow:auto;white-space:pre}
+.diff-h{padding:6px 10px;color:var(--log-faint);border-bottom:1px solid #2a2833;font-family:var(--font)}
+.diff div:not(.diff-h){padding:0 10px}
+.diff .add{background:rgba(34,197,94,.12);color:#86efac}
+.diff .del{background:rgba(239,68,68,.12);color:#fca5a5}
+.diff .hunk{color:#93c5fd}
+.sstatus{padding:10px 18px 12px;border-top:1px solid var(--line);display:grid;gap:3px;font-size:12px;color:var(--faint)}
+.sstatus div{display:flex;align-items:center;gap:8px}
+.sstatus .dot{width:6px;height:6px}
+@media (max-width:1180px){.grid3{grid-template-columns:1fr 1fr}.chsplit .thread{flex-basis:420px}}
+@media (max-width:900px){
+  .body{padding:0}
+  .navwrap{position:fixed;inset:0 auto 0 0;z-index:60;background:var(--chrome);padding-top:10px;transform:translateX(-102%);transition:transform .22s}
+  .navwrap.open{transform:none;box-shadow:var(--shadow-lg)}
+  .side{border-radius:12px 0 0 0;border-right:0;border-bottom:0}
+  .main{border-radius:0;border-width:1px 0 0}
+  .th-head{padding:10px 16px 12px;gap:6px}
+  .th-title{font-size:16px}
+  .th-meta .mono:not(.faint){display:none}
+  .th-head .steps,.facts .fact:nth-child(n+4){display:none}
+  .fact.mobonly{display:inline-flex}
+  .facts{flex-wrap:nowrap;overflow:hidden;gap:12px}
+  .fact{font-size:12px}
+  .fact .mini{display:none}
+  .th-meta>span.faint:not(.mono){display:none}
+  .msg{padding:7px 16px}
+  .ask,.resolved{margin-right:16px}
+  .composer{padding:0 12px 12px}
+  .navscrim.open{display:block;position:fixed;inset:0;z-index:55;background:var(--scrim)}
+  .mob{display:inline-grid!important}
+  .search .lbl,.search .kbd{display:none}
+  .search{flex:0 0 auto;margin:0 0 0 auto;width:34px;padding:0;justify-content:center}
+  .list{width:100%;border-right:0}
+  .split.has-sel .list{display:none}
+  .split:not(.has-sel) .thread{display:none}
+  .chsplit.has-sel .feedpane{display:none}
+  .chsplit .thread{flex:1 1 auto;max-width:none;border-left:0}
+  .grid2,.grid3,.def{grid-template-columns:1fr}
+  .stats{grid-template-columns:1fr 1fr}
+  .srow{grid-template-columns:1fr;gap:10px}
+  .ask,.resolved{margin-left:16px}
+  .rrow{grid-template-columns:22px minmax(0,1fr) 110px 16px}
+  .rrow .hs{display:none}
+  .page{padding:18px 16px 48px}
+  .ch-head{padding:8px 12px 0 16px}
+  .stack{display:none}
+  .top .newlbl{display:none}
+}
+</style>
+
+<div id="app" class="app"></div>
+
+<script>
+/* ---------- Icons ---------- */
+const P = {
+  inbox:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  play:'<polygon points="6 3 20 12 6 21 6 3"/>',
+  wrench:'<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  moon:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  x:'<path d="M18 6 6 18M6 6l12 12"/>',
+  check:'<path d="M20 6 9 17l-5-5"/>',
+  chev:'<path d="m9 18 6-6-6-6"/>',
+  back:'<path d="m15 18-6-6 6-6"/>',
+  pr:'<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/>',
+  file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  folder:'<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  tag:'<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  send:'<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  at:'<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
+  pause:'<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+  shield:'<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+  msg:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  flow:'<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M6 9v3a3 3 0 0 0 3 3h6"/>',
+  bot:'<path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/>',
+  zap:'<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+  code:'<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
+  sliders:'<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="2" y1="14" x2="6" y2="14"/><line x1="10" y1="8" x2="14" y2="8"/><line x1="18" y1="16" x2="22" y2="16"/>',
+  menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+  alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/>',
+  git:'<line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+  trash:'<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  copy:'<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  history:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+  term:'<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
+  help:'<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/>',
+  box:'<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/>',
+  logo:'<path d="m15 12-8.5 8.5a2.12 2.12 0 1 1-3-3L12 9"/><path d="M17.64 15 22 10.64"/><path d="m20.91 11.7-1.25-1.25c-.6-.6-.93-1.4-.93-2.25v-.86L16.01 4.6a5.56 5.56 0 0 0-3.94-1.64H9l.92.82A6.18 6.18 0 0 1 12 8.4v1.56l2 2h2.47l2.26 1.91"/>',
+  arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+  dot:'<circle cx="12" cy="12" r="3"/>',
+  hash:'<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>',
+  chevdown:'<path d="m6 9 6 6 6-6"/>',
+  chart:'<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/>',
+  book:'<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
+  edit:'<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>'
+};
+const ic = (n, s = 16, w = 2) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+
+/* ---------- Domain constants ---------- */
+const STAGES = ['Intake','Triage','Planning','Building','Reviewing','Handoff','Complete'];
+const STAGE_TONE = ['var(--faint)','var(--faint)','var(--accent)','var(--building)','var(--reviewing)','var(--ok)','var(--muted)'];
+const KIND = { spec:'Spec to approve', question:'Question', handoff:'Ready to merge', paused:'Paused' };
+const TYPE_COLOR = { foreman:'#6d4aff', triage:'#c2410c', spec:'#0f766e', implement:'#2563eb', review:'#be185d', verify:'#15803d', custom:'#64748b' };
+const HARNESS = { claude:{ label:'Claude Code', models:['opus','sonnet','haiku'] }, codex:{ label:'Codex', models:['gpt-5-codex','gpt-5'] }, qwen:{ label:'Qwen', models:['qwen3.6-27b'] } };
+const RUNNERS = { docker:'Docker sandbox', host:'Host, as the Operator' };
+const COLORS = ['#6d4aff','#0e7490','#b45309','#db2777','#15803d','#2563eb','#7c3aed','#475569'];
+const TRIGGERS = { label:'GitHub label', schedule:'Schedule', telegram:'Telegram', comment:'Issue comment' };
+const DESC = { foreman:'Decides the next step of every Work Item, acting only through factory actions.', triage:'Sizes a request and says whether it needs a Spec.', spec:'Writes the Spec into the Pull Request for a human to approve.', implement:'Writes the change test-first and pushes it to the Pull Request.', review:'Reads the diff and states a Review Verdict.', verify:'Runs the change to prove it works, without a verdict.', custom:'' };
+const PROMPT = {
+  foreman:'You are the Foreman of this factory.\nRead the pending Events of the Work Item, then take exactly one factory action:\ndispatch an agent, ask the Requester a Question, request a Spec approval,\nor hand off the Pull Request when the Handoff Gate is met.\nNever write code yourself.',
+  triage:'Read the Tracking Issue and the code it points at.\nAnswer three things: which repository, how big, and whether it needs a Spec.\nA change that touches payments, auth or data migrations always needs a Spec.',
+  spec:'Write a short Spec at docs/specs/<slug>.md and push it to the draft Pull Request.\nState the behaviour, what is out of scope, and the tests that prove it.',
+  implement:'Work test-first. Write a failing test, make it pass, keep the diff small.\nPush every commit to the Work Item\'s single Pull Request.',
+  review:'Review the Pull Request diff against the Spec and the tests.\nEnd with one Review Verdict: accepted, revision needed, or human decision needed.',
+  verify:'Boot the app with seed data and exercise the change the way a user would.\nReport what you ran and what you saw. Do not state a Review Verdict.',
+  custom:''
+};
+
+/* ---------- Seed data (examples) ---------- */
+let uid = 100;
+function agent(name, type, harness, model, extra) {
+  return Object.assign({ name, type, harness, model, effort:'', runner:'docker', idle:15, spawnableBy:type === 'foreman' ? 'any' : ['foreman'], description:DESC[type] || '', prompt:PROMPT[type] || '', runsToday:0 }, extra || {});
+}
+function agentsFor(template, foremanHarness) {
+  const fh = foremanHarness || 'claude';
+  const all = [
+    agent('foreman','foreman',fh, fh === 'qwen' ? 'qwen3.6-27b' : 'opus', { runsToday:14, effort:'high' }),
+    agent('triage','triage','qwen','qwen3.6-27b', { runsToday:6, idle:10 }),
+    agent('spec','spec','claude','sonnet', { runsToday:2 }),
+    agent('implement','implement','codex','gpt-5-codex', { runsToday:5, idle:30 }),
+    agent('review','review','claude','sonnet', { runsToday:3 }),
+    agent('verify','verify','qwen','qwen3.6-27b', { runsToday:2, spawnableBy:['foreman','review'] })
+  ];
+  if (template === 'blank') return all.slice(0, 1);
+  if (template === 'maint') return all.filter(a => ['foreman','triage','implement','review'].includes(a.name));
+  return all;
+}
+function seedFactories() {
+  return [
+    { slug:'storefront', name:'Storefront', color:'#6d4aff', description:'Customer-facing shop: the web app and its API.', repos:['acme/shop-web','acme/shop-api'],
+      mode:'managed', version:14, budget:6, specPolicy:'triage', gate:{ review:true, verify:true }, maxRevisions:2,
+      intake:{ label:true, telegram:false }, notify:{ slack:'#shop-eng', telegram:'', needs:true, handoff:true, paused:true },
+      defaults:{ harness:'claude', model:'sonnet', runner:'docker', idle:15 }, paused:false, agents:agentsFor('sdlc'),
+      automations:[
+        { id:'a1', name:'Label intake', kind:'label', value:'factory:storefront', agent:'foreman', enabled:true, last:'09:19', items:42, instructions:'Treat the labelled issue as a new Work Item. The person who added the label is the Requester.' },
+        { id:'a2', name:'Weekly dependency bumps', kind:'schedule', value:'0 6 * * 1', agent:'implement', enabled:true, last:'Mon 06:00', items:9, instructions:'Bump minor and patch versions in shop-web. Skip major versions; open one Work Item per major instead.' },
+        { id:'a3', name:'Shop bot requests', kind:'telegram', value:'@acme_shop_bot', agent:'foreman', enabled:false, last:'Never', items:0, instructions:'Each message becomes a Work Item. Ask a Question when the repository is unclear.' }
+      ],
+      warnings:[{ id:'w1', text:'implement asks for network egress to registry.npmjs.org so it can install packages.', state:'pending' }],
+      mcp:[{ name:'github', cmd:'gh-mcp --read-only' }, { name:'sentry', cmd:'sentry-mcp' }],
+      history:[{ v:14, msg:'Raise the default Budget to $6.00', when:'2 days ago' }, { v:13, msg:'verify runs on Qwen', when:'5 days ago' }, { v:12, msg:'Add the weekly dependency bumps automation', when:'2 weeks ago' }],
+      bp:[48,48,31,44,40,36,33] },
+    { slug:'payments', name:'Payments API', color:'#0e7490', description:'Charges, refunds and provider webhooks.', repos:['acme/payments-service'],
+      mode:'repository', folder:'acme/payments-service/.foundry', version:31, budget:6, specPolicy:'always', gate:{ review:true, verify:false }, maxRevisions:1,
+      intake:{ label:true, telegram:true }, notify:{ slack:'#payments', telegram:'Payments on-call', needs:true, handoff:true, paused:true },
+      defaults:{ harness:'claude', model:'sonnet', runner:'docker', idle:20 }, paused:false, agents:agentsFor('sdlc'),
+      automations:[
+        { id:'b1', name:'Label intake', kind:'label', value:'factory:payments', agent:'foreman', enabled:true, last:'Yesterday', items:27, instructions:'Treat the labelled issue as a new Work Item.' },
+        { id:'b2', name:'On-call reports', kind:'telegram', value:'@acme_payments_bot', agent:'foreman', enabled:true, last:'08:40', items:6, instructions:'Messages from the on-call chat become Work Items. Always start with triage.' }
+      ],
+      warnings:[], mcp:[{ name:'github', cmd:'gh-mcp --read-only' }],
+      history:[{ v:31, msg:'Spec is always required', when:'1 week ago' }, { v:30, msg:'Allow Telegram intake', when:'3 weeks ago' }],
+      bp:[33,33,33,30,29,26,24] },
+    { slug:'docs', name:'Docs site', color:'#b45309', description:'Public documentation and the API reference.', repos:['acme/docs'],
+      mode:'managed', version:6, budget:5, specPolicy:'never', gate:{ review:false, verify:false }, maxRevisions:1,
+      intake:{ label:true, telegram:false }, notify:{ slack:'#docs', telegram:'', needs:true, handoff:true, paused:true },
+      defaults:{ harness:'qwen', model:'qwen3.6-27b', runner:'docker', idle:15 }, paused:false, agents:agentsFor('maint','qwen'),
+      automations:[
+        { id:'c1', name:'Nightly link checker', kind:'schedule', value:'0 6 * * *', agent:'implement', enabled:true, last:'06:00', items:31, instructions:'Crawl every docs page and fix broken links in one Pull Request.' },
+        { id:'c2', name:'Label intake', kind:'label', value:'factory:docs', agent:'foreman', enabled:true, last:'Mon', items:12, instructions:'Treat the labelled issue as a new Work Item.' }
+      ],
+      warnings:[], mcp:[],
+      history:[{ v:6, msg:'Foreman runs on Qwen', when:'1 month ago' }],
+      bp:[43,43,0,43,12,40,39] }
+  ];
+}
+function seedItems() {
+  return [
+    { id:126, factory:'docs', repo:'acme/docs', title:'Typo sweep in the API reference', desc:'Fix the typos reported in the last docs survey.', poster:'Operator', postedAt:'Mon 10:20', day:'Earlier', stage:6, status:'done', kind:null, time:'Mon', preview:'Merged PR #298', pr:298, prState:'Merged', checks:'3 of 3 passed', cost:.3, budget:2, requester:'Operator', issue:292, intake:'Manual',
+      feed:[{ k:'day', text:'Monday' }, { k:'run', id:'r0', a:'implement', title:'Implement', status:'done', dur:'2m 10s', cost:'$0.18', time:'10:22', log:['fixed 14 typos in 6 files'] }, { k:'resolved', text:'You merged PR #298', time:'11:02' }] },
+    { id:128, factory:'storefront', repo:'acme/shop-web', title:'Fix 404 on /pricing', desc:'The pricing link in the footer goes to a page that no longer exists.', poster:'Mei L.', postedAt:'15:02', day:'Yesterday', stage:6, status:'done', kind:null, time:'Yesterday', preview:'Merged PR #305', pr:305, prState:'Merged', checks:'3 of 3 passed', cost:.8, budget:4, requester:'Mei L.', issue:299, intake:'GitHub label',
+      feed:[{ k:'day', text:'Yesterday' }, { k:'run', id:'r9', a:'implement', title:'Implement', status:'done', dur:'1m 40s', cost:'$0.22', time:'15:05', log:['footer link pointed at /pricing-old','added a redirect and a test'] }, { k:'resolved', text:'You merged PR #305', time:'17:40' }] },
+    { id:131, factory:'docs', repo:'acme/docs', title:'Nightly docs link checker', desc:'Crawl every docs page each night and open a fix for broken links.', poster:'Schedule', bot:true, postedAt:'06:00', day:'Today', stage:3, status:'paused', kind:'paused', time:'3h', preview:'Hit 100% of its $5.00 Budget', pr:296, prState:'Draft', checks:'Failing', cost:5, budget:5, requester:'None (scheduled)', issue:290, intake:'Schedule',
+      feed:[{ k:'day', text:'Today' }, { k:'event', text:'Created by the Nightly link checker automation', meta:'Tracking Issue #290', time:'06:00' },
+        { k:'run', id:'r6', a:'implement', title:'Implement', status:'done', dur:'12m 02s', cost:'$2.70', time:'06:10', log:['crawled 1,204 pages','retrying 38 timeouts','Budget reached, stopping'] },
+        { k:'paused', time:'06:22', title:'Spent $5.00 of $5.00. The crawl is 84% done.' }] },
+    { id:137, factory:'storefront', repo:'acme/shop-api', title:'Move search to Postgres full-text', desc:'Drop the external search service and use Postgres full-text search with a GIN index.', poster:'Dana K.', postedAt:'07:30', day:'Today', stage:5, status:'waiting', kind:'handoff', time:'1h', preview:'PR #309 is ready: CI green, review accepted', pr:309, prState:'Ready', checks:'3 of 3 passed', cost:3.9, budget:8, requester:'Dana K.', issue:301, intake:'Manual',
+      feed:[{ k:'day', text:'Today' },
+        { k:'run', id:'r4', a:'review', title:'Review', status:'done', dur:'2m 05s', cost:'$0.32', time:'08:02', log:['read diff: 9 files, +214 −38','ran search tests against a Postgres container','verdict: accepted'] },
+        { k:'run', id:'r5', a:'verify', title:'Verification', status:'done', dur:'1m 31s', cost:'$0.04', time:'08:05', log:['booted the app with seed data','searched "linen shirt": 12 hits, ranked','p95 query time 18ms'] },
+        { k:'agent', a:'foreman', time:'08:06', text:'Review accepted and verification passed. The Handoff Gate is met, so PR #309 is marked ready.' },
+        { k:'handoff', time:'08:06', title:'PR #309: search on Postgres full-text', pr:309 }] },
+    { id:139, factory:'payments', repo:'acme/payments-service', title:'Webhook retries double-charge on timeout', desc:'A customer was charged twice after the provider retried a webhook that timed out.', poster:'Rio S.', postedAt:'08:40', day:'Today', stage:3, status:'waiting', kind:'question', unread:true, time:'14m', preview:'Re-use the idempotency key, or mint a new one?', pr:317, prState:'Draft', checks:'2 of 3 passed', cost:2.38, budget:6, requester:'Rio S.', issue:311, intake:'Telegram',
+      feed:[{ k:'day', text:'Today' }, { k:'event', text:'Created from a Telegram message', meta:'Tracking Issue #311', time:'08:40' },
+        { k:'agent', a:'foreman', time:'08:41', text:'The bug reproduces: a timed-out webhook is retried and the charge runs twice. The Spec you approved yesterday covers the fix, so implement is on it.' },
+        { k:'run', id:'r3', a:'implement', title:'Implement', status:'done', dur:'6m 40s', cost:'$1.10', time:'08:48', log:['added failing test: a retried webhook charges once','traced the charge path in webhooks/stripe.ts','found the retry builds a fresh request id','stopped: two valid fixes, needs a decision'] },
+        { k:'new' },
+        { k:'question', time:'08:49', text:'Should a retried webhook re-use the original idempotency key, or mint a new key per attempt?', answers:['Re-use the original key','New key per attempt','Show me both diffs first'] }] },
+    { id:142, factory:'storefront', repo:'acme/shop-web', title:'Add Apple Pay to checkout', desc:'Customers on iPhone keep asking for Apple Pay. Add it to the checkout page.', poster:'Dana K.', postedAt:'09:12', day:'Today', stage:2, status:'waiting', kind:'spec', unread:true, time:'2m', preview:'The Spec is ready for your approval', pr:321, prState:'Draft', checks:'Not run yet', cost:1.12, budget:6, requester:'Dana K.', issue:318, intake:'GitHub label',
+      feed:[{ k:'day', text:'Today' }, { k:'event', text:'Created from the GitHub label factory:storefront', meta:'Tracking Issue #318', time:'09:12' },
+        { k:'agent', a:'foreman', time:'09:12', text:'Picked this up. Sending it to triage to size it first.' },
+        { k:'run', id:'r1', a:'triage', title:'Triage', status:'done', dur:'48s', cost:'$0.06', time:'09:13', log:['read issue #318 and 4 linked files','scope: checkout page, payment sheet, order API','verdict: touches payments, needs a Spec'] },
+        { k:'agent', a:'foreman', time:'09:14', text:'Triage says this touches payments, so it gets a Spec before any code. Dispatching spec.' },
+        { k:'run', id:'r2', a:'spec', title:'Spec', status:'done', dur:'3m 12s', cost:'$0.41', time:'09:17', log:['read checkout/PaymentSheet.tsx, api/orders.ts','checked Apple Pay JS availability rules','wrote docs/specs/apple-pay.md (62 lines)','pushed to draft PR #321'] },
+        { k:'new' },
+        { k:'spec', time:'09:18', title:'Apple Pay at checkout', points:['Show the Apple Pay button only in Safari, and only with a card in Wallet','Reuse the existing payment intent: no new order states','Fall back to the card form when the sheet is cancelled'], file:'docs/specs/apple-pay.md', pr:321 }] },
+    { id:133, factory:'payments', repo:'acme/payments-service', title:'Add 3-D Secure to saved cards', desc:'Saved cards fail in the EU without a 3-D Secure challenge.', poster:'Rio S.', postedAt:'07:55', day:'Today', stage:3, status:'paused', kind:'paused', time:'2h', preview:'Used all 6 of its Agent Runs', pr:312, prState:'Draft', checks:'1 of 3 passed', cost:3.4, budget:6, requester:'Rio S.', issue:305, intake:'Manual',
+      feed:[{ k:'day', text:'Today' },
+        { k:'run', id:'r12', a:'implement', title:'Revision', status:'done', dur:'5m 02s', cost:'$0.61', time:'08:51', log:['handled the challenge redirect','CI: the redirect test still fails'] },
+        { k:'agent', a:'foreman', time:'09:01', text:'implement has run 6 times and CI still fails on the challenge redirect test. I stopped at the run limit.' },
+        { k:'paused', limit:'runs', time:'09:02', title:'Used 6 of 6 Agent Runs. CI fails on one test.' }] },
+    { id:135, factory:'payments', repo:'acme/payments-service', title:'Add a refund webhook', desc:'Listen for refund events and mark the order refunded.', poster:'Rio S.', postedAt:'09:02', day:'Today', stage:4, status:'active', kind:null, time:'6m', preview:'review is running', pr:314, prState:'Draft', checks:'3 of 3 passed', cost:2.1, budget:6, requester:'Rio S.', issue:307, intake:'Manual',
+      feed:[{ k:'day', text:'Today' },
+        { k:'run', id:'r11', a:'implement', title:'Implement', status:'failed', dur:'0m 40s', cost:'$0.05', time:'09:03', log:['pulling runner image foundry-runner:latest','error: image pull timed out after 30s'] },
+        { k:'agent', a:'foreman', time:'09:04', text:'The first implement run failed while starting its sandbox, before any work. Dispatching it again.' },
+        { k:'run', id:'r10', a:'implement', title:'Implement', status:'done', dur:'7m 15s', cost:'$1.30', time:'09:10', log:['added refund handler and tests','pushed to PR #314'] },
+        { k:'run', id:'r8', a:'review', title:'Review', status:'running', dur:'0m 48s', cost:'$0.09', time:'09:24', log:['read diff: 5 files, +120 −4','checking signature verification…'] }] },
+    { id:140, factory:'storefront', repo:'acme/shop-web', title:'Cart badge shows a stale count', desc:'After removing an item, the cart badge keeps the old number until reload.', poster:'Mei L.', postedAt:'09:19', day:'Today', stage:3, status:'active', kind:null, time:'now', preview:'implement is running', pr:319, prState:'Draft', checks:'Running', cost:.64, budget:4, requester:'Mei L.', issue:316, intake:'GitHub label',
+      feed:[{ k:'day', text:'Today' },
+        { k:'agent', a:'foreman', time:'09:20', text:'Small and well-scoped, so no Spec needed. Dispatching implement.' },
+        { k:'run', id:'r7', a:'implement', title:'Implement', status:'running', dur:'1m 12s', cost:'$0.21', time:'09:21', log:['added failing test: the badge updates after remove','the cart store emits before persist','moving the emit after persist…'] }] }
+  ];
+}
+const SETUP = [
+  { name:'GitHub CLI', ok:true, detail:'Logged in with gh as the Operator.' },
+  { name:'Agent token', ok:true, verify:true, detail:'FOUNDRY_AGENT_GH_TOKEN is set. Agents push with it, not with your login.' },
+  { name:'Docker', ok:true, detail:'Runner image foundry-runner:latest is pulled.' },
+  { name:'Claude Code', ok:true, detail:'Harness found on PATH.' },
+  { name:'Codex', ok:true, detail:'Harness found on PATH.' },
+  { name:'Qwen gateway', ok:true, detail:'Self-hosted gateway answers in 140 ms.' },
+  { name:'Slack', ok:false, detail:'No bot token, so Slack notifications are off.', fix:'Add SLACK_BOT_TOKEN to the secrets file, then restart Foundry.' },
+  { name:'Telegram', ok:true, detail:'Bot connected. 2 automations listen to it.' },
+  { name:'Backups', ok:true, detail:'Last snapshot 2 hours ago, 14 kept.' }
+];
+/* Activity over the last 30 days, per factory (example numbers). */
+const ACT = {
+  storefront:{ merge:.86, cycle:'3h 40m', revisions:.4, merged:36, closed:4, cancelled:2, cost:2.85, sources:{ 'Manual':9, 'GitHub label':30, 'Schedule':9, 'Telegram':0 }, unchecked:1,
+    lessons:[{ text:'Run the cart store tests after touching persistence: the badge reads from the store, not the API.', rec:0, when:'Nov 18' }, { text:'shop-web uses pnpm. Install with pnpm install --frozen-lockfile, never npm.', rec:1, when:'Nov 12' }] },
+  payments:{ merge:.9, cycle:'6h 05m', revisions:.7, merged:22, closed:2, cancelled:1, cost:4.1, sources:{ 'Manual':8, 'GitHub label':19, 'Schedule':0, 'Telegram':6 }, unchecked:0,
+    lessons:[{ text:'Webhook handlers must be idempotent: key every charge by the provider event id.', rec:0, when:'Nov 20' }] },
+  docs:{ merge:.93, cycle:'1h 20m', revisions:.1, merged:39, closed:3, cancelled:0, cost:.6, sources:{ 'Manual':3, 'GitHub label':9, 'Schedule':31, 'Telegram':0 }, unchecked:0, lessons:[] }
+};
+function actOf(slug) { return ACT[slug] || (ACT[slug] = { merge:0, cycle:'-', revisions:0, merged:0, closed:0, cancelled:0, cost:0, sources:{}, unchecked:0, lessons:[] }); }
+const ISSUE_RE = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)\/?$/;
+console.assert(ISSUE_RE.test('https://github.com/acme/shop-web/issues/42') && !ISSUE_RE.test('https://github.com/acme/shop-web/pull/42'), 'issue url');
+const ALL_REPOS = ['acme/shop-web','acme/shop-api','acme/payments-service','acme/docs','acme/mobile-app','acme/infra','acme/analytics-pipeline','acme/design-tokens'];
+
+/* ---------- State ---------- */
+const S = {
+  view:'inbox', fac:'storefront', tab:'threads', sel:142, filter:'all', doneOpen:false,
+  openRuns:new Set(['r2','r7']), draft:'', chanDraft:'', typing:null, toast:'', nav:false,
+  modal:null, drawer:null, pal:{ q:'', idx:0 }, nw:null, wiz:null, defFile:{}, bpStage:null,
+  runStatus:'all', runFac:'all', archiveAsk:false, stick:false, newRepo:'', actSource:'all', diffs:new Set(), fu:{},
+  lessons:[{ id:7, factory:'storefront', from:'#137', note:'You corrected review on #137: it accepted a query that scans the whole products table.', text:'Before accepting a new Postgres query, check EXPLAIN for a sequential scan on tables over 10k rows.' }],
+  items:seedItems(), factories:seedFactories()
+};
+
+/* ---------- Helpers ---------- */
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const clock = () => { const d = new Date(); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); };
+const fmtDur = s => Math.floor(s / 60) + 'm ' + String(s % 60).padStart(2,'0') + 's';
+const money = n => '$' + Number(n).toFixed(2);
+const fac = slug => S.factories.find(f => f.slug === slug);
+const item = id => S.items.find(i => i.id === id);
+const slugify = s => s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0, 32);
+const initials = n => n.split(/[\s.]+/).filter(Boolean).map(w => w[0]).join('').slice(0,2).toUpperCase();
+const running = it => it.feed.some(m => m.k === 'run' && m.status === 'running');
+const timers = [];
+const later = (ms, fn) => timers.push(setTimeout(fn, ms));
+function agentOf(slug, name) {
+  const f = fac(slug);
+  const a = (f && f.agents.find(x => x.name === name)) || { name, type:TYPE_COLOR[name] ? name : 'custom', harness:'claude', model:'sonnet' };
+  return Object.assign({}, a, { color:TYPE_COLOR[a.type] || TYPE_COLOR.custom, letter:a.name[0].toUpperCase(), hlabel:(HARNESS[a.harness] || HARNESS.claude).label });
+}
+const av = (name, color, size) => `<span class="av ${size || ''}" style="--c:${color}">${esc(name[0].toUpperCase())}</span>`;
+const agentKeys = it => { const k = []; it.feed.forEach(m => { if (m.a && !k.includes(m.a)) k.push(m.a); }); return k; };
+function statusOf(it) {
+  if (it.status === 'waiting') return ['Needs you','st-wait'];
+  if (it.status === 'paused') return ['Paused','st-paused'];
+  if (it.status === 'done') return [it.prState === 'Merged' ? 'Complete' : it.prState === 'Cancelled' ? 'Cancelled' : 'Closed','st-done'];
+  return [STAGES[it.stage],'st-active'];
+}
+function cronText(c) {
+  const p = String(c || '').trim().split(/\s+/);
+  if (p.length !== 5) return 'Not a valid schedule: a cron line has 5 fields';
+  const [m, h, dom, mon, dow] = p;
+  const days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  if (dom !== '*' || mon !== '*') return 'Custom schedule';
+  if (/^\*\/\d+$/.test(h) && /^\d+$/.test(m)) return 'Every ' + h.slice(2) + ' hours';
+  if (!/^\d+$/.test(h) || !/^\d+$/.test(m) || +h > 23 || +m > 59) return 'Custom schedule';
+  const t = h.padStart(2,'0') + ':' + m.padStart(2,'0');
+  if (dow === '*') return 'Every day at ' + t;
+  if (dow === '1-5') return 'Weekdays at ' + t;
+  if (/^[0-6]$/.test(dow)) return 'Every ' + days[+dow] + ' at ' + t;
+  return 'Custom schedule';
+}
+console.assert(cronText('0 6 * * 1') === 'Every Monday at 06:00', 'cron monday');
+console.assert(cronText('30 */4 * * *') === 'Every 4 hours', 'cron hours');
+console.assert(cronText('0 6 *').startsWith('Not'), 'cron invalid');
+function toast(t) { S.toast = t; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { S.toast = ''; render(); }, 2800); }
+function saved(f, msg) {
+  f.version++;
+  f.history.unshift({ v:f.version, msg, when:'just now' });
+  toast(f.mode === 'repository' ? 'Committed to ' + f.folder.split('/').slice(0,2).join('/') + ' · v' + f.version : 'Saved · Definition v' + f.version);
+}
+
+/* ---------- Work Item flow (simulated) ---------- */
+function simulate(id, runId, lines, done) {
+  const tick = () => {
+    const it = item(id); const r = it && it.feed.find(m => m.id === runId);
+    if (!r || r.status !== 'running') return;
+    if (lines.length) { r.log.push(lines.shift()); r.secs += 9 + Math.floor(Math.random() * 30); r.dur = fmtDur(r.secs); S.stick = S.sel === id; render(); later(2000, tick); return; }
+    const c = .05 + Math.random() * .7;
+    r.status = 'done'; r.cost = money(c); it.cost += c; r.dur = fmtDur(r.secs);
+    render();
+    if (done) done(it);
+  };
+  later(1600, tick);
+}
+function foremanSays(id, text, run, before, after) {
+  S.typing = id; render();
+  later(1300, () => {
+    const it = item(id); if (!it) return;
+    S.typing = null;
+    it.feed = it.feed.filter(m => m.k !== 'new');
+    it.feed.push({ k:'agent', a:'foreman', time:clock(), text });
+    let r = null;
+    if (run) {
+      r = { k:'run', id:'n' + (++uid), a:run.agent, title:run.title, status:'running', secs:3, dur:'0m 03s', cost:'', time:clock(), log:[run.lines[0]] };
+      it.feed.push(r); S.openRuns.add(r.id);
+    }
+    if (before) before(it);
+    it.time = 'now'; S.stick = S.sel === id; render();
+    if (r) simulate(id, r.id, run.lines.slice(1), () => after && after(it)); else if (after) after(it);
+  });
+}
+function ensurePr(it) { if (!it.pr) { it.pr = 330 + (++uid % 60); it.prState = 'Draft'; } }
+function needsYou(it, kind, preview, card) {
+  it.feed.push({ k:'new' }); it.feed.push(card);
+  it.status = 'waiting'; it.kind = kind; it.unread = S.sel !== it.id; it.preview = preview; it.time = 'now';
+  S.stick = S.sel === it.id; render(); toast('#' + it.id + ' needs you: ' + KIND[kind]);
+}
+const FLOW = {
+  triage(id, wantSpec) {
+    foremanSays(id, 'Picked this up. Sending it to triage to size it first.',
+      { agent:'triage', title:'Triage', lines:['reading the request and the repository','found 3 related files', wantSpec ? 'verdict: needs a Spec first' : 'verdict: small, one repository, no Spec needed'] },
+      it => { it.stage = 1; it.preview = 'triage is running'; },
+      () => wantSpec ? FLOW.spec(id) : FLOW.implement(id, 'Triage says this is small and well-scoped. Dispatching implement.'));
+  },
+  spec(id) {
+    foremanSays(id, 'This needs a Spec before any code. Dispatching spec.',
+      { agent:'spec', title:'Spec', lines:['reading the code it touches','writing the behaviour and the tests that prove it','pushed the Spec to the draft Pull Request'] },
+      it => { it.stage = 2; it.preview = 'spec is running'; ensurePr(it); },
+      it => needsYou(it, 'spec', 'The Spec is ready for your approval',
+        { k:'spec', time:clock(), title:it.title, points:['Keep the change inside ' + it.repo,'Add a test that fails before the fix','No new configuration or environment variables'], file:'docs/specs/' + slugify(it.title).slice(0,24) + '.md', pr:it.pr }));
+  },
+  implement(id, say, title) {
+    foremanSays(id, say,
+      { agent:'implement', title:title || 'Implement', lines:['writing a failing test','making it pass','pushed 3 commits to the Pull Request','CI: 3 of 3 checks passed'] },
+      it => { it.stage = 3; it.status = 'active'; it.kind = null; it.preview = 'implement is running'; ensurePr(it); it.checks = 'Running'; },
+      () => FLOW.review(id));
+  },
+  review(id) {
+    foremanSays(id, 'implement pushed its work and CI passed. Dispatching review.',
+      { agent:'review', title:'Review', lines:['read the diff and the Spec','ran the tests in a fresh sandbox','verdict: accepted'] },
+      it => { it.stage = 4; it.preview = 'review is running'; it.checks = '3 of 3 passed'; },
+      it => {
+        it.feed.push({ k:'agent', a:'foreman', time:clock(), text:'Review accepted. The Handoff Gate is met, so PR #' + it.pr + ' is marked ready.' });
+        it.stage = 5; it.prState = 'Ready';
+        needsYou(it, 'handoff', 'PR #' + it.pr + ' is ready to merge', { k:'handoff', time:clock(), title:'PR #' + it.pr + ': ' + it.title, pr:it.pr });
+      });
+  }
+};
+function resolveAsk(it, text) {
+  it.feed = it.feed.filter(m => m.k !== 'new').map(m => ['spec','question','handoff','paused'].includes(m.k) ? { k:'resolved', text, time:clock() } : m);
+  it.kind = null; it.unread = false;
+}
+function startWork(slug, title, desc, opts) {
+  const f = fac(slug); opts = opts || {};
+  const id = Math.max(...S.items.map(i => i.id)) + 1;
+  const it = { id, factory:slug, repo:opts.repo || f.repos[0], title, desc:desc || '', poster:opts.poster || 'Operator', bot:!!opts.bot, postedAt:clock(), day:'Today', stage:0, status:'active', kind:null, time:'now',
+    preview:'The Foreman is picking it up', pr:null, prState:'Not opened', checks:'Not run yet', cost:0, budget:opts.budget || f.budget, requester:opts.requester || 'Operator', issue:opts.issue || id + 180, intake:opts.intake || 'Manual',
+    feed:[{ k:'day', text:'Today' }, { k:'event', text:opts.started || 'You started this Work Item', meta:'Tracking Issue #' + (opts.issue || id + 180), time:clock() }] };
+  S.items.push(it);
+  Object.assign(S, { view:'factory', fac:slug, tab:'threads', sel:id, modal:null, nw:null, chanDraft:'', stick:true });
+  if (f.paused) { it.feed.push({ k:'event', text:'Waiting in Intake because the factory is paused', meta:'resume it in Settings', time:clock() }); it.preview = 'Waiting: factory paused'; toast('Work Item #' + id + ' waits until you resume the factory.'); return; }
+  toast('Work Item #' + id + ' started in #' + slug + '.');
+  const wantSpec = opts.spec || f.specPolicy === 'always';
+  FLOW.triage(id, wantSpec);
+}
+
+/* ---------- Actions ---------- */
+function openFactory(slug, tab) {
+  const mine = S.items.filter(i => i.factory === slug);
+  const waiting = mine.filter(i => i.kind).sort((a, b) => b.id - a.id)[0];
+  Object.assign(S, { view:'factory', fac:slug, tab:tab || 'threads', sel:waiting ? waiting.id : null, nav:false, drawer:null, archiveAsk:false, stick:true });
+  if (waiting) waiting.unread = false;
+  render();
+}
+function openItem(id) {
+  const it = item(id); if (!it) return;
+  it.unread = false;
+  if (S.view === 'factory' && it.factory !== S.fac) S.fac = it.factory;
+  if (S.view === 'runs' || S.view === 'setup') { S.view = 'factory'; S.fac = it.factory; S.tab = 'threads'; }
+  if (S.view === 'factory') S.tab = 'threads';
+  S.sel = id; S.draft = ''; S.stick = true; S.nav = false;
+  render();
+}
+function send() {
+  const text = S.draft.trim(); const it = item(S.sel);
+  if (!text || !it) return;
+  S.draft = '';
+  resolveAsk(it, it.kind === 'question' ? 'You answered the Question' : null);
+  it.feed = it.feed.filter(m => m.k !== 'resolved' || m.text);
+  it.feed.push({ k:'human', time:clock(), text });
+  S.stick = true;
+  if (it.status === 'waiting' && it.stage === 3) { it.status = 'active'; FLOW.implement(it.id, 'Got it: "' + text + '". Sending implement a Follow-up in the same session.', 'Follow-up'); return; }
+  render();
+  foremanSays(it.id, 'Noted. I will take that into my next turn on #' + it.id + '.');
+}
+function openDrawerAgent(slug, name) {
+  const f = fac(slug);
+  const a = name ? f.agents.find(x => x.name === name) : null;
+  const draft = a ? JSON.parse(JSON.stringify(a)) : agent('', 'custom', f.defaults.harness, f.defaults.model, { runner:f.defaults.runner, idle:f.defaults.idle, spawnableBy:['foreman'] });
+  S.drawer = { type:'agent', slug, orig:name || null, draft, del:false };
+  render();
+}
+function openDrawerAuto(slug, id) {
+  const f = fac(slug);
+  const a = id ? f.automations.find(x => x.id === id) : null;
+  const draft = a ? Object.assign({}, a) : { id:'n' + (++uid), name:'', kind:'schedule', value:'0 9 * * 1-5', agent:'foreman', enabled:true, last:'Never', items:0, instructions:'' };
+  S.drawer = { type:'auto', slug, orig:id || null, draft, del:false };
+  render();
+}
+function setPath(o, path, v) { const k = path.split('.'); let t = o; while (k.length > 1) t = t[k.shift()]; t[k[0]] = v; }
+function getPath(o, path) { return path.split('.').reduce((t, k) => t && t[k], o); }
+function themeNow() { return document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
+function newWorkModal(slug) {
+  const f = fac(slug) || S.factories[0];
+  S.nw = { slug:f.slug, mode:'describe', title:'', desc:'', issueUrl:'', requester:'Operator', repo:f.repos[0], budget:f.budget, spec:f.specPolicy === 'always' };
+  S.modal = 'newwork'; S.nav = false; render();
+  later(30, () => { const el = document.getElementById('nw-title'); if (el) el.focus(); });
+}
+function openWizard() {
+  S.wiz = { step:0, repos:[], template:'sdlc', name:'', desc:'', color:'#db2777', q:'' };
+  S.modal = 'wizard'; S.nav = false; render();
+}
+function repoOwner(r) { const f = S.factories.find(x => x.repos.includes(r)); return f ? f.slug : null; }
+
+const A = {
+  go(d) { S.view = d.v; S.nav = false; S.drawer = null; if (d.v === 'inbox' && !item(S.sel)) S.sel = null; render(); },
+  fac(d) { openFactory(d.slug, d.tab); },
+  tab(d) { S.tab = d.tab; S.drawer = null; S.archiveAsk = false; render(); },
+  open(d) { openItem(+d.id); },
+  closeThread() { S.sel = null; render(); },
+  filter(d) { S.filter = d.k; render(); },
+  toggleDone() { S.doneOpen = !S.doneOpen; render(); },
+  toggleRun(d) { S.openRuns.has(d.id) ? S.openRuns.delete(d.id) : S.openRuns.add(d.id); render(); },
+  approve(d) { const it = item(+d.id); resolveAsk(it, 'You approved the Spec'); it.status = 'active'; toast('Spec approved. The Foreman takes the next turn.'); FLOW.implement(it.id, 'Spec approved. Dispatching implement on PR #' + it.pr + ', test-first.'); },
+  changes(d) { S.draft = 'Changes to the Spec: '; render(); const el = document.getElementById('composer'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } },
+  answer(d) { const it = item(+d.id); resolveAsk(it, 'You answered the Question'); it.feed.push({ k:'human', time:clock(), text:d.v }); it.status = 'active'; toast('Answer sent to the Foreman.'); FLOW.implement(it.id, 'Got it: "' + d.v + '". Sending implement a Follow-up in the same session.', 'Follow-up'); },
+  merge(d) { const it = item(+d.id); resolveAsk(it, 'You merged PR #' + it.pr); Object.assign(it, { stage:6, status:'done', prState:'Merged', preview:'Merged PR #' + it.pr, time:'now' }); toast('PR #' + it.pr + ' merged. The Work Item is complete.'); },
+  closePr(d) { const it = item(+d.id); resolveAsk(it, 'You closed PR #' + it.pr + ' without merging'); Object.assign(it, { stage:6, status:'done', prState:'Closed', preview:'Closed without merging' }); toast('Closed without merging.'); },
+  raise(d) { const it = item(+d.id); resolveAsk(it, 'You raised the Budget to $8.00'); Object.assign(it, { budget:8, status:'active' }); toast('Budget raised. The factory resumes.'); FLOW.implement(it.id, 'The Budget is now $8.00. Resuming the crawl where it stopped.', 'Follow-up'); },
+  cancelItem(d) { const it = item(+d.id); resolveAsk(it, 'You cancelled the Work Item'); Object.assign(it, { stage:6, status:'done', prState:'Cancelled', preview:'Cancelled' }); toast('Work Item cancelled.'); },
+  github() { toast('Opens on GitHub in the real app.'); },
+  send() { send(); },
+  chanSend() { const t = S.chanDraft.trim(); if (t) startWork(S.fac, t.length > 70 ? t.slice(0, 67) + '…' : t, t); },
+  chanMore() { newWorkModal(S.fac); S.nw.title = S.chanDraft.trim(); render(); },
+  addAt() { S.draft += (S.draft && !/\s$/.test(S.draft) ? ' @' : '@'); render(); const el = document.getElementById('composer'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } },
+  mention(d) { S.draft = S.draft.replace(/@(\w*)$/, '@' + d.name + ' '); render(); const el = document.getElementById('composer'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } },
+  theme() { document.documentElement.dataset.theme = themeNow() === 'dark' ? 'light' : 'dark'; render(); },
+  nav() { S.nav = !S.nav; render(); },
+  palette() { S.modal = 'palette'; S.pal = { q:'', idx:0 }; render(); later(20, () => { const el = document.getElementById('pq'); if (el) el.focus(); }); },
+  closeModal() { S.modal = null; S.wiz = null; S.nw = null; render(); },
+  palRun(d) { const c = palCmds()[+d.i]; if (c) { S.modal = null; c.run(); render(); } },
+  newWork() { newWorkModal(S.view === 'factory' ? S.fac : (item(S.sel) || {}).factory || S.factories[0].slug); },
+  nwSpec() { S.nw.spec = !S.nw.spec; render(); },
+  nwSubmit() {
+    const n = S.nw; if (!nwReady(n)) return;
+    const opts = { repo:n.repo, budget:+n.budget, spec:n.spec, requester:n.requester.trim() };
+    if (n.mode === 'issue') {
+      const m = ISSUE_RE.exec(n.issueUrl.trim()); const r = m[1] + '/' + m[2];
+      startWork(n.slug, 'Issue #' + m[3] + ' from ' + r, 'Imported from ' + n.issueUrl.trim(), Object.assign(opts, { repo:fac(n.slug).repos.includes(r) ? r : n.repo, issue:+m[3], started:'You imported issue #' + m[3] }));
+      return;
+    }
+    startWork(n.slug, n.title.trim(), n.desc.trim(), opts);
+  },
+  nwMode(d) { S.nw.mode = d.v; render(); },
+  wizard() { openWizard(); },
+  wizNext() { S.wiz.step++; render(); },
+  wizBack() { S.wiz.step--; render(); },
+  wizRepo(d) { const w = S.wiz; if (repoOwner(d.r)) return; w.repos = w.repos.includes(d.r) ? w.repos.filter(x => x !== d.r) : w.repos.concat(d.r); render(); },
+  wizTpl(d) { S.wiz.template = d.t; render(); },
+  wizColor(d) { S.wiz.color = d.c; render(); },
+  wizCreate() {
+    const w = S.wiz; const slug = slugify(w.name);
+    const f = { slug, name:w.name.trim(), color:w.color, description:w.desc.trim() || 'A new factory.', repos:w.repos.slice(), mode:'managed', version:1, budget:5,
+      specPolicy:w.template === 'sdlc' ? 'triage' : 'never', gate:{ review:w.template !== 'blank', verify:w.template === 'sdlc' }, maxRevisions:2,
+      intake:{ label:true, telegram:false }, notify:{ slack:'', telegram:'', needs:true, handoff:true, paused:true },
+      defaults:{ harness:'claude', model:'sonnet', runner:'docker', idle:15 }, paused:false, agents:agentsFor(w.template).map(a => Object.assign(a, { runsToday:0 })),
+      automations:[{ id:'n' + (++uid), name:'Label intake', kind:'label', value:'factory:' + slug, agent:'foreman', enabled:true, last:'Never', items:0, instructions:'Treat the labelled issue as a new Work Item.' }]
+        .concat(w.template === 'maint' ? [{ id:'n' + (++uid), name:'Weekly maintenance', kind:'schedule', value:'0 6 * * 1', agent:'implement', enabled:true, last:'Never', items:0, instructions:'Bump dependencies and fix lint warnings.' }] : []),
+      warnings:[], mcp:[], history:[{ v:1, msg:'Created from the ' + ({ sdlc:'Default SDLC', maint:'Maintenance', blank:'Blank' })[w.template] + ' template', when:'just now' }], bp:[0,0,0,0,0,0,0] };
+    S.factories.push(f); S.modal = null; S.wiz = null;
+    openFactory(slug);
+    toast('#' + slug + ' is ready. Describe its first Work Item below.');
+    later(60, () => { const el = document.getElementById('chancomposer'); if (el) el.focus(); });
+  },
+  agent(d) { openDrawerAgent(S.fac, d.name); },
+  newAgent() { openDrawerAgent(S.fac, null); },
+  auto(d) { openDrawerAuto(S.fac, d.id); },
+  newAuto() { openDrawerAuto(S.fac, null); },
+  closeDrawer() { S.drawer = null; render(); },
+  dSet(d) { const dr = S.drawer.draft; dr[d.k] = d.v; if (d.k === 'harness') dr.model = HARNESS[d.v].models[0]; render(); },
+  dDelAsk() { S.drawer.del = true; render(); },
+  dDelCancel() { S.drawer.del = false; render(); },
+  dDelete() {
+    const d = S.drawer; const f = fac(d.slug);
+    if (d.type === 'agent') { f.agents = f.agents.filter(a => a.name !== d.orig); S.drawer = null; saved(f, 'Delete agent ' + d.orig); }
+    else { f.automations = f.automations.filter(a => a.id !== d.orig); S.drawer = null; saved(f, 'Delete automation ' + d.draft.name); }
+  },
+  dSave() {
+    const d = S.drawer; const f = fac(d.slug); const dr = d.draft;
+    if (drawerError()) return;
+    if (d.type === 'agent') {
+      if (d.orig) f.agents = f.agents.map(a => a.name === d.orig ? dr : a); else f.agents.push(dr);
+      S.drawer = null; saved(f, (d.orig ? 'Update agent ' : 'Add agent ') + dr.name);
+    } else {
+      if (d.orig) f.automations = f.automations.map(a => a.id === d.orig ? dr : a); else f.automations.push(dr);
+      S.drawer = null; saved(f, (d.orig ? 'Update automation ' : 'Add automation ') + dr.name);
+    }
+  },
+  autoToggle(d) { const f = fac(S.fac); const a = f.automations.find(x => x.id === d.id); a.enabled = !a.enabled; saved(f, (a.enabled ? 'Enable ' : 'Disable ') + a.name); },
+  defFile(d) { S.defFile[S.fac] = d.p; render(); },
+  defEdit(d) { const [kind, id] = d.p.split(':'); if (kind === 'agent') openDrawerAgent(S.fac, id); else if (kind === 'auto') openDrawerAuto(S.fac, id); else { S.tab = 'settings'; render(); } },
+  warn(d) { const f = fac(S.fac); const w = f.warnings.find(x => x.id === d.id); w.state = d.v; saved(f, (d.v === 'approved' ? 'Approve' : 'Refuse') + ' wider reach for implement'); },
+  moveDef() { const f = fac(S.fac); if (f.mode === 'managed') { f.mode = 'repository'; f.folder = f.repos[0] + '/.foundry'; saved(f, 'Move the Definition to ' + f.folder); } else { f.mode = 'managed'; saved(f, 'Let Foundry manage the Definition'); } },
+  fSeg(d) { const f = fac(S.fac); setPath(f, d.k, d.v); if (d.k === 'defaults.harness') f.defaults.model = HARNESS[d.v].models[0]; saved(f, 'Change ' + d.label); },
+  fToggle(d) { const f = fac(S.fac); if (d.locked) return; setPath(f, d.k, !getPath(f, d.k)); saved(f, 'Change ' + d.label); },
+  fColor(d) { const f = fac(S.fac); f.color = d.c; saved(f, 'Change the avatar color'); },
+  pause() { const f = fac(S.fac); f.paused = !f.paused; toast(f.paused ? '#' + f.slug + ' is paused. Running work finishes; nothing new starts.' : '#' + f.slug + ' resumed.'); },
+  repoRemove(d) { const f = fac(S.fac); if (f.repos.length === 1) { toast('A factory needs at least one repository.'); return; } f.repos = f.repos.filter(r => r !== d.r); saved(f, 'Remove repository ' + d.r); },
+  repoAdd() {
+    const f = fac(S.fac); const r = S.newRepo.trim();
+    if (!/^[\w.-]+\/[\w.-]+$/.test(r)) { toast('Write the repository as owner/name.'); return; }
+    const owner = repoOwner(r);
+    if (owner) { toast(r + ' belongs to #' + owner + '. A repository belongs to one factory.'); return; }
+    f.repos.push(r); S.newRepo = ''; saved(f, 'Add repository ' + r);
+  },
+  archiveAsk() { S.archiveAsk = true; render(); },
+  archiveCancel() { S.archiveAsk = false; render(); },
+  archive() { const slug = S.fac; S.factories = S.factories.filter(f => f.slug !== slug); S.items = S.items.filter(i => i.factory !== slug); S.view = 'inbox'; S.sel = null; S.archiveAsk = false; toast('#' + slug + ' archived.'); },
+  bpStage(d) { S.bpStage = S.bpStage === +d.n ? null : +d.n; render(); },
+  runStatus(d) { S.runStatus = d.v; render(); },
+  retry(d) {
+    const it = item(+d.id); const r = { k:'run', id:'n' + (++uid), a:'implement', title:'Retry', status:'running', secs:2, dur:'0m 02s', cost:'', time:clock(), log:['resuming the session of the failed run'] };
+    it.feed.push(r); S.openRuns.add(r.id); toast('Retry started on #' + it.id + '.'); simulate(it.id, r.id, ['runner image pulled','continuing where the run stopped']);
+  },
+  raiseRuns(d) { const it = item(+d.id); resolveAsk(it, 'You raised the run limit to 10'); it.status = 'active'; toast('Run limit raised. The factory resumes.'); FLOW.implement(it.id, 'The run limit is now 10. Sending implement a Follow-up to fix the failing test.', 'Follow-up'); },
+  autoRun(d) {
+    const f = fac(S.fac); const a = f.automations.find(x => x.id === d.id);
+    a.items++; a.last = 'now'; S.drawer = null;
+    startWork(f.slug, a.name + ' · ' + clock(), a.instructions, { poster:a.name, bot:true, intake:a.kind === 'schedule' ? 'Schedule' : TRIGGERS[a.kind], requester:a.kind === 'schedule' ? 'None (scheduled)' : 'Operator', started:'Created by Run now on ' + a.name });
+  },
+  stopRun(d) { const { it, m } = findRun(d.id); m.status = 'stopped'; m.log.push('stopped by the Operator'); toast('Stopped ' + m.a + ' on #' + it.id + '.'); },
+  toggleDiff(d) { S.diffs.has(d.id) ? S.diffs.delete(d.id) : S.diffs.add(d.id); render(); },
+  followUp(d) {
+    const { it, m } = findRun(d.id); const text = (S.fu[d.id] || '').trim(); if (!text) return;
+    S.fu[d.id] = '';
+    const r = { k:'run', id:'n' + (++uid), a:m.a, title:'Follow-up', status:'running', secs:2, dur:'0m 02s', cost:'', time:clock(), log:['continuing the session of ' + m.title.toLowerCase(), '> ' + text] };
+    it.feed.push(r); S.openRuns.add(r.id); toast('Follow-up sent to ' + m.a + ' on #' + it.id + '.');
+    simulate(it.id, r.id, ['working on it', 'pushed 1 commit']);
+  },
+  lessonDecide(d) {
+    const l = S.lessons.find(x => x.id === +d.id); S.lessons = S.lessons.filter(x => x !== l);
+    if (d.v === 'approve') { actOf(l.factory).lessons.unshift({ text:l.text, rec:0, when:'Today' }); toast('Lesson approved. It is in the learnings skill of #' + l.factory + '.'); }
+    else toast('Lesson rejected.');
+  },
+  actSource(d) { S.actSource = d.v; render(); },
+  verify() { toast('The agent token works: it can push to all ' + S.factories.reduce((n, f) => n + f.repos.length, 0) + ' repositories.'); },
+  copy(d) { try { navigator.clipboard.writeText(d.text).then(() => toast('Copied ' + d.text), () => toast('Select the text to copy it.')); } catch (e) { toast('Select the text to copy it.'); } },
+  recheck(d) { toast(d.ok === 'true' ? d.name + ' still works.' : d.name + ' still needs the fix below.'); }
+};
+const IN = {
+  draft(v) { S.draft = v; render(); },
+  chanDraft(v) { S.chanDraft = v; render(); },
+  palQ(v) { S.pal.q = v; S.pal.idx = 0; render(); },
+  dField(v, d) { S.drawer.draft[d.k] = d.num ? +v : v; render(); },
+  nw(v, d) { S.nw[d.k] = v; if (d.k === 'slug') { const f = fac(v); S.nw.repo = f.repos[0]; S.nw.budget = f.budget; S.nw.spec = f.specPolicy === 'always'; } render(); },
+  wiz(v, d) { S.wiz[d.k] = v; render(); },
+  newRepo(v) { S.newRepo = v; render(); },
+  lesson(v, d) { S.lessons.find(x => x.id === +d.id).text = v; },
+  fu(v, d) { S.fu[d.id] = v; render(); }
+};
+const CH = {
+  fSet(v, d, el) {
+    const f = fac(S.fac);
+    if (d.num) { v = +v; if (!(v >= +(d.min || 0)) || (d.max && v > +d.max)) { toast(d.label + ' must be between ' + d.min + ' and ' + d.max + '.'); render(); return; } }
+    if (d.k === 'name' && !String(v).trim()) { toast('The display name cannot be empty.'); render(); return; }
+    if (getPath(f, d.k) === v) return;
+    setPath(f, d.k, v); saved(f, 'Change ' + d.label);
+  },
+  dSpawnMode(v) { S.drawer.draft.spawnableBy = v === 'any' ? 'any' : ['foreman']; render(); },
+  dSpawn(v, d) { const dr = S.drawer.draft; const list = Array.isArray(dr.spawnableBy) ? dr.spawnableBy.slice() : []; dr.spawnableBy = v ? list.concat(d.name) : list.filter(n => n !== d.name); render(); },
+  runFac(v) { S.runFac = v; render(); }
+};
+
+/* ---------- Render: shell ---------- */
+function render() {
+  const app = document.getElementById('app');
+  const saved = {};
+  app.querySelectorAll('[data-scroll]').forEach(el => { saved[el.dataset.scroll] = el.scrollTop; });
+  const ae = document.activeElement; const fid = ae && ae.id;
+  let ss = null, se = null; try { ss = ae.selectionStart; se = ae.selectionEnd; } catch (e) {}
+  app.innerHTML = topbar() + `<div class="body"><div class="navwrap ${S.nav ? 'open' : ''}">${rail()}${sidebar()}</div><div class="navscrim ${S.nav ? 'open' : ''}" data-a="nav"></div><main class="main"><div class="content">${view()}</div></main></div>` + overlays();
+  app.querySelectorAll('[data-scroll]').forEach(el => {
+    const k = el.dataset.scroll;
+    if (k in saved) el.scrollTop = saved[k]; else if (el.hasAttribute('data-bottom')) el.scrollTop = el.scrollHeight;
+  });
+  if (S.stick) { app.querySelectorAll('[data-bottom]').forEach(el => { el.scrollTop = el.scrollHeight; }); S.stick = false; }
+  app.querySelectorAll('.cbox textarea').forEach(t => { t.style.height = 'auto'; t.style.height = Math.min(160, t.scrollHeight) + 'px'; });
+  if (fid) { const el = document.getElementById(fid); if (el && el !== document.activeElement) { el.focus({ preventScroll:true }); try { if (ss != null) el.setSelectionRange(ss, se); } catch (e) {} } }
+  syncHash();
+}
+function rail() {
+  const needs = S.items.filter(i => i.kind).length;
+  const live = S.items.reduce((n, it) => n + it.feed.filter(m => m.k === 'run' && m.status === 'running').length, 0);
+  const dark = themeNow() === 'dark';
+  const ri = (v, icon, label, extra) => `<button class="ritem ${S.view === v ? 'on' : ''}" data-a="go" data-v="${v}" aria-current="${S.view === v ? 'page' : 'false'}"><span class="ri">${ic(icon, 19)}</span>${label}${extra || ''}</button>`;
+  return `<nav class="rail" aria-label="Workspace">
+    <span class="rlogo" title="Foundry">${ic('logo', 19, 2.1)}</span>
+    ${ri('inbox', 'inbox', 'Inbox', needs ? `<span class="badge" aria-label="${needs} waiting">${needs}</span>` : '')}
+    ${ri('runs', 'play', 'Runs', live ? `<span class="badge live-b" aria-label="${live} running">${live}</span>` : '')}
+    ${ri('setup', 'wrench', 'Setup', SETUP.some(c => !c.ok) ? '<span class="dot rdot" style="--c:var(--attn-dot)" title="One check needs a fix"></span>' : '')}
+    <span class="grow"></span>
+    <button class="rbtn" data-a="newWork" aria-label="New work" title="New work">${ic('plus', 18, 2.2)}</button>
+    <button class="rbtn" data-a="theme" aria-label="${dark ? 'Switch to light theme' : 'Switch to dark theme'}" title="${dark ? 'Light theme' : 'Dark theme'}">${ic(dark ? 'sun' : 'moon', 17)}</button>
+    <span class="rme" title="Operator · online"><span class="av me" style="width:36px;height:36px;border-radius:10px;font-size:12px">OP</span><span class="dot"></span></span>
+  </nav>`;
+}
+function sidebar() {
+  const live = [];
+  S.items.forEach(it => it.feed.forEach(m => { if (m.k === 'run' && m.status === 'running') live.push({ it, m }); }));
+  const si = (on, a, extra, inner) => `<button class="sitem ${on ? 'on' : ''} ${extra || ''}" ${a}>${inner}</button>`;
+  return `<aside class="side" aria-label="Factories">
+    <div class="ws">
+      <button class="ws-name" data-a="palette" aria-label="Foundry: search or jump to">Foundry ${ic('chevdown', 15, 2.4)}</button>
+      <button class="ib sm" data-a="go" data-v="setup" aria-label="Setup" title="Setup">${ic('sliders', 15)}</button>
+      <button class="ib sm" data-a="newWork" aria-label="New work" title="New work">${ic('edit', 15)}</button>
+    </div>
+    <button class="find" data-a="palette">${ic('search', 14)}<span>Find a factory or Work Item…</span></button>
+    <div class="side-scroll">
+      <div class="sgroup">
+        <div class="sec">${ic('hash', 16)}<span>Factories</span><button class="ib sm" data-a="wizard" aria-label="Add a factory" title="Add a factory">${ic('plus', 14, 2.2)}</button></div>
+        ${S.factories.map(f => {
+          const n = S.items.filter(i => i.factory === f.slug && i.kind).length;
+          const unread = S.items.some(i => i.factory === f.slug && i.unread);
+          return si(S.view === 'factory' && S.fac === f.slug, `data-a="fac" data-slug="${f.slug}"`, unread || n ? 'bold' : '',
+            `<span class="hash">#</span><span class="lbl">${esc(f.slug)}</span>${f.paused ? `<span class="ic" title="Paused">${ic('pause', 13)}</span>` : ''}${n ? `<span class="badge">${n}</span>` : ''}`);
+        }).join('')}
+        <button class="sitem add" data-a="wizard"><span class="ic">${ic('plus', 14)}</span><span class="lbl">Add a factory</span></button>
+      </div>
+      <div class="sgroup">
+        <div class="sec">${ic('bot', 16)}<span>Agents at work</span></div>
+        ${live.length ? live.map(({ it, m }) => { const a = agentOf(it.factory, m.a); return si(false, `data-a="open" data-id="${it.id}"`, '', `${av(a.name, a.color, 'xs')}<span class="lbl">${esc(a.name)} <span class="faint">· #${it.id}</span></span><span class="dot live"></span>`); }).join('') : '<div class="sitem add" style="cursor:default">No agent is running</div>'}
+      </div>
+    </div>
+    <div class="sstatus" aria-label="Instance status">
+      <div><span class="dot" style="--c:#22c55e"></span>GitHub polled 1 min ago</div>
+      <div><span class="dot" style="--c:#22c55e"></span>Telegram configured</div>
+      <div><span class="dot" style="--c:var(--faint)"></span>Slots ${live.length} of 4 busy</div>
+      <div><span class="dot" style="--c:#22c55e"></span>Backup 2 hours ago</div>
+    </div>
+  </aside>`;
+}
+function topbar() {
+  return `<header class="top">
+    <button class="ib mob" data-a="nav" aria-label="Open navigation">${ic('menu')}</button>
+    <button class="search" data-a="palette" aria-label="Search or jump to">${ic('search', 14)}<span class="lbl">Search Foundry</span><span class="kbd">⌘K</span></button>
+    <button class="btn primary sm mob" data-a="newWork" aria-label="New work">${ic('plus', 15, 2.4)}</button>
+  </header>`;
+}
+function view() {
+  if (S.view === 'runs') return runsView();
+  if (S.view === 'setup') return setupView();
+  if (S.view === 'factory' && fac(S.fac)) return factoryView(fac(S.fac));
+  return inboxView();
+}
+
+/* ---------- Inbox ---------- */
+function rowHtml(it) {
+  const f = fac(it.factory);
+  const sub = it.kind ? `<span class="tag attn">${KIND[it.kind]}</span>` : `<span class="tag"><span class="dot ${running(it) ? 'live' : ''}" style="--c:${STAGE_TONE[it.stage]}"></span>${STAGES[it.stage]}</span>`;
+  return `<button class="row ${it.id === S.sel ? 'sel' : ''} ${it.unread ? 'unread' : ''} ${it.status === 'done' ? 'done' : ''}" data-a="open" data-id="${it.id}">
+    <span class="fsq" style="--c:${it.status === 'done' ? 'var(--faint)' : f.color}">${f.name[0]}</span>
+    <span class="row-main">
+      <span class="row-top"><span>#${esc(f.slug)}</span><span class="mono">#${it.id}</span><span class="t">${esc(it.time)}</span></span>
+      <span class="row-title">${esc(it.title)}</span>
+      <span class="row-sub">${it.status === 'done' ? '' : sub}<span class="prev">${esc(it.preview)}</span></span>
+    </span>${it.unread ? '<span class="udot" aria-label="Unread"></span>' : ''}
+  </button>`;
+}
+function inboxView() {
+  const needs = S.items.filter(i => i.kind).sort((a, b) => b.id - a.id);
+  const shown = S.filter === 'all' ? needs : needs.filter(i => i.kind === S.filter);
+  const flight = S.items.filter(i => i.status === 'active').sort((a, b) => b.id - a.id);
+  const done = S.items.filter(i => i.status === 'done');
+  const sel = item(S.sel);
+  const filters = [['all','All'],['spec','Specs'],['question','Questions'],['handoff','Merge'],['paused','Paused']];
+  return `<div class="split ${sel ? 'has-sel' : ''}">
+    <section class="list" data-scroll="inbox" aria-label="Inbox">
+      <div class="list-head">
+        <div class="h-row"><h1 class="h1">Inbox</h1><span class="small faint">${needs.length} waiting on you</span></div>
+        <div class="pills" role="group" aria-label="Filter by kind">${filters.map(([k, l]) => `<button class="pill ${S.filter === k ? 'on' : ''}" aria-pressed="${S.filter === k}" data-a="filter" data-k="${k}">${l}<span class="n">${k === 'all' ? needs.length : needs.filter(i => i.kind === k).length}</span></button>`).join('')}</div>
+      </div>
+      <div class="group"><div class="glabel"><span class="dot" style="--c:var(--attn-dot)"></span>Needs you</div>
+        ${shown.length ? shown.map(rowHtml).join('') : `<div class="note"><span class="okc">${ic('check', 18, 2.2)}</span>Nothing here waits on you.</div>`}</div>
+      ${S.filter === 'all' && S.lessons.length ? `<div class="group"><div class="glabel"><span class="dot" style="--c:var(--accent)"></span>Lessons to review</div>${S.lessons.map(l => `<div class="lesson">
+        <div class="row-top"><span>#${esc(l.factory)}</span><span>from your correction on ${esc(l.from)}</span></div>
+        <span class="small muted">${esc(l.note)}</span>
+        <label class="sr" for="lesson-${l.id}">Lesson text</label><textarea class="textarea" id="lesson-${l.id}" rows="3" data-input="lesson" data-id="${l.id}">${esc(l.text)}</textarea>
+        <div class="actions"><button class="btn primary sm" data-a="lessonDecide" data-id="${l.id}" data-v="approve">Approve lesson</button><button class="btn sm" data-a="lessonDecide" data-id="${l.id}" data-v="reject">Reject</button></div>
+        <span class="hint">Approving adds it to the learnings skill of #${esc(l.factory)}, so every agent reads it.</span></div>`).join('')}</div>` : ''}
+      <div class="group"><div class="glabel"><span class="dot live"></span>In flight</div>
+        ${flight.length ? flight.map(rowHtml).join('') : '<div class="note">No Work Item is moving right now.</div>'}</div>
+      <div class="group">
+        <button class="fold" data-a="toggleDone" aria-expanded="${S.doneOpen}"><span class="chev ${S.doneOpen ? 'open' : ''}">${ic('chev', 12, 2.5)}</span>Done · ${done.length}</button>
+        ${S.doneOpen ? done.map(rowHtml).join('') : ''}
+      </div>
+    </section>
+    ${sel ? threadHtml(sel, false) : `<section class="thread"><div class="empty"><div class="big">${ic('msg', 26)}</div><b>Pick a Work Item</b><span>Its whole story, from intake to Handoff, reads like a thread.</span></div></section>`}
+  </div>`;
+}
+
+/* ---------- Thread ---------- */
+function msgHtml(it, m) {
+  const a = m.a ? agentOf(it.factory, m.a) : null;
+  const head = a => `<div class="mhead"><span class="mname">${esc(a.name)}</span><span class="htag">${a.hlabel}</span><span class="mtime">${esc(m.time)}</span></div>`;
+  switch (m.k) {
+    case 'day': return `<div class="day"><span>${esc(m.text)}</span></div>`;
+    case 'new': return '<div class="newline">New</div>';
+    case 'event': return `<div class="event"><span class="ic">${ic('dot', 12, 2.5)}</span><span>${esc(m.text)} <span class="faint">· ${esc(m.meta)} · ${esc(m.time)}</span></span></div>`;
+    case 'agent': return `<div class="msg">${av(a.name, a.color)}<div class="mbody">${head(a)}<div class="mtext">${esc(m.text)}</div></div></div>`;
+    case 'human': return `<div class="msg"><span class="av me">OP</span><div class="mbody"><div class="mhead"><span class="mname">You</span><span class="mtime">${esc(m.time)}</span></div><div class="mtext">${esc(m.text)}</div></div></div>`;
+    case 'run': {
+      const open = S.openRuns.has(m.id);
+      const st = runStat(m, true);
+      return `<div class="msg">${av(a.name, a.color)}<div class="mbody">${head(a)}
+        <div class="runcard"><button class="runhead" data-a="toggleRun" data-id="${m.id}" aria-expanded="${open}"><span class="runtitle">${ic('term', 14)}${esc(m.title)}</span><span class="runstat">${st}</span><span class="chev ${open ? 'open' : ''}">${ic('chev', 14)}</span></button>
+        ${open ? `<div class="log">${m.log.map((t, n) => `<div class="ln ${/^error/.test(t) ? 'err' : ''}"><span>${String(n + 1).padStart(2,'0')}</span><span>${esc(t)}</span></div>`).join('')}${m.status === 'running' ? '<div class="ln"><span>›</span><span><i class="cursor"></i></span></div>' : ''}</div>` : ''}</div></div></div>`;
+    }
+    case 'spec': return `<div class="ask"><div class="asklabel">${ic('file', 14, 2.2)}Spec waits for your approval</div><div class="asktitle">${esc(m.title)}</div>
+      <ul class="asklist">${m.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>
+      <div class="actions"><span class="filechip mono">${esc(m.file)}</span><span class="filechip">${ic('pr', 12)} Draft PR #${m.pr}</span></div>
+      <div class="actions"><button class="btn primary" data-a="approve" data-id="${it.id}">${ic('check', 15, 2.5)}Approve Spec</button><button class="btn" data-a="changes">Request changes</button><button class="btn ghost" data-a="github">Read the Spec</button></div></div>`;
+    case 'question': return `<div class="ask"><div class="asklabel">${ic('help', 14, 2.2)}The Foreman asks you</div><div class="asktitle" style="font-weight:600">${esc(m.text)}</div>
+      <div class="actions">${m.answers.map(x => `<button class="chip" data-a="answer" data-id="${it.id}" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div><span class="small muted">Or write your own answer below.</span></div>`;
+    case 'handoff': return `<div class="ask"><div class="asklabel">${ic('pr', 14, 2.2)}Handoff: ready for you to merge</div><div class="asktitle">${esc(m.title)}</div>
+      <div class="actions"><span class="filechip"><span class="dot" style="--c:var(--ok)"></span>CI passed</span><span class="filechip"><span class="dot" style="--c:var(--ok)"></span>Review accepted</span><span class="filechip">+214 −38 in 9 files</span></div>
+      <div class="actions"><button class="btn primary" data-a="merge" data-id="${it.id}">Merge PR #${m.pr}</button>${PROP}<button class="btn" data-a="github">View diff</button><button class="btn ghost" data-a="closePr" data-id="${it.id}">Close without merging</button></div></div>`;
+    case 'paused': return `<div class="ask"><div class="asklabel">${ic('pause', 14, 2.2)}${m.limit === 'runs' ? 'Paused at its run limit' : 'Paused at its Budget'}</div><div class="asktitle">${esc(m.title)}</div>
+      <div class="bar" style="max-width:420px;--c:var(--attn-dot)"><i style="width:100%"></i></div>
+      <div class="actions">${m.limit === 'runs' ? `<button class="btn primary" data-a="raiseRuns" data-id="${it.id}">Raise the run limit and resume</button>` : `<button class="btn primary" data-a="raise" data-id="${it.id}">Raise Budget to $8.00 and resume</button>`}<button class="btn" data-a="cancelItem" data-id="${it.id}">Cancel the Work Item</button></div></div>`;
+    case 'resolved': return `<div class="resolved"><span class="ic">${ic('check', 16, 2.5)}</span><span>${esc(m.text)}</span><span class="small faint" style="margin-left:auto">${esc(m.time)}</span></div>`;
+  }
+  return '';
+}
+function threadHtml(it, inChannel) {
+  const f = fac(it.factory); const [sl, sc] = statusOf(it);
+  const pct = it.budget ? Math.min(100, Math.round(it.cost / it.budget * 100)) : 0;
+  const m = /@(\w*)$/.exec(S.draft);
+  const ments = m ? f.agents.filter(a => a.name.startsWith(m[1].toLowerCase())) : [];
+  return `<section class="thread" aria-label="Work Item #${it.id}">
+    <header class="th-head">
+      <div class="th-top">
+        <button class="ib mob" data-a="closeThread" aria-label="Back">${ic('back')}</button>
+        <div class="th-meta">${inChannel ? '<b style="color:var(--text)">Thread</b><span class="faint">·</span>' : `<span class="fsq xs" style="--c:${f.color}">${f.name[0]}</span>`}<button class="link" data-a="fac" data-slug="${f.slug}">#${esc(f.slug)}</button><span class="mono faint">#${it.id}</span><span class="faint">·</span><span class="mono">${esc(it.repo)}</span></div>
+        <span class="status ${sc}">${running(it) && it.status === 'active' ? '<span class="dot live"></span>' : ''}${sl}</span>
+        ${inChannel ? `<button class="ib sm" data-a="closeThread" aria-label="Close thread" title="Close thread">${ic('x', 15)}</button>` : ''}
+      </div>
+      <h2 class="th-title">${esc(it.title)}</h2>
+      <div class="facts">
+        <span class="fact mobonly"><span class="dot" style="--c:${STAGE_TONE[it.stage]}"></span><b>${STAGES[it.stage]}</b></span>
+        <span class="fact">${ic('pr', 13)}${it.pr ? 'PR #' + it.pr : 'No PR yet'} <b>${esc(it.prState)}</b></span>
+        <span class="fact num">Budget <span class="mini"><i style="width:${pct}%;--c:${pct >= 90 ? 'var(--attn-dot)' : 'var(--accent)'}"></i></span>${money(it.cost)} of ${money(it.budget)}</span>
+        <span class="fact">${ic('git', 13)}Issue #${it.issue}</span>
+        <span class="fact">${esc(it.requester)} · ${esc(it.intake)}</span>
+      </div>
+      <div class="steps" aria-label="Stage: ${STAGES[it.stage]}">${STAGES.map((s, n) => `<div class="step ${n < it.stage ? 'done' : n === it.stage ? 'cur' : ''}"><i></i><span>${s}</span></div>`).join('')}</div>
+    </header>
+    <div class="feed" data-scroll="feed-${it.id}" data-bottom aria-live="polite">
+      ${it.feed.map(x => msgHtml(it, x)).join('')}
+      ${S.typing === it.id ? `<div class="typing">${av('F', TYPE_COLOR.foreman, 'sm')}<span>Foreman is taking a turn</span><span class="dots"><i></i><i></i><i></i></span></div>` : ''}
+    </div>
+    <div class="composer">
+      ${ments.length ? `<div class="mentions" role="listbox" aria-label="Mention an agent">${ments.map((a, n) => `<button class="mention ${n ? '' : 'first'}" data-a="mention" data-name="${a.name}">${av(a.name, TYPE_COLOR[a.type] || TYPE_COLOR.custom, 'sm')}<b>@${esc(a.name)}</b><span class="small faint" style="margin-left:auto">${HARNESS[a.harness].label}</span></button>`).join('')}</div>` : ''}
+      <div class="cbox">
+        <label class="sr" for="composer">Reply</label>
+        <textarea id="composer" rows="1" placeholder="${it.kind === 'question' ? 'Answer the Foreman…' : 'Reply to the Foreman…'}" data-input="draft">${esc(S.draft)}</textarea>
+        <div class="cfoot"><button class="ib sm" data-a="addAt" aria-label="Mention an agent" title="Mention an agent">${ic('at', 15)}</button><span class="chint">Enter to send · Shift+Enter for a new line</span><button class="send" data-a="send" aria-label="Send" ${S.draft.trim() ? '' : 'disabled'}>${ic('send', 15, 2.2)}</button></div>
+      </div>
+    </div>
+  </section>`;
+}
+
+/* ---------- Factory (channel) ---------- */
+function factoryView(f) {
+  const open = S.items.filter(i => i.factory === f.slug && i.status !== 'done').length;
+  const pend = f.warnings.filter(w => w.state === 'pending').length;
+  const tabs = [['threads','Threads','msg',open],['activity','Activity','chart'],['blueprint','Blueprint','flow'],['agents','Agents','bot',f.agents.length],['automations','Automations','zap',f.automations.length],['definition','Definition','code',pend],['settings','Settings','sliders']];
+  const body = { threads:threadsTab, activity:activityTab, blueprint:blueprintTab, agents:agentsTab, automations:autosTab, definition:defTab, settings:settingsTab }[S.tab] || threadsTab;
+  return `<div class="ch">
+    <header class="ch-head">
+      <div class="ch-top">
+        <span class="fsq sm" style="--c:${f.color}">${esc(f.name[0])}</span>
+        <h1 class="ch-name">${esc(f.slug)}${f.paused ? '<span class="status st-paused">Paused</span>' : ''}</h1>
+        <span class="grow"></span>
+        <button class="ib" data-a="palette" aria-label="Search" title="Search">${ic('search', 17)}</button>
+        <button class="ib" data-a="tab" data-tab="settings" aria-label="Factory settings" title="Factory settings">${ic('sliders', 17)}</button>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="Factory pages">${tabs.map(([k, l, i, n]) => `<button role="tab" aria-selected="${S.tab === k}" class="tab ${S.tab === k ? 'on' : ''}" data-a="tab" data-tab="${k}">${ic(i, 15)}${l}${n ? `<span class="tcount ${k === 'definition' ? 'attn' : ''}">${n}</span>` : ''}</button>`).join('')}</nav>
+    </header>
+    ${body(f)}
+  </div>`;
+}
+const DAY_ORDER = { Earlier:0, Yesterday:1, Today:2 };
+function threadsTab(f) {
+  const items = S.items.filter(i => i.factory === f.slug).sort((a, b) => (DAY_ORDER[a.day] - DAY_ORDER[b.day]) || (a.id - b.id));
+  const sel = item(S.sel); const showSel = sel && sel.factory === f.slug;
+  let last = null;
+  const posts = items.map(it => {
+    const day = it.day !== last ? `<div class="day"><span>${esc(it.day)}</span></div>` : ''; last = it.day;
+    const replies = it.feed.filter(m => ['agent','human','run','spec','question','handoff','paused','resolved'].includes(m.k)).length;
+    const keys = agentKeys(it);
+    const poster = it.bot ? `<span class="av bot">${ic('clock', 16)}</span>` : `<span class="av ${it.poster === 'Operator' ? 'me' : 'human'}">${initials(it.poster === 'Operator' ? 'O P' : it.poster)}</span>`;
+    return day + `<button class="post ${showSel && sel.id === it.id ? 'sel' : ''} ${it.kind ? 'needs' : ''}" data-a="open" data-id="${it.id}">
+      ${poster}
+      <span class="pbody">
+        <span class="mhead"><span class="mname">${esc(it.poster === 'Operator' ? 'You' : it.poster)}</span><span class="htag">via ${esc(it.intake)}</span><span class="mtime">${esc(it.postedAt)}</span><span class="mono small faint">#${it.id}</span></span>
+        <span class="ptitle">${esc(it.title)}</span>
+        ${it.desc ? `<span class="pdesc">${esc(it.desc)}</span>` : ''}
+        <span class="pmeta">
+          ${it.kind ? `<span class="tag attn">${KIND[it.kind]}</span>` : ''}
+          <span class="tag"><span class="dot ${running(it) ? 'live' : ''}" style="--c:${STAGE_TONE[it.stage]}"></span>${STAGES[it.stage]}</span>
+          ${it.pr ? `<span class="tag">${ic('pr', 12, 2.2)}#${it.pr} ${esc(it.prState)}</span>` : ''}
+          <span class="tag mono">${esc(it.repo)}</span>
+        </span>
+        ${replies ? `<span class="replies"><span class="avs">${keys.map(k => { const a = agentOf(f.slug, k); return av(a.name, a.color, 'xs'); }).join('')}</span><span class="cnt">${replies} replies</span><span class="last">Last reply ${it.time === 'now' ? 'just now' : esc(it.time) + (/^\d/.test(it.time) ? ' ago' : '')}</span></span>` : ''}
+      </span>
+    </button>`;
+  }).join('');
+  return `<div class="chsplit ${showSel ? 'has-sel' : ''}">
+    <section class="feedpane" aria-label="Work Items in #${esc(f.slug)}">
+      ${f.paused ? `<div class="banner">${ic('pause', 16)}<span>This factory is paused. Running work finishes; new Work Items wait in Intake.</span><button class="btn sm" data-a="pause">Resume</button></div>` : ''}
+      <div class="posts" data-scroll="posts-${f.slug}" data-bottom>
+        ${items.length ? posts : `<div class="empty"><div class="big">${ic('msg', 26)}</div><b>#${esc(f.slug)} has no Work Items yet</b><span>Describe the first one below, or add the label <span class="mono">factory:${esc(f.slug)}</span> to an issue in ${esc(f.repos[0] || 'its repository')}.</span></div>`}
+      </div>
+      <div class="composer">
+        <div class="cbox">
+          <label class="sr" for="chancomposer">New Work Item for #${esc(f.slug)}</label>
+          <textarea id="chancomposer" rows="1" placeholder="Describe new work for #${esc(f.slug)}…" data-input="chanDraft">${esc(S.chanDraft)}</textarea>
+          <div class="cfoot"><button class="btn ghost sm" data-a="chanMore">${ic('sliders', 14)}Repository, Budget, Spec…</button><span class="chint">Enter starts a Work Item</span><button class="send" data-a="chanSend" aria-label="Start Work Item" ${S.chanDraft.trim() ? '' : 'disabled'}>${ic('send', 15, 2.2)}</button></div>
+        </div>
+      </div>
+    </section>
+    ${showSel ? threadHtml(sel, true) : ''}
+  </div>`;
+}
+function activityTab(f) {
+  const a = actOf(f.slug);
+  const total = Object.values(a.sources).reduce((x, y) => x + y, 0);
+  const share = S.actSource === 'all' || !total ? 1 : (a.sources[S.actSource] || 0) / total;
+  const out = [['Merged', a.merged, 'var(--ok)'], ['Closed unmerged', a.closed, 'var(--attn-dot)'], ['Cancelled', a.cancelled, 'var(--faint)']].map(([l, v, c]) => [l, Math.round(v * share), c]);
+  const max = Math.max(1, ...out.map(o => o[1]));
+  const rec = a.lessons.reduce((s, l) => s + l.rec, 0);
+  const stat = (label, val, hint, style) => `<div class="stat"><span class="small muted">${label}</span><b class="num" style="${style || ''}">${val}</b>${hint ? `<span class="small faint">${hint}</span>` : ''}</div>`;
+  return `<div class="page" data-scroll="act-${f.slug}"><div class="page-in">
+    <div class="phead"><div><h2 class="h2">Activity</h2><p>How #${esc(f.slug)} did over the last 30 days.</p></div>
+      <div class="pills" role="group" aria-label="Source">${['all', 'Manual', 'GitHub label', 'Schedule', 'Telegram'].map(s => `<button class="pill ${S.actSource === s ? 'on' : ''}" aria-pressed="${S.actSource === s}" data-a="actSource" data-v="${s}">${s === 'all' ? 'All sources' : s}${s === 'all' ? '' : `<span class="n">${a.sources[s] || 0}</span>`}</button>`).join('')}</div></div>
+    ${!total ? `<div class="empty"><div class="big">${ic('chart', 26)}</div><b>No work yet</b><span>Numbers show up after the first Work Item closes.</span></div>` : `
+    <div class="stats">
+      ${stat('Merge rate', Math.round(a.merge * 100) + '%', 'of closed Pull Requests')}
+      ${stat('Median cycle time', a.cycle, 'request to merge')}
+      ${stat('Revisions per item', a.revisions.toFixed(1), 'after a Review')}
+      ${stat('Cost per merged PR', money(a.cost), 'failed Runs included')}
+    </div>
+    <div class="grid2">
+      <div class="card"><div class="card-h">Outcomes</div><div class="card-b">${out.map(([l, v, c]) => `<div class="kv"><span style="width:130px;flex:none">${l}</span><div class="bar" style="flex:1;--c:${c}"><i style="width:${Math.round(v / max * 100)}%"></i></div><span class="num" style="width:28px;text-align:right">${v}</span></div>`).join('')}</div></div>
+      <div class="card"><div class="card-h">${ic('book', 15)}Lessons</div><div class="card-b">
+        <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+          ${stat('Approved', a.lessons.length)}
+          ${stat('Recurrences', rec, '', rec ? 'color:var(--bad)' : '')}
+          ${stat('Unchecked', a.unchecked, 'corrections no reflect run saw', a.unchecked ? 'color:var(--attn)' : '')}
+        </div>
+        ${a.lessons.map(l => `<div class="kv" style="align-items:flex-start"><span style="color:var(--text)">${esc(l.text)}</span><span class="small ${l.rec ? 'badc' : 'faint'}" style="white-space:nowrap">${l.rec ? l.rec + ' recurrence' : esc(l.when)}</span></div>`).join('') || '<span class="muted small">No approved lessons yet. They come from your corrections, through the Inbox.</span>'}
+      </div></div>
+    </div>`}
+  </div></div>`;
+}
+const MOVES = [[0,1,1,1],[1,2,.62,1],[1,3,.36,1],[2,3,.6,1],[3,4,.92,1],[4,3,.18,1],[4,5,.82,1],[5,6,.9,1],[3,5,.04,0]];
+function blueprintTab(f) {
+  const openBy = STAGES.map((_, n) => S.items.filter(i => i.factory === f.slug && i.stage === n && i.status !== 'done'));
+  const moves = MOVES.map(([a, b, r, d]) => ({ a, b, n:Math.round(f.bp[a] * r), d })).filter(m => m.n > 0 || m.d);
+  const max = Math.max(1, ...moves.map(m => m.n));
+  const pick = S.bpStage;
+  const list = pick == null ? S.items.filter(i => i.factory === f.slug && i.status !== 'done') : openBy[pick];
+  return `<div class="page" data-scroll="bp-${f.slug}"><div class="page-in">
+    <div class="phead"><div><h2 class="h2">Blueprint</h2><p>The Stages the Foreman is designed to move a Work Item through, and how often each one was entered in the last 30 days. Click a Stage to see what sits there now.</p></div></div>
+    <div class="flow" role="list">${STAGES.map((s, n) => `<button role="listitem" class="node ${pick === n ? 'on' : ''}" data-a="bpStage" data-n="${n}"><span class="node-top"><span class="dot" style="--c:${STAGE_TONE[n]}"></span>${s}</span><span class="node-big">${f.bp[n]}</span><span class="node-sub">entered</span>${openBy[n].length ? `<span class="tag acc node-open">${openBy[n].length} open</span>` : ''}</button>${n < 6 ? `<span class="arrow">${ic('arrow', 14)}</span>` : ''}`).join('')}</div>
+    <div class="grid2">
+      <div class="card"><div class="card-h">${ic('flow', 15)}Moves between Stages</div><div class="tblwrap"><table class="tbl"><thead><tr><th>Move</th><th style="width:40%">How often</th><th>Path</th></tr></thead><tbody>
+        ${moves.map(m => `<tr><td>${STAGES[m.a]} <span class="faint">→</span> ${STAGES[m.b]}${m.a === 4 && m.b === 3 ? ' <span class="faint small">Revision</span>' : ''}</td><td><div class="inrow" style="flex-wrap:nowrap"><div class="bar" style="flex:1;--c:${m.d ? 'var(--accent)' : 'var(--attn-dot)'}"><i style="width:${Math.round(m.n / max * 100)}%"></i></div><span class="num small" style="width:26px;text-align:right">${m.n}</span></div></td><td>${m.d ? '<span class="tag">Designed</span>' : '<span class="tag attn">Off path</span>'}</td></tr>`).join('')}
+      </tbody></table></div></div>
+      <div class="card"><div class="card-h">${pick == null ? 'Open Work Items' : 'Open in ' + STAGES[pick]}<span class="grow"></span>${pick != null ? '<button class="btn ghost sm" data-a="bpStage" data-n="' + pick + '">Show all</button>' : ''}</div>
+        <div class="card-b">${list.length ? list.map(it => `<button class="row" data-a="open" data-id="${it.id}" style="padding:8px"><span class="row-main"><span class="row-title">${esc(it.title)}</span><span class="row-sub"><span class="tag"><span class="dot" style="--c:${STAGE_TONE[it.stage]}"></span>${STAGES[it.stage]}</span><span class="prev">#${it.id} · ${esc(it.preview)}</span></span></span></button>`).join('') : '<span class="muted">Nothing open here.</span>'}</div></div>
+    </div>
+  </div></div>`;
+}
+function agentsTab(f) {
+  const liveNames = new Set();
+  S.items.filter(i => i.factory === f.slug).forEach(it => it.feed.forEach(m => { if (m.k === 'run' && m.status === 'running') liveNames.add(m.a); }));
+  return `<div class="page" data-scroll="ag-${f.slug}"><div class="page-in">
+    <div class="phead"><div><h2 class="h2">Agents</h2><p>Every Agent in this factory's Definition, with its Harness and where it runs. The Foreman decides who works on each Work Item.</p></div><button class="btn primary" data-a="newAgent">${ic('plus', 15, 2.4)}New agent</button></div>
+    <div class="agrid">
+      ${f.agents.map(a => `<button class="acard" data-a="agent" data-name="${esc(a.name)}">
+        <div class="top">${av(a.name, TYPE_COLOR[a.type] || TYPE_COLOR.custom, 'lg')}<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:15px">${esc(a.name)}</div><div class="small faint">${a.type === 'custom' ? 'Custom' : a.type[0].toUpperCase() + a.type.slice(1)} agent</div></div>${liveNames.has(a.name) ? '<span class="tag ok"><span class="dot live"></span>Running</span>' : ''}</div>
+        <div class="desc">${esc(a.description) || '<span class="faint">No description.</span>'}</div>
+        <div class="chips"><span class="tag acc">${HARNESS[a.harness].label}</span><span class="tag mono">${esc(a.model)}</span>${a.effort ? `<span class="tag">${esc(a.effort)} effort</span>` : ''}<span class="tag">${a.runner === 'host' ? ic('alert', 12) + 'Host' : ic('box', 12) + 'Sandbox'}</span></div>
+        <div class="foot"><span>${a.runsToday} runs today</span><span class="grow"></span><span>${a.type === 'foreman' ? 'Wakes on every Event' : 'Spawned by ' + (a.spawnableBy === 'any' ? 'any agent' : a.spawnableBy.join(', '))}</span></div>
+      </button>`).join('')}
+      <button class="acard new" data-a="newAgent">${ic('plus', 22)}<b>Add an agent</b><span class="small">A specialist the Foreman can dispatch</span></button>
+    </div>
+  </div></div>`;
+}
+function autosTab(f) {
+  const icon = { label:'tag', schedule:'clock', telegram:'send', comment:'msg' };
+  return `<div class="page" data-scroll="au-${f.slug}"><div class="page-in">
+    <div class="phead"><div><h2 class="h2">Automations</h2><p>Triggers that create Work Items in #${esc(f.slug)} without anyone typing them. Turn one off to stop new Work Items; running ones finish.</p></div><button class="btn primary" data-a="newAuto">${ic('plus', 15, 2.4)}New automation</button>${PROP}</div>
+    <div class="card"><div class="tblwrap"><table class="tbl">
+      <thead><tr><th style="width:56px">On</th><th>Name</th><th>Trigger</th><th>Starts with</th><th>Last run</th><th style="text-align:right">Items</th><th></th></tr></thead>
+      <tbody>${f.automations.length ? f.automations.map(a => { const ag = agentOf(f.slug, a.agent); return `<tr class="click" data-a="auto" data-id="${a.id}">
+        <td><button class="switch ${a.enabled ? 'on' : ''}" role="switch" aria-checked="${a.enabled}" aria-label="${a.enabled ? 'Turn off' : 'Turn on'} ${esc(a.name)}" data-a="autoToggle" data-id="${a.id}"></button></td>
+        <td><b style="font-weight:600">${esc(a.name)}</b></td>
+        <td><span class="inrow" style="flex-wrap:nowrap">${ic(icon[a.kind], 14)}<span>${a.kind === 'schedule' ? esc(cronText(a.value)) : TRIGGERS[a.kind] + ' <span class="mono faint">' + esc(a.value) + '</span>'}</span></span></td>
+        <td><span class="inrow" style="flex-wrap:nowrap">${av(ag.name, ag.color, 'xs')}${esc(ag.name)}</span></td>
+        <td class="muted">${esc(a.last)}</td><td class="num" style="text-align:right">${a.items}</td><td style="text-align:right"><button class="btn ghost sm" data-a="autoRun" data-id="${a.id}" title="Create a Work Item now, as the trigger would">${ic('play', 13)}Run now</button></td></tr>`; }).join('') : `<tr><td colspan="7" class="muted" style="padding:22px">No automations yet. Work Items only arrive when someone starts them.</td></tr>`}</tbody>
+    </table></div></div>
+  </div></div>`;
+}
+
+/* ---------- Definition ---------- */
+function yamlOf(f) {
+  return ['# ' + (f.mode === 'managed' ? 'Managed Definition' : 'Repository Definition') + ' · version ' + f.version,
+    'schemaVersion: v1alpha1', 'name: ' + f.slug, 'description: ' + f.description, 'alias: ' + f.name, 'repositories:',
+    ...f.repos.map(r => { const [o, n] = r.split('/'); return '  - owner: ' + o + '\n    name: ' + n; }),
+    'agentDefaults:', '  harness:', '    type: ' + f.defaults.harness, '    model: ' + f.defaults.model, '  runner: ' + f.defaults.runner, '  idleTimeoutMinutes: ' + f.defaults.idle,
+    '# proposed fields below', 'workItems:', '  budgetUsd: ' + f.budget, '  spec: ' + f.specPolicy, '  maxRevisions: ' + f.maxRevisions,
+    'handoffGate:', '  ciPasses: true', '  reviewAccepted: ' + f.gate.review, '  verificationPassed: ' + f.gate.verify,
+    'notifications:', '  slack: "' + f.notify.slack + '"', '  telegram: "' + f.notify.telegram + '"',
+    'mcpServers:' + (f.mcp.length ? '' : ' {}'), ...f.mcp.map(m => '  ' + m.name + ':\n    command: ' + m.cmd)].join('\n');
+}
+function agentMd(a) {
+  return ['---', 'name: ' + a.name, 'description: ' + a.description, 'type: ' + a.type, 'harness:', '  type: ' + a.harness, '  model: ' + a.model, ...(a.effort ? ['  reasoningLevel: ' + a.effort] : []), 'runner: ' + a.runner, 'idleTimeoutMinutes: ' + a.idle,
+    ...(a.type === 'foreman' ? [] : a.spawnableBy === 'any' ? [] : ['spawnableBy:', ...a.spawnableBy.map(n => '  - ' + n)]), '---', '', a.prompt].join('\n');
+}
+function autoYaml(a) {
+  return ['name: ' + a.name, 'enabled: ' + a.enabled, 'agent: ' + a.agent, 'triggers:',
+    a.kind === 'schedule' ? '  - schedule: "' + a.value + '"' : '  - provider: ' + (a.kind === 'telegram' ? 'telegram' : 'github') + '\n    event: ' + ({ label:'issues.labeled', comment:'issue_comment.created', telegram:'message' })[a.kind] + '\n    filter:\n      ' + (a.kind === 'telegram' ? 'bot' : 'label') + ': "' + a.value + '"',
+    'instructions: |', ...a.instructions.split('\n').map(l => '  ' + l)].join('\n');
+}
+function hl(text) {
+  return text.split('\n').map(l => {
+    const e = esc(l);
+    if (/^\s*#/.test(l)) return '<span class="c">' + e + '</span>';
+    if (l === '---') return '<span class="c">---</span>';
+    return e.replace(/^(\s*-?\s*)([\w.-]+)(:)/, '$1<span class="k">$2</span>$3').replace(/(&quot;[^&]*&quot;)/g, '<span class="s">$1</span>');
+  }).join('\n');
+}
+function defTab(f) {
+  const files = [{ p:'factory.yaml', text:yamlOf(f), edit:'settings' }]
+    .concat(f.agents.map(a => ({ p:'agents/' + a.name + '/agent.md', text:agentMd(a), edit:'agent:' + a.name, dir:'agents' })))
+    .concat(f.automations.map(a => ({ p:'automations/' + slugify(a.name) + '.yaml', text:autoYaml(a), edit:'auto:' + a.id, dir:'automations' })))
+    .concat([{ p:'runners/docker.yaml', text:'name: docker\nplatform:\n  os: linux\n  linux:\n    dockerImage: foundry-runner:latest\nsetupCommands:\n  - npm ci', edit:'settings', dir:'runners' }]);
+  const cur = files.find(x => x.p === S.defFile[f.slug]) || files[0];
+  const pend = f.warnings.filter(w => w.state === 'pending');
+  const fileBtn = x => `<button class="tfile ${x.dir ? 'in' : ''} ${x === cur ? 'on' : ''}" data-a="defFile" data-p="${esc(x.p)}">${ic('file', 13)}${esc(x.dir ? x.p.slice(x.dir.length + 1) : x.p)}</button>`;
+  const dirs = ['agents','automations','runners'];
+  return `<div class="page" data-scroll="def-${f.slug}"><div class="page-in">
+    <div class="phead"><div><h2 class="h2">Definition</h2><p>The files that describe what #${esc(f.slug)} does. Every change you make in Agents, Automations or Settings lands here as a new version.</p></div>
+      <div class="inrow"><span class="tag ${f.mode === 'managed' ? 'acc' : ''}">${f.mode === 'managed' ? 'Managed Definition' : 'Repository Definition'} · v${f.version}</span>
+      <button class="btn sm" data-a="moveDef">${ic('folder', 14)}${f.mode === 'managed' ? 'Move to a repository folder' : 'Let Foundry manage it'}</button>${f.mode === 'managed' ? '' : PROP}</div></div>
+    ${f.mode === 'repository' ? `<div class="alert" style="background:var(--soft);box-shadow:none">${ic('git', 18)}<div class="t"><b>Kept in <span class="mono">${esc(f.folder)}</span></b><span class="small muted">Edits here are committed to that folder. Changes pushed by others show up on the next sync.</span></div></div>` : ''}
+    ${pend.map(w => `<div class="alert">${ic('shield', 18)}<div class="t"><b>Wider reach waits for your approval</b><span class="small">${esc(w.text)}</span></div><button class="btn sm" data-a="warn" data-id="${w.id}" data-v="refused">Refuse</button><button class="btn primary sm" data-a="warn" data-id="${w.id}" data-v="approved">Approve</button></div>`).join('')}
+    <div class="def">
+      <nav class="tree" aria-label="Definition files">${files.filter(x => !x.dir).map(fileBtn).join('')}${dirs.map(d => `<div class="dir">${ic('folder', 13)}${d}/</div>` + files.filter(x => x.dir === d).map(fileBtn).join('')).join('')}</nav>
+      <div class="card"><div class="code-h">${ic('file', 14)}<span class="mono">${esc(cur.p)}</span><span class="grow"></span><button class="btn sm" data-a="defEdit" data-p="${esc(cur.edit)}">${ic('edit', 13)}Edit</button><button class="ib sm" data-a="copy" data-text="${esc(cur.p)}" aria-label="Copy path">${ic('copy', 14)}</button></div><pre class="code-b" tabindex="0">${hl(cur.text)}</pre></div>
+    </div>
+    <div class="grid3">
+      <div class="card"><div class="card-h">${ic('git', 15)}Repositories</div><div class="card-b">${f.repos.map(r => `<div class="kv"><span class="mono" style="color:var(--text)">${esc(r)}</span><span class="tag ok">Access OK</span></div>`).join('')}</div></div>
+      <div class="card"><div class="card-h">${ic('box', 15)}MCP servers</div><div class="card-b">${f.mcp.length ? f.mcp.map(m => `<div class="kv"><span style="color:var(--text);font-weight:600">${esc(m.name)}</span><span class="mono small">${esc(m.cmd)}</span></div>`).join('') : '<span class="muted">No MCP servers.</span>'}</div></div>
+      <div class="card"><div class="card-h">${ic('history', 15)}History</div><div class="card-b">${f.history.slice(0, 5).map(h => `<div class="kv"><span><span class="mono faint">v${h.v}</span> <span style="color:var(--text)">${esc(h.msg)}</span></span><span class="small faint" style="white-space:nowrap">${esc(h.when)}</span></div>`).join('')}</div></div>
+    </div>
+  </div></div>`;
+}
+
+/* ---------- Settings ---------- */
+const PROP = '<span class="tag prop" title="Not in Foundry yet: building this needs schema and Policy changes">Proposed</span>';
+const srow = (label, help, ctl) => `<div class="srow"><div><div class="slabel">${label}</div>${help ? `<div class="shelp">${help}</div>` : ''}</div><div class="sctl">${ctl}</div></div>`;
+const seg = (k, label, cur, opts) => `<div class="seg" role="group" aria-label="${label}">${opts.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}" data-a="fSeg" data-k="${k}" data-v="${v}" data-label="${label}">${l}</button>`).join('')}</div>`;
+const sw = (f, k, label, locked) => `<button class="switch ${getPath(f, k) || locked ? 'on' : ''} ${locked ? 'locked' : ''}" role="switch" aria-checked="${!!(getPath(f, k) || locked)}" aria-label="${label}" data-a="fToggle" data-k="${k}" data-label="${label}" ${locked ? 'data-locked="1" title="Always on"' : ''}></button>`;
+function settingsTab(f) {
+  return `<div class="page" data-scroll="set-${f.slug}"><div class="settings">
+    <div class="phead"><div><h2 class="h2">Settings</h2><p>Changes save as you make them and become a new version of the Definition. Anything marked <span class="tag prop" style="margin-left:0">Proposed</span> do not exist in Foundry yet.</p></div><span class="tag">v${f.version} · saved</span></div>
+    <section class="ssec"><h3>General</h3>
+      ${srow('Display name', 'Renaming changes only this. The slug and the label stay.', `<input class="input" id="s-name" value="${esc(f.name)}" data-change="fSet" data-k="name" data-label="the display name">`)}
+      ${srow('Description' + PROP, 'Shown under the channel name.', `<input class="input" id="s-desc" value="${esc(f.description)}" data-change="fSet" data-k="description" data-label="the description">`)}
+      ${srow('Slug and label', 'Permanent. Add the label to a GitHub issue to route it here.', `<div class="inrow"><span class="tag mono">/f/${esc(f.slug)}</span><span class="tag mono">${ic('tag', 12)}factory:${esc(f.slug)}</span><button class="ib sm" data-a="copy" data-text="factory:${esc(f.slug)}" aria-label="Copy the label">${ic('copy', 14)}</button></div>`)}
+      ${srow('Avatar color', '', `<div class="swatches">${COLORS.map(c => `<button class="sw ${f.color === c ? 'on' : ''}" style="--c:${c}" data-a="fColor" data-c="${c}" aria-label="Color ${c}"></button>`).join('')}</div>`)}
+    </section>
+    <section class="ssec"><h3>Work rules</h3><p>How far a Work Item may go on its own before it needs you.</p>
+      ${srow('Budget per Work Item' + PROP, 'Spending cap, failed Runs included. At the cap the Work Item pauses and lands in your Inbox.', `<div class="prefix"><span>$</span><input class="input num" id="s-budget" type="number" min="1" max="100" step="0.5" value="${f.budget}" data-change="fSet" data-k="budget" data-num="1" data-min="1" data-max="100" data-label="the Budget"></div>`)}
+      ${srow('Spec before code' + PROP, 'A Spec is written into the Pull Request, and you approve it before implement starts.', seg('specPolicy', 'the Spec rule', f.specPolicy, [['always','Always'],['triage','When triage asks'],['never','Never']]))}
+      ${srow('Handoff Gate' + PROP, 'Today the gate is fixed: the work is pushed and CI passes. Adding Review and Verification checks per factory is proposed.', `<label class="check">${sw(f, 'gate.ci', 'CI passes', true)} CI passes <span class="faint small">always on</span></label><label class="check">${sw(f, 'gate.review', 'Review accepted')} Review accepted</label><label class="check">${sw(f, 'gate.verify', 'Verification passed')} Verification passed</label>`)}
+      ${srow('Revisions' + PROP, 'How many times review may send a Pull Request back before it asks you.', `<div class="inrow"><input class="input num" id="s-rev" type="number" min="0" max="5" value="${f.maxRevisions}" style="width:90px" data-change="fSet" data-k="maxRevisions" data-num="1" data-min="0" data-max="5" data-label="the revision limit"><span class="muted small">per Work Item</span></div>`)}
+    </section>
+    <section class="ssec"><h3>Agent defaults${PROP}</h3><p>Used by every Agent that does not set its own. Change a single Agent in the Agents tab.</p>
+      ${srow('Harness', 'The coding CLI the Agents run on.', seg('defaults.harness', 'the default Harness', f.defaults.harness, Object.keys(HARNESS).map(k => [k, HARNESS[k].label])))}
+      ${srow('Model', '', `<select class="select" id="s-model" data-change="fSet" data-k="defaults.model" data-label="the default model">${HARNESS[f.defaults.harness].models.map(m => `<option ${m === f.defaults.model ? 'selected' : ''}>${m}</option>`).join('')}</select>`)}
+      ${srow('Runner', f.defaults.runner === 'host' ? '<span style="color:var(--attn)">Runs with your own access and no sandbox.</span>' : 'A throwaway container per Run.', seg('defaults.runner', 'the default Runner', f.defaults.runner, [['docker','Docker sandbox'],['host','Host']]))}
+      ${srow('Idle timeout', 'Stop a Run after this long without output.', `<div class="inrow"><input class="input num" id="s-idle" type="number" min="1" max="60" value="${f.defaults.idle}" style="width:90px" data-change="fSet" data-k="defaults.idle" data-num="1" data-min="1" data-max="60" data-label="the idle timeout"><span class="muted small">minutes</span></div>`)}
+    </section>
+    <section class="ssec"><h3>Intake and notifications</h3>
+      ${srow('Where work comes from' + PROP, 'Manual intake from this channel is always on.', `<label class="check">${sw(f, 'intake.label', 'GitHub label intake')} GitHub label <span class="mono faint small">factory:${esc(f.slug)}</span></label><label class="check">${sw(f, 'intake.telegram', 'Telegram intake')} Telegram messages</label>`)}
+      ${srow('Slack channel' + PROP, 'Where Foundry posts when something needs you.', `<input class="input" id="s-slack" placeholder="#channel" value="${esc(f.notify.slack)}" data-change="fSet" data-k="notify.slack" data-label="the Slack channel">${SETUP.find(c => c.name === 'Slack').ok ? '' : '<span class="small" style="color:var(--attn)">Slack is not connected yet. See Setup.</span>'}`)}
+      ${srow('Notify me when' + PROP, '', `<label class="check">${sw(f, 'notify.needs', 'Notify on Specs and Questions')} A Spec or Question waits</label><label class="check">${sw(f, 'notify.handoff', 'Notify on Handoff')} A Pull Request is ready to merge</label><label class="check">${sw(f, 'notify.paused', 'Notify on pause')} A Work Item pauses at its Budget</label>`)}
+    </section>
+    <section class="ssec"><h3>Repositories${PROP}</h3><p>A repository belongs to one factory. Each Work Item targets one of these.</p>
+      ${srow('Connected', '', f.repos.map(r => `<div class="repo">${ic('git', 15)}<span class="mono grow">${esc(r)}</span><button class="ib sm" data-a="repoRemove" data-r="${esc(r)}" aria-label="Remove ${esc(r)}">${ic('x', 14)}</button></div>`).join('') + `<div class="inrow" style="width:100%;max-width:440px;flex-wrap:nowrap"><label class="sr" for="s-repo">Add a repository</label><input class="input mono" id="s-repo" placeholder="owner/name" value="${esc(S.newRepo)}" data-input="newRepo"><button class="btn" data-a="repoAdd" ${S.newRepo.trim() ? '' : 'disabled'}>Add</button></div>`)}
+    </section>
+    <section class="ssec"><h3 style="color:var(--bad)">Danger zone</h3><div class="danger-card">
+      ${srow('Pause the factory' + PROP, 'Running work finishes. New Work Items wait in Intake until you resume.', `<button class="btn" data-a="pause">${ic(f.paused ? 'play' : 'pause', 14)}${f.paused ? 'Resume #' + esc(f.slug) : 'Pause #' + esc(f.slug)}</button>`)}
+      ${srow('Archive the factory', 'Its channel and Work Items leave the sidebar. Repositories and Pull Requests stay on GitHub.', S.archiveAsk ? `<div class="inrow"><span class="small">Archive #${esc(f.slug)}?</span><button class="btn danger sm" data-a="archive">Archive</button><button class="btn ghost sm" data-a="archiveCancel">Keep it</button></div>` : `<button class="btn dtext" data-a="archiveAsk">${ic('trash', 14)}Archive…</button>`)}
+    </div></section>
+  </div></div>`;
+}
+
+/* ---------- Runs and Setup ---------- */
+function allRuns() {
+  const out = [];
+  S.items.forEach(it => it.feed.forEach(m => { if (m.k === 'run') out.push({ it, m }); }));
+  const rank = { running:0, failed:1, stopped:1, done:2 };
+  return out.sort((x, y) => (rank[x.m.status] - rank[y.m.status]) || (y.it.id - x.it.id));
+}
+function findRun(id) { for (const it of S.items) { const m = it.feed.find(x => x.id === id); if (m) return { it, m }; } return {}; }
+function runStat(m, withCost) {
+  if (m.status === 'running') return `<span class="dot live"></span><b style="color:var(--text);font-weight:600">Running · ${m.dur}</b>`;
+  if (m.status === 'failed') return `<span class="badc">${ic('x', 14, 2.5)}</span><span class="badc">Failed · ${m.dur}</span>`;
+  if (m.status === 'stopped') return `<span class="faint">${ic('pause', 13, 2.5)}</span>Stopped · ${m.dur}`;
+  return `<span class="okc">${ic('check', 14, 2.5)}</span>${withCost ? m.dur + ' · ' + m.cost : 'Done · ' + m.dur}`;
+}
+const DIFF = ['@@ -41,7 +41,9 @@ export async function handle(event) {', '   const order = await orders.find(event.orderId);', '-  const key = randomUUID();', '+  const key = event.id;', '+  if (await seen(key)) return;', '   await charge(order, { idempotencyKey: key });', ' }'];
+function runTools(it, m) {
+  const open = S.diffs.has(m.id); const fu = S.fu[m.id] || '';
+  return `${open ? `<div class="diff"><div class="diff-h">Example diff · ${esc(it.repo)} · 3 files, +24 −6</div>${DIFF.map(l => `<div class="${l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : l[0] === '@' ? 'hunk' : ''}">${esc(l)}</div>`).join('')}</div>` : ''}
+    <div class="inrow" style="margin-top:10px">
+      <button class="chip dk" data-a="open" data-id="${it.id}">Open the #${it.id} thread</button>
+      ${m.status !== 'running' ? `<button class="chip dk" data-a="toggleDiff" data-id="${m.id}">${open ? 'Hide diff' : 'View diff'}</button>` : ''}
+      ${m.status === 'running' ? `<button class="chip dk danger-dk" data-a="stopRun" data-id="${m.id}">Stop run</button>` : ''}
+      ${m.status === 'failed' ? `<button class="chip dk" data-a="retry" data-id="${it.id}">Retry this run</button>` : ''}
+    </div>
+    ${m.status === 'done' ? `<div class="fu"><label class="sr" for="fu-${m.id}">Follow-up for this run</label><input id="fu-${m.id}" placeholder="Follow-up: continue this session with…" value="${esc(fu)}" data-input="fu" data-id="${m.id}"><button class="chip dk" data-a="followUp" data-id="${m.id}" ${fu.trim() ? '' : 'disabled'}>Send</button></div>` : ''}`;
+}
+function runsView() {
+  const runs = allRuns();
+  const shown = runs.filter(x => (S.runStatus === 'all' || x.m.status === S.runStatus) && (S.runFac === 'all' || x.it.factory === S.runFac));
+  const cnt = s => runs.filter(x => s === 'all' || x.m.status === s).length;
+  return `<div class="page" data-scroll="runs"><div class="page-in">
+    <div class="phead"><div><h1 class="h1">Runs</h1><p>Every Foreman Turn and Agent Run across your factories. Click one for its log.</p></div>
+      <div class="inrow"><div class="pills">${[['all','All'],['running','Running'],['failed','Failed'],['done','Done']].map(([k, l]) => `<button class="pill ${S.runStatus === k ? 'on' : ''}" data-a="runStatus" data-v="${k}">${l}<span class="n">${cnt(k)}</span></button>`).join('')}</div>
+      <label class="sr" for="runfac">Factory</label><select class="select" id="runfac" style="width:auto" data-change="runFac"><option value="all">All factories</option>${S.factories.map(f => `<option value="${f.slug}" ${S.runFac === f.slug ? 'selected' : ''}>#${esc(f.slug)}</option>`).join('')}</select></div></div>
+    <div class="card" style="overflow:hidden">
+      <div class="rrow head"><span></span><span>Agent</span><span class="hs">Work Item</span><span class="hs">Harness</span><span>Status</span><span class="hs">Cost</span><span></span></div>
+      ${shown.length ? shown.map(({ it, m }) => { const a = agentOf(it.factory, m.a); const open = S.openRuns.has(m.id);
+        return `<div><button class="rrow" data-a="toggleRun" data-id="${m.id}" aria-expanded="${open}">${av(a.name, a.color, 'xs')}
+          <span class="ell"><b>${esc(a.name)}</b> <span class="muted">· ${esc(m.title)}</span></span>
+          <span class="ell hs muted"><span class="mono faint">#${it.id}</span> ${esc(it.title)}</span>
+          <span class="hs"><span class="htag">${a.hlabel}</span></span>
+          <span class="runstat">${runStat(m, false)}</span>
+          <span class="hs mono small muted">${m.cost || '—'}</span><span class="chev ${open ? 'open' : ''}">${ic('chev', 14)}</span></button>
+          ${open ? `<div class="log">${m.log.map((t, n) => `<div class="ln ${/^error/.test(t) ? 'err' : ''}"><span>${String(n + 1).padStart(2,'0')}</span><span>${esc(t)}</span></div>`).join('')}${m.status === 'running' ? '<div class="ln"><span>›</span><span><i class="cursor"></i></span></div>' : ''}
+            ${runTools(it, m)}</div>` : ''}</div>`; }).join('') : '<div class="note" style="padding:20px 16px">No runs match these filters.</div>'}
+    </div>
+  </div></div>`;
+}
+function setupView() {
+  const bad = SETUP.filter(c => !c.ok).length;
+  return `<div class="page" data-scroll="setup"><div class="page-in" style="max-width:820px">
+    <div class="phead"><div><h1 class="h1">Setup</h1><p>What this Foundry instance needs to run. ${bad ? bad + ' check needs a fix.' : 'Everything is in place.'}</p></div></div>
+    <div class="card">${SETUP.map(c => `<div class="check-row"><span class="cic ${c.ok ? 'ok' : 'bad'}">${ic(c.ok ? 'check' : 'alert', 16, 2.3)}</span>
+      <div style="flex:1;min-width:0"><b style="font-weight:600">${esc(c.name)}</b><div class="small muted">${esc(c.detail)}</div>${c.fix ? `<div class="small" style="margin-top:4px">Fix: ${esc(c.fix)}</div>` : ''}</div>
+      ${c.verify ? '<button class="btn sm" data-a="verify">Verify token</button>' : `<button class="btn sm" data-a="recheck" data-name="${esc(c.name)}" data-ok="${c.ok}">Check again</button>`}</div>`).join('')}</div>
+  </div></div>`;
+}
+
+/* ---------- Overlays ---------- */
+function drawerError() {
+  const d = S.drawer; if (!d) return null; const dr = d.draft; const f = fac(d.slug);
+  if (d.type === 'agent') {
+    if (!/^[a-z][a-z0-9-]{1,30}$/.test(dr.name)) return 'Use 2 to 31 lowercase letters, digits or dashes, starting with a letter.';
+    if (dr.name !== d.orig && f.agents.some(a => a.name === dr.name)) return 'An agent named ' + dr.name + ' already exists.';
+    if (!(dr.idle >= 1 && dr.idle <= 60)) return 'The idle timeout must be 1 to 60 minutes.';
+    return null;
+  }
+  if (!dr.name.trim()) return 'Give the automation a name.';
+  if (!String(dr.value).trim()) return 'Fill in the trigger.';
+  if (dr.kind === 'schedule' && cronText(dr.value).startsWith('Not')) return cronText(dr.value);
+  return null;
+}
+function drawerHtml() {
+  const d = S.drawer; const f = fac(d.slug); const dr = d.draft; const err = drawerError();
+  let head, body;
+  if (d.type === 'agent') {
+    const color = TYPE_COLOR[dr.type] || TYPE_COLOR.custom;
+    const others = f.agents.filter(a => a.name !== d.orig);
+    const recent = []; S.items.filter(i => i.factory === f.slug).forEach(it => it.feed.forEach(m => { if (m.k === 'run' && m.a === d.orig) recent.push({ it, m }); }));
+    head = `${av(dr.name || '?', color, 'lg')}<div style="flex:1;min-width:0"><div class="dh-title">${d.orig ? esc(dr.name) : 'New agent'}</div><div class="small faint">${dr.type === 'foreman' ? 'Foreman · cannot be removed' : 'agents/' + esc(dr.name || '<name>') + '/agent.md'}</div></div>`;
+    body = `${d.orig ? '' : `<div class="field"><label for="d-name">Name</label><input class="input mono ${err && /letters|exists/.test(err) && dr.name ? 'bad' : ''}" id="d-name" placeholder="docs-writer" value="${esc(dr.name)}" data-input="dField" data-k="name"><span class="hint">It becomes the folder name and the @mention.</span></div>
+      <div class="field"><span class="flabel">Agent Type</span><div class="seg">${['triage','spec','implement','review','verify','custom'].map(t => `<button class="${dr.type === t ? 'on' : ''}" data-a="dSet" data-k="type" data-v="${t}">${t}</button>`).join('')}</div></div>`}
+      <div class="field"><label for="d-desc">Description</label><textarea class="textarea" id="d-desc" rows="2" data-input="dField" data-k="description">${esc(dr.description)}</textarea><span class="hint">The Foreman reads this to decide when to dispatch it.</span></div>
+      <div class="field"><span class="flabel">Harness</span><div class="seg">${Object.keys(HARNESS).map(k => `<button class="${dr.harness === k ? 'on' : ''}" data-a="dSet" data-k="harness" data-v="${k}">${HARNESS[k].label}</button>`).join('')}</div></div>
+      <div class="field"><label for="d-model">Model</label><select class="select" id="d-model" data-input="dField" data-k="model">${HARNESS[dr.harness].models.map(m => `<option ${m === dr.model ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+      <div class="field"><span class="flabel">Reasoning effort</span><div class="seg">${[['', 'Default'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']].map(([v, l]) => `<button class="${(dr.effort || '') === v ? 'on' : ''}" data-a="dSet" data-k="effort" data-v="${v}">${l}</button>`).join('')}</div><span class="hint">How hard the model thinks before it acts. Default uses the Harness's own setting.</span></div>
+      <div class="field"><span class="flabel">Runner</span><div class="seg">${Object.keys(RUNNERS).map(k => `<button class="${dr.runner === k ? 'on' : ''}" data-a="dSet" data-k="runner" data-v="${k}">${RUNNERS[k]}</button>`).join('')}</div>
+        ${dr.runner === 'host' ? `<span class="hint" style="color:var(--attn)">${ic('alert', 12)} Runs with your own access and no sandbox. Keep this for agents you trust.</span>` : '<span class="hint">Each Run gets a throwaway container.</span>'}</div>
+      <div class="field"><label for="d-idle">Idle timeout</label><div class="inrow"><input class="input num" id="d-idle" type="number" min="1" max="60" value="${dr.idle}" style="width:90px" data-input="dField" data-k="idle" data-num="1"><span class="muted small">minutes without output</span></div></div>
+      ${dr.type === 'foreman' ? '' : `<div class="field"><span class="flabel">Spawnable by</span>
+        <label class="check"><input type="radio" name="spawn" value="any" ${dr.spawnableBy === 'any' ? 'checked' : ''} data-change="dSpawnMode"> Any agent</label>
+        <label class="check"><input type="radio" name="spawn" value="some" ${dr.spawnableBy !== 'any' ? 'checked' : ''} data-change="dSpawnMode"> Only the agents checked below</label>
+        ${dr.spawnableBy !== 'any' ? `<div class="inrow" style="padding-left:26px">${others.map(a => `<label class="check"><input type="checkbox" ${dr.spawnableBy.includes(a.name) ? 'checked' : ''} data-change="dSpawn" data-name="${esc(a.name)}"> ${esc(a.name)}</label>`).join('')}</div>` : ''}</div>`}
+      <div class="field"><label for="d-prompt">Prompt</label><textarea class="textarea code" id="d-prompt" data-input="dField" data-k="prompt" placeholder="No prompt defined.">${esc(dr.prompt)}</textarea></div>
+      ${d.orig ? `<div class="field"><span class="flabel">Recent runs</span>${recent.length ? recent.slice(-4).reverse().map(({ it, m }) => `<button class="kv row" style="padding:8px 10px" data-a="open" data-id="${it.id}"><span class="ell"><span class="mono faint">#${it.id}</span> ${esc(it.title)}</span><span class="small ${m.status === 'failed' ? 'badc' : 'faint'}">${m.status === 'running' ? 'Running' : m.status === 'failed' ? 'Failed' : m.dur}</span></button>`).join('') : '<span class="muted small">No runs for this agent yet.</span>'}</div>` : ''}`;
+  } else {
+    const ph = { label:'factory:' + f.slug, schedule:'0 9 * * 1-5', telegram:'@your_bot', comment:'/foundry' }[dr.kind];
+    const hint = { label:'Fires when someone adds this label to an issue in ' + f.repos.join(', ') + '.', schedule:cronText(dr.value), telegram:'Fires on each message sent to this bot.', comment:'Fires when an issue comment starts with this text.' }[dr.kind];
+    head = `<span class="av" style="--c:var(--accent-btn)">${ic('zap', 18)}</span><div style="flex:1;min-width:0"><div class="dh-title">${d.orig ? esc(dr.name) : 'New automation'}</div><div class="small faint">automations/${esc(slugify(dr.name) || '<name>')}.yaml</div></div>`;
+    body = `<div class="field"><label for="a-name">Name${PROP}</label><input class="input" id="a-name" placeholder="Nightly link checker" value="${esc(dr.name)}" data-input="dField" data-k="name"></div>
+      <div class="field"><span class="flabel">Trigger${PROP}</span><div class="seg">${Object.keys(TRIGGERS).map(k => `<button class="${dr.kind === k ? 'on' : ''}" data-a="dSet" data-k="kind" data-v="${k}">${TRIGGERS[k]}</button>`).join('')}</div></div>
+      <div class="field"><label for="a-val">${{ label:'Label', schedule:'Schedule (cron)', telegram:'Bot', comment:'Comment starts with' }[dr.kind]}${PROP}</label><input class="input mono ${dr.kind === 'schedule' && cronText(dr.value).startsWith('Not') ? 'bad' : ''}" id="a-val" placeholder="${esc(ph)}" value="${esc(dr.value)}" data-input="dField" data-k="value"><span class="hint ${dr.kind === 'schedule' && cronText(dr.value).startsWith('Not') ? 'err' : ''}">${esc(hint)}</span>
+        ${dr.kind === 'schedule' ? `<div class="inrow">${[['0 9 * * 1-5','Weekdays 09:00'],['0 6 * * *','Daily 06:00'],['0 6 * * 1','Mondays 06:00'],['0 */4 * * *','Every 4 hours']].map(([v, l]) => `<button class="pill ${dr.value === v ? 'on' : ''}" data-a="dSet" data-k="value" data-v="${v}">${l}</button>`).join('')}</div>` : ''}</div>
+      <div class="field"><label for="a-agent">Starts with${PROP}</label><select class="select" id="a-agent" data-input="dField" data-k="agent">${f.agents.map(a => `<option value="${esc(a.name)}" ${a.name === dr.agent ? 'selected' : ''}>${esc(a.name)} · ${HARNESS[a.harness].label}</option>`).join('')}</select><span class="hint">Usually the Foreman. Pick another agent to skip straight to its job.</span></div>
+      <div class="field"><label for="a-ins">Instructions</label><textarea class="textarea" id="a-ins" rows="4" placeholder="No instructions." data-input="dField" data-k="instructions">${esc(dr.instructions)}</textarea></div>
+      <label class="check"><button class="switch ${dr.enabled ? 'on' : ''}" role="switch" aria-checked="${dr.enabled}" data-a="dSet" data-k="enabled" data-v="${dr.enabled ? '' : '1'}" aria-label="Enabled"></button> Enabled</label>
+      ${d.orig ? `<div class="preview"><b>Last run</b><span class="muted">${esc(dr.last)} · ${dr.items} Work Items created so far</span></div>` : ''}`;
+  }
+  const canDel = d.orig && !(d.type === 'agent' && dr.type === 'foreman');
+  return `<div class="overlay" role="dialog" aria-modal="true" aria-label="${d.type === 'agent' ? 'Agent details' : 'Automation details'}"><button class="scrim" data-a="closeDrawer" aria-label="Close"></button>
+    <aside class="drawer"><div class="dhead">${head}<button class="ib" data-a="closeDrawer" aria-label="Close">${ic('x')}</button></div>
+    <div class="dbody" data-scroll="drawer">${body}</div>
+    <div class="dfoot">${canDel ? (d.del ? `<span class="small">Delete ${esc(d.orig === dr.name ? dr.name : d.orig)}?</span><button class="btn danger sm" data-a="dDelete">Delete</button><button class="btn ghost sm" data-a="dDelCancel">Keep</button>` : `<button class="btn ghost sm dtext" data-a="dDelAsk">${ic('trash', 14)}Delete</button>${d.type === 'auto' ? PROP : ''}`) : ''}
+      ${d.type === 'auto' && d.orig ? `<button class="btn sm" data-a="autoRun" data-id="${d.orig}">${ic('play', 13)}Run now</button>` : ''}<span class="grow"></span>${err && (d.orig || dr.name) ? `<span class="err" style="max-width:220px">${esc(err)}</span>` : ''}<button class="btn" data-a="closeDrawer">Cancel</button><button class="btn primary" data-a="dSave" ${err ? 'disabled' : ''}>${d.orig ? 'Save changes' : d.type === 'agent' ? 'Add agent' : 'Add automation'}</button></div>
+    </aside></div>`;
+}
+function palCmds() {
+  const q = S.pal.q.trim().toLowerCase();
+  const cmds = [];
+  S.items.slice().sort((a, b) => b.id - a.id).forEach(it => cmds.push({ g:'Work Items', glyph:'#', label:it.title, hint:'#' + it.id + ' · #' + it.factory, run:() => openItem(it.id) }));
+  S.factories.forEach(f => cmds.push({ g:'Factories', glyph:f.name[0], label:'#' + f.slug, hint:f.name, run:() => openFactory(f.slug) }));
+  S.factories.forEach(f => ['activity','agents','automations','definition','settings','blueprint'].forEach(t => cmds.push({ g:'Factory pages', glyph:'→', label:'#' + f.slug + ' ' + t[0].toUpperCase() + t.slice(1), hint:'Open the ' + t + ' tab', run:() => openFactory(f.slug, t) })));
+  [['New work','Start a Work Item',() => A.newWork()],['Add a factory','Connect repositories and pick a template',openWizard],['Inbox','What needs you',() => A.go({ v:'inbox' })],['Runs','Every Run and its log',() => A.go({ v:'runs' })],['Setup','Checks for this instance',() => A.go({ v:'setup' })],['Switch theme','Light or dark',() => A.theme()]]
+    .forEach(([l, h, run]) => cmds.push({ g:'Actions', glyph:'›', label:l, hint:h, run }));
+  return cmds.filter(c => !q || (c.label + ' ' + c.hint).toLowerCase().includes(q)).filter((c, i, arr) => q || arr.filter(x => x.g === c.g).indexOf(c) < 4);
+}
+function paletteHtml() {
+  const cmds = palCmds(); let g = null;
+  return `<div class="overlay modal-wrap"><button class="scrim" data-a="closeModal" aria-label="Close search"></button>
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Search or jump to">
+      <div class="pinput">${ic('search', 18)}<label class="sr" for="pq">Search</label><input id="pq" placeholder="Search Work Items, factories, settings…" value="${esc(S.pal.q)}" data-input="palQ" autocomplete="off"><span class="kbd">Esc</span></div>
+      <div class="plist">${cmds.map((c, i) => { const h = c.g !== g ? `<div class="pgroup">${c.g}</div>` : ''; g = c.g; return h + `<button class="pitem ${i === S.pal.idx ? 'on' : ''}" data-a="palRun" data-i="${i}"><span class="pic">${esc(c.glyph)}</span><span style="flex:1;min-width:0" class="ell"><b style="font-weight:600">${esc(c.label)}</b> <span class="faint small">${esc(c.hint)}</span></span></button>`; }).join('') || `<div class="note" style="justify-content:center;padding:24px">Nothing matches "${esc(S.pal.q)}".</div>`}</div>
+    </div></div>`;
+}
+const nwReady = n => !!n.requester.trim() && +n.budget > 0 && (n.mode === 'issue' ? ISSUE_RE.test(n.issueUrl.trim()) : !!(n.title.trim() && n.desc.trim()));
+function newWorkHtml() {
+  const n = S.nw; const f = fac(n.slug);
+  return `<div class="overlay modal-wrap"><button class="scrim" data-a="closeModal" aria-label="Close"></button>
+    <form class="modal" role="dialog" aria-modal="true" aria-label="New work" onsubmit="event.preventDefault();A.nwSubmit()">
+      <div class="mhd"><h2>New Work Item</h2><button type="button" class="ib" data-a="closeModal" aria-label="Close">${ic('x')}</button></div>
+      <div class="mbd">
+        <div class="field"><label for="nw-fac">Factory</label><select class="select" id="nw-fac" data-input="nw" data-k="slug">${S.factories.map(x => `<option value="${x.slug}" ${x.slug === n.slug ? 'selected' : ''}>#${esc(x.slug)} · ${esc(x.name)}</option>`).join('')}</select></div>
+        <div class="seg" role="group" aria-label="How to start">${[['describe','Describe it'],['issue','Import a GitHub issue']].map(([v, l]) => `<button type="button" class="${n.mode === v ? 'on' : ''}" aria-pressed="${n.mode === v}" data-a="nwMode" data-v="${v}">${l}</button>`).join('')}</div>
+        ${n.mode === 'issue' ? `<div class="field"><label for="nw-issue">GitHub issue URL</label><input class="input mono ${n.issueUrl.trim() && !ISSUE_RE.test(n.issueUrl.trim()) ? 'bad' : ''}" id="nw-issue" placeholder="https://github.com/acme/shop-web/issues/42" value="${esc(n.issueUrl)}" data-input="nw" data-k="issueUrl"><span class="hint ${n.issueUrl.trim() && !ISSUE_RE.test(n.issueUrl.trim()) ? 'err' : ''}">${n.issueUrl.trim() && !ISSUE_RE.test(n.issueUrl.trim()) ? 'Use a GitHub issue URL like https://github.com/owner/repo/issues/1' : 'The issue becomes the Tracking Issue. Its title and body become the request.'}</span></div>`
+        : `<div class="field"><label for="nw-title">Title</label><input class="input" id="nw-title" placeholder="Add Apple Pay to checkout" value="${esc(n.title)}" data-input="nw" data-k="title"></div>
+        <div class="field"><label for="nw-desc">Request</label><textarea class="textarea" id="nw-desc" rows="4" placeholder="What should change, why it matters, where to look." data-input="nw" data-k="desc">${esc(n.desc)}</textarea></div>`}
+        <div class="grid2" style="grid-template-columns:1fr 1fr">
+          <div class="field"><label for="nw-repo">Repository</label><select class="select" id="nw-repo" data-input="nw" data-k="repo">${f.repos.map(r => `<option ${r === n.repo ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
+          <div class="field"><label for="nw-budget">Budget</label><div class="prefix"><span>$</span><input class="input num" id="nw-budget" type="number" min="1" max="100" step="0.5" value="${esc(n.budget)}" data-input="nw" data-k="budget"></div></div>
+        </div>
+        <div class="field"><label for="nw-req">Requester</label><input class="input" id="nw-req" value="${esc(n.requester)}" data-input="nw" data-k="requester"><span class="hint">Answers its Questions and reviews its Pull Request.</span></div>
+        <label class="check">${f.specPolicy === 'always' ? `<button type="button" class="switch on locked" role="switch" aria-checked="true" aria-label="Write a Spec first"></button> Write a Spec first <span class="faint small">#${esc(f.slug)} always asks for one</span>` : `<button type="button" class="switch ${n.spec ? 'on' : ''}" role="switch" aria-checked="${n.spec}" data-a="nwSpec" aria-label="Write a Spec first"></button> Write a Spec first, so I approve the plan before any code`}${PROP}</label>
+      </div>
+      <div class="mft"><span class="small faint grow">${n.mode === 'issue' ? 'The issue stays the Tracking Issue.' : 'Foundry opens a Tracking Issue for it.'}</span><button type="button" class="btn" data-a="closeModal">Cancel</button><button type="submit" class="btn primary" ${nwReady(n) ? '' : 'disabled'}>Start Work Item</button></div>
+    </form></div>`;
+}
+function wizardHtml() {
+  const w = S.wiz; const steps = ['Code host','Repositories','Template','Name','Review'];
+  const slug = slugify(w.name); const taken = !!fac(slug);
+  const can = [true, w.repos.length > 0, true, !!slug && !taken, true][w.step];
+  const tpl = { sdlc:['Default SDLC','Triage, optional Spec, implement, review, verify, and your merge.','6 agents'], maint:['Maintenance','Small fixes and weekly dependency bumps. No Spec step.','4 agents · 1 schedule'], blank:['Blank','Only the Foreman. Add agents yourself.','1 agent'] };
+  let body = '';
+  if (w.step === 0) body = `<p class="muted" style="margin:0">Foundry reads issues and opens Pull Requests through your code host.</p>
+    <div class="opt on"><span class="box">${ic('check', 12, 3)}</span><span class="ot"><b>GitHub</b><span>Logged in with gh as the Operator.</span></span><span class="tag ok">Connected</span></div>
+    <div class="opt off" aria-disabled="true"><span class="box"></span><span class="ot"><b>GitLab</b><span>Not supported yet.</span></span></div>
+    <div class="preview"><b>Agent token</b><span class="muted">Agents push with <span class="mono">FOUNDRY_AGENT_GH_TOKEN</span>, not your login. It is set.</span></div>`;
+  if (w.step === 1) {
+    const list = ALL_REPOS.filter(r => !w.q || r.includes(w.q.toLowerCase()));
+    body = `<div class="field"><label for="wz-q">Repositories the factory can access</label><input class="input" id="wz-q" placeholder="Search repositories" value="${esc(w.q)}" data-input="wiz" data-k="q"></div>
+      ${list.map(r => { const own = repoOwner(r); const on = w.repos.includes(r); return `<button class="opt ${on ? 'on' : ''} ${own ? 'off' : ''}" data-a="wizRepo" data-r="${r}" ${own ? 'aria-disabled="true"' : ''}><span class="box">${on ? ic('check', 12, 3) : ''}</span><span class="ot"><b class="mono" style="font-weight:500">${r}</b>${own ? `<span>Belongs to #${own}. A repository belongs to one factory.</span>` : ''}</span></button>`; }).join('')}
+      <span class="small faint">${w.repos.length} selected</span>`;
+  }
+  if (w.step === 2) body = Object.keys(tpl).map(k => `<button class="opt ${w.template === k ? 'on' : ''}" data-a="wizTpl" data-t="${k}"><span class="box">${w.template === k ? ic('check', 12, 3) : ''}</span><span class="ot"><b>${tpl[k][0]}</b><span>${tpl[k][1]}</span></span><span class="tag">${tpl[k][2]}</span></button>`).join('');
+  if (w.step === 3) body = `<div class="field"><label for="wz-name">Display name</label><input class="input ${taken ? 'bad' : ''}" id="wz-name" placeholder="Mobile app" value="${esc(w.name)}" data-input="wiz" data-k="name">${taken ? `<span class="err">#${slug} already exists. Pick another name.</span>` : ''}</div>
+    <div class="field"><label for="wz-desc">Description <span class="faint" style="font-weight:400">optional</span></label><input class="input" id="wz-desc" placeholder="What this factory works on" value="${esc(w.desc)}" data-input="wiz" data-k="desc"></div>
+    <div class="field"><span class="flabel">Avatar color</span><div class="swatches">${COLORS.map(c => `<button class="sw ${w.color === c ? 'on' : ''}" style="--c:${c}" data-a="wizColor" data-c="${c}" aria-label="Color ${c}"></button>`).join('')}</div></div>
+    <div class="preview"><div class="inrow"><span class="fsq" style="--c:${w.color}">${esc((w.name || '?')[0].toUpperCase())}</span><b style="font-size:15px">#${esc(slug || 'slug')}</b></div><span class="muted small">Label <span class="mono">factory:${esc(slug || 'slug')}</span> · URL <span class="mono">/f/${esc(slug || 'slug')}</span>. Both stay if you rename it later.</span></div>`;
+  if (w.step === 4) body = `<div class="preview" style="border-style:solid">
+      <div class="inrow"><span class="fsq" style="--c:${w.color}">${esc(w.name[0].toUpperCase())}</span><div><b style="font-size:15px">#${esc(slug)}</b><div class="small muted">${esc(w.name)}</div></div></div>
+      <div class="kv"><span>Repositories</span><span class="mono">${w.repos.map(esc).join(', ')}</span></div>
+      <div class="kv"><span>Template</span><span>${tpl[w.template][0]} · ${tpl[w.template][2]}</span></div>
+      <div class="kv"><span>Definition</span><span>Managed by Foundry, v1</span></div>
+      <div class="kv"><span>Intake</span><span>Manual and the label <span class="mono">factory:${esc(slug)}</span></span></div></div>
+    <span class="small faint">You can change every part of this later in the factory's Settings.</span>`;
+  return `<div class="overlay modal-wrap"><button class="scrim" data-a="closeModal" aria-label="Close"></button>
+    <div class="modal wide" role="dialog" aria-modal="true" aria-label="Add a factory">
+      <div class="mhd"><h2>Add a factory</h2><button class="ib" data-a="closeModal" aria-label="Close the wizard">${ic('x')}</button></div>
+      <div class="wsteps" aria-label="Setup progress">${steps.map((s, i) => `<div class="wstep ${i < w.step ? 'done' : i === w.step ? 'cur' : ''}"><i></i><span>${i + 1}. ${s}</span></div>`).join('')}</div>
+      <div class="mbd" data-scroll="wiz-${w.step}">${body}</div>
+      <div class="mft">${w.step ? `<button class="btn" data-a="wizBack">${ic('back', 14)}Back</button>` : ''}<span class="grow"></span>${w.step < 4 ? `<button class="btn primary" data-a="wizNext" ${can ? '' : 'disabled'}>Continue</button>` : `<button class="btn primary" data-a="wizCreate">Create #${esc(slug)}</button>`}</div>
+    </div></div>`;
+}
+function overlays() {
+  let o = '';
+  if (S.drawer) o += drawerHtml();
+  if (S.modal === 'palette') o += paletteHtml();
+  if (S.modal === 'newwork' && S.nw) o += newWorkHtml();
+  if (S.modal === 'wizard' && S.wiz) o += wizardHtml();
+  if (S.toast) o += `<div class="toast" role="status"><span style="color:#22c55e;display:inline-flex">${ic('check', 16, 2.5)}</span>${esc(S.toast)}</div>`;
+  return o;
+}
+
+/* ---------- Events ---------- */
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-a]');
+  if (!t || t.disabled || t.getAttribute('aria-disabled') === 'true') return;
+  const fn = A[t.dataset.a]; if (!fn) return;
+  if (t.tagName !== 'INPUT') e.preventDefault();
+  e.stopPropagation();
+  fn(t.dataset, t);
+});
+document.addEventListener('input', e => { const t = e.target; const fn = t.dataset && IN[t.dataset.input]; if (fn) fn(t.type === 'checkbox' ? t.checked : t.value, t.dataset, t); });
+document.addEventListener('change', e => { const t = e.target; const fn = t.dataset && CH[t.dataset.change]; if (fn) fn(t.type === 'checkbox' ? t.checked : t.value, t.dataset, t); });
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); A.palette(); return; }
+  const id = e.target.id;
+  if (id === 'pq') {
+    const n = palCmds().length;
+    if (e.key === 'ArrowDown') { e.preventDefault(); S.pal.idx = Math.min(n - 1, S.pal.idx + 1); render(); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); S.pal.idx = Math.max(0, S.pal.idx - 1); render(); return; }
+    if (e.key === 'Enter') { e.preventDefault(); A.palRun({ i:S.pal.idx }); return; }
+  }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    if (id === 'composer') {
+      e.preventDefault();
+      const m = /@(\w*)$/.exec(S.draft); const f = fac((item(S.sel) || {}).factory);
+      const first = m && f && f.agents.find(a => a.name.startsWith(m[1].toLowerCase()));
+      if (first) A.mention({ name:first.name }); else send();
+      return;
+    }
+    if (id === 'chancomposer') { e.preventDefault(); A.chanSend(); return; }
+    if (id === 's-repo') { e.preventDefault(); A.repoAdd(); return; }
+    if (id && id.startsWith('fu-')) { e.preventDefault(); A.followUp({ id:id.slice(3) }); return; }
+  }
+  if (e.key === 'Escape') {
+    if (S.modal) A.closeModal(); else if (S.drawer) A.closeDrawer(); else if (S.nav) A.nav(); else if (S.sel && S.view === 'factory') A.closeThread();
+  }
+});
+
+/* ---------- Hash routing: #inbox, #runs, #setup, #<factory>-<tab> ---------- */
+const TABS = ['threads','activity','blueprint','agents','automations','definition','settings'];
+function routeHash() { return S.view === 'factory' ? S.fac + '-' + S.tab : S.view; }
+function syncHash() { const h = routeHash(); if (location.hash.slice(1) !== h) { try { history.replaceState(null, '', '#' + h); } catch (e) {} } }
+function readHash() {
+  const h = location.hash.slice(1);
+  if (['inbox','runs','setup'].includes(h)) { S.view = h; return; }
+  const m = /^(.+)-([a-z]+)$/.exec(h);
+  if (m && fac(m[1]) && TABS.includes(m[2])) { S.view = 'factory'; S.fac = m[1]; S.tab = m[2]; const it = item(S.sel); if (!it || it.factory !== m[1]) S.sel = null; }
+}
+addEventListener('hashchange', () => { readHash(); render(); });
+readHash();
+render();
+</script>
+
+</body></html>
