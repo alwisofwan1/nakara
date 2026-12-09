@@ -482,7 +482,7 @@ function checkAgentWork(
       // A re-review uses one review, dispatched or sent as a follow_up.
       if (state.reviewCount >= state.maxReviews)
         return refuse(
-          `Review already ran ${state.reviewCount} time(s); the limit is ${state.maxReviews}. A re-review, dispatched or sent as a follow_up, uses one review. Hand the PR to the human.`,
+          `Review already ran ${state.reviewCount} time(s); the limit is ${state.maxReviews}. A re-review, dispatched or sent as a follow_up, uses one review. Hand the PR to the human, or ask_human whether the Operator presses Add review on the work item's page to allow one more.`,
         );
       if (!isFollowUp && !state.prUrl)
         return refuse(
@@ -640,6 +640,36 @@ export function raiseRunLimit(
   return {
     ok: true,
     next: unblocked ? { ...next, status: "active" } : next,
+    unblocked,
+  };
+}
+
+/** How many reviews one Add review adds to the work item's review limit. */
+export const REVIEW_STEP = 1;
+
+/**
+ * The operator adds REVIEW_STEP reviews. `unblocked` says the item had used
+ * every review, so the foreman could not review again and it can now; an item
+ * that waited on the human for it goes on.
+ */
+export function raiseReviewLimit(
+  state: PolicyState,
+):
+  | { ok: true; next: PolicyState; unblocked: boolean }
+  | { ok: false; reason: string } {
+  if (closed(state))
+    return {
+      ok: false,
+      reason: `The work item is ${state.stage}; its review limit is final.`,
+    };
+  const next = { ...state, maxReviews: state.maxReviews + REVIEW_STEP };
+  const unblocked = state.reviewCount >= state.maxReviews;
+  return {
+    ok: true,
+    next:
+      unblocked && state.status === "waiting_human"
+        ? { ...next, status: "active" }
+        : next,
     unblocked,
   };
 }

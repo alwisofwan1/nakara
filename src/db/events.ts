@@ -12,6 +12,7 @@ export type EventKind =
   | "run_stopped"
   | "budget_raised"
   | "run_limit_raised"
+  | "review_limit_raised"
   | "verify_rerun";
 
 export interface ItemEvent {

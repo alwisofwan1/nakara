@@ -10,7 +10,9 @@ import {
   gateEvidence,
   parseGateChecks,
   raiseBudget,
+  raiseReviewLimit,
   raiseRunLimit,
+  REVIEW_STEP,
   RUN_STEP,
   type Action,
   type AgentType,
@@ -353,7 +355,7 @@ test("a gate check the item's limits or agents cannot meet sends the Foreman to 
   assert.deepEqual(check(reviewed, dispatch("REVIEW"), repos), {
     ok: false,
     reason:
-      "Review already ran 1 time(s); the limit is 1. A re-review, dispatched or sent as a follow_up, uses one review. Hand the PR to the human.",
+      "Review already ran 1 time(s); the limit is 1. A re-review, dispatched or sent as a follow_up, uses one review. Hand the PR to the human, or ask_human whether the Operator presses Add review on the work item's page to allow one more.",
   });
   // Nor does a follow-up to the review agent get around it.
   assert.deepEqual(
@@ -565,6 +567,33 @@ test("raise run limit adds one step and unblocks a run-stopped item", () => {
   assert.equal(raised.next.status, "active");
   assert.equal(check(raised.next, dispatch("TRIAGE"), repos).ok, true);
   assert.equal(raiseRunLimit({ ...used, stage: "cancelled" }).ok, false);
+});
+
+test("add review lets an item that used every review review again", () => {
+  const handed = {
+    ...fresh,
+    stage: "reviewing" as const,
+    status: "waiting_human" as const,
+    prUrl: "https://github.com/o/r/pull/1",
+    reviewCount: 1,
+  };
+  assert.equal(check(handed, dispatch("REVIEW"), repos).ok, false);
+  const raised = raiseReviewLimit(handed);
+  assert.ok(raised.ok);
+  assert.equal(raised.next.maxReviews, 1 + REVIEW_STEP);
+  assert.equal(raised.unblocked, true);
+  assert.equal(raised.next.status, "active");
+  assert.equal(check(raised.next, dispatch("REVIEW"), repos).ok, true);
+  // With a review still left, the limit grows and nothing wakes.
+  const spare = raiseReviewLimit({ ...handed, reviewCount: 0 });
+  assert.ok(spare.ok);
+  assert.equal(spare.unblocked, false);
+  assert.equal(spare.next.status, "waiting_human");
+  // A paused item stays paused: something else holds it.
+  const paused = raiseReviewLimit({ ...handed, status: "paused" });
+  assert.ok(paused.ok);
+  assert.equal(paused.next.status, "paused");
+  assert.equal(raiseReviewLimit({ ...handed, stage: "complete" }).ok, false);
 });
 
 test("one limit raised does not wake an item the other still holds", () => {

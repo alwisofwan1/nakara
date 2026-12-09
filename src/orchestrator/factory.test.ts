@@ -1786,3 +1786,55 @@ test("an item paused at its run limit tells Slack once; a message that pauses it
   await settle();
   assert.equal(posts.length, 2);
 });
+
+test("Add review raises the item's review limit and wakes the foreman", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nakara-review-limit-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  t.after(() => store.db.isOpen && store.close());
+  const factory = new Factory(
+    store,
+    loadConfig({ NAKARA_GITHUB_MIRROR: "false", NAKARA_DATA_DIR: dir }),
+  );
+  factory.pump = async () => {};
+  assert.ok((await factory.reloadDefinition()).ok);
+  const item = store.createItem({ title: "T", request: "R", source: "manual" });
+  store.updateItem(item.id, {
+    stage: "reviewing",
+    status: "waiting_human",
+    pr_url: "https://github.com/o/r/pull/1",
+    review_count: 1,
+    max_reviews: 1,
+  });
+  const raised = factory.raiseReviewLimit(item.id);
+  assert.ok(raised.ok);
+  assert.equal(raised.item.max_reviews, 2);
+  assert.equal(raised.item.status, "active");
+  assert.equal(
+    store.messages(item.id).at(-1)?.body,
+    "Raised the review limit to 2 reviews.",
+  );
+  const events = store.pendingEvents(item.id);
+  assert.deepEqual(
+    events.map((e) => e.kind),
+    ["review_limit_raised"],
+  );
+  assert.match(
+    renderEvent(
+      events[0] as ItemEvent,
+      // biome-ignore lint/style/noNonNullAssertion: The item was created above.
+      store.item(item.id)!,
+      // biome-ignore lint/style/noNonNullAssertion: The definition loaded above.
+      factory.definition!,
+    ),
+    /raised the review limit to 2 \(1 used\), so you can run the review again/,
+  );
+  // A second press, with a review left, adds one and wakes nothing.
+  store.markEventsProcessed(events.map((e) => e.id));
+  assert.ok(factory.raiseReviewLimit(item.id).ok);
+  assert.deepEqual(store.pendingEvents(item.id), []);
+  store.updateItem(item.id, { stage: "complete", status: "done" });
+  const closed = factory.raiseReviewLimit(item.id);
+  assert.equal(closed.ok ? "" : closed.code, "policy");
+  assert.equal(factory.raiseReviewLimit(9999).ok, false);
+});
