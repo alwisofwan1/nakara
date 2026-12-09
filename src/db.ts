@@ -311,6 +311,9 @@ export class Store {
   setRunSnapshots(...args: Parameters<RunRepository["setRunSnapshots"]>) {
     return this.repos.runs.setRunSnapshots(...args);
   }
+  lastEndedRun(...args: Parameters<RunRepository["lastEndedRun"]>) {
+    return this.repos.runs.lastEndedRun(...args);
+  }
   queuedRuns(...args: Parameters<RunRepository["queuedRuns"]>) {
     return this.repos.runs.queuedRuns(...args);
   }

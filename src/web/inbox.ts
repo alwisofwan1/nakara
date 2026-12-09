@@ -8,6 +8,7 @@ import type {
 } from "../db.ts";
 import { LEARNING_MAX_LINES, LEARNING_MAX_CHARS } from "../definition/write.ts";
 import { z } from "zod";
+import { LOGIN_HARNESSES, type LoginHarness } from "../harness/auth.ts";
 import { dailyBudgetHeld } from "../orchestrator/daily-budget.ts";
 import {
   type ChipDto,
@@ -18,6 +19,7 @@ import {
   refLabel,
   type Tone,
 } from "./items.ts";
+import { type LoginFailureDto, loginFailure } from "./logins.ts";
 
 export type InboxKind = Exclude<NeedsYouKind, "none">;
 export const INBOX_KINDS = ["question", "spec", "pr", "failed"] as const;
@@ -85,6 +87,13 @@ export interface InboxLessonDto {
   at: string;
 }
 
+/** A harness that needs a new login: its last run failed on the login. */
+export interface InboxLoginDto extends LoginFailureDto {
+  harness: LoginHarness;
+  /** The slug of the failed run's factory. */
+  factory: string;
+}
+
 export interface InboxDto {
   /** Newest first. */
   entries: InboxEntryDto[];
@@ -94,6 +103,8 @@ export interface InboxDto {
   budget: InboxBudgetDto[];
   /** Pending lessons, oldest first. */
   lessons: InboxLessonDto[];
+  /** Harnesses whose last run failed on their login (#88). */
+  logins: InboxLoginDto[];
   counts: Record<InboxKind | "all", number>;
 }
 
@@ -291,6 +302,23 @@ function pendingLessons(
   });
 }
 
+/** Harnesses that need a new login; with factoryId, those whose failed run was that factory's. */
+function loginsNeeded(
+  store: Store,
+  factoryId: number | null | undefined,
+): InboxLoginDto[] {
+  const slugs = new Map(
+    store.repos.factories.factories().map((f) => [f.id, f.slug]),
+  );
+  return LOGIN_HARNESSES.flatMap((harness) => {
+    const failure = loginFailure(store, harness);
+    const item = failure && store.item(failure.itemId);
+    if (!failure || !item) return [];
+    if (factoryId != null && item.factory_id !== factoryId) return [];
+    return [{ harness, factory: slugs.get(item.factory_id) ?? "", ...failure }];
+  });
+}
+
 export const inboxQuery = z.object({
   /** Only the items of the factory with this slug. */
   factory: z.string().trim().min(1).max(200).optional(),
@@ -321,15 +349,21 @@ export function readInbox(
   const reach = pendingReach(store, filter.factoryId);
   const budget = heldByBudget(store, filter.factoryId, now);
   const lessons = pendingLessons(store, filter.factoryId);
+  const logins = loginsNeeded(store, filter.factoryId);
   const counts = {
-    all: entries.length + reach.length + budget.length + lessons.length,
+    all:
+      entries.length +
+      reach.length +
+      budget.length +
+      lessons.length +
+      logins.length,
     question: 0,
     spec: 0,
     pr: 0,
     failed: 0,
   };
   for (const entry of entries) counts[entry.kind]++;
-  return { entries, reach, budget, lessons, counts };
+  return { entries, reach, budget, lessons, logins, counts };
 }
 
 /** The sidebar badge: how many open items need you, without building the entries. */
@@ -338,6 +372,7 @@ export function inboxCount(store: Store, now: Date = new Date()): number {
     pendingReach(store, null).length +
     heldByBudget(store, null, now).length +
     store.pendingLearnings().length +
+    loginsNeeded(store, null).length +
     store
       .items({ open: true })
       .filter(

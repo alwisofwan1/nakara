@@ -717,6 +717,35 @@ shows each scorer's sampled runs, pass rate and mean score. The example
 `factory/scorers/implement-proof` judges whether an implement report backs its
 claims with evidence.
 
+### Harness logins
+
+A harness whose login stopped working fails every run on it. Codex says so
+with "unauthorized (401)" or "Your access token could not be refreshed …
+Please log out and sign in again"; claude with "Invalid API key · Please run
+/login" or an expired OAuth token. Nakara recognises those errors.
+
+- **Fallback.** A fresh dispatch that did no work moves to the agent's next
+  `fallback` harness of another kind, recorded like a limit fallback (a second
+  codex entry shares the same login, so it is skipped). Without one the run
+  fails as before and the foreman hears of it.
+- **Inbox.** While a harness's last ended run failed on its login, the Inbox
+  shows "Codex needs a new login" (or Claude) with the failed run, and
+  Settings → Harness logins marks it.
+- **Codex login from the UI.** **Log in to Codex** runs
+  `codex login --device-auth` on the server with `CODEX_HOME` set to
+  `NAKARA_CODEX_HOME`, and shows the link and one-time code. Open the link from
+  any device, sign in with the ChatGPT account the factory should use and enter
+  the code; the page updates once codex finishes, and new runs use the login.
+  One login runs at a time, it can be cancelled, and it ends after 15 minutes.
+  Give the factory its own login rather than copying `~/.codex/auth.json`:
+  codex rotates the refresh token, so two homes holding the same login end
+  each other's. If ChatGPT refuses the code, turn on device code login for
+  Codex in your ChatGPT security settings.
+- **Claude** logs in with `claude setup-token` and `CLAUDE_CODE_OAUTH_TOKEN`
+  in Nakara's environment, then a restart; Settings shows the steps.
+
+Retry the item from the Inbox or its page once the harness is logged in.
+
 ### Harness fallback
 
 A subscription's usage limit or a rate limit makes a harness refuse runs until
@@ -1044,7 +1073,9 @@ the agent's runner:
 The **codex** harness uses its own login in `NAKARA_CODEX_HOME`
 (default `~/.config/nakara/codex`; run
 `mkdir -m 700 -p ~/.config/nakara/codex` and
-`CODEX_HOME=~/.config/nakara/codex codex login --device-auth` once). Each
+`CODEX_HOME=~/.config/nakara/codex codex login --device-auth` once, or use
+**Log in to Codex** under Settings → Harness logins; see
+[Harness logins](#harness-logins)). Each
 codex run gets its own fresh home in `<NAKARA_CODEX_HOME>.runs/`, holding
 Nakara's execpolicy rules and the work item's earlier sessions (kept in the
 item's `.nakara` directory, so follow-ups resume). When the run ends its

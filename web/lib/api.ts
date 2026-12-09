@@ -84,6 +84,26 @@ export const saveConcurrency = (concurrency: number | null) =>
     "Unable to save the concurrency",
   );
 
+/** Whether each harness's login works, and Codex's device login (#88). */
+export const harnessLoginsQuery = queryOptions({
+  queryKey: ["harness-logins"],
+  queryFn: () =>
+    body(client["harness-logins"].$get(), "Unable to load the harness logins"),
+});
+
+/** Starts Codex's device login, or returns the one running. */
+export const startCodexLogin = () =>
+  body(
+    client["harness-logins"].codex.$post(),
+    "Unable to start the Codex login",
+  );
+
+export const cancelCodexLogin = () =>
+  body(
+    client["harness-logins"].codex.$delete(),
+    "Unable to cancel the Codex login",
+  );
+
 export const verifyToken = (token: "agent" | "foreman") =>
   body(
     client.setup.verify.$post({ json: { token } }),

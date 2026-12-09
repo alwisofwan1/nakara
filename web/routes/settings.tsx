@@ -7,6 +7,7 @@ import {
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useToast } from "../app/toast";
+import { HarnessLoginsSection } from "../features/settings/harness-logins";
 import {
   instanceSettingsQuery,
   loadPage,
@@ -35,6 +36,7 @@ function InstanceSettings() {
         </p>
       </div>
       <Runs />
+      <HarnessLoginsSection />
     </section>
   );
 }

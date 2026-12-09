@@ -115,6 +115,7 @@ test("inbox lists every kind with counts, summaries and options, without writes"
       reach: [],
       budget: [],
       lessons: [],
+      logins: [],
       counts: { all: 0, question: 0, spec: 0, pr: 0, failed: 0 },
     });
     const s = seed(store);

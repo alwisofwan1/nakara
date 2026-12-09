@@ -5,7 +5,15 @@ import type { ChangeEvent } from "../../src/web/api.ts";
 // agents and automations pages read, and new items, which add requesters
 // to the New work form, and instance settings, which live in kv.
 const QUERY_KEYS: Record<ChangeEvent["type"], string[]> = {
-  status: ["status", "automations", "agents", "new-work", "settings"],
+  status: [
+    "status",
+    "automations",
+    "agents",
+    "new-work",
+    "settings",
+    "harness-logins",
+    "inbox",
+  ],
   // The blueprint counts runs, and the stages items move through.
   runs: ["runs", "blueprint"],
   items: ["items", "inbox", "blueprint"],

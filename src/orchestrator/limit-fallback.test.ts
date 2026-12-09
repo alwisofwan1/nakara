@@ -492,3 +492,51 @@ test("two limits on an item already waiting tell the operator once", async (t) =
   );
   assert.equal(f.store.item(f.item.id)?.status, "paused");
 });
+
+const refused = (error: string): TurnOutcome => ({
+  ok: false,
+  sessionId: null,
+  result: null,
+  error,
+  costUsd: 0,
+  numTurns: null,
+  durationMs: 1,
+});
+
+test("a fresh dispatch whose harness refused its login reruns on a fallback of another kind; without one it fails to the foreman", async (t) => {
+  const f = await fixture(t);
+  f.agent.harness = { kind: "codex", model: "gpt-6.2-sol" };
+  // A second codex entry is skipped: it shares the refused login.
+  f.agent.fallback = [
+    { kind: "codex", model: undefined },
+    { kind: "claude", model: undefined },
+  ];
+  const error =
+    "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.";
+  const first = f.queue();
+  await f.run(first, async (req) =>
+    req.harness === "codex" ? refused(error) : succeeded,
+  );
+  const [moved] = f.queuedRuns();
+  assert.equal(moved?.harness, "claude");
+  assert.equal(f.reports().length, 0);
+  assert.equal(fallbackOf(f.store, moved?.id ?? 0)?.harness, "codex");
+  assert.ok(
+    f.store
+      .messages(f.item.id)
+      .some((m) => /could not log in to codex/.test(m.body)),
+  );
+
+  // No other kind to move to: the run fails and the foreman hears of it.
+  f.agent.fallback = [];
+  const lone = f.queue();
+  await f.run(lone, async () =>
+    refused("workspace routing discovery unauthorized (401)"),
+  );
+  assert.equal(f.store.runById(lone.id)?.status, "failed");
+  assert.equal(f.queuedRuns().length, 1);
+  assert.deepEqual(
+    f.reports().map((e) => JSON.parse(e.payload).status),
+    ["failed"],
+  );
+});

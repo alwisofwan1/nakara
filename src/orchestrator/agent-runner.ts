@@ -1,4 +1,5 @@
 import { pickSecrets } from "../secrets.ts";
+import { isAuthFailure } from "../harness/auth.ts";
 import { mcpTool, writesLike } from "../domain/write-tools.ts";
 import { join } from "node:path";
 
@@ -406,6 +407,45 @@ export class AgentRunner {
       });
       return;
     }
+    // A harness that refused its login fails every run alike (#88): a fresh
+    // dispatch that did no work moves to the next fallback harness of another
+    // kind, and the Inbox asks the Operator for a new login either way.
+    const authNext =
+      status === "failed" &&
+      !stopped &&
+      reports &&
+      !session &&
+      !outcome.numTurns &&
+      isAuthFailure(harness.kind, outcome.error) &&
+      !runsUsed(policyState(this.store.item(item.id) ?? item))
+        ? [agent.harness, ...agent.fallback]
+            .slice([agent.harness, ...agent.fallback].indexOf(harness) + 1)
+            .find((h) => h.kind !== harness.kind)
+        : undefined;
+    if (authNext) {
+      this.store.transaction(() =>
+        this.retryOnFallback(
+          queued,
+          agent,
+          harness,
+          authNext,
+          outcome,
+          logPath,
+          {
+            reason: outcome.error ?? "login refused",
+            resetAt: null,
+            why: `could not log in to ${harness.kind}: ${outcome.error}`,
+          },
+        ),
+      );
+      recordEnd({
+        status,
+        costUsd: outcome.costUsd,
+        reachedBudget: reachedBudget(this.store, item.id, spentBefore),
+        error: outcome.error,
+      });
+      return;
+    }
     this.store.transaction(() => {
       this.store.finishRun(queued.id, {
         status,
@@ -485,6 +525,64 @@ export class AgentRunner {
   }
 
   /**
+   * Fails a fresh dispatch that its harness refused and queues its brief on
+   * the next harness as a new run, which counts like any run. The foreman
+   * hears nothing: the brief goes on.
+   */
+  private retryOnFallback(
+    queued: Run,
+    agent: AgentDef,
+    harness: ResolvedHarness,
+    next: ResolvedHarness,
+    outcome: TurnOutcome,
+    logPath: string,
+    refusal: { reason: string; resetAt: string | null; why: string },
+  ): void {
+    // biome-ignore lint/style/noNonNullAssertion: Work items are never deleted.
+    const item = this.store.item(queued.item_id)!;
+    const moved = this.store.createRun({
+      item_id: item.id,
+      role: "agent",
+      agent: agent.name,
+      agent_type: agent.type,
+      harness: next.kind,
+      model: next.model ?? null,
+      session_id: null,
+      status: "queued",
+      input: queued.input,
+      counts_review: queued.counts_review,
+    });
+    this.store.finishRun(queued.id, {
+      status: "failed",
+      result: outcome.result,
+      error: `${outcome.error} Run #${moved.id} retries the brief on ${next.kind}.`,
+      cost_usd: outcome.costUsd,
+      num_turns: outcome.numTurns,
+      duration_ms: outcome.durationMs,
+      session_id: outcome.sessionId ?? queued.session_id,
+      log_path: logPath,
+    });
+    this.store.addCost(item.id, outcome.costUsd);
+    // The refused review gave its review back as it failed; the retry takes it again.
+    if (queued.counts_review)
+      this.store.updateItem(item.id, {
+        // biome-ignore lint/style/noNonNullAssertion: Work items are never deleted.
+        review_count: this.store.item(item.id)!.review_count + 1,
+      });
+    recordFallback(this.store, moved.id, {
+      runId: queued.id,
+      harness: harness.kind,
+      reason: refusal.reason,
+      resetAt: refusal.resetAt,
+    });
+    this.store.addMessage(
+      item.id,
+      "factory",
+      `${agent.name} (run #${queued.id}) ${refusal.why}\n\nRun #${moved.id} retries the brief on the fallback harness ${next.kind}.`,
+    );
+  }
+
+  /**
    * A run that failed at a rate or usage limit. A fresh dispatch that did no
    * work moves to the next fallback harness as a new run, which counts like
    * any run; a follow-up, a resume, or a run that worked stays in its session
@@ -521,38 +619,11 @@ export class AgentRunner {
     };
     const who = `${agent.name} (run #${queued.id})`;
     if (next && canRun) {
-      const moved = this.store.createRun({
-        item_id: item.id,
-        role: "agent",
-        agent: agent.name,
-        agent_type: agent.type,
-        harness: next.kind,
-        model: next.model ?? null,
-        session_id: null,
-        status: "queued",
-        input: queued.input,
-        counts_review: queued.counts_review,
-      });
-      finish(
-        `${outcome.error} Run #${moved.id} retries the brief on ${next.kind}.`,
-      );
-      // The limited review gave its review back as it failed; the retry takes it again.
-      if (queued.counts_review)
-        this.store.updateItem(item.id, {
-          // biome-ignore lint/style/noNonNullAssertion: Work items are never deleted.
-          review_count: this.store.item(item.id)!.review_count + 1,
-        });
-      recordFallback(this.store, moved.id, {
-        runId: queued.id,
-        harness: harness.kind,
+      this.retryOnFallback(queued, agent, harness, next, outcome, logPath, {
         reason: limit.message,
         resetAt: limit.resetAt,
+        why: `hit the ${harness.kind} rate or usage limit: ${limit.message}`,
       });
-      this.store.addMessage(
-        item.id,
-        "factory",
-        `${who} hit the ${harness.kind} rate or usage limit: ${limit.message}\n\nRun #${moved.id} retries the brief on the fallback harness ${next.kind}.`,
-      );
       return;
     }
     if (!canRun) {
