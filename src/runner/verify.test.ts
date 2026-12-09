@@ -247,6 +247,22 @@ test("each verify command runs in its own fresh container of the runner's image,
   assert.equal(existsSync(f.root), false);
 });
 
+test("a multiline command keeps the whole plan, timeout included, on the log's second line, redacted", async (t) => {
+  const secret = `ghp_${"p".repeat(36)}`;
+  const f = fixture(t, () => ({ code: 0, output: "" }));
+  const outcome = await f.verify({
+    commands: ["npm ci", `set -e\r\necho ${secret}\nnpm test`, "npm run lint"],
+    timeoutMs: 30 * 60_000,
+  });
+  assert.equal(outcome.status, "passed", JSON.stringify(outcome));
+  const lines = f.log().split("\n");
+  assert.match(lines[0] ?? "", /^# Verify of acme\/widgets /);
+  assert.equal(
+    lines[1],
+    "# Plan: npm ci → set -e\\r\\necho [redacted]\\nnpm test → npm run lint · timeout 30 min",
+  );
+});
+
 test("verify stops at the first failing command and returns the tail of its output, redacted", async (t) => {
   const token = `ghp_${"a".repeat(36)}`;
   const output = `${Array.from({ length: 300 }, (_, i) => i + 1).join("\n")}\n${token}\n`;
