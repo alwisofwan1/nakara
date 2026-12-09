@@ -78,6 +78,7 @@ const WRITES = [
 ];
 const READS = [
   "item",
+  "lastEndedRun",
   "itemByIssueUrl",
   "itemBySourceRef",
   "items",
@@ -435,6 +436,7 @@ test("reads notify nothing", async (t) => {
     itemsWithPendingEvents: () => store.itemsWithPendingEvents(),
     events: () => store.events(itemId),
     queuedRuns: () => store.queuedRuns(),
+    lastEndedRun: () => store.lastEndedRun("claude"),
     runById: () => store.runById(id),
     runsForAgent: () => store.runsForAgent("implement"),
     runs: () => store.runs(itemId),

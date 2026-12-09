@@ -17,6 +17,7 @@ const noItems = (page: Page) =>
           medianCycleHours: null,
         },
         lessons: [],
+        logins: [],
         uncheckedCorrections: 0,
         scores: [],
       },

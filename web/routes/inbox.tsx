@@ -12,9 +12,14 @@ import type {
   InboxEntryDto,
   InboxKind,
   InboxLessonDto,
+  InboxLoginDto,
   InboxReachDto,
   Tone,
 } from "../../src/web/api.ts";
+import {
+  CodexLoginPanel,
+  useHarnessLogins,
+} from "../features/settings/harness-logins";
 import {
   type ApprovalDecision,
   answerApproval,
@@ -184,6 +189,15 @@ function Inbox() {
               ))}
             </ul>
           )}
+          {!kind && data.logins.length > 0 && (
+            <ul className="grid gap-sm" aria-label="Harness logins">
+              {data.logins.map((login) => (
+                <li key={login.harness}>
+                  <LoginRow login={login} />
+                </li>
+              ))}
+            </ul>
+          )}
           {!kind && data.budget.length > 0 && (
             <ul className="grid gap-sm" aria-label="Daily budget">
               {data.budget.map((held) => (
@@ -294,6 +308,45 @@ function ReachRow({ held }: { held: InboxReachDto }) {
           Reject
         </button>
       </div>
+    </section>
+  );
+}
+
+const HARNESS_NAME = { codex: "Codex", claude: "Claude" } as const;
+
+/** A harness whose last run failed on its login: every run on it fails until the Operator logs in again. */
+function LoginRow({ login }: { login: InboxLoginDto }) {
+  const codex = useHarnessLogins().data?.find((l) => l.harness === "codex");
+  return (
+    <section className="grid gap-sm rounded-control bg-surface-muted p-md">
+      <h3 className="flex items-center gap-sm text-small font-semibold text-bad">
+        <Icon name="circle-alert" className="h-md w-md" />
+        {HARNESS_NAME[login.harness]} needs a new login
+        <FactoryTag slug={login.factory} />
+      </h3>
+      <p className="text-small text-muted">
+        <Link
+          to="/runs/$runId"
+          params={{ runId: String(login.runId) }}
+          className="text-accent"
+        >
+          Run #{login.runId}
+        </Link>{" "}
+        failed at {timeOfDay(login.at)}: {login.error} Runs on{" "}
+        {HARNESS_NAME[login.harness]} fail until it is logged in again; agents
+        with a fallback harness move to it meanwhile.
+      </p>
+      {login.harness === "codex" ? (
+        <CodexLoginPanel login={codex?.login ?? null} />
+      ) : (
+        <Link
+          to="/settings"
+          hash="settings-harness-logins"
+          className="justify-self-start text-small font-medium text-accent"
+        >
+          How to log in again
+        </Link>
+      )}
     </section>
   );
 }

@@ -1,4 +1,6 @@
 import { open } from "node:fs/promises";
+import { CodexLogin } from "../harness/codex-login.ts";
+import { markLoggedIn, readLogins } from "./logins.ts";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { type SSEStreamingApi, streamSSE } from "hono/streaming";
@@ -162,9 +164,11 @@ export type {
   InboxEventDto,
   InboxKind,
   InboxLessonDto,
+  InboxLoginDto,
   InboxReachDto,
   LessonDecision,
 } from "./inbox.ts";
+export type { HarnessLoginDto, LoginFailureDto } from "./logins.ts";
 export type {
   BlueprintDto,
   BlueprintStageDto,
@@ -917,6 +921,12 @@ export function createApi(
   }),
   /** The Slack bridge, when it runs: Settings resolves channels through it. */
   slack: SlackChannels | null = null,
+  /** Codex's device login for the factory runs' CODEX_HOME (#88). */
+  codexLogin = new CodexLogin({
+    codexBin: config.codexBin,
+    codexHome: config.codexHome,
+    onLoggedIn: () => markLoggedIn(registry.store, "codex"),
+  }),
 ) {
   const store = registry.store;
   /** The description in a factory's applied factory.yaml. */
@@ -982,6 +992,11 @@ export function createApi(
         200,
       );
     })
+    // Whether each harness's login works, and Codex's device login (#88).
+    .get("/harness-logins", (c) => c.json(readLogins(store, codexLogin)))
+    // Starts Codex's device login, or returns the one running: its link and code.
+    .post("/harness-logins/codex", (c) => c.json(codexLogin.start(), 200))
+    .delete("/harness-logins/codex", (c) => c.json(codexLogin.cancel(), 200))
     // What Nakara needs to run, checked now; the Setup page.
     .get("/setup", async (c) => {
       const poll = store.getKv("github:lastPoll");

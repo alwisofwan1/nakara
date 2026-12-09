@@ -281,6 +281,14 @@ export class RunRepository extends Repository {
     return this.get<Run>("SELECT * FROM runs WHERE id = ?", id);
   }
 
+  /** The run of `harness` that ended last, whatever its status (#88). */
+  lastEndedRun(harness: string): Run | undefined {
+    return this.get<Run>(
+      "SELECT * FROM runs WHERE harness = ? AND ended_at IS NOT NULL ORDER BY ended_at DESC, id DESC LIMIT 1",
+      harness,
+    );
+  }
+
   runsForAgent(name: string, limit = 50): Run[] {
     return this.all<Run>(
       "SELECT * FROM runs WHERE agent = ? ORDER BY id DESC LIMIT ?",

@@ -183,6 +183,7 @@ test("an empty inbox says nothing needs you", async ({ page }, testInfo) => {
         reach: [],
         budget: [],
         lessons: [],
+        logins: [],
         counts: { all: 0, question: 0, spec: 0, pr: 0, failed: 0 },
       },
     }),
@@ -235,6 +236,7 @@ test("a proposed lesson is approved with edited lines, or rejected with a reason
         reach: [],
         budget: [],
         lessons: [lesson],
+        logins: [],
         counts: { all: 1, question: 0, spec: 0, pr: 0, failed: 0 },
       },
     }),
@@ -288,6 +290,7 @@ test("a factory held by its daily budget shows in the Inbox with a link to raise
           },
         ],
         lessons: [],
+        logins: [],
         counts: { all: 1, question: 0, spec: 0, pr: 0, failed: 0 },
       },
     }),
@@ -302,6 +305,70 @@ test("a factory held by its daily budget shows in the Inbox with a link to raise
   ).toHaveAttribute("href", /\/f\/default\/settings#settings-daily-budget$/);
   await page.screenshot({
     path: testInfo.outputPath("inbox-daily-budget.png"),
+    fullPage: true,
+  });
+});
+
+test("a harness that needs a new login shows in the Inbox, and Codex logs in there with a device code", async ({
+  page,
+}, testInfo) => {
+  const failure = {
+    runId: 298,
+    itemId: 32,
+    at: "2026-12-09T04:34:23.074Z",
+    error: "Your access token could not be refreshed.",
+  };
+  await page.route("**/api/inbox", (route) =>
+    route.fulfill({
+      json: {
+        entries: [],
+        reach: [],
+        budget: [],
+        lessons: [],
+        logins: [{ harness: "codex", factory: "default", ...failure }],
+        counts: { all: 1, question: 0, spec: 0, pr: 0, failed: 0 },
+      },
+    }),
+  );
+  let login = {
+    status: "idle",
+    url: null as string | null,
+    code: null as string | null,
+    startedAt: null,
+    endedAt: null,
+    error: null,
+  };
+  const started: string[] = [];
+  await page.route("**/api/harness-logins", (route) =>
+    route.fulfill({
+      json: [
+        { harness: "codex", failure, loggedInAt: null, login },
+        { harness: "claude", failure: null, loggedInAt: null, login: null },
+      ],
+    }),
+  );
+  await page.route("**/api/harness-logins/codex", (route) => {
+    started.push(route.request().method());
+    login = {
+      ...login,
+      status: "waiting",
+      url: "https://auth.openai.com/codex/device",
+      code: "RH9N-8GXE2",
+    };
+    return route.fulfill({ json: login });
+  });
+  await page.goto("./inbox");
+  const card = page.getByRole("list", { name: "Harness logins" });
+  await expect(card).toContainText("Codex needs a new login");
+  await expect(card.getByRole("link", { name: "Run #298" })).toBeVisible();
+  await card.getByRole("button", { name: "Log in to Codex" }).click();
+  await expect(card.getByTestId("codex-login-code")).toHaveText("RH9N-8GXE2");
+  await expect(
+    card.getByRole("link", { name: "https://auth.openai.com/codex/device" }),
+  ).toBeVisible();
+  expect(started).toEqual(["POST"]);
+  await page.screenshot({
+    path: testInfo.outputPath("inbox-codex-login.png"),
     fullPage: true,
   });
 });
