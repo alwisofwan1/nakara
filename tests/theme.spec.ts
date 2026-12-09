@@ -29,7 +29,7 @@ function lowContrastTexts(page: Page) {
       ctx.clearRect(0, 0, 1, 1);
       ctx.fillStyle = color;
       ctx.fillRect(0, 0, 1, 1);
-      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(0, 0, 1, 1).data;
       return [r, g, b, a / 255];
     };
     const over = (
@@ -40,19 +40,18 @@ function lowContrastTexts(page: Page) {
       top[1] * top[3] + below[1] * (1 - top[3]),
       top[2] * top[3] + below[2] * (1 - top[3]),
     ];
-    const luminance = ([r, g, b]: [number, number, number]) => {
-      const c = [r, g, b].map((v) => {
-        const s = v / 255;
-        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    const channel = (v: number) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
     };
+    const luminance = ([r, g, b]: [number, number, number]) =>
+      0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
     const ratio = (
       a: [number, number, number],
       b: [number, number, number],
     ) => {
-      const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
-      return (x + 0.05) / (y + 0.05);
+      const [x, y] = [luminance(a), luminance(b)];
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
     };
     const failures: string[] = [];
     const walker = document.createTreeWalker(
@@ -68,7 +67,11 @@ function lowContrastTexts(page: Page) {
         !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
       )
         continue;
-      if (el.closest(":disabled, [aria-disabled='true'], [aria-hidden='true'], .sr-only, [inert]"))
+      if (
+        el.closest(
+          ":disabled, [aria-disabled='true'], [aria-hidden='true'], .sr-only, [inert]",
+        )
+      )
         continue;
       const rect = el.getBoundingClientRect();
       if (rect.width < 2 || rect.height < 2) continue;
