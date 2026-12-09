@@ -318,6 +318,7 @@ test("a harness that needs a new login shows in the Inbox, and Codex logs in the
     at: "2026-12-09T04:34:23.074Z",
     error: "Your access token could not be refreshed.",
   };
+  let loggedIn = false;
   await page.route("**/api/inbox", (route) =>
     route.fulfill({
       json: {
@@ -325,8 +326,16 @@ test("a harness that needs a new login shows in the Inbox, and Codex logs in the
         reach: [],
         budget: [],
         lessons: [],
-        logins: [{ harness: "codex", factory: "default", ...failure }],
-        counts: { all: 1, question: 0, spec: 0, pr: 0, failed: 0 },
+        logins: loggedIn
+          ? []
+          : [{ harness: "codex", factory: "default", ...failure }],
+        counts: {
+          all: loggedIn ? 0 : 1,
+          question: 0,
+          spec: 0,
+          pr: 0,
+          failed: 0,
+        },
       },
     }),
   );
@@ -342,7 +351,12 @@ test("a harness that needs a new login shows in the Inbox, and Codex logs in the
   await page.route("**/api/harness-logins", (route) =>
     route.fulfill({
       json: [
-        { harness: "codex", failure, loggedInAt: null, login },
+        {
+          harness: "codex",
+          failure: loggedIn ? null : failure,
+          loggedInAt: null,
+          login,
+        },
         { harness: "claude", failure: null, loggedInAt: null, login: null },
       ],
     }),
@@ -369,6 +383,15 @@ test("a harness that needs a new login shows in the Inbox, and Codex logs in the
   expect(started).toEqual(["POST"]);
   await page.screenshot({
     path: testInfo.outputPath("inbox-codex-login.png"),
+    fullPage: true,
+  });
+
+  // codex finishes: the poll sees it, and the Inbox drops the card without a live event.
+  loggedIn = true;
+  login = { ...login, status: "succeeded" };
+  await expect(card).toHaveCount(0);
+  await page.screenshot({
+    path: testInfo.outputPath("inbox-codex-logged-in.png"),
     fullPage: true,
   });
 });

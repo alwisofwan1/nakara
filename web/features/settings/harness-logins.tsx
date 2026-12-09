@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 
 import { useToast } from "../../app/toast";
 import {
@@ -47,6 +48,15 @@ export function CodexLoginPanel({ login }: { login: CodexLogin | null }) {
     onSuccess: () => toast({ title: "Codex login cancelled", tone: "ok" }),
   });
   const status = login?.status ?? "idle";
+  // A login that just finished clears the Inbox card and the badge now: live
+  // events may not reach the page behind some proxies, the poll does.
+  const previous = useRef(status);
+  useEffect(() => {
+    if (status === "succeeded" && previous.current !== "succeeded")
+      for (const key of ["inbox", "status"])
+        void client.invalidateQueries({ queryKey: [key] });
+    previous.current = status;
+  }, [status, client]);
   if (status === "starting")
     return <p className="text-small text-muted">Asking Codex for a code…</p>;
   if (status === "waiting" && login)
