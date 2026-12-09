@@ -66,13 +66,13 @@ function ItemView({ item }: { item: Item }) {
   // Relative times only change by the minute; live durations tick on their own.
   const now = useNow(30_000);
   return (
-    <div className="flex flex-col gap-xl">
-      <header className="flex flex-col gap-lg">
-        <div className="flex flex-wrap items-start gap-md">
-          <h1 className="min-w-0 grow basis-title text-heading font-bold">
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-start gap-3">
+          <h1 className="min-w-0 grow basis-title text-page-title font-bold">
             <span className="text-muted">#{item.id}</span> {item.title}
           </h1>
-          <div className="flex flex-wrap gap-sm">
+          <div className="flex flex-wrap gap-2">
             {(
               [
                 ["github", item.details.issue],
@@ -85,9 +85,9 @@ function ItemView({ item }: { item: Item }) {
                   <a
                     key={link.url}
                     href={link.url}
-                    className="ghost flex items-center gap-xs"
+                    className="ghost flex items-center gap-1"
                   >
-                    <Icon name={icon} className="h-md w-md text-muted" />
+                    <Icon name={icon} className="h-3 w-3 text-muted" />
                     {link.label}
                   </a>
                 ),
@@ -99,7 +99,7 @@ function ItemView({ item }: { item: Item }) {
       </header>
       <div className="item-body">
         <section
-          className="flex min-w-0 flex-col gap-lg"
+          className="flex min-w-0 flex-col gap-4"
           aria-label="Conversation"
         >
           {item.conversation.map((entry) => (
@@ -122,10 +122,10 @@ function StageProgress({ steps }: { steps: Item["progress"] }) {
         <li
           key={step.key}
           aria-current={step.state === "current" ? "step" : undefined}
-          className="flex min-w-0 flex-col gap-xs"
+          className="flex min-w-0 flex-col gap-1"
         >
           <span
-            className={`h-xs rounded-control ${
+            className={`h-1 rounded-control ${
               step.state === "done"
                 ? "bg-text"
                 : step.state === "current"
@@ -134,7 +134,7 @@ function StageProgress({ steps }: { steps: Item["progress"] }) {
             }`}
           />
           <span
-            className={`text-tiny ${
+            className={`text-caption ${
               step.state === "done"
                 ? "text-text"
                 : step.state === "current"
@@ -157,19 +157,19 @@ function Entry({ entry, now }: { entry: ConversationEntryDto; now: number }) {
   switch (entry.kind) {
     case "message":
       return (
-        <article className="flex gap-md">
+        <article className="flex gap-3">
           {entry.author === "factory" ? (
             <Tile icon="sparkles" tone="accent" />
           ) : (
-            <span className="flex h-tile w-tile shrink-0 items-center justify-center rounded-chip bg-nav-active text-tiny font-semibold">
+            <span className="flex h-tile w-tile shrink-0 items-center justify-center rounded-chip bg-hover text-caption font-semibold">
               {initials(entry.name)}
             </span>
           )}
-          <div className="flex min-w-0 flex-col gap-xs">
-            <p className="flex items-baseline gap-sm">
-              <span className="text-small font-semibold">{entry.name}</span>
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="flex items-baseline gap-2">
+              <span className="text-meta font-semibold">{entry.name}</span>
               <time
-                className="text-tiny text-muted"
+                className="text-caption text-muted"
                 dateTime={entry.at}
                 title={entry.at}
               >
@@ -185,24 +185,26 @@ function Entry({ entry, now }: { entry: ConversationEntryDto; now: number }) {
     case "run": {
       const status = RUN_STATUS[entry.status];
       return (
-        <article className="flex flex-wrap items-center gap-md rounded-control border border-line px-lg py-md">
+        <article className="flex flex-wrap items-center gap-3 rounded-control border border-line px-4 py-3">
           <Tile icon={entry.icon} tone={entry.tone} />
           <div className="min-w-0 grow basis-title">
             <h2 className="font-semibold">{entry.title}</h2>
             {entry.summary && (
-              <p className="text-small text-muted">{entry.summary}</p>
+              <p className="text-meta text-muted">{entry.summary}</p>
             )}
           </div>
-          <span className={`chip text-tiny font-medium ${TONE[status.tone]}`}>
+          <span
+            className={`chip text-caption font-medium ${TONE[status.tone]}`}
+          >
             {status.label}
           </span>
-          <span className="text-tiny text-muted tabular-nums">
+          <span className="text-caption text-muted tabular-nums">
             {money(entry.costUsd)}
           </span>
           <Link
             to="/runs/$runId"
             params={{ runId: String(entry.id) }}
-            className="text-tiny text-accent hover:underline"
+            className="text-caption text-accent hover:underline"
           >
             View log →
           </Link>
@@ -218,10 +220,10 @@ function Entry({ entry, now }: { entry: ConversationEntryDto; now: number }) {
           ? `Approved ${ref}`
           : `Requested changes to ${ref}`;
       return (
-        <article className="flex items-center gap-md rounded-control bg-surface-muted px-lg py-sm text-small">
+        <article className="flex items-center gap-3 rounded-control bg-soft px-4 py-2 text-meta">
           <Icon
             name={entry.status === "rejected" ? "message-square" : "check"}
-            className="h-md w-md text-muted"
+            className="h-3 w-3 text-muted"
           />
           {entry.refUrl ? (
             <a href={entry.refUrl} className="hover:underline">
@@ -249,12 +251,12 @@ function Composer({ itemId }: { itemId: number }) {
   return (
     <form
       onSubmit={submit}
-      className="flex flex-col gap-sm rounded-control border border-line p-md focus-within:border-accent"
+      className="flex flex-col gap-2 rounded-control border border-line p-3 focus-within:border-accent"
     >
       <label className="sr-only" htmlFor="composer">
         Message the factory
       </label>
-      <div className="flex items-end gap-sm">
+      <div className="flex items-end gap-2">
         <textarea
           id="composer"
           rows={2}
@@ -282,7 +284,7 @@ function Composer({ itemId }: { itemId: number }) {
 
 function Prop({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex justify-between gap-md text-small">
+    <div className="flex justify-between gap-3 text-meta">
       <dt className="text-muted">{label}</dt>
       <dd className="min-w-0 text-right">{children}</dd>
     </div>
@@ -301,18 +303,18 @@ function ReviewsProp({ item }: { item: Item }) {
     usedUp && !item.closed && item.details.pr && !item.details.pr.merged;
   return (
     <Prop label="Reviews">
-      <span className="flex items-center justify-end gap-sm">
-        <span className={usedUp ? "text-attention" : undefined}>
+      <span className="flex items-center justify-end gap-2">
+        <span className={usedUp ? "text-attn" : undefined}>
           {used} of {max}
         </span>
         {offer && (
           <button
             type="button"
-            className="ghost flex items-center gap-xs"
+            className="ghost flex items-center gap-1"
             disabled={raise.isPending}
             onClick={() => raise.mutate(undefined)}
           >
-            <Icon name="plus" className="h-md w-md" />
+            <Icon name="plus" className="h-3 w-3" />
             Add review
           </button>
         )}
@@ -340,9 +342,9 @@ function Properties({ item, now: page }: { item: Item; now: number }) {
   ];
   return (
     <aside className="item-properties" aria-label="Properties">
-      <section className="flex flex-col gap-sm">
+      <section className="flex flex-col gap-2">
         <h2 className="pane-heading">Details</h2>
-        <dl className="flex flex-col gap-sm">
+        <dl className="flex flex-col gap-2">
           <Prop label="Status">
             <span className={TONE_TEXT[item.status.tone]}>
               {item.status.label}
@@ -376,16 +378,16 @@ function Properties({ item, now: page }: { item: Item; now: number }) {
           )}
         </dl>
       </section>
-      <section className="flex flex-col gap-sm">
+      <section className="flex flex-col gap-2">
         <h2 className="pane-heading">Budget</h2>
-        <p className="flex justify-between text-small">
+        <p className="flex justify-between text-meta">
           <span>
             {money(budget.usedUsd)} of {money(budget.limitUsd)}
           </span>
           <span className="text-muted">{Math.round(budget.ratio * 100)}%</span>
         </p>
         <BudgetBar ratio={budget.ratio} exhausted={budget.exhausted} />
-        <dl className="flex flex-col gap-sm">
+        <dl className="flex flex-col gap-2">
           <ReviewsProp item={item} />
           <Prop label="Revisions">
             {counters.revisions.used} of {counters.revisions.max}
@@ -398,20 +400,20 @@ function Properties({ item, now: page }: { item: Item; now: number }) {
         </dl>
       </section>
       {item.handoffGate.length > 0 && (
-        <section className="flex flex-col gap-sm">
+        <section className="flex flex-col gap-2">
           <h2 className="pane-heading">Handoff Gate</h2>
-          <p className="text-small text-muted">
+          <p className="text-meta text-muted">
             Pushed to the PR and CI passes, plus:
           </p>
           <GateChecks checks={item.handoffGate} />
         </section>
       )}
-      <section className="flex flex-col gap-sm">
+      <section className="flex flex-col gap-2">
         <h2 className="pane-heading">Runs</h2>
         {item.runs.length === 0 ? (
-          <p className="text-small text-muted">No runs yet.</p>
+          <p className="text-meta text-muted">No runs yet.</p>
         ) : (
-          <ul className="flex flex-col gap-xs">
+          <ul className="flex flex-col gap-1">
             {item.runs.map((run) => {
               const duration = runDuration(run, now);
               return (
@@ -419,27 +421,27 @@ function Properties({ item, now: page }: { item: Item; now: number }) {
                   <Link
                     to="/runs/$runId"
                     params={{ runId: String(run.id) }}
-                    className="flex items-center gap-sm rounded-control py-xs text-small hover:bg-surface-muted"
+                    className="flex items-center gap-2 rounded-control py-1 text-meta hover:bg-soft"
                   >
                     <span
-                      className={`h-sm w-sm shrink-0 rounded-chip ${TONE_FILL[RUN_STATUS[run.status].tone]}`}
+                      className={`h-2 w-2 shrink-0 rounded-chip ${TONE_FILL[RUN_STATUS[run.status].tone]}`}
                       title={RUN_STATUS[run.status].label}
                     />
                     <span className="font-medium">{run.name}</span>
                     <span className="sr-only">
                       , {RUN_STATUS[run.status].label.toLowerCase()}
                     </span>
-                    <span className="min-w-0 grow truncate text-tiny text-muted">
+                    <span className="min-w-0 grow truncate text-caption text-muted">
                       {run.model}
                     </span>
-                    <span className="text-tiny text-muted">
+                    <span className="text-caption text-muted">
                       {run.turns !== null
                         ? `${run.turns} turn${run.turns === 1 ? "" : "s"}`
                         : duration === null
                           ? "—"
                           : formatDuration(duration)}
                     </span>
-                    <span className="text-tiny tabular-nums">
+                    <span className="text-caption tabular-nums">
                       {money(run.costUsd)}
                     </span>
                   </Link>

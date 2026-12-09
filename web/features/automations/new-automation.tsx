@@ -94,7 +94,7 @@ export function NewAutomationForm({
 
   return (
     <form
-      className="grid gap-lg"
+      className="grid gap-4"
       aria-label="New automation"
       onSubmit={(event) => {
         event.preventDefault();
@@ -128,9 +128,7 @@ export function NewAutomationForm({
         <span
           id="new-automation-name-hint"
           className={
-            name && !validName
-              ? "text-small text-attention"
-              : "text-small text-muted"
+            name && !validName ? "text-meta text-attn" : "text-meta text-muted"
           }
         >
           {name && !validName
@@ -141,7 +139,7 @@ export function NewAutomationForm({
         </span>
       </label>
 
-      <section className="grid gap-sm">
+      <section className="grid gap-2">
         <h2 className="pane-heading">Trigger</h2>
         <TriggerFields form={form} edit={edit} disabled={false} check={check} />
         {!form.kind && <p className="field-hint">Choose what starts it.</p>}
@@ -177,7 +175,7 @@ export function NewAutomationForm({
         />
       </label>
 
-      <label className="flex items-center gap-sm">
+      <label className="flex items-center gap-2">
         <input
           type="checkbox"
           role="switch"
@@ -191,12 +189,12 @@ export function NewAutomationForm({
 
       {create.error && (
         <div role="alert" className="banner bad">
-          <p className="flex items-start gap-sm font-semibold">
+          <p className="flex items-start gap-2 font-semibold">
             <Icon name="circle-alert" className="icon" />
             {create.error.message}
           </p>
           {problems.length > 0 && (
-            <ul className="grid gap-xs">
+            <ul className="grid gap-1">
               {problems.map((problem, index) => (
                 <li key={problemKey(problem, index)} className="problem">
                   <code>{problemLocation(problem)}</code> {problem.message}
@@ -206,7 +204,7 @@ export function NewAutomationForm({
           )}
         </div>
       )}
-      <div className="flex justify-end gap-sm">
+      <div className="flex justify-end gap-2">
         <button type="button" className="ghost" onClick={onCancel}>
           Cancel
         </button>

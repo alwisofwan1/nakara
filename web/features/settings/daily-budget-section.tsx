@@ -83,7 +83,7 @@ export function DailyBudgetSection({
       <h2 id="settings-daily-budget" className="box-row font-semibold">
         Daily budget
       </h2>
-      <div className="box-row grid gap-xs">
+      <div className="box-row grid gap-1">
         <div className="limit-row">
           <label htmlFor="daily-budget" className="field-label">
             Per UTC day
@@ -119,7 +119,7 @@ export function DailyBudgetSection({
           until 00:00 UTC. Runs already running finish. It applies at once. 0 is
           no cap; leave it empty for the default.
         </p>
-        <p className={held ? "text-attention" : "text-muted"} role="status">
+        <p className={held ? "text-attn" : "text-muted"} role="status">
           Spent today: {money(spentUsd)}
           {budget.usd === null ? "" : ` of ${money(budget.usd)}`}
           {held ? ". New Runs wait." : ""}

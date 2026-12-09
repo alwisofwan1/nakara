@@ -49,31 +49,31 @@ const KIND: Record<
     label: "Spec review",
     pill: "Spec reviews",
     icon: "file-check",
-    tile: "bg-attention-soft text-attention",
-    text: "text-attention",
+    tile: "bg-attn-soft text-attn",
+    text: "text-attn",
   },
   pr: {
     label: "PR review",
     pill: "PR reviews",
     icon: "git-pull-request",
-    tile: "bg-handoff-soft text-handoff",
-    text: "text-handoff",
+    tile: "bg-ok-soft text-ok",
+    text: "text-ok",
   },
   failed: {
     label: "Failed",
     pill: "Failed",
     icon: "circle-x",
-    tile: "bg-bad-bg text-bad",
+    tile: "bg-bad-soft text-bad",
     text: "text-bad",
   },
 };
 const TONE_TEXT: Record<Tone, string> = {
   muted: "text-muted",
   accent: "text-accent",
-  attention: "text-attention",
+  attention: "text-attn",
   building: "text-building",
   reviewing: "text-reviewing",
-  handoff: "text-handoff",
+  handoff: "text-ok",
   bad: "text-bad",
 };
 const DONE: Record<ApprovalDecision["decision"], string> = {
@@ -127,11 +127,11 @@ function Inbox() {
   const current = entries.find((entry) => entry.itemId === item);
 
   return (
-    <section className="grid gap-lg">
-      <h1 className="text-heading font-bold">Inbox</h1>
+    <section className="grid gap-4">
+      <h1 className="text-page-title font-bold">Inbox</h1>
       {data && (data.counts.all > 0 || factory) && (
-        <div className="flex flex-wrap items-center gap-md">
-          <fieldset className="flex flex-wrap gap-sm">
+        <div className="flex flex-wrap items-center gap-3">
+          <fieldset className="flex flex-wrap gap-2">
             <legend className="sr-only">Filter by kind</legend>
             {([undefined, ...KINDS] as const).map((value) => (
               <button
@@ -179,9 +179,9 @@ function Inbox() {
           Telegram.
         </EmptyState>
       ) : (
-        <div className="grid gap-lg">
+        <div className="grid gap-4">
           {!kind && data.reach.length > 0 && (
-            <ul className="grid gap-sm" aria-label="Wider reach">
+            <ul className="grid gap-2" aria-label="Wider reach">
               {data.reach.map((held) => (
                 <li key={held.factory}>
                   <ReachRow held={held} />
@@ -190,7 +190,7 @@ function Inbox() {
             </ul>
           )}
           {!kind && data.logins.length > 0 && (
-            <ul className="grid gap-sm" aria-label="Harness logins">
+            <ul className="grid gap-2" aria-label="Harness logins">
               {data.logins.map((login) => (
                 <li key={login.harness}>
                   <LoginRow login={login} />
@@ -199,7 +199,7 @@ function Inbox() {
             </ul>
           )}
           {!kind && data.budget.length > 0 && (
-            <ul className="grid gap-sm" aria-label="Daily budget">
+            <ul className="grid gap-2" aria-label="Daily budget">
               {data.budget.map((held) => (
                 <li key={held.factory}>
                   <BudgetRow held={held} />
@@ -208,7 +208,7 @@ function Inbox() {
             </ul>
           )}
           {!kind && data.lessons.length > 0 && (
-            <ul className="grid gap-sm" aria-label="Lessons">
+            <ul className="grid gap-2" aria-label="Lessons">
               {data.lessons.map((lesson) => (
                 <li key={lesson.id}>
                   <LessonRow lesson={lesson} />
@@ -275,22 +275,22 @@ function ReachRow({ held }: { held: InboxReachDto }) {
       toast({ title: error.message, description: held.factory, tone: "bad" }),
   });
   return (
-    <section className="grid gap-sm rounded-control bg-surface-muted p-md">
-      <h3 className="flex items-center gap-sm text-small font-semibold text-attention">
-        <Icon name="circle-alert" className="h-md w-md" />
+    <section className="grid gap-2 rounded-control bg-soft p-3">
+      <h3 className="flex items-center gap-2 text-meta font-semibold text-attn">
+        <Icon name="circle-alert" className="h-3 w-3" />
         Wider agent reach
         <FactoryTag slug={held.factory} />
       </h3>
-      <p className="text-small text-muted">
+      <p className="text-meta text-muted">
         A reload adds this. The previous definition keeps running until you
         decide.
       </p>
-      <ul className="grid gap-xs font-mono text-small">
+      <ul className="grid gap-1 font-mono text-meta">
         {held.added.map((line) => (
           <li key={line}>+ {line}</li>
         ))}
       </ul>
-      <div className="grid grid-cols-2 gap-sm">
+      <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
           className="primary"
@@ -318,13 +318,13 @@ const HARNESS_NAME = { codex: "Codex", claude: "Claude" } as const;
 function LoginRow({ login }: { login: InboxLoginDto }) {
   const codex = useHarnessLogins().data?.find((l) => l.harness === "codex");
   return (
-    <section className="grid gap-sm rounded-control bg-surface-muted p-md">
-      <h3 className="flex items-center gap-sm text-small font-semibold text-bad">
-        <Icon name="circle-alert" className="h-md w-md" />
+    <section className="grid gap-2 rounded-control bg-soft p-3">
+      <h3 className="flex items-center gap-2 text-meta font-semibold text-bad">
+        <Icon name="circle-alert" className="h-3 w-3" />
         {HARNESS_NAME[login.harness]} needs a new login
         <FactoryTag slug={login.factory} />
       </h3>
-      <p className="text-small text-muted">
+      <p className="text-meta text-muted">
         <Link
           to="/runs/$runId"
           params={{ runId: String(login.runId) }}
@@ -342,7 +342,7 @@ function LoginRow({ login }: { login: InboxLoginDto }) {
         <Link
           to="/settings"
           hash="settings-harness-logins"
-          className="justify-self-start text-small font-medium text-accent"
+          className="justify-self-start text-meta font-medium text-accent"
         >
           How to log in again
         </Link>
@@ -354,13 +354,13 @@ function LoginRow({ login }: { login: InboxLoginDto }) {
 /** A factory its Daily Budget holds while work waits: it resumes at 00:00 UTC, or now when the Operator raises the cap. */
 function BudgetRow({ held }: { held: InboxBudgetDto }) {
   return (
-    <section className="grid gap-sm rounded-control bg-surface-muted p-md">
-      <h3 className="flex items-center gap-sm text-small font-semibold text-attention">
-        <Icon name="circle-alert" className="h-md w-md" />
+    <section className="grid gap-2 rounded-control bg-soft p-3">
+      <h3 className="flex items-center gap-2 text-meta font-semibold text-attn">
+        <Icon name="circle-alert" className="h-3 w-3" />
         Daily budget reached
         <FactoryTag slug={held.factory} />
       </h3>
-      <p className="text-small text-muted">
+      <p className="text-meta text-muted">
         Its Runs cost {money(held.spentUsd)} today, of {money(held.capUsd)}.
         Work waits until {timeOfDay(held.resetsAt)} (00:00 UTC), or until you
         raise the cap.
@@ -369,7 +369,7 @@ function BudgetRow({ held }: { held: InboxBudgetDto }) {
         to="/f/$slug/settings"
         params={{ slug: held.factory }}
         hash="settings-daily-budget"
-        className="justify-self-start text-small font-medium text-accent"
+        className="justify-self-start text-meta font-medium text-accent"
       >
         Raise the daily budget
       </Link>
@@ -414,18 +414,18 @@ function LessonRow({ lesson }: { lesson: InboxLessonDto }) {
   const id = `lesson-${lesson.id}`;
   return (
     <section
-      className="grid gap-sm rounded-control bg-surface-muted p-md"
+      className="grid gap-2 rounded-control bg-soft p-3"
       aria-labelledby={`${id}-title`}
     >
       <h3
         id={`${id}-title`}
-        className="flex items-center gap-sm text-small font-semibold text-accent"
+        className="flex items-center gap-2 text-meta font-semibold text-accent"
       >
-        <Icon name="sparkles" className="h-md w-md" />
+        <Icon name="sparkles" className="h-3 w-3" />
         Proposed lesson
         <FactoryTag slug={lesson.factory} />
       </h3>
-      <p className="text-small text-muted">
+      <p className="text-meta text-muted">
         From{" "}
         <Link to="/items/$itemId" params={{ itemId: String(lesson.itemId) }}>
           {lesson.itemTitle}
@@ -433,12 +433,12 @@ function LessonRow({ lesson }: { lesson: InboxLessonDto }) {
         . Mistake: {lesson.mistake}
       </p>
       {lesson.suggestCheck && (
-        <p className="text-small text-attention">
+        <p className="text-meta text-attn">
           A lint rule, type or test could make this mistake impossible. Consider
           adding one instead.
         </p>
       )}
-      <label className="text-small" htmlFor={`${id}-lines`}>
+      <label className="text-meta" htmlFor={`${id}-lines`}>
         Lines for every agent of this factory (one per line, at most 3)
       </label>
       <textarea
@@ -458,7 +458,7 @@ function LessonRow({ lesson }: { lesson: InboxLessonDto }) {
         onChange={(event) => setReason(event.target.value)}
         placeholder="Why not? (only for Reject)"
       />
-      <div className="grid grid-cols-2 gap-sm">
+      <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
           className="primary"
@@ -501,27 +501,25 @@ function Row({
       <span
         className={`flex h-tile w-tile shrink-0 items-center justify-center rounded-control ${look.tile}`}
       >
-        <Icon name={look.icon} className="h-lg w-lg" />
+        <Icon name={look.icon} className="h-4 w-4" />
       </span>
       <span className="inbox-row-text">
         <span className="inbox-row-line">
-          <span className={`shrink-0 text-small font-semibold ${look.text}`}>
+          <span className={`shrink-0 text-meta font-semibold ${look.text}`}>
             {entry.kind === "failed" ? entry.label : look.label}
           </span>
-          <span className="shrink-0 text-small text-muted">
-            #{entry.itemId}
-          </span>
+          <span className="shrink-0 text-meta text-muted">#{entry.itemId}</span>
           <FactoryTag slug={entry.factory} />
           <span className="inbox-row-title">{entry.title}</span>
           <time
-            className="shrink-0 text-small text-muted"
+            className="shrink-0 text-meta text-muted"
             dateTime={entry.at}
             title={entry.at}
           >
             {age(entry.at)}
           </time>
         </span>
-        <span className="truncate text-small text-muted">
+        <span className="truncate text-meta text-muted">
           {entry.summary.split("\n", 1)[0]}
         </span>
       </span>
@@ -565,11 +563,11 @@ function Pane({ entry, onDone }: { entry: InboxEntryDto; onDone: () => void }) {
     decide.mutate({ decision, answer: text });
   };
   const box = (heading: string, body: string, link?: [string, string]) => (
-    <section className="grid gap-sm rounded-control bg-surface-muted p-md">
-      <h3 className="text-small font-semibold text-muted">{heading}</h3>
+    <section className="grid gap-2 rounded-control bg-soft p-3">
+      <h3 className="text-meta font-semibold text-muted">{heading}</h3>
       <p className="whitespace-pre-wrap">{body}</p>
       {link && (
-        <a className="text-small font-medium text-accent" href={link[0]}>
+        <a className="text-meta font-medium text-accent" href={link[0]}>
           {link[1]} →
         </a>
       )}
@@ -586,24 +584,24 @@ function Pane({ entry, onDone }: { entry: InboxEntryDto; onDone: () => void }) {
         document.getElementById(`inbox-${entry.itemId}`)?.focus();
       }}
     >
-      <div className="flex items-center justify-between gap-md">
+      <div className="flex items-center justify-between gap-3">
         <span className={`chip font-semibold ${look.tile}`}>
-          <Icon name={look.icon} className="h-md w-md" />
+          <Icon name={look.icon} className="h-3 w-3" />
           {entry.kind === "failed" ? entry.label : look.label}
         </span>
-        <span className="flex items-center gap-sm">
+        <span className="flex items-center gap-2">
           <Link className="icon-button" {...item} aria-label="Open work item">
-            <Icon name="external-link" className="h-lg w-lg" />
+            <Icon name="external-link" className="h-4 w-4" />
           </Link>
           <Dialog.Close className="icon-button" aria-label="Close">
-            <Icon name="x" className="h-lg w-lg" />
+            <Icon name="x" className="h-4 w-4" />
           </Dialog.Close>
         </span>
       </div>
-      <Dialog.Title className="text-title font-bold">
+      <Dialog.Title className="text-heading font-bold">
         #{entry.itemId} {entry.title}
       </Dialog.Title>
-      <div className="flex flex-wrap gap-sm">
+      <div className="flex flex-wrap gap-2">
         {entry.chips.map((chip) =>
           chip.url ? (
             <a
@@ -611,18 +609,18 @@ function Pane({ entry, onDone }: { entry: InboxEntryDto; onDone: () => void }) {
               className="chip border border-line hover:underline"
               href={chip.url}
             >
-              <Icon name={chip.icon} className="h-md w-md text-muted" />
+              <Icon name={chip.icon} className="h-3 w-3 text-muted" />
               {chip.label}
             </a>
           ) : (
             <span key={chip.kind} className="chip border border-line">
-              <Icon name={chip.icon} className="h-md w-md text-muted" />
+              <Icon name={chip.icon} className="h-3 w-3 text-muted" />
               {chip.label}
             </span>
           ),
         )}
         <span className="chip border border-line">
-          <Icon name="coins" className="h-md w-md text-muted" />$
+          <Icon name="coins" className="h-3 w-3 text-muted" />$
           {entry.costUsd.toFixed(2)}
         </span>
       </div>
@@ -643,21 +641,21 @@ function Pane({ entry, onDone }: { entry: InboxEntryDto; onDone: () => void }) {
         )}
       {entry.kind === "failed" && box(entry.label, entry.summary)}
       {entry.recent.length > 0 && (
-        <section className="grid gap-sm">
-          <h3 className="text-small font-semibold text-muted">
+        <section className="grid gap-2">
+          <h3 className="text-meta font-semibold text-muted">
             Recent on this item
           </h3>
-          <ul className="grid gap-sm">
+          <ul className="grid gap-2">
             {entry.recent.map((event, index) => (
               <li
                 // Events have no id; their order is stable for one entry.
                 // biome-ignore lint/suspicious/noArrayIndexKey: See above.
                 key={index}
-                className="flex items-start gap-sm text-small"
+                className="flex items-start gap-2 text-meta"
               >
                 <Icon
                   name={event.icon}
-                  className={`mt-xs h-md w-md shrink-0 ${TONE_TEXT[event.tone]}`}
+                  className={`mt-1 h-3 w-3 shrink-0 ${TONE_TEXT[event.tone]}`}
                 />
                 <span className="flex-1">{event.text}</span>
                 <time className="text-muted" dateTime={event.at}>
@@ -670,14 +668,14 @@ function Pane({ entry, onDone }: { entry: InboxEntryDto; onDone: () => void }) {
       )}
       {entry.approval && (
         <form
-          className="grid gap-sm"
+          className="grid gap-2"
           onSubmit={(event) => {
             event.preventDefault();
             send(entry.kind === "spec" ? "approve" : "answer");
           }}
         >
           {entry.kind === "question" && entry.approval.options.length > 0 && (
-            <fieldset className="flex flex-wrap gap-sm">
+            <fieldset className="flex flex-wrap gap-2">
               <legend className="sr-only">Suggested answers</legend>
               {entry.approval.options.map((option) => (
                 <button
@@ -716,13 +714,13 @@ function Pane({ entry, onDone }: { entry: InboxEntryDto; onDone: () => void }) {
             </p>
           )}
           {entry.kind === "spec" ? (
-            <div className="grid grid-cols-2 gap-sm">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="submit"
-                className="primary flex items-center justify-center gap-xs"
+                className="primary flex items-center justify-center gap-1"
                 disabled={decide.isPending}
               >
-                <Icon name="check" className="h-md w-md" />
+                <Icon name="check" className="h-3 w-3" />
                 Approve spec
               </button>
               <button
@@ -745,7 +743,7 @@ function Pane({ entry, onDone }: { entry: InboxEntryDto; onDone: () => void }) {
           )}
         </form>
       )}
-      <Link className="text-small font-medium text-accent" {...item}>
+      <Link className="text-meta font-medium text-accent" {...item}>
         View work item →
       </Link>
     </Dialog.Content>

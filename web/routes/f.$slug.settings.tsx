@@ -69,10 +69,10 @@ function SettingsPage() {
     if (loaded) factoryFile.seen(loaded);
   }, [factoryFile, loaded]);
   return (
-    <section className="grid gap-xl">
-      <div className="grid gap-xs">
-        <h1 className="text-heading font-semibold">Settings</h1>
-        <p className="text-small text-muted">
+    <section className="grid gap-6">
+      <div className="grid gap-1">
+        <h1 className="text-page-title font-semibold">Settings</h1>
+        <p className="text-meta text-muted">
           The factory's name, avatar and definition. Its slug,{" "}
           <code>{slug}</code>, and its pages at <code>/f/{slug}</code> never
           change.
@@ -156,8 +156,8 @@ function General({
       <h2 id="settings-general" className="box-row font-semibold">
         General
       </h2>
-      <div className="box-row grid gap-lg">
-        <div className="flex items-start gap-md">
+      <div className="box-row grid gap-4">
+        <div className="flex items-start gap-3">
           <span
             className="wizard-avatar"
             style={{ backgroundColor: color }}
@@ -177,7 +177,7 @@ function General({
                 save.reset();
               }}
             />
-            <span className="text-small text-muted">
+            <span className="text-meta text-muted">
               Slug <code>{settings.slug}</code> · foreman{" "}
               <code>@{settings.foremanHandle}</code>
               {settings.label && (
@@ -197,9 +197,9 @@ function General({
             queue={queue}
           />
         )}
-        <fieldset className="grid gap-sm">
-          <legend className="field-label mb-sm">Avatar color</legend>
-          <div className="flex flex-wrap gap-md">
+        <fieldset className="grid gap-2">
+          <legend className="field-label mb-2">Avatar color</legend>
+          <div className="flex flex-wrap gap-3">
             {AVATAR_COLORS.map((c) => (
               <label
                 key={c}
@@ -226,7 +226,7 @@ function General({
             {save.error.message}
           </p>
         )}
-        <div className="flex justify-end gap-sm">
+        <div className="flex justify-end gap-2">
           <button
             type="button"
             className="ghost"
@@ -313,7 +313,7 @@ function Description({
   };
   const problems = save.error instanceof ApiError ? save.error.problems : [];
   return (
-    <div className="grid gap-xs">
+    <div className="grid gap-1">
       <label className="field">
         <span className="field-label">Description</span>
         <input
@@ -334,7 +334,7 @@ function Description({
             }
           }}
         />
-        <span className="text-small text-muted">
+        <span className="text-meta text-muted">
           Shown under the channel name.
         </span>
       </label>
@@ -344,7 +344,7 @@ function Description({
         </p>
       )}
       {problems.length > 0 && (
-        <ul className="grid gap-xs">
+        <ul className="grid gap-1">
           {problems.map((problem, index) => (
             <li key={problemKey(problem, index)} className="problem">
               <code>{problemLocation(problem)}</code> {problem.message}
@@ -494,7 +494,7 @@ function LimitRow({
   };
   const id = `limit-${row.key}`;
   return (
-    <div className="box-row grid gap-xs">
+    <div className="box-row grid gap-1">
       <div className="limit-row">
         <label htmlFor={id} className="field-label">
           {row.label}
@@ -544,8 +544,8 @@ function Definition({ settings }: { settings: Settings }) {
       <h2 id="settings-definition" className="box-row font-semibold">
         Definition
       </h2>
-      <div className="box-row grid gap-xs">
-        <p className="flex items-center gap-sm font-semibold">
+      <div className="box-row grid gap-1">
+        <p className="flex items-center gap-2 font-semibold">
           <Icon name="folder" className="icon" />
           {managed ? "Nakara-managed" : "A repository folder"}
         </p>
@@ -558,18 +558,18 @@ function Definition({ settings }: { settings: Settings }) {
       </div>
       {managed && (
         <>
-          <div className="box-row grid gap-sm">
+          <div className="box-row grid gap-2">
             <h3 className="font-semibold">History</h3>
             {definition.history.length === 0 ? (
               <p className="text-muted">
                 No commits yet. The first edit on the web starts the history.
               </p>
             ) : (
-              <ol aria-label="Definition history" className="grid gap-xs">
+              <ol aria-label="Definition history" className="grid gap-1">
                 {definition.history.map((commit) => (
                   <li
                     key={commit.sha}
-                    className="flex flex-wrap items-center gap-sm"
+                    className="flex flex-wrap items-center gap-2"
                   >
                     <Icon name="commit" className="icon text-muted" />
                     <code className="text-muted">{commit.sha.slice(0, 7)}</code>
@@ -590,8 +590,8 @@ function Definition({ settings }: { settings: Settings }) {
         </>
       )}
       {!managed && (
-        <div className="box-row flex flex-wrap items-center gap-md">
-          <div className="grid flex-1 gap-xs">
+        <div className="box-row flex flex-wrap items-center gap-3">
+          <div className="grid flex-1 gap-1">
             <h3 className="font-semibold">Let Nakara manage it</h3>
             <p className="text-muted">
               Nakara copies the definition into a folder of its own and keeps
@@ -632,8 +632,8 @@ function MoveDefinition({ settings }: { settings: Settings }) {
   // The section and the confirmation say the same about the archive.
   const archived = `The Nakara-managed folder, with its git history, is kept as an archive in ${settings.definition.archiveDir}.`;
   return (
-    <div className="box-row grid gap-md">
-      <div className="grid gap-xs">
+    <div className="box-row grid gap-3">
+      <div className="grid gap-1">
         <h3 className="font-semibold">Move to a repository folder</h3>
         <p className="text-muted">
           Nakara writes the definition into its own clone of the repository and
@@ -670,7 +670,7 @@ function MoveDefinition({ settings }: { settings: Settings }) {
               onChange={(event) => setFolder(event.target.value)}
             />
             {!folderOk && (
-              <span role="alert" className="text-small text-bad">
+              <span role="alert" className="text-meta text-bad">
                 A relative path such as factory or ops/factory.
               </span>
             )}
@@ -697,7 +697,7 @@ function MoveDefinition({ settings }: { settings: Settings }) {
           <Dialog.Overlay className="modal-overlay" />
           <Dialog.Content className="modal">
             <div className="modal-head">
-              <Dialog.Title className="text-title font-bold">
+              <Dialog.Title className="text-heading font-bold">
                 Move the definition to {repo}?
               </Dialog.Title>
               <Dialog.Close className="icon-button" aria-label="Close">
@@ -705,7 +705,7 @@ function MoveDefinition({ settings }: { settings: Settings }) {
               </Dialog.Close>
             </div>
             <div className="modal-body">
-              <Dialog.Description className="text-small">
+              <Dialog.Description className="text-meta">
                 The files are written to {folder}/ in Nakara's clone of {repo},
                 which must not have that folder yet. The factory then runs them
                 from there. {archived}
@@ -714,7 +714,7 @@ function MoveDefinition({ settings }: { settings: Settings }) {
                 <div className="form-error" role="alert">
                   <p>{move.error.message}</p>
                   {problems.length > 0 && (
-                    <ul className="mt-xs grid gap-xs">
+                    <ul className="mt-1 grid gap-1">
                       {problems.map((problem, index) => (
                         <li key={problemKey(problem, index)}>
                           <code>{problemLocation(problem)}</code>
@@ -766,13 +766,13 @@ function PauseFactory({ settings }: { settings: Settings }) {
     },
   });
   return (
-    <div className="grid gap-xs">
-      <div className="flex flex-wrap items-center gap-md">
-        <div className="grid flex-1 gap-xs">
-          <h3 className="flex items-center gap-sm font-semibold">
+    <div className="grid gap-1">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="grid flex-1 gap-1">
+          <h3 className="flex items-center gap-2 font-semibold">
             Pause the factory
             {settings.pausedAt && (
-              <span className="text-small font-normal text-muted">
+              <span className="text-meta font-normal text-muted">
                 Paused{" "}
                 <time dateTime={settings.pausedAt} title={settings.pausedAt}>
                   {relativeTime(settings.pausedAt)}
@@ -780,7 +780,7 @@ function PauseFactory({ settings }: { settings: Settings }) {
               </span>
             )}
           </h3>
-          <p className="text-small text-muted">
+          <p className="text-meta text-muted">
             Running work finishes. New Work Items wait in Intake until you
             resume.
           </p>
@@ -830,8 +830,8 @@ function DangerZone({ settings }: { settings: Settings }) {
         Danger zone
       </h2>
       <PauseFactory settings={settings} />
-      <div className="flex flex-wrap items-center gap-md border-t border-line pt-md">
-        <p className="flex-1 text-small text-muted">
+      <div className="flex flex-wrap items-center gap-3 border-t border-line pt-3">
+        <p className="flex-1 text-meta text-muted">
           {settings.isDefault
             ? "This is the default factory: Telegram and work without a factory go to it, so it cannot be deleted."
             : settings.activeItems > 0
@@ -856,7 +856,7 @@ function DangerZone({ settings }: { settings: Settings }) {
             <Dialog.Overlay className="modal-overlay" />
             <Dialog.Content className="modal">
               <div className="modal-head">
-                <Dialog.Title className="text-title font-bold">
+                <Dialog.Title className="text-heading font-bold">
                   Delete {settings.name}?
                 </Dialog.Title>
                 <Dialog.Close className="icon-button" aria-label="Close">
@@ -864,7 +864,7 @@ function DangerZone({ settings }: { settings: Settings }) {
                 </Dialog.Close>
               </div>
               <div className="modal-body">
-                <Dialog.Description className="text-small">
+                <Dialog.Description className="text-meta">
                   Its intake stops, and its closed work items with their runs
                   and messages are deleted.{" "}
                   {managed

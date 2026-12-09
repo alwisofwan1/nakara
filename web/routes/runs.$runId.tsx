@@ -36,12 +36,12 @@ type RunDetail = RunDetailDto;
 type RunStatus = RunDetail["status"];
 
 const STATUS: Record<RunStatus, { label: string; tone: string }> = {
-  queued: { label: "Queued", tone: "bg-surface-muted text-muted" },
+  queued: { label: "Queued", tone: "bg-soft text-muted" },
   running: { label: "Running", tone: "bg-building-soft text-building" },
-  succeeded: { label: "Succeeded", tone: "bg-handoff-soft text-handoff" },
-  failed: { label: "Failed", tone: "bg-bad-bg text-bad" },
-  cancelled: { label: "Cancelled", tone: "bg-surface-muted text-muted" },
-  interrupted: { label: "Interrupted", tone: "bg-surface-muted text-muted" },
+  succeeded: { label: "Succeeded", tone: "bg-ok-soft text-ok" },
+  failed: { label: "Failed", tone: "bg-bad-soft text-bad" },
+  cancelled: { label: "Cancelled", tone: "bg-soft text-muted" },
+  interrupted: { label: "Interrupted", tone: "bg-soft text-muted" },
 };
 const live = (status: RunStatus) => status === "queued" || status === "running";
 const runName = (run: {
@@ -101,11 +101,11 @@ function RunDetailView({ run }: { run: RunDetail }) {
     run.durationMs ??
     (run.status === "running" ? now - Date.parse(run.startedAt) : null);
   return (
-    <div className="flex flex-col gap-lg">
-      <div className="flex flex-wrap items-start gap-md">
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0">
-          <h1 className="text-heading font-bold">{runName(run)}</h1>
-          <p className="text-small text-muted">
+          <h1 className="text-page-title font-bold">{runName(run)}</h1>
+          <p className="text-meta text-muted">
             {run.role === "foreman"
               ? `Turn ${run.attempt}`
               : run.fallback
@@ -117,11 +117,11 @@ function RunDetailView({ run }: { run: RunDetail }) {
           </p>
         </div>
         <span
-          className={`flex items-center gap-xs rounded-control px-md py-xs text-tiny font-semibold ${status.tone}`}
+          className={`flex items-center gap-1 rounded-control px-3 py-1 text-caption font-semibold ${status.tone}`}
         >
           {status.label}
         </span>
-        <div className="ml-auto flex flex-wrap gap-sm">
+        <div className="ml-auto flex flex-wrap gap-2">
           <CopySession sessionId={run.sessionId} />
           <StopRunButton run={run} />
         </div>
@@ -145,7 +145,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
       {run.fallback && (
         <p
           role="status"
-          className="rounded-control border border-attention bg-attention-soft px-md py-sm text-small"
+          className="rounded-control border border-attn bg-attn-soft px-3 py-2 text-meta"
         >
           Moved to the fallback harness {run.harness}:{" "}
           <Link
@@ -166,14 +166,14 @@ function RunDetailView({ run }: { run: RunDetail }) {
       {run.error && (
         <p
           role="alert"
-          className="rounded-control border border-bad-line bg-bad-bg px-md py-sm text-bad"
+          className="rounded-control border border-bad-line bg-bad-soft px-3 py-2 text-bad"
         >
           {run.error}
         </p>
       )}
       <div className="run-body">
         <RunTabs run={run} log={log} />
-        <aside className="flex flex-col gap-lg" aria-label="Run actions">
+        <aside className="flex flex-col gap-4" aria-label="Run actions">
           {run.role === "agent" && (
             <Box
               title={
@@ -182,7 +182,7 @@ function RunDetailView({ run }: { run: RunDetail }) {
                   : "Dispatched by foreman"
               }
             >
-              <p className="max-h-panel overflow-auto text-small whitespace-pre-wrap">
+              <p className="max-h-panel overflow-auto text-meta whitespace-pre-wrap">
                 {run.input}
               </p>
             </Box>
@@ -190,17 +190,17 @@ function RunDetailView({ run }: { run: RunDetail }) {
           {run.role === "agent" && <FollowUp run={run} />}
           {run.tools.length > 0 && (
             <Box title="External tools called">
-              <ul className="flex flex-col gap-sm">
+              <ul className="flex flex-col gap-2">
                 {run.tools.map((tool) => (
                   <li
                     key={tool.name}
-                    className="flex justify-between gap-sm text-small"
+                    className="flex justify-between gap-2 text-meta"
                   >
-                    <span className="flex items-center gap-sm">
+                    <span className="flex items-center gap-2">
                       <code>{tool.name}</code>
                       {tool.write && (
                         <span
-                          className="chip bg-attention-soft text-attention"
+                          className="chip bg-attn-soft text-attn"
                           title="Named for a change outside Nakara"
                         >
                           write
@@ -215,15 +215,15 @@ function RunDetailView({ run }: { run: RunDetail }) {
           )}
           <Box title={`Other runs on #${run.item.id}`}>
             {run.otherRuns.length === 0 ? (
-              <p className="text-small text-muted">No other runs yet.</p>
+              <p className="text-meta text-muted">No other runs yet.</p>
             ) : (
-              <ul className="flex flex-col gap-sm">
+              <ul className="flex flex-col gap-2">
                 {run.otherRuns.map((other) => (
                   <li key={other.id}>
                     <Link
                       to="/runs/$runId"
                       params={{ runId: String(other.id) }}
-                      className="flex justify-between gap-sm text-small hover:underline"
+                      className="flex justify-between gap-2 text-meta hover:underline"
                     >
                       <span className="font-semibold">{runName(other)}</span>
                       <span className="text-muted">
@@ -245,16 +245,16 @@ function RunDetailView({ run }: { run: RunDetail }) {
 function Meta({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <dt className="text-tiny text-muted">{label}</dt>
-      <dd className="text-small font-semibold">{children}</dd>
+      <dt className="text-caption text-muted">{label}</dt>
+      <dd className="text-meta font-semibold">{children}</dd>
     </div>
   );
 }
 
 function Box({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-sm rounded-control border border-line p-lg">
-      <h2 className="text-small font-bold">{title}</h2>
+    <section className="flex flex-col gap-2 rounded-control border border-line p-4">
+      <h2 className="text-meta font-bold">{title}</h2>
       {children}
     </section>
   );
@@ -281,8 +281,8 @@ function CopySession({ sessionId }: { sessionId: string | null }) {
 
 function RunTabs({ run, log }: { run: RunDetail; log: LogState }) {
   return (
-    <Tabs.Root defaultValue="log" className="flex min-w-0 flex-col gap-md">
-      <Tabs.List className="flex gap-xs" aria-label="Run details">
+    <Tabs.Root defaultValue="log" className="flex min-w-0 flex-col gap-3">
+      <Tabs.List className="flex gap-1" aria-label="Run details">
         {["Log", "Prompt", "Report", "Diff"].map((name) => (
           <Tabs.Trigger key={name} value={name.toLowerCase()} className="tab">
             {name}
@@ -295,7 +295,7 @@ function RunTabs({ run, log }: { run: RunDetail; log: LogState }) {
           ended={log.ended}
           queued={run.status === "queued"}
         />
-        <p className="mt-sm text-tiny text-muted">
+        <p className="mt-2 text-caption text-muted">
           {log.ended ? "Run ended" : "Live · auto-scroll"}
           {run.logPath ? ` · raw log: ${run.logPath}` : ""}
           {run.verifyLog && (
@@ -313,7 +313,7 @@ function RunTabs({ run, log }: { run: RunDetail; log: LogState }) {
           )}
         </p>
       </Tabs.Content>
-      <Tabs.Content value="prompt" className="flex flex-col gap-md">
+      <Tabs.Content value="prompt" className="flex flex-col gap-3">
         <Section
           title={run.role === "foreman" ? "Turn input" : "Message"}
           text={run.input}
@@ -342,8 +342,8 @@ function RunTabs({ run, log }: { run: RunDetail; log: LogState }) {
 
 function Section({ title, text }: { title: string; text: string }) {
   return (
-    <section className="flex flex-col gap-sm">
-      <h2 className="text-small font-semibold text-muted">{title}</h2>
+    <section className="flex flex-col gap-2">
+      <h2 className="text-meta font-semibold text-muted">{title}</h2>
       <Pre text={text} />
     </section>
   );
@@ -351,7 +351,7 @@ function Section({ title, text }: { title: string; text: string }) {
 
 function Pre({ text }: { text: string }) {
   return (
-    <pre className="max-h-log overflow-auto rounded-control border border-line bg-surface-muted p-md font-mono text-small whitespace-pre-wrap">
+    <pre className="max-h-log overflow-auto rounded-control border border-line bg-soft p-3 font-mono text-meta whitespace-pre-wrap">
       {text}
     </pre>
   );
@@ -359,11 +359,11 @@ function Pre({ text }: { text: string }) {
 
 const ENTRY_TONE: Record<LogEntry["kind"], string> = {
   text: "text-log-text",
-  tool: "text-log-tool",
-  output: "text-log-muted",
+  tool: "text-log-hunk",
+  output: "text-log-faint",
   error: "text-log-bad",
-  meta: "text-log-muted",
-  raw: "text-log-muted",
+  meta: "text-log-faint",
+  raw: "text-log-faint",
 };
 
 function LogView({
@@ -393,10 +393,10 @@ function LogView({
         const el = event.currentTarget;
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
       }}
-      className="flex max-h-log min-h-panel flex-col gap-xs overflow-auto rounded-control bg-log-bg p-lg font-mono text-small text-log-text"
+      className="flex max-h-log min-h-panel flex-col gap-1 overflow-auto rounded-control bg-log-bg p-4 font-mono text-meta text-log-text"
     >
       {entries.length === 0 && (
-        <p className="text-log-muted">
+        <p className="text-log-faint">
           {ended
             ? "No log was recorded."
             : queued
@@ -437,9 +437,9 @@ function RunDiff({
   if (!data) return <p role="status">Loading the diff…</p>;
   if (data.source === "log") return <DiffView changes={changes} />;
   return (
-    <div className="flex flex-col gap-md">
-      <div className="flex flex-wrap items-center gap-sm">
-        <p className="text-small text-muted">
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-meta text-muted">
           {data.live
             ? "Changes so far in the run's worktrees, committed or not, by any tool."
             : "What this run changed in its worktrees, committed or not, by any tool."}
@@ -463,8 +463,8 @@ function RunDiff({
 }
 
 const LINE_TONE: Record<DiffLineKind, string> = {
-  add: "bg-handoff-soft text-handoff",
-  del: "bg-bad-bg text-bad",
+  add: "bg-ok-soft text-ok",
+  del: "bg-bad-soft text-bad",
   hunk: "text-accent",
   context: "",
 };
@@ -472,26 +472,26 @@ const LINE_TONE: Record<DiffLineKind, string> = {
 function RepoDiff({ repo }: { repo: RepoDiffDto }) {
   const files = parseDiff(repo.diff);
   return (
-    <section aria-label={repo.slug} className="flex flex-col gap-sm">
-      <h2 className="flex flex-wrap items-baseline gap-sm text-small font-bold">
+    <section aria-label={repo.slug} className="flex flex-col gap-2">
+      <h2 className="flex flex-wrap items-baseline gap-2 text-meta font-bold">
         <span className="font-mono">{repo.slug}</span>
         {repo.stat && (
           <span className="font-normal text-muted">{repo.stat}</span>
         )}
       </h2>
       {repo.error ? (
-        <p role="alert" className="text-small text-bad">
+        <p role="alert" className="text-meta text-bad">
           {repo.error}
         </p>
       ) : files.length === 0 ? (
-        <p className="text-small text-muted">No changes.</p>
+        <p className="text-meta text-muted">No changes.</p>
       ) : (
         files.map((file) => (
           <section
             key={`${file.from ?? ""}>${file.path}`}
             className="overflow-hidden rounded-control border border-line"
           >
-            <h3 className="border-b border-line bg-surface-muted px-md py-xs font-mono text-small">
+            <h3 className="border-b border-line bg-soft px-3 py-1 font-mono text-meta">
               {file.from ? `${file.from} → ${file.path}` : file.path}{" "}
               <span className="text-muted">
                 ({file.status}
@@ -499,7 +499,7 @@ function RepoDiff({ repo }: { repo: RepoDiffDto }) {
               </span>
             </h3>
             {file.lines.length > 0 && (
-              <pre className="max-h-panel overflow-auto p-md font-mono text-small">
+              <pre className="max-h-panel overflow-auto p-3 font-mono text-meta">
                 {file.lines.map((line, i) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: Static diff lines.
                   <div key={i} className={LINE_TONE[line.kind]}>
@@ -514,7 +514,7 @@ function RepoDiff({ repo }: { repo: RepoDiffDto }) {
       {repo.truncated && (
         <p
           role="note"
-          className="rounded-control border border-line bg-attention-soft px-md py-sm text-small text-attention"
+          className="rounded-control border border-line bg-attn-soft px-3 py-2 text-meta text-attn"
         >
           Diff truncated: only the first {Math.round(repo.limitBytes / 1024)} KB
           are shown. The summary above counts every change.
@@ -533,8 +533,8 @@ function DiffView({ changes }: { changes: LogState["changes"] }) {
       </p>
     );
   return (
-    <div className="flex flex-col gap-md">
-      <p className="text-small text-muted">
+    <div className="flex flex-col gap-3">
+      <p className="text-meta text-muted">
         File edits recorded in this run's log, not a git diff. Changes made by
         shell commands do not appear here.
       </p>
@@ -543,20 +543,20 @@ function DiffView({ changes }: { changes: LogState["changes"] }) {
           key={change.id}
           className="overflow-hidden rounded-control border border-line"
         >
-          <h2 className="border-b border-line bg-surface-muted px-md py-xs font-mono text-small">
+          <h2 className="border-b border-line bg-soft px-3 py-1 font-mono text-meta">
             {change.path} <span className="text-muted">({change.kind})</span>
           </h2>
           {(change.removed || change.added) && (
-            <pre className="max-h-panel overflow-auto p-md font-mono text-small">
+            <pre className="max-h-panel overflow-auto p-3 font-mono text-meta">
               {lines(change.removed).map((line, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: Static diff lines.
-                <div key={`-${i}`} className="bg-bad-bg text-bad">
+                <div key={`-${i}`} className="bg-bad-soft text-bad">
                   − {line}
                 </div>
               ))}
               {lines(change.added).map((line, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: Static diff lines.
-                <div key={`+${i}`} className="bg-handoff-soft text-handoff">
+                <div key={`+${i}`} className="bg-ok-soft text-ok">
                   + {line}
                 </div>
               ))}
@@ -587,13 +587,13 @@ function FollowUp({ run }: { run: RunDetail }) {
   };
   return (
     <Box title="Follow up">
-      <p className="text-tiny text-muted">
+      <p className="text-caption text-muted">
         Sends a message into this agent's session after the run ends.{" "}
         {countsAsRevision
           ? `Counts as a revision (${revisions.used} of ${revisions.max} used).`
           : `Revisions: ${revisions.used} of ${revisions.max} used.`}
       </p>
-      <form onSubmit={submit} className="flex flex-col gap-sm">
+      <form onSubmit={submit} className="flex flex-col gap-2">
         <label className="sr-only" htmlFor="follow-up">
           Follow-up message
         </label>
@@ -604,16 +604,18 @@ function FollowUp({ run }: { run: RunDetail }) {
           onChange={(event) => setMessage(event.target.value)}
           disabled={!allowed || mutation.isPending}
           placeholder="Also add a test for…"
-          className="rounded-control border border-line px-md py-sm text-small"
+          className="rounded-control border border-line px-3 py-2 text-meta"
         />
-        {!allowed && reason && <p className="text-tiny text-muted">{reason}</p>}
+        {!allowed && reason && (
+          <p className="text-caption text-muted">{reason}</p>
+        )}
         {mutation.error && (
-          <p role="alert" className="text-tiny text-bad">
+          <p role="alert" className="text-caption text-bad">
             {mutation.error.message}
           </p>
         )}
         {mutation.data && (
-          <p role="status" className="text-tiny">
+          <p role="status" className="text-caption">
             Queued as{" "}
             <Link
               to="/runs/$runId"
@@ -628,7 +630,7 @@ function FollowUp({ run }: { run: RunDetail }) {
         <button
           type="submit"
           disabled={!allowed || mutation.isPending || !message.trim()}
-          className="self-start rounded-control bg-text px-md py-xs text-small font-semibold text-bg disabled:opacity-50"
+          className="self-start rounded-control bg-text px-3 py-1 text-meta font-semibold text-bg disabled:opacity-50"
         >
           Queue follow-up
         </button>

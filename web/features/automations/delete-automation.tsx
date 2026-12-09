@@ -41,7 +41,7 @@ export function DeleteAutomation({
   const conflict =
     remove.error instanceof ApiError && remove.error.code === "conflict";
   return (
-    <footer className="grid gap-sm border-t border-line pt-lg">
+    <footer className="grid gap-2 border-t border-line pt-4">
       {remove.error && (
         <div role="alert" className="banner bad">
           <p className="font-semibold">
@@ -63,7 +63,7 @@ export function DeleteAutomation({
             </button>
           )}
           {problems.length > 0 && (
-            <ul className="grid gap-xs">
+            <ul className="grid gap-1">
               {problems.map((problem, index) => (
                 <li key={problemKey(problem, index)} className="problem">
                   <code>{problemLocation(problem)}</code> {problem.message}
@@ -74,7 +74,7 @@ export function DeleteAutomation({
         </div>
       )}
       {confirming ? (
-        <div className="flex flex-wrap items-center justify-end gap-sm">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <span className="mr-auto font-semibold">Delete {name}?</span>
           <button
             type="button"

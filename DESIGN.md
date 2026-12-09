@@ -24,7 +24,7 @@ colors:
   attn-line: "#f9dfaa"
   on-attn: "#2b1700"
   ok: "#15803d"
-  ok-soft: "#e8f6ed"
+  ok-soft: "#ecf8f0"
   bad: "#c42b2b"
   bad-soft: "#fdeeee"
   bad-line: "#f4c4c4"
@@ -424,6 +424,7 @@ this file is the one to fix. General design-skill rules never override this file
 | D8 | Primary hover by brightness filter | `accent-btn-hover` token (darker) | explicit token; hover keeps contrast | #102 |
 | D9 | Odd 1px gaps and paddings (3, 5, 7, 9, 11, 13px) | snapped to the spacing scale and its `inset-*` tokens | one scale instead of seventeen values | #102 |
 | D10 | The mockup's factory avatar palette | the existing `AVATAR_COLORS` | the colour is stored data on each factory; changing the picker is not part of a look-only epic | none |
+| D11 | `ok-soft` (light) at 4.499:1 under `ok` text | a touch lighter | 4.5:1 | #102 |
 
 Radii, type sizes and component dimensions keep the mockup's values exactly; D9 touches insets and
 gaps only.
@@ -599,8 +600,8 @@ sidebar row. A screen with three violet buttons has two that should be secondary
 **The Word-and-Colour Rule.** No state is carried by colour alone. Every amber, red or green mark
 travels with a word or an icon ("Needs you", "Paused", a check, a cross).
 
-**The Tinted-Surface Rule.** On `attn-soft`, `accent-soft` and `chrome`, secondary text is `muted`,
-never `faint`, so it keeps 4.5:1 in both themes.
+**The Tinted-Surface Rule.** On `attn-soft`, `accent-soft`, `chrome` and `hover`, secondary text is
+`muted`, never `faint`, so it keeps 4.5:1 in both themes.
 
 ## 3. Typography
 
@@ -844,7 +845,7 @@ place a modal is the right answer.
 - **Don't** dim content with `opacity` to mean "done" or "inactive"; use `faint` text (D5).
 - **Don't** nest cards, wrap lists in cards, or use a modal where an inline panel, drawer or ask
   card would do.
-- **Don't** put `faint` text on `attn-soft`, `accent-soft` or `chrome` (The Tinted-Surface Rule).
+- **Don't** put `faint` text on `attn-soft`, `accent-soft`, `chrome` or `hover` (The Tinted-Surface Rule).
 - **Don't** put more than one `accent-btn` action in a view (The One Violet Fill Rule).
 - **Don't** write UI copy with em dashes, exclamation marks, emoji or words outside `CONTEXT.md`
   (task, ticket, bot, admin).

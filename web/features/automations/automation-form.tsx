@@ -212,7 +212,7 @@ export function AutomationForm({
 
   return (
     <form
-      className="grid gap-lg"
+      className="grid gap-4"
       aria-label="Automation settings"
       onSubmit={(event) => {
         event.preventDefault();
@@ -233,7 +233,7 @@ export function AutomationForm({
         />
       </label>
 
-      <section className="grid gap-sm">
+      <section className="grid gap-2">
         <h2 className="pane-heading">Trigger</h2>
         {locked ? (
           <>
@@ -283,7 +283,7 @@ export function AutomationForm({
 
       {save.error && (
         <div role="alert" className="banner bad">
-          <p className="flex items-start gap-sm font-semibold">
+          <p className="flex items-start gap-2 font-semibold">
             <Icon name="circle-alert" className="icon" />
             {conflict
               ? `automations/${automation.name}/automation.md changed on disk since this pane was loaded. Reload to edit the new version; your unsaved changes will be discarded.`
@@ -299,7 +299,7 @@ export function AutomationForm({
             </button>
           )}
           {problems.length > 0 && (
-            <ul className="grid gap-xs">
+            <ul className="grid gap-1">
               {problems.map((problem, index) => (
                 <li key={problemKey(problem, index)} className="problem">
                   <code>{problemLocation(problem)}</code> {problem.message}
@@ -310,7 +310,7 @@ export function AutomationForm({
         </div>
       )}
       {dirty && (
-        <div className="flex justify-end gap-sm">
+        <div className="flex justify-end gap-2">
           <button
             type="button"
             className="ghost"
@@ -350,7 +350,7 @@ export function TriggerFields({
   return (
     <>
       <fieldset
-        className="flex flex-wrap gap-xs"
+        className="flex flex-wrap gap-1"
         aria-label="Trigger"
         disabled={disabled}
       >
@@ -401,9 +401,7 @@ export function TriggerFields({
           <span
             id="automation-cron-preview"
             className={
-              check.invalidCron
-                ? "text-small text-bad"
-                : "text-small text-muted"
+              check.invalidCron ? "text-meta text-bad" : "text-meta text-muted"
             }
           >
             {check.invalidCron
@@ -449,12 +447,12 @@ function TriggerSummary({ trigger }: { trigger: Trigger }) {
       <p>
         {trigger.provider} · {trigger.event.replaceAll("_", " ")}
       </p>
-      {trigger.cron && <p className="text-small">{trigger.cron} · UTC</p>}
+      {trigger.cron && <p className="text-meta">{trigger.cron} · UTC</p>}
       {trigger.nextFire && (
-        <p className="text-small">Next schedule: {utc(trigger.nextFire)}</p>
+        <p className="text-meta">Next schedule: {utc(trigger.nextFire)}</p>
       )}
       {Object.entries(trigger.filter).map(([key, value]) => (
-        <p key={key} className="text-small text-muted">
+        <p key={key} className="text-meta text-muted">
           {key}: {JSON.stringify(value)}
         </p>
       ))}

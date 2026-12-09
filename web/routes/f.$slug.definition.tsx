@@ -113,25 +113,25 @@ function DefinitionPage() {
   const busy = validate.isPending || reload.isPending || decide.isPending;
 
   return (
-    <section className="grid gap-xl">
-      <div className="flex flex-wrap items-start gap-md">
-        <div className="grid gap-xs">
-          <h1 className="text-heading font-semibold">Factory definition</h1>
+    <section className="grid gap-6">
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="grid gap-1">
+          <h1 className="text-page-title font-semibold">Factory definition</h1>
           {data && (
-            <p className="text-small text-muted">
+            <p className="text-meta text-muted">
               {data.dir}
               {data.running &&
                 ` · ${data.running.schemaVersion} · loaded ${timeOfDay(data.running.loadedAt)}`}
             </p>
           )}
         </div>
-        <div className="ml-auto flex flex-wrap gap-sm">
+        <div className="ml-auto flex flex-wrap gap-2">
           {data?.mode === "repo" && (
             <AdoptDefinition slug={slug} dir={data.dir} />
           )}
           <button
             type="button"
-            className="ghost flex items-center gap-sm"
+            className="ghost flex items-center gap-2"
             disabled={busy}
             onClick={() => validate.mutate()}
           >
@@ -140,7 +140,7 @@ function DefinitionPage() {
           </button>
           <button
             type="button"
-            className="primary flex items-center gap-sm"
+            className="primary flex items-center gap-2"
             disabled={busy}
             onClick={() => reload.mutate()}
           >
@@ -160,21 +160,21 @@ function DefinitionPage() {
         <>
           {data.pendingReach && (
             <section
-              className="banner attention grid gap-sm"
+              className="banner attention grid gap-2"
               aria-label="Wider reach waits for approval"
             >
               <p className="font-semibold">
                 These files let agents reach more than the running definition
                 does. Nothing changes until you approve.
               </p>
-              <ul className="grid gap-xs">
+              <ul className="grid gap-1">
                 {data.pendingReach.map((line) => (
                   <li key={line}>
                     <code>+ {line}</code>
                   </li>
                 ))}
               </ul>
-              <div className="flex flex-wrap gap-sm">
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   className="primary"
@@ -215,13 +215,13 @@ function DefinitionPage() {
           )}
           {data.security.length > 0 && (
             <section aria-label="Security warnings" className="banner bad">
-              <div className="flex items-start gap-sm">
+              <div className="flex items-start gap-2">
                 <Icon name="circle-alert" className="icon" />
                 <p className="font-semibold">
                   Agents have more power than they should
                 </p>
               </div>
-              <ul className="grid gap-xs">
+              <ul className="grid gap-1">
                 {data.security.map((warning) => (
                   <li key={warning} className="problem">
                     {warning}
@@ -231,7 +231,7 @@ function DefinitionPage() {
             </section>
           )}
           <div className="definition-body">
-            <div className="grid content-start gap-lg">
+            <div className="grid content-start gap-4">
               <Box title="Repositories">
                 {data.repositories.length === 0 && (
                   <p className="box-row text-muted">No repositories.</p>
@@ -271,7 +271,7 @@ function DefinitionPage() {
                 ))}
               </Box>
             </div>
-            <div className="grid content-start gap-lg">
+            <div className="grid content-start gap-4">
               <Box title="Files">
                 <ul aria-label="Definition files">
                   {data.files.map((file) => (
@@ -297,7 +297,7 @@ function DefinitionPage() {
                   ))}
                 </ul>
               </Box>
-              <p className="flex gap-sm rounded-control bg-surface-muted p-md text-small">
+              <p className="flex gap-2 rounded-control bg-soft p-3 text-meta">
                 <Icon name="commit" className="icon" />
                 Edit these files on disk and commit them with git. Validate
                 checks them; Reload definition applies them. Nakara never pushes
@@ -310,7 +310,7 @@ function DefinitionPage() {
               {data.warnings.map((warning, index) => (
                 <p
                   key={problemKey(warning, index)}
-                  className="box-row text-small"
+                  className="box-row text-meta"
                 >
                   <code>{problemLocation(warning)}</code>
                   <span className="text-muted">{warning.message}</span>
@@ -340,7 +340,7 @@ function ProblemBanner({
 }) {
   return (
     <div role={role} className={`banner ${tone}`}>
-      <div className="flex items-start gap-sm">
+      <div className="flex items-start gap-2">
         <Icon
           name={tone === "bad" ? "circle-alert" : "check-check"}
           className="icon"
@@ -358,7 +358,7 @@ function ProblemBanner({
         )}
       </div>
       {problems.length > 0 && (
-        <ul className="grid gap-xs">
+        <ul className="grid gap-1">
           {problems.map((problem, index) => (
             <li key={problemKey(problem, index)} className="problem">
               <code>{problemLocation(problem)}</code> {problem.message}
@@ -405,7 +405,7 @@ function Repository({ repo }: { repo: Definition["repositories"][number] }) {
         <span className="dot" aria-hidden="true" />
         {status}
       </span>
-      {repo.note && <p className="w-full text-small text-muted">{repo.note}</p>}
+      {repo.note && <p className="w-full text-meta text-muted">{repo.note}</p>}
     </div>
   );
 }

@@ -28,7 +28,7 @@ export function FactoryAvatar({
 export function PausedChip() {
   return (
     <span
-      className="chip bg-attention-soft text-tiny font-medium text-attention"
+      className="chip bg-attn-soft text-caption font-medium text-attn"
       title="Paused: new Work Items wait in Intake until you resume."
     >
       Paused
@@ -51,11 +51,11 @@ export function FactoryFilter({
   const factories = useFactories();
   if (factories.length < 2) return null;
   return (
-    <label className="flex items-center gap-sm text-small text-muted">
+    <label className="flex items-center gap-2 text-meta text-muted">
       Factory
       <select
         aria-label="Factory"
-        className="rounded-control border border-line bg-bg px-sm py-xs text-small text-text"
+        className="rounded-control border border-line bg-bg px-2 py-1 text-meta text-text"
         value={value ?? ""}
         onChange={(event) => onChange(event.target.value || undefined)}
       >
@@ -76,7 +76,7 @@ export function FactoryTag({ slug }: { slug: string }) {
   const factory = factories.find((f) => f.slug === slug);
   if (factories.length < 2 || !factory) return null;
   return (
-    <span className="flex shrink-0 items-center gap-xs text-small text-muted">
+    <span className="flex shrink-0 items-center gap-1 text-meta text-muted">
       <FactoryAvatar name={factory.name} color={factory.avatarColor} />
       {factory.name}
     </span>

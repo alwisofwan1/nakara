@@ -95,7 +95,7 @@ export function Tile({ icon, tone }: { icon: IconName; tone: Tone }) {
     <span
       className={`flex h-tile w-tile shrink-0 items-center justify-center rounded-control ${TONE[tone]}`}
     >
-      <Icon name={icon} className="h-md w-md" />
+      <Icon name={icon} className="h-3 w-3" />
     </span>
   );
 }
@@ -118,13 +118,13 @@ function CardShell({
   return (
     <section
       aria-label={label}
-      className="flex flex-col gap-md rounded-control border border-line bg-bg p-lg"
+      className="flex flex-col gap-3 rounded-control border border-line bg-bg p-4"
     >
-      <div className="flex items-center gap-md">
+      <div className="flex items-center gap-3">
         <Tile icon={icon} tone={tone} />
         <div className="min-w-0">
           <h2 className="font-semibold">{title}</h2>
-          {subtitle && <p className="text-tiny text-muted">{subtitle}</p>}
+          {subtitle && <p className="text-caption text-muted">{subtitle}</p>}
         </div>
       </div>
       {children}
@@ -133,7 +133,7 @@ function CardShell({
 }
 
 function Actions({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap gap-sm">{children}</div>;
+  return <div className="flex flex-wrap gap-2">{children}</div>;
 }
 
 export function ActionCard({ item, now }: { item: Item; now: number }) {
@@ -163,7 +163,7 @@ export function ActionCard({ item, now }: { item: Item; now: number }) {
             .filter(Boolean)
             .join(" · ")}
         >
-          <dl className="flex flex-wrap gap-xxl">
+          <dl className="flex flex-wrap gap-8">
             <Stat label="Cost" value={money(card.costUsd)} />
             <Stat label="Runs" value={String(card.runs)} />
             <Stat label="Revisions" value={String(card.revisions)} />
@@ -191,7 +191,7 @@ export function ActionCard({ item, now }: { item: Item; now: number }) {
           title="Cancelled"
           subtitle={`${relativeTime(card.at, now)} · running runs were stopped`}
         >
-          <p className="text-small">
+          <p className="text-meta">
             Cancelling is final for this item. Duplicate it as new work to try
             again with the same request.
           </p>
@@ -212,10 +212,10 @@ function DuplicateButton({ item }: { item: Item }) {
     <>
       <button
         type="button"
-        className="primary flex items-center gap-xs"
+        className="primary flex items-center gap-1"
         onClick={() => setOpen(true)}
       >
-        <Icon name="copy" className="h-md w-md" />
+        <Icon name="copy" className="h-3 w-3" />
         Duplicate as new work
       </button>
       <NewWorkDialog
@@ -236,7 +236,7 @@ function DuplicateButton({ item }: { item: Item }) {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-tiny text-muted">{label}</dt>
+      <dt className="text-caption text-muted">{label}</dt>
       <dd className="font-semibold">{value}</dd>
     </div>
   );
@@ -279,7 +279,7 @@ function QuestionCard({ card, now }: { card: Card<"question">; now: number }) {
       <p className="whitespace-pre-wrap">
         <Linkified text={card.prompt} />
       </p>
-      <form onSubmit={submit} className="flex flex-col gap-sm">
+      <form onSubmit={submit} className="flex flex-col gap-2">
         <label className="sr-only" htmlFor="answer">
           Answer
         </label>
@@ -295,10 +295,10 @@ function QuestionCard({ card, now }: { card: Card<"question">; now: number }) {
         <Actions>
           <button
             type="submit"
-            className="primary flex items-center gap-xs"
+            className="primary flex items-center gap-1"
             disabled={!answer.trim() || mutation.isPending}
           >
-            <Icon name="send" className="h-md w-md" />
+            <Icon name="send" className="h-3 w-3" />
             Send answer
           </button>
         </Actions>
@@ -317,10 +317,10 @@ function SpecCard({ card }: { card: Card<"spec"> }) {
   return (
     <section
       aria-label="Action"
-      className="flex flex-col gap-md rounded-control border border-attention bg-attention-soft p-lg"
+      className="flex flex-col gap-3 rounded-control border border-attn bg-attn-soft p-4"
     >
-      <h2 className="flex items-center gap-sm font-semibold text-attention">
-        <Icon name="circle-alert" className="h-lg w-lg" />
+      <h2 className="flex items-center gap-2 font-semibold text-attn">
+        <Icon name="circle-alert" className="h-4 w-4" />
         Waiting for you: approve{" "}
         {card.refUrl ? (
           <a href={card.refUrl} className="underline">
@@ -330,7 +330,7 @@ function SpecCard({ card }: { card: Card<"spec"> }) {
           ref
         )}
       </h2>
-      <p className="text-small whitespace-pre-wrap">
+      <p className="text-meta whitespace-pre-wrap">
         <Linkified text={card.prompt} />
       </p>
       {changes !== null && (
@@ -422,10 +422,10 @@ function LiveCard({ card }: { card: Card<"live"> }) {
       <div
         role="log"
         aria-label="Live log"
-        className="flex flex-col gap-xs rounded-control bg-log-bg p-md font-mono text-tiny text-log-text"
+        className="flex flex-col gap-1 rounded-control bg-log-bg p-3 font-mono text-caption text-log-text"
       >
         {tail.length === 0 ? (
-          <p className="text-log-muted">Waiting for output…</p>
+          <p className="text-log-faint">Waiting for output…</p>
         ) : (
           tail.map((entry) => (
             <p key={entry.id} className="truncate">
@@ -434,7 +434,7 @@ function LiveCard({ card }: { card: Card<"live"> }) {
           ))
         )}
       </div>
-      <p className="text-tiny text-muted">
+      <p className="text-caption text-muted">
         Streaming from run #{run.id}
         {log.ended ? " · run ended" : ""}
       </p>
@@ -442,9 +442,9 @@ function LiveCard({ card }: { card: Card<"live"> }) {
         <Link
           to="/runs/$runId"
           params={{ runId: String(run.id) }}
-          className="ghost flex items-center gap-xs"
+          className="ghost flex items-center gap-1"
         >
-          <Icon name="square-arrow-out-up-right" className="h-md w-md" />
+          <Icon name="square-arrow-out-up-right" className="h-3 w-3" />
           Open run
         </Link>
         <StopRunButton run={{ id: run.id, status: run.status, docker }} />
@@ -463,15 +463,15 @@ const CHECKS_LABEL = {
 /** The checks the factory added to an item's Handoff Gate, each met or not met. */
 export function GateChecks({ checks }: { checks: Item["handoffGate"] }) {
   return (
-    <ul className="flex flex-col gap-xs" aria-label="Handoff Gate checks">
+    <ul className="flex flex-col gap-1" aria-label="Handoff Gate checks">
       {checks.map((c) => (
-        <li key={c.check} className="flex items-center gap-sm text-small">
+        <li key={c.check} className="flex items-center gap-2 text-meta">
           <Icon
             name={c.met ? "circle-check" : "square"}
-            className={`h-md w-md ${c.met ? "text-handoff" : "text-muted"}`}
+            className={`h-3 w-3 ${c.met ? "text-ok" : "text-muted"}`}
           />
           <span>{c.label}</span>
-          <span className={c.met ? "text-handoff" : "text-muted"}>
+          <span className={c.met ? "text-ok" : "text-muted"}>
             {c.met ? "met" : "not met"}
           </span>
         </li>
@@ -492,13 +492,13 @@ function PrCard({ item, card }: { item: Item; card: Card<"pr"> }) {
       title={`${card.prLabel} ready for review`}
       subtitle={`${card.reviews.used} of ${card.reviews.max} reviews · ${card.revisions.used} of ${card.revisions.max} revisions`}
     >
-      <div className="flex flex-col gap-xs rounded-control bg-surface-muted px-lg py-md">
+      <div className="flex flex-col gap-1 rounded-control bg-soft px-4 py-3">
         {pr ? (
           <>
             <p className="font-semibold">{pr.title}</p>
-            <p className="text-tiny text-muted">
+            <p className="text-caption text-muted">
               {pr.repo} · {pr.head} → {pr.base} ·{" "}
-              <span className="text-handoff">+{pr.additions}</span>{" "}
+              <span className="text-ok">+{pr.additions}</span>{" "}
               <span className="text-bad">−{pr.deletions}</span> ·{" "}
               {CHECKS_LABEL[pr.checks]} on{" "}
               <span className="font-mono" title={pr.headSha}>
@@ -507,12 +507,12 @@ function PrCard({ item, card }: { item: Item; card: Card<"pr"> }) {
             </p>
           </>
         ) : (
-          <p className="text-small text-muted">
+          <p className="text-meta text-muted">
             {error ? error.message : "Loading the pull request…"}
           </p>
         )}
         {verifyLine && (
-          <p className={`text-tiny ${TONE_TEXT[verifyLine.tone]}`}>
+          <p className={`text-caption ${TONE_TEXT[verifyLine.tone]}`}>
             {verifyLine.text}
             {verifyLine.code && (
               <>
@@ -524,7 +524,7 @@ function PrCard({ item, card }: { item: Item; card: Card<"pr"> }) {
         )}
       </div>
       {card.gateChecks.length > 0 && <GateChecks checks={card.gateChecks} />}
-      <p className="text-small">
+      <p className="text-meta">
         Agents never merge. Merge here or on GitHub; the merge wakes the
         foreman, which completes the item.
       </p>
@@ -533,9 +533,9 @@ function PrCard({ item, card }: { item: Item; card: Card<"pr"> }) {
         {green && <MergeButton itemId={item.id} prLabel={card.prLabel} />}
         <a
           href={card.prUrl}
-          className={`${green ? "ghost" : "primary"} flex items-center gap-xs`}
+          className={`${green ? "ghost" : "primary"} flex items-center gap-1`}
         >
-          <Icon name="github" className="h-md w-md" />
+          <Icon name="github" className="h-3 w-3" />
           Open PR on GitHub
         </a>
         <RequestChanges itemId={item.id} prLabel={card.prLabel} />
@@ -552,10 +552,10 @@ function MergeButton({ itemId, prLabel }: { itemId: number; prLabel: string }) {
     return (
       <button
         type="button"
-        className="primary flex items-center gap-xs"
+        className="primary flex items-center gap-1"
         disabled
       >
-        <Icon name="git-merge" className="h-md w-md" />
+        <Icon name="git-merge" className="h-3 w-3" />
         Merged
       </button>
     );
@@ -567,8 +567,8 @@ function MergeButton({ itemId, prLabel }: { itemId: number; prLabel: string }) {
         if (next && mutation.isError) mutation.reset();
       }}
     >
-      <Dialog.Trigger className="primary flex items-center gap-xs">
-        <Icon name="git-merge" className="h-md w-md" />
+      <Dialog.Trigger className="primary flex items-center gap-1">
+        <Icon name="git-merge" className="h-3 w-3" />
         Merge {prLabel}
       </Dialog.Trigger>
       <Dialog.Portal>
@@ -631,8 +631,8 @@ function RequestChanges({
   };
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger className="ghost flex items-center gap-xs">
-        <Icon name="message-square" className="h-md w-md" />
+      <Dialog.Trigger className="ghost flex items-center gap-1">
+        <Icon name="message-square" className="h-3 w-3" />
         Request changes
       </Dialog.Trigger>
       <Dialog.Portal>
@@ -644,7 +644,7 @@ function RequestChanges({
                 Request changes on {prLabel}
               </Dialog.Title>
               <Dialog.Close className="icon-button" aria-label="Close">
-                <Icon name="x" className="h-lg w-lg" />
+                <Icon name="x" className="h-4 w-4" />
               </Dialog.Close>
             </div>
             <div className="modal-body">
@@ -702,7 +702,7 @@ export function VerifyCard({ item }: { item: Item }) {
       }
       subtitle={`${verify.repo} at ${verify.head}`}
     >
-      <p className="text-small">
+      <p className="text-meta">
         {verify.status === "error" && verify.reason ? `${verify.reason} ` : ""}
         Review and handoff wait until verify passes.{" "}
         <Link
@@ -720,11 +720,11 @@ export function VerifyCard({ item }: { item: Item }) {
       <Actions>
         <button
           type="button"
-          className="primary flex items-center gap-xs"
+          className="primary flex items-center gap-1"
           disabled={running}
           onClick={() => rerun.mutate(undefined)}
         >
-          <Icon name="rotate-ccw" className="h-md w-md" />
+          <Icon name="rotate-ccw" className="h-3 w-3" />
           {running ? "Re-running verify…" : "Re-run verify"}
         </button>
       </Actions>
@@ -759,7 +759,7 @@ function FailedCard({ item, card }: { item: Item; card: Card<"failed"> }) {
     >
       <BudgetBar ratio={budget.ratio} exhausted={budget.exhausted} />
       {card.detail && (
-        <p className="text-small whitespace-pre-wrap">
+        <p className="text-meta whitespace-pre-wrap">
           <Linkified text={card.detail} />
         </p>
       )}
@@ -768,7 +768,7 @@ function FailedCard({ item, card }: { item: Item; card: Card<"failed"> }) {
         {card.lastRun && (
           <button
             type="button"
-            className="primary flex items-center gap-xs"
+            className="primary flex items-center gap-1"
             disabled={busy || Boolean(held)}
             title={held}
             onClick={() => {
@@ -777,13 +777,13 @@ function FailedCard({ item, card }: { item: Item; card: Card<"failed"> }) {
               retry.mutate(undefined);
             }}
           >
-            <Icon name="rotate-ccw" className="h-md w-md" />
+            <Icon name="rotate-ccw" className="h-3 w-3" />
             Retry
           </button>
         )}
         <button
           type="button"
-          className="ghost flex items-center gap-xs"
+          className="ghost flex items-center gap-1"
           disabled={busy}
           onClick={() => {
             retry.reset();
@@ -791,13 +791,13 @@ function FailedCard({ item, card }: { item: Item; card: Card<"failed"> }) {
             raise.mutate(undefined);
           }}
         >
-          <Icon name="plus" className="h-md w-md" />
+          <Icon name="plus" className="h-3 w-3" />
           Raise budget +$10
         </button>
         {runLimit.exhausted && (
           <button
             type="button"
-            className="ghost flex items-center gap-xs"
+            className="ghost flex items-center gap-1"
             disabled={busy}
             onClick={() => {
               retry.reset();
@@ -805,7 +805,7 @@ function FailedCard({ item, card }: { item: Item; card: Card<"failed"> }) {
               raiseRuns.mutate(undefined);
             }}
           >
-            <Icon name="plus" className="h-md w-md" />
+            <Icon name="plus" className="h-3 w-3" />
             Raise run limit +10
           </button>
         )}
@@ -828,11 +828,11 @@ export function CancelButton({
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger
-        className={`ghost flex items-center gap-xs ${label === "Cancel" ? "" : "text-bad"}`}
+        className={`ghost flex items-center gap-1 ${label === "Cancel" ? "" : "text-bad"}`}
       >
         <Icon
           name={label === "Cancel" ? "circle-stop" : "x"}
-          className="h-md w-md"
+          className="h-3 w-3"
         />
         {label}
       </Dialog.Trigger>
@@ -849,7 +849,7 @@ export function CancelButton({
               Running agents are stopped and queued runs are dropped. Cancelling
               is final: the item cannot resume.
             </Dialog.Description>
-            <dl className="flex flex-col gap-xs text-small">
+            <dl className="flex flex-col gap-1 text-meta">
               <div>
                 <dt className="inline font-semibold">Kept: </dt>
                 <dd className="inline">
@@ -897,7 +897,7 @@ export function BudgetBar({
       // The amounts are written next to the bar.
       aria-hidden="true"
       data-ratio={ratio}
-      className="h-xs overflow-hidden rounded-control bg-line"
+      className="h-1 overflow-hidden rounded-control bg-line"
     >
       <div
         className={`h-full ${exhausted ? "bg-bad" : "bg-accent"}`}

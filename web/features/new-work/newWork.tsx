@@ -28,7 +28,7 @@ export function NewWorkDialog({
         <Dialog.Overlay className="modal-overlay" />
         <Dialog.Content className="modal" aria-describedby={undefined}>
           <div className="modal-head">
-            <Dialog.Title className="text-title font-bold">
+            <Dialog.Title className="text-heading font-bold">
               New work
             </Dialog.Title>
             <Dialog.Close className="icon-button" aria-label="Close">
@@ -272,8 +272,8 @@ function NewWorkForm({
         )}
       </div>
       <div className="modal-foot">
-        <span className="text-small text-muted">Ctrl+Enter to create</span>
-        <div className="flex gap-sm">
+        <span className="text-meta text-muted">Ctrl+Enter to create</span>
+        <div className="flex gap-2">
           <Dialog.Close type="button" className="ghost">
             Cancel
           </Dialog.Close>

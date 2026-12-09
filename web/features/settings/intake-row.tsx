@@ -52,9 +52,9 @@ export function WhereWorkComesFrom({
         {intake.map((entry) => (
           <li
             key={`${entry.automation ?? "manual"}:${entry.provider}:${entry.event}`}
-            className="box-row flex flex-wrap items-center gap-md"
+            className="box-row flex flex-wrap items-center gap-3"
           >
-            <div className="grid flex-1 gap-xs">
+            <div className="grid flex-1 gap-1">
               <span className="font-semibold">
                 {SOURCE[entry.provider] ?? entry.provider}
                 {entry.automation && (
@@ -64,7 +64,7 @@ export function WhereWorkComesFrom({
                   </span>
                 )}
               </span>
-              <span className="text-small text-muted">
+              <span className="text-meta text-muted">
                 {entry.automation
                   ? entry.detail
                   : "New work from this channel's composer or the API."}
@@ -81,7 +81,7 @@ export function WhereWorkComesFrom({
                 toggle={toggle}
               />
             ) : (
-              <span className="text-small text-muted">Always on</span>
+              <span className="text-meta text-muted">Always on</span>
             )}
           </li>
         ))}

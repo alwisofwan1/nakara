@@ -82,12 +82,12 @@ export function NotificationsSection({
         connected={notifications.slackConnected}
         save={save}
       />
-      <div className="box-row grid gap-sm">
+      <div className="box-row grid gap-2">
         <span id="notify-label" className="field-label">
           Notify me when
         </span>
         <fieldset
-          className="grid gap-sm"
+          className="grid gap-2"
           aria-labelledby="notify-label"
           disabled={save.isPending}
         >
@@ -159,7 +159,7 @@ function SlackChannelRow({
     );
   };
   return (
-    <div className="box-row grid gap-xs">
+    <div className="box-row grid gap-1">
       <div className="limit-row">
         <label htmlFor="slack-channel" className="field-label">
           Slack channel

@@ -84,12 +84,12 @@ export function HandoffGateRow({
       ? save.variables.on
       : checks.includes(check);
   return (
-    <div className="box-row grid gap-sm">
+    <div className="box-row grid gap-2">
       <span id="handoff-gate-label" className="field-label">
         Handoff Gate
       </span>
       <fieldset
-        className="grid gap-sm"
+        className="grid gap-2"
         aria-labelledby="handoff-gate-label"
         disabled={save.isPending}
       >

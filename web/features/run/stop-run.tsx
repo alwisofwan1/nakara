@@ -47,7 +47,7 @@ export function StopRunButton({
         <Dialog.Overlay className="modal-overlay" />
         <Dialog.Content className="modal">
           <div className="modal-head">
-            <Dialog.Title className="text-title font-bold">
+            <Dialog.Title className="text-heading font-bold">
               Stop run #{run.id}?
             </Dialog.Title>
             <Dialog.Close className="icon-button" aria-label="Close">
@@ -55,7 +55,7 @@ export function StopRunButton({
             </Dialog.Close>
           </div>
           <div className="modal-body">
-            <Dialog.Description className="text-small">
+            <Dialog.Description className="text-meta">
               {run.docker
                 ? "Its container is removed"
                 : "Its process is terminated"}{" "}

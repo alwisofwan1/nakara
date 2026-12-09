@@ -167,7 +167,7 @@ export function AgentDefaultsSection({
         />
       </div>
       <div className="box-row">
-        <div className="grid w-full gap-xs">
+        <div className="grid w-full gap-1">
           <div className="limit-row">
             <span id="agent-defaults-runner" className="field-label">
               Runner
@@ -257,7 +257,7 @@ export function AgentDefaultsSection({
       {pendingReach && (
         <div className="box-row">
           <section
-            className="banner attention grid w-full gap-sm"
+            className="banner attention grid w-full gap-2"
             aria-label="Wider reach waits for approval"
           >
             <p>
@@ -272,7 +272,7 @@ export function AgentDefaultsSection({
               </Link>
               .
             </p>
-            <ul className="grid gap-xs">
+            <ul className="grid gap-1">
               {pendingReach.map((line) => (
                 <li key={line}>
                   <code>+ {line}</code>
@@ -284,10 +284,10 @@ export function AgentDefaultsSection({
       )}
       {(save.error || problems.length > 0) && (
         <div className="box-row" role="alert">
-          <div className="grid gap-xs">
+          <div className="grid gap-1">
             {save.error && <p className="form-error">{save.error.message}</p>}
             {problems.length > 0 && (
-              <ul className="grid gap-xs">
+              <ul className="grid gap-1">
                 {problems.map((problem, index) => (
                   <li key={problemKey(problem, index)} className="problem">
                     <code>{problemLocation(problem)}</code> {problem.message}

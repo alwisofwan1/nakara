@@ -66,8 +66,8 @@ export function Heading({
   children: ReactNode;
 }) {
   return (
-    <div className="grid gap-xs">
-      <h1 className="text-heading font-semibold">{title}</h1>
+    <div className="grid gap-1">
+      <h1 className="text-page-title font-semibold">{title}</h1>
       <p className="text-muted">{children}</p>
     </div>
   );
@@ -157,11 +157,11 @@ function Problems({
   if (problems.length === 0) return null;
   return (
     <div role="alert" className={`banner ${tone}`}>
-      <p className="flex items-start gap-sm font-semibold">
+      <p className="flex items-start gap-2 font-semibold">
         <Icon name="circle-alert" className="icon" />
         {title}
       </p>
-      <ul className="grid gap-xs">
+      <ul className="grid gap-1">
         {problems.map((p) => (
           <li key={`${p.path}:${p.message}`}>
             <code>{p.path}</code>: {p.message}
@@ -202,8 +202,8 @@ export function DefinitionSource({
         starting point and where to keep them.
       </Heading>
       <section className="wizard-card" aria-label="Definition source">
-        <fieldset className="grid gap-sm">
-          <legend className="field-label mb-sm">Start from</legend>
+        <fieldset className="grid gap-2">
+          <legend className="field-label mb-2">Start from</legend>
           {TEMPLATE_CHOICES.map((t) => (
             <label key={t.kind} className="wizard-option">
               <input
@@ -214,7 +214,7 @@ export function DefinitionSource({
               />
               <span className="grid min-w-0">
                 <span>{t.label}</span>
-                <span className="text-small text-muted">{t.hint}</span>
+                <span className="text-meta text-muted">{t.hint}</span>
               </span>
             </label>
           ))}
@@ -258,8 +258,8 @@ export function DefinitionSource({
             />
           </label>
         )}
-        <fieldset className="grid gap-sm">
-          <legend className="field-label mb-sm">Keep it in</legend>
+        <fieldset className="grid gap-2">
+          <legend className="field-label mb-2">Keep it in</legend>
           <label className="wizard-option">
             <input
               type="radio"
@@ -269,7 +269,7 @@ export function DefinitionSource({
             />
             <span className="grid min-w-0">
               <span>Nakara-managed</span>
-              <span className="text-small text-muted">
+              <span className="text-meta text-muted">
                 Edit on the web. Kept in Nakara's data directory.
               </span>
             </span>
@@ -283,7 +283,7 @@ export function DefinitionSource({
             />
             <span className="grid min-w-0">
               <span>A repository folder</span>
-              <span className="text-small text-muted">
+              <span className="text-meta text-muted">
                 Git-tracked with your code. Nakara writes the folder into a
                 clone of the repository on this machine; you commit and push it.
               </span>
@@ -317,7 +317,7 @@ export function DefinitionSource({
                 onChange={(event) => setFolder(event.target.value)}
               />
               {!folderOk && (
-                <span role="alert" className="text-small text-bad">
+                <span role="alert" className="text-meta text-bad">
                   A relative path such as factory or ops/factory.
                 </span>
               )}
@@ -338,7 +338,7 @@ export function DefinitionSource({
 function RepoNote({ repo, dir }: { repo: string; dir: string | undefined }) {
   return (
     <div role="note" className="banner attention">
-      <p className="flex items-start gap-sm">
+      <p className="flex items-start gap-2">
         <Icon name="info" className="icon" />
         <span>
           Nakara writes the definition into its own clone of {repo}
@@ -369,15 +369,15 @@ function PreviewStatus({
     );
   if (!preview.data || !preview.current)
     return (
-      <p role="status" className="text-small text-muted">
+      <p role="status" className="text-meta text-muted">
         Validating…
       </p>
     );
   return (
     <>
-      <p className="flex flex-wrap items-center gap-sm text-small text-muted">
+      <p className="flex flex-wrap items-center gap-2 text-meta text-muted">
         {preview.data.ok && (
-          <span className="chip bg-handoff-soft text-handoff">
+          <span className="chip bg-ok-soft text-ok">
             <Icon name="check" className="h-icon w-icon" />
             Validated
           </span>
@@ -436,7 +436,7 @@ export function Agents({
           <span className="field-label">
             What do you want to call your foreman?
           </span>
-          <span className="flex items-center gap-xs">
+          <span className="flex items-center gap-1">
             <span className="text-muted">@</span>
             <input
               className="input flex-1"
@@ -448,7 +448,7 @@ export function Agents({
               onChange={(event) => setHandle(event.target.value)}
             />
           </span>
-          <span id="foreman-handle-hint" className="text-small text-muted">
+          <span id="foreman-handle-hint" className="text-meta text-muted">
             {handleOk ? (
               <>
                 The foreman's name in this factory. Its GitHub label is{" "}
@@ -470,7 +470,7 @@ export function Agents({
           </p>
         )}
         {template.data && (
-          <ul className="grid gap-sm" aria-label="Template agents">
+          <ul className="grid gap-2" aria-label="Template agents">
             {template.data.agents.map((agent) => {
               const role = agent.role;
               const locked = !role || LOCKED_ROLES.includes(role);
@@ -497,7 +497,7 @@ export function Agents({
                   />
                   <span className="grid min-w-0 flex-1">
                     <span className="font-semibold">{label}</span>
-                    <span className="text-small text-muted">
+                    <span className="text-meta text-muted">
                       {(role && ROLE_COPY[role]) ||
                         agent.description ||
                         "A custom agent of the template; always on."}
@@ -526,7 +526,7 @@ export function Agents({
                       ))}
                     </select>
                   ) : (
-                    <span className="text-small text-muted">
+                    <span className="text-meta text-muted">
                       {[agent.harness, agent.model].filter(Boolean).join(" · ")}
                     </span>
                   )}
@@ -555,11 +555,11 @@ function Source({
 }) {
   return (
     <li className="wizard-agent">
-      <Icon name={icon} className="h-lg w-lg shrink-0 text-muted" />
-      <span className="grid min-w-0 flex-1 gap-xs">
+      <Icon name={icon} className="h-4 w-4 shrink-0 text-muted" />
+      <span className="grid min-w-0 flex-1 gap-1">
         <span className="font-semibold">{title}</span>
-        <span className="text-small text-muted">{children}</span>
-        {meta && <span className="text-small">{meta}</span>}
+        <span className="text-meta text-muted">{children}</span>
+        {meta && <span className="text-meta">{meta}</span>}
       </span>
       {control}
     </li>
@@ -602,7 +602,7 @@ export function Intake({
         on the Automations page.
       </Heading>
       <section className="wizard-card" aria-label="Intake">
-        <ul className="grid gap-sm">
+        <ul className="grid gap-2">
           <Source
             icon="github"
             title="GitHub issues"
@@ -622,7 +622,7 @@ export function Intake({
             icon="send"
             title="Telegram"
             meta={
-              <span className="chip bg-surface-muted text-muted">
+              <span className="chip bg-soft text-muted">
                 Default factory only (not yet)
               </span>
             }
@@ -649,7 +649,7 @@ export function Intake({
             title="Schedule"
             meta={
               intake.cron !== undefined && (
-                <label className="flex flex-wrap items-center gap-sm">
+                <label className="flex flex-wrap items-center gap-2">
                   <span className="text-muted">Cron (UTC)</span>
                   <input
                     className="input w-auto font-mono"
@@ -671,7 +671,7 @@ export function Intake({
             icon="inbox"
             title="Web: New work"
             control={
-              <span className="chip text-tiny text-muted">Always on</span>
+              <span className="chip text-caption text-muted">Always on</span>
             }
           >
             Send work from any page with New work.
@@ -679,7 +679,7 @@ export function Intake({
           <Source
             icon="message-square"
             title="Slack / Linear"
-            control={<span className="text-tiny text-muted">Not yet</span>}
+            control={<span className="text-caption text-muted">Not yet</span>}
           >
             Not yet supported.
           </Source>
@@ -700,7 +700,7 @@ function SummaryRow({
 }) {
   return (
     <div className="wizard-summary-row">
-      <dt className="text-small text-muted">{label}</dt>
+      <dt className="text-meta text-muted">{label}</dt>
       <dd className="min-w-0 flex-1 break-words">{value}</dd>
       <button
         type="button"
@@ -741,7 +741,7 @@ export function Review({
         repository. Nothing runs until you send work.
       </Heading>
       <section className="wizard-card" aria-label="Summary">
-        <dl className="grid gap-sm">
+        <dl className="grid gap-2">
           <SummaryRow
             label="Factory"
             value={`${search.name?.trim()} · @${handle}`}
@@ -798,9 +798,9 @@ export function Review({
               problems={preview.data.warnings}
               tone="attention"
             />
-            <div className="grid gap-xs">
+            <div className="grid gap-1">
               <h2 className="font-semibold">Files to write ({files.length})</h2>
-              <p className="text-small text-muted">
+              <p className="text-meta text-muted">
                 In <code className="break-all">{preview.data.dir}</code>
               </p>
               <ul className="wizard-files" aria-label="Files to write">
@@ -812,7 +812,7 @@ export function Review({
           </>
         )}
         {!preview.data && !preview.isError && (
-          <p role="status" className="text-small text-muted">
+          <p role="status" className="text-meta text-muted">
             Preparing the files…
           </p>
         )}
@@ -827,7 +827,7 @@ const STEP_ICON: Record<
 > = {
   pending: ["square", "text-muted"],
   running: ["refresh", "text-building"],
-  done: ["circle-check", "text-handoff"],
+  done: ["circle-check", "text-ok"],
   failed: ["circle-x", "text-bad"],
 };
 
@@ -862,7 +862,7 @@ export function Creation({
             {job.error.message}
           </p>
         )}
-        <ol className="grid gap-sm">
+        <ol className="grid gap-2">
           {job.data?.steps.map((step) => {
             const [icon, tone] = STEP_ICON[step.status];
             return (
@@ -873,19 +873,19 @@ export function Creation({
               >
                 <Icon
                   name={icon}
-                  className={`h-lg w-lg shrink-0 ${tone} ${step.status === "running" ? "animate-spin" : ""}`}
+                  className={`h-4 w-4 shrink-0 ${tone} ${step.status === "running" ? "animate-spin" : ""}`}
                 />
-                <span className="grid min-w-0 flex-1 gap-xs">
+                <span className="grid min-w-0 flex-1 gap-1">
                   <span className="font-semibold">{step.label}</span>
                   {step.detail && (
-                    <span className="text-small break-words text-muted">
+                    <span className="text-meta break-words text-muted">
                       {step.detail}
                     </span>
                   )}
                   {step.error && (
                     <span
                       role="alert"
-                      className="text-small break-words whitespace-pre-wrap text-bad"
+                      className="text-meta break-words whitespace-pre-wrap text-bad"
                     >
                       {step.error}
                     </span>
@@ -906,7 +906,7 @@ export function Creation({
           })}
         </ol>
         {job.data?.status === "failed" && (
-          <p className="flex flex-wrap items-center gap-sm text-small text-muted">
+          <p className="flex flex-wrap items-center gap-2 text-meta text-muted">
             <button type="button" className="ghost" onClick={onEdit}>
               Change choices
             </button>

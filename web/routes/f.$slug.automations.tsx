@@ -140,8 +140,8 @@ function Automations() {
   );
   return (
     <section>
-      <div className="mb-md flex flex-wrap items-center gap-md">
-        <h1 className="text-heading font-semibold">Automations</h1>
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <h1 className="text-page-title font-semibold">Automations</h1>
         <button
           type="button"
           className="primary ml-auto"
@@ -156,7 +156,7 @@ function Automations() {
           New automation
         </button>
       </div>
-      <p className="mb-xl text-muted">
+      <p className="mb-6 text-muted">
         When something happens, create a work item with these instructions.
         Defined in factory/automations/*.
       </p>
@@ -219,7 +219,7 @@ function Automations() {
                         </p>
                       </td>
                       <td>
-                        <div className="automation-triggers flex flex-wrap gap-xs">
+                        <div className="automation-triggers flex flex-wrap gap-1">
                           {automation.triggers.map((trigger) => (
                             <span
                               className="trigger-chip"
@@ -284,7 +284,7 @@ function Automations() {
               aria-describedby={undefined}
               onInteractOutside={(event) => event.preventDefault()}
             >
-              <div className="flex items-center justify-between gap-md">
+              <div className="flex items-center justify-between gap-3">
                 <Dialog.Title className="font-semibold">
                   New automation
                 </Dialog.Title>
@@ -312,11 +312,11 @@ function Automations() {
                 document.getElementById(`automation-${current.name}`)?.focus();
               }}
             >
-              <div className="flex items-center justify-between gap-md">
+              <div className="flex items-center justify-between gap-3">
                 <Dialog.Title className="font-semibold">
                   {current.displayName}
                 </Dialog.Title>
-                <div className="flex gap-sm">
+                <div className="flex gap-2">
                   {/* A disabled button shows no tooltip of its own. */}
                   <span
                     title={
@@ -350,7 +350,7 @@ function Automations() {
                 </div>
               </div>
               {!current.enabled && (
-                <p id="run-now-disabled" className="text-small text-muted">
+                <p id="run-now-disabled" className="text-meta text-muted">
                   Disabled automations do not run. Turn it on to run it now.
                 </p>
               )}
@@ -394,8 +394,8 @@ function Automations() {
                   }
                 />
                 {save.error && (
-                  <div role="alert" className="banner bad mt-sm">
-                    <p className="flex items-start gap-sm font-semibold">
+                  <div role="alert" className="banner bad mt-2">
+                    <p className="flex items-start gap-2 font-semibold">
                       <Icon name="circle-alert" className="icon" />
                       {conflict
                         ? `automations/${current.name}/automation.md changed on disk since this pane was loaded. Reload to edit the new version; your unsaved changes will be discarded.`
@@ -412,7 +412,7 @@ function Automations() {
                       </button>
                     )}
                     {problems.length > 0 && (
-                      <ul className="grid gap-xs">
+                      <ul className="grid gap-1">
                         {problems.map((problem, index) => (
                           <li
                             key={problemKey(problem, index)}
@@ -427,7 +427,7 @@ function Automations() {
                   </div>
                 )}
                 {dirty && (
-                  <div className="mt-sm flex justify-end gap-sm">
+                  <div className="mt-2 flex justify-end gap-2">
                     <button
                       type="button"
                       className="ghost"
@@ -479,7 +479,7 @@ function Automations() {
               <section>
                 <h2 className="pane-heading">Recent items</h2>
                 {current.recentItems.length ? (
-                  <ul className="grid gap-md">
+                  <ul className="grid gap-3">
                     {current.recentItems.map((item) => (
                       <li key={item.id}>
                         <Link
@@ -489,7 +489,7 @@ function Automations() {
                         >
                           #{item.id} {item.title}
                         </Link>
-                        <span className="block text-small text-muted">
+                        <span className="block text-meta text-muted">
                           {item.stage}
                         </span>
                       </li>

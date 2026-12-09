@@ -100,13 +100,13 @@ function Agent() {
       <Link
         to="/f/$slug/agents"
         params={{ slug }}
-        className="text-small text-muted"
+        className="text-meta text-muted"
       >
         ← Agents
       </Link>
-      <div className="my-lg flex flex-wrap items-center gap-md">
-        <h1 className="text-heading font-semibold">{name}</h1>
-        <div className="ml-auto flex gap-sm">
+      <div className="my-4 flex flex-wrap items-center gap-3">
+        <h1 className="text-page-title font-semibold">{name}</h1>
+        <div className="ml-auto flex gap-2">
           {dirty && (
             <button
               type="button"
@@ -130,17 +130,17 @@ function Agent() {
           </button>
         </div>
       </div>
-      <p className="mb-lg text-muted">{data.description}</p>
+      <p className="mb-4 text-muted">{data.description}</p>
       {data.gitTracked && (
-        <p className="mb-lg flex gap-sm rounded-control bg-surface-muted p-md text-small">
+        <p className="mb-4 flex gap-2 rounded-control bg-soft p-3 text-meta">
           <Icon name="commit" className="icon" />
           This definition lives in a git-tracked folder. Save changes writes
           agents/{name}/agent.md on disk; commit it with git to keep it.
         </p>
       )}
       {save.error && (
-        <div role="alert" className="banner bad mb-lg">
-          <p className="flex items-start gap-sm font-semibold">
+        <div role="alert" className="banner bad mb-4">
+          <p className="flex items-start gap-2 font-semibold">
             <Icon name="circle-alert" className="icon" />
             {conflict
               ? `agents/${name}/agent.md changed on disk since this form was loaded. Reload to edit the new version; your unsaved changes will be discarded.`
@@ -157,7 +157,7 @@ function Agent() {
             </button>
           )}
           {problems.length > 0 && (
-            <ul className="grid gap-xs">
+            <ul className="grid gap-1">
               {problems.map((problem, index) => (
                 <li key={problemKey(problem, index)} className="problem">
                   <code>{problemLocation(problem)}</code> {problem.message}
@@ -175,7 +175,7 @@ function Agent() {
             </Tabs.Trigger>
           ))}
         </Tabs.List>
-        <Tabs.Content value="Prompt" className="py-xl">
+        <Tabs.Content value="Prompt" className="py-6">
           <label className="field">
             <span className="sr-only">Prompt</span>
             <textarea
@@ -199,7 +199,7 @@ function Agent() {
             ))}
           </ul>
           {!data.automations.length && (
-            <p className="py-xl text-muted">No automations use this agent.</p>
+            <p className="py-6 text-muted">No automations use this agent.</p>
           )}
         </Tabs.Content>
         <Tabs.Content value="Runs">
@@ -219,7 +219,7 @@ function Agent() {
             ))}
           </ul>
           {!data.runs.length && (
-            <p className="py-xl text-muted">No runs for this agent.</p>
+            <p className="py-6 text-muted">No runs for this agent.</p>
           )}
         </Tabs.Content>
         <Tabs.Content value="Settings">
@@ -268,7 +268,7 @@ function Settings({
         .filter((s) => readOnly.includes(s.name))
         .map((s) => (
           <DetailRow key={s.name} label={s.name}>
-            {s.inherited && <span className="agent-chip mr-sm">Default</span>}
+            {s.inherited && <span className="agent-chip mr-2">Default</span>}
             {s.value}
           </DetailRow>
         ))}
@@ -310,15 +310,15 @@ function Settings({
           <option value="some">Only the agents checked below</option>
         </select>
         {form.spawnableBy?.length === 0 && (
-          <p className="mt-sm text-small text-attention">
+          <p className="mt-2 text-meta text-attn">
             No agent can spawn it. Check an agent, or choose Default.
           </p>
         )}
         {form.spawnableBy && (
-          <fieldset className="mt-sm flex flex-wrap gap-md">
+          <fieldset className="mt-2 flex flex-wrap gap-3">
             <legend className="sr-only">Agents that may spawn it</legend>
             {options.agents.map((agent) => (
-              <label key={agent} className="flex items-center gap-xs">
+              <label key={agent} className="flex items-center gap-1">
                 <input
                   type="checkbox"
                   checked={form.spawnableBy?.includes(agent) ?? false}

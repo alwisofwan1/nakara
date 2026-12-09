@@ -25,19 +25,19 @@ const STATE: Record<
   ok: {
     label: "OK",
     icon: "circle-check",
-    tile: "bg-handoff-soft text-handoff",
-    text: "text-handoff",
+    tile: "bg-ok-soft text-ok",
+    text: "text-ok",
   },
   warn: {
     label: "Needs attention",
     icon: "circle-alert",
-    tile: "bg-attention-soft text-attention",
-    text: "text-attention",
+    tile: "bg-attn-soft text-attn",
+    text: "text-attn",
   },
   fail: {
     label: "Broken",
     icon: "circle-x",
-    tile: "bg-bad-bg text-bad",
+    tile: "bg-bad-soft text-bad",
     text: "text-bad",
   },
 };
@@ -46,16 +46,16 @@ function Setup() {
   const client = useQueryClient();
   const { data, isError, isFetching } = useQuery(setupQuery);
   return (
-    <section className="grid gap-lg">
-      <div className="flex flex-wrap items-center justify-between gap-md">
-        <h1 className="text-heading font-bold">Setup</h1>
+    <section className="grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-page-title font-bold">Setup</h1>
         <button
           type="button"
-          className="ghost flex items-center gap-xs"
+          className="ghost flex items-center gap-1"
           disabled={isFetching}
           onClick={() => void client.invalidateQueries({ queryKey: ["setup"] })}
         >
-          <Icon name="refresh" className="h-md w-md" />
+          <Icon name="refresh" className="h-3 w-3" />
           {isFetching ? "Checking…" : "Check again"}
         </button>
       </div>
@@ -65,7 +65,7 @@ function Setup() {
         </p>
       ) : (
         <>
-          <p role="status" className="flex flex-wrap gap-md text-small">
+          <p role="status" className="flex flex-wrap gap-3 text-meta">
             <span className={STATE.fail.text}>{data.counts.fail} broken</span>
             <span className={STATE.warn.text}>
               {data.counts.warn} need attention
@@ -75,9 +75,9 @@ function Setup() {
           {GROUPS.map((group) => {
             const checks = data.checks.filter((c) => c.group === group);
             return checks.length === 0 ? null : (
-              <section key={group} className="grid gap-sm">
-                <h2 className="text-small font-semibold text-muted">{group}</h2>
-                <ul className="grid gap-sm">
+              <section key={group} className="grid gap-2">
+                <h2 className="text-meta font-semibold text-muted">{group}</h2>
+                <ul className="grid gap-2">
                   {checks.map((check) => (
                     <li key={check.id}>
                       <Check check={check} />
@@ -101,32 +101,32 @@ function Check({ check }: { check: SetupCheckDto }) {
   });
   const result = test.data;
   return (
-    <div className="flex items-start gap-md rounded-control bg-surface-muted p-md">
+    <div className="flex items-start gap-3 rounded-control bg-soft p-3">
       <span
         className={`flex h-tile w-tile shrink-0 items-center justify-center rounded-control ${look.tile}`}
       >
-        <Icon name={look.icon} className="h-lg w-lg" />
+        <Icon name={look.icon} className="h-4 w-4" />
         <span className="sr-only">{look.label}</span>
       </span>
-      <div className="grid min-w-0 flex-1 gap-xs">
+      <div className="grid min-w-0 flex-1 gap-1">
         <p className="font-semibold">{check.title}</p>
-        <p className="text-small text-muted">{check.detail}</p>
+        <p className="text-meta text-muted">{check.detail}</p>
         {check.fix && (
-          <p className="text-small">
+          <p className="text-meta">
             <span className="font-semibold">Fix: </span>
             {check.fix}
           </p>
         )}
         {verify && (
-          <div className="grid gap-xs">
+          <div className="grid gap-1">
             <div>
               <button
                 type="button"
-                className="ghost flex items-center gap-xs"
+                className="ghost flex items-center gap-1"
                 disabled={test.isPending}
                 onClick={() => test.mutate()}
               >
-                <Icon name="refresh" className="h-md w-md" />
+                <Icon name="refresh" className="h-3 w-3" />
                 {test.isPending ? "Asking GitHub…" : "Verify with GitHub"}
               </button>
             </div>
@@ -136,11 +136,11 @@ function Check({ check }: { check: SetupCheckDto }) {
               </p>
             )}
             {result && (
-              <div role="status" className="grid gap-xs text-small">
+              <div role="status" className="grid gap-1 text-meta">
                 <p className={`font-semibold ${STATE[result.state].text}`}>
                   {STATE[result.state].label}: {result.detail}
                 </p>
-                <ul className="grid gap-xs text-muted">
+                <ul className="grid gap-1 text-muted">
                   {result.repos.map((r) => (
                     <li key={r.repo}>
                       {r.repo}:{" "}
