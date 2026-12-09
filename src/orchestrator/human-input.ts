@@ -5,6 +5,7 @@ import {
   checkRetry,
   decideSpec,
   raiseBudget,
+  raiseReviewLimit,
   raiseRunLimit,
   runLimitReached,
 } from "../domain/policy.ts";
@@ -350,6 +351,42 @@ export class HumanInput {
         this.store.addEvent(itemId, "run_limit_raised", {
           maxRuns: String(maxRuns),
           runCount: String(item.run_count),
+        });
+    });
+    this.pump();
+    // biome-ignore lint/style/noNonNullAssertion: The item was read above.
+    return { ok: true, item: this.store.item(itemId)! };
+  }
+
+  /**
+   * Add REVIEW_STEP reviews to the item's limit. An item that had used every
+   * review wakes the foreman, which may review again.
+   */
+  raiseReviewLimit(
+    itemId: number,
+  ):
+    | { ok: true; item: WorkItem }
+    | { ok: false; code: "not_found" | "policy"; reason: string } {
+    const item = this.store.item(itemId);
+    if (!item)
+      return { ok: false, code: "not_found", reason: "Work item not found." };
+    const raised = raiseReviewLimit(policyState(item));
+    if (!raised.ok) return { ok: false, code: "policy", reason: raised.reason };
+    const maxReviews = raised.next.maxReviews;
+    this.store.transaction(() => {
+      this.store.updateItem(itemId, {
+        max_reviews: maxReviews,
+        status: raised.next.status,
+      });
+      this.store.addMessage(
+        itemId,
+        "human",
+        `Raised the review limit to ${maxReviews} review${maxReviews === 1 ? "" : "s"}.`,
+      );
+      if (raised.unblocked)
+        this.store.addEvent(itemId, "review_limit_raised", {
+          maxReviews: String(maxReviews),
+          reviewCount: String(item.review_count),
         });
     });
     this.pump();

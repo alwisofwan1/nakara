@@ -2,7 +2,12 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useState } from "react";
 import type { ConversationEntryDto } from "../../src/web/api.ts";
-import { itemQuery, loadPage, sendItemMessage } from "../lib/api";
+import {
+  itemQuery,
+  loadPage,
+  raiseReviewLimit,
+  sendItemMessage,
+} from "../lib/api";
 import { formatDuration, relativeTime, runDuration } from "../lib/format";
 import { Icon } from "../ui/icons";
 import {
@@ -284,6 +289,39 @@ function Prop({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/**
+ * Reviews used of the item's limit. Once the PR has used every review, the
+ * Operator can add one, so the foreman may review again.
+ */
+function ReviewsProp({ item }: { item: Item }) {
+  const { used, max } = item.counters.reviews;
+  const raise = useItemMutation(() => raiseReviewLimit(item.id));
+  const usedUp = used >= max;
+  const offer =
+    usedUp && !item.closed && item.details.pr && !item.details.pr.merged;
+  return (
+    <Prop label="Reviews">
+      <span className="flex items-center justify-end gap-sm">
+        <span className={usedUp ? "text-attention" : undefined}>
+          {used} of {max}
+        </span>
+        {offer && (
+          <button
+            type="button"
+            className="ghost flex items-center gap-xs"
+            disabled={raise.isPending}
+            onClick={() => raise.mutate(undefined)}
+          >
+            <Icon name="plus" className="h-md w-md" />
+            Add review
+          </button>
+        )}
+      </span>
+      <FormError error={raise.error} />
+    </Prop>
+  );
+}
+
 function Properties({ item, now: page }: { item: Item; now: number }) {
   const running = item.runs.some((run) => run.status === "running");
   const ticking = useNow(running ? 1000 : 60_000);
@@ -348,9 +386,7 @@ function Properties({ item, now: page }: { item: Item; now: number }) {
         </p>
         <BudgetBar ratio={budget.ratio} exhausted={budget.exhausted} />
         <dl className="flex flex-col gap-sm">
-          <Prop label="Reviews">
-            {counters.reviews.used} of {counters.reviews.max}
-          </Prop>
+          <ReviewsProp item={item} />
           <Prop label="Revisions">
             {counters.revisions.used} of {counters.revisions.max}
           </Prop>

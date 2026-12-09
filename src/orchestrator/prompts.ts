@@ -290,6 +290,8 @@ export function renderEvent(
       return `## Budget raised\nThe operator raised the budget to $${p.budgetUsd} ($${p.costUsd} spent). Continue the work.`;
     case "verify_rerun":
       return `## Verify re-run by the operator\nThe operator re-ran Nakara's verify on the PR head, without a revision.\n\n${p.summary}`;
+    case "review_limit_raised":
+      return `## Review limit raised\nThe operator raised the review limit to ${p.maxReviews} (${p.reviewCount} used), so you can run the review again, dispatched or as a follow_up. Close any question you asked about the limit and continue the work.`;
     case "run_limit_raised":
       return `## Run limit raised\nThe operator raised the run limit to ${p.maxRuns} runs (${p.runCount} used). Continue the work.`;
   }
@@ -328,7 +330,7 @@ function handoffGateLine(
     if (gateCheckMet(evidence, check)) return "met";
     if (!gateCheckUnreachable(state, check)) return "not met";
     return check === "review"
-      ? `not met, and the review limit (${item.review_count} of ${item.max_reviews}) is used up so it cannot be met: ask_human`
+      ? `not met, and the review limit (${item.review_count} of ${item.max_reviews}) is used up so it cannot be met: ask_human, as the Operator can press Add review on the work item's page to allow one more`
       : "not met, and the definition has no verify agent so it cannot be met: ask_human";
   };
   const added = checks.map(

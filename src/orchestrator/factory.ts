@@ -494,6 +494,10 @@ export class Factory {
     return this.owner(itemId).human.raiseBudget(itemId);
   }
 
+  raiseReviewLimit(itemId: number) {
+    return this.owner(itemId).human.raiseReviewLimit(itemId);
+  }
+
   raiseRunLimit(itemId: number) {
     return this.owner(itemId).human.raiseRunLimit(itemId);
   }

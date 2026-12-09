@@ -1292,6 +1292,18 @@ export function createApi(
           : c.json(apiError("policy", result.reason), 409);
       return c.json({ started: true }, 202);
     })
+    .post("/items/:id/raise-review-limit", itemParam, (c) => {
+      const { id } = c.req.valid("param");
+      const result = orchestrator(id).raiseReviewLimit(id);
+      if (!result.ok)
+        return result.code === "not_found"
+          ? c.json(apiError("not_found", result.reason), 404)
+          : c.json(apiError("policy", result.reason), 409);
+      return c.json(
+        { item: { id: result.item.id, maxReviews: result.item.max_reviews } },
+        200,
+      );
+    })
     .post("/items/:id/raise-run-limit", itemParam, (c) => {
       const { id } = c.req.valid("param");
       const result = orchestrator(id).raiseRunLimit(id);

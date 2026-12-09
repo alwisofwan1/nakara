@@ -343,3 +343,42 @@ test("a failed verify shows on the item page, and Re-run verify starts it again"
   await page.screenshot({ path: testInfo.outputPath("item-reverify.png") });
   expect(errors).toEqual([]);
 });
+
+test("Add review shows once the PR has used every review, and raises the limit", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const id = await itemId(page, "Retry failed work items");
+  const posted: string[] = [];
+  await page.route(`**/api/items/${id}`, async (route) => {
+    const response = await route.fetch();
+    const item = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...item,
+        closed: false,
+        details: {
+          ...item.details,
+          pr: {
+            url: "https://github.com/acme/app/pull/7",
+            label: "PR #7",
+            merged: false,
+          },
+        },
+        counters: { ...item.counters, reviews: { used: 2, max: 2 } },
+      },
+    });
+  });
+  await page.route(`**/api/items/${id}/raise-review-limit`, (route) => {
+    posted.push(route.request().method());
+    return route.fulfill({ json: { item: { id, maxReviews: 3 } } });
+  });
+  await page.goto(`./items/${id}`);
+  const properties = page.getByRole("complementary", { name: "Properties" });
+  await expect(properties).toContainText("2 of 2");
+  await properties.getByRole("button", { name: "Add review" }).click();
+  await expect.poll(() => posted).toEqual(["POST"]);
+  expect(errors).toEqual([]);
+});

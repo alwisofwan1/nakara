@@ -220,7 +220,7 @@ test("the Foreman's item header states the item's Handoff Gate and which added c
       verifyAgent: false,
     }),
     [
-      "- handoff gate: pushed to the PR and CI passes, plus Review accepted (not met, and the review limit (1 of 1) is used up so it cannot be met: ask_human), Verification passed (not met, and the definition has no verify agent so it cannot be met: ask_human)",
+      "- handoff gate: pushed to the PR and CI passes, plus Review accepted (not met, and the review limit (1 of 1) is used up so it cannot be met: ask_human, as the Operator can press Add review on the work item's page to allow one more), Verification passed (not met, and the definition has no verify agent so it cannot be met: ask_human)",
     ],
   );
   assert.deepEqual(

@@ -460,6 +460,14 @@ export const reverifyItem = (id: number) =>
     "Unable to re-run verify",
   );
 
+export const raiseReviewLimit = (id: number) =>
+  body(
+    client.items[":id"]["raise-review-limit"].$post({
+      param: { id: String(id) },
+    }),
+    "Unable to add a review",
+  );
+
 export const raiseRunLimit = (id: number) =>
   body(
     client.items[":id"]["raise-run-limit"].$post({ param: { id: String(id) } }),
