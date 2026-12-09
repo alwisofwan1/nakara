@@ -335,12 +335,52 @@ test("a failed verify shows on the item page, and Re-run verify starts it again"
   const card = page.getByRole("region", { name: "Verify" });
   await expect(card).toContainText("Verify failed: npm test");
   await expect(card).toContainText("acme/app at 3e15a96");
+  await expect(page.getByRole("region", { name: "Action" })).toContainText(
+    "Nakara verify failed: npm test",
+  );
   await card.getByRole("button", { name: "Re-run verify" }).click();
   await expect(
     card.getByRole("button", { name: "Re-running verify…" }),
   ).toBeDisabled();
   expect(posted).toEqual(["POST"]);
   await page.screenshot({ path: testInfo.outputPath("item-reverify.png") });
+  expect(errors).toEqual([]);
+});
+
+test("a passed verify shows on the PR card with its head", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const id = await itemId(page, "Retry failed work items");
+  await page.route(`**/api/items/${id}`, async (route) => {
+    const response = await route.fetch();
+    const item = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...item,
+        verify: {
+          status: "passed",
+          repo: "acme/widgets",
+          head: "1a2b3c4",
+          failed: null,
+          reason: null,
+          runId: 1,
+          rerunning: false,
+        },
+      },
+    });
+  });
+  await page.goto(`./items/${id}`);
+  const card = page.getByRole("region", { name: "Action" });
+  await expect(card).toContainText("PR #14 ready for review");
+  // The verify ran on another head than the PR's current one; each line names its own.
+  await expect(card).toContainText("Nakara verify passed on 1a2b3c4");
+  await expect(card).toContainText("checks passing on 9f3c2a1");
+  await expect(card).not.toContainText("Nakara verify passed on 9f3c2a1");
+  // Only a failed or errored verify gets its own card.
+  await expect(page.getByRole("region", { name: "Verify" })).toHaveCount(0);
+  // A refetch still in flight at teardown would read a disposed response.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   expect(errors).toEqual([]);
 });
 
