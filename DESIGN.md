@@ -136,17 +136,17 @@ rounded:
   modal: "18px"
   full: "999px"
 spacing:
-  "2": "2px"
-  "4": "4px"
-  "6": "6px"
-  "8": "8px"
-  "10": "10px"
-  "12": "12px"
-  "14": "14px"
-  "16": "16px"
-  "20": "20px"
-  "24": "24px"
-  "32": "32px"
+  "0.5": "2px"
+  "1": "4px"
+  "1.5": "6px"
+  "2": "8px"
+  "2.5": "10px"
+  "3": "12px"
+  "3.5": "14px"
+  "4": "16px"
+  "5": "20px"
+  "6": "24px"
+  "8": "32px"
   top-bar: "46px"
   rail: "68px"
   sidebar: "256px"
@@ -337,7 +337,7 @@ and this file is the one to fix. General design-skill rules never override this 
 | D6 | Raw colours (`#22c55e`, `#e5484d`, `#2b1700`, `#fff`, diff and dark-chip colours) | tokens `live`, `on-live`, `bad`, `on-attn`, `on-accent`, `log-*` | no colour literal outside the theme (`npm run check` rejects them) | #102 |
 | D7 | Overshoot easings (modal, toast), bouncing typing dots, scrim `backdrop-filter: blur(2px)` | ease-out-quart, opacity-only dots, flat scrim | motion conveys state, never bounce; no decorative blur | #107, #111 |
 | D8 | Primary hover `filter: brightness(1.08)` | `accent-btn-hover` token (darker) | explicit token; hover keeps contrast instead of losing it | #102 |
-| D9 | 1px odd gaps (3, 5, 7, 9, 11, 13px) in flex gaps and paddings | snapped to the even spacing scale | one scale instead of seventeen values | none |
+| D9 | 1px odd gaps (3, 5, 7, 9, 11, 13px) in flex gaps and paddings | snapped to the 4px spacing scale and its half steps | one scale instead of seventeen values | #102 |
 
 D9 applies to spacing only; radii, type sizes and the component dimensions in the frontmatter keep
 the mockup's values exactly.
@@ -346,6 +346,11 @@ the mockup's values exactly.
 (`--color-attn-soft`, `--radius-card`, `--spacing-thread-panel`, `--text-meta`). The dark values
 override the same custom properties in the two dark selectors. Utilities use those names
 (`bg-attn-soft`, `rounded-card`); arbitrary values and raw palette colours are rejected by Biome.
+Spacing is Tailwind's own numeric scale on a 4px base (`--spacing: 4px`), so classes mean what
+they mean in any Tailwind project: `p-2` is 8px, `gap-1.5` is 6px, `px-5` is 20px. Only the steps
+in the frontmatter are used. Fixed layout sizes are named tokens instead (`w-sidebar`,
+`max-w-message`). This replaces the earlier named scale (`xs` 4px to `xxl` 32px), which #102
+migrates: `xs` to `1`, `sm` to `2`, `md` to `3`, `lg` to `4`, `xl` to `6`, `xxl` to `8`.
 Geist and Geist Mono are self-hosted (no font CDN). Icons use Lucide geometry: 24px viewBox, 2px
 stroke, round caps and joins, drawn at 16px (14px inline, 18px in the rail).
 
