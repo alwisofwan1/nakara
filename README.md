@@ -874,6 +874,17 @@ Settings page shows each repository's commands read-only; edit them in
   for the Operator with the reason, and review and handoff wait. A message to
   the item, or an answer to the foreman's question, lets it go on without that
   verify; the next implementation run verifies again.
+- **The PR the foreman records.** The implementation run that opens the PR
+  usually ends before the foreman records it with `record_refs`, so that run
+  is not verified. A newly recorded PR is therefore *due* for a verify
+  (`verify-due:<item>` in `kv`): review and handoff are refused until one is
+  recorded, and after the foreman's turn Nakara verifies the PR head with the
+  live definition's plan, beside the last implementation run's log. The
+  foreman hears the result as a "Checked by Nakara" event. A running or
+  queued run of the item defers it (an implementation run verifies on its
+  own), the item does not count as stalled meanwhile, and a restart starts
+  a due verify again. When it cannot run or start, the item pauses for the
+  Operator: Re-run verify, or a message to go on without it.
 - **Re-run verify.** When a verify failed or could not run for a reason
   outside the change (the verify list, its timeout, a flaky test), fix the
   cause and press **Re-run verify** on the work item's page. Nakara runs the

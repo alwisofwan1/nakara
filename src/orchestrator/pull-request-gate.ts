@@ -119,10 +119,11 @@ export class PullRequestGate {
    * Record the item's PR. A different PR starts fresh: not merged, and no CI
    * wait, CI failure or verify carried over from the previous PR.
    * Re-recording the same PR changes nothing, so its merge is reported once.
+   * True when the PR is new to the item.
    */
-  record(itemId: number, prUrl: string): void {
+  record(itemId: number, prUrl: string): boolean {
     // The same PR in another spelling (a trailing slash, other casing) is not a new PR.
-    if (samePr(this.store.item(itemId)?.pr_url, prUrl)) return;
+    if (samePr(this.store.item(itemId)?.pr_url, prUrl)) return false;
     this.store.transaction(() => {
       this.store.updateItem(itemId, { pr_url: prUrl, pr_merged: 0 });
       this.store.setKv(WAIT + itemId, "");
@@ -130,6 +131,7 @@ export class PullRequestGate {
       this.store.setKv(PUSH_ONLY + itemId, "");
       clearVerify(this.store, itemId);
     });
+    return true;
   }
 
   /**

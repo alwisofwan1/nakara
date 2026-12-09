@@ -20,7 +20,7 @@ import {
   mirrorBody,
 } from "./action-applier.ts";
 import { RunControl } from "./run-support.ts";
-import { recordVerify } from "./verify.ts";
+import { recordVerify, verifyDueFor } from "./verify.ts";
 
 const item0 = (s: Store) => s.items()[0]?.id ?? 0;
 
@@ -28,7 +28,7 @@ const item0 = (s: Store) => s.items()[0]?.id ?? 0;
 const loaded = await loadDefinition("factory", HARNESS_DEFAULT);
 assert.ok(loaded.ok);
 // The factory's repository: Policy refuses URLs anywhere else.
-const definition = {
+const definition: typeof loaded.definition = {
   ...loaded.definition,
   factory: {
     ...loaded.definition.factory,
@@ -984,4 +984,50 @@ test("a handoff refused for a failed verify goes through once a newer head is pu
   head = "b".repeat(40);
   assert.deepEqual(await apply(handoff), [handoff]);
   assert.equal(store.item(item.id)?.stage, "handoff");
+});
+
+test("a recorded PR whose repository has verify commands waits for Nakara's verify before review and handoff (#98)", async (t) => {
+  const repositories = definition.factory.repositories;
+  t.after(() => {
+    definition.factory.repositories = repositories;
+  });
+  definition.factory.repositories = [
+    { owner: "o", name: "r", verify: ["npm test"] },
+  ];
+  const { store, applier, item, apply } = setup(t);
+  const record = { type: "record_refs", prUrl: PR } as const;
+  const review = {
+    type: "dispatch_agent",
+    agent: "review",
+    agentType: "REVIEW",
+    brief: "Review it",
+  } as const;
+  // Recorded, the PR is due; review in the same turn waits, and so does handoff.
+  assert.deepEqual(await apply(record, review, handoff), [record]);
+  assert.equal(verifyDueFor(store, item.id), PR);
+  // Nakara verifies after the turn: the item is not stalled meanwhile.
+  // biome-ignore lint/style/noNonNullAssertion: The item exists.
+  applier.checkStalled(store.item(item.id)!, [record]);
+  assert.equal(store.item(item.id)?.status, "active");
+  assert.equal(store.messages(item.id).length, 0);
+  // Re-recording the same PR changes nothing.
+  await apply(record);
+  assert.equal(verifyDueFor(store, item.id), PR);
+  // A verify recorded on it ends the wait.
+  recordVerify(store, item.id, {
+    status: "passed",
+    commands: [{ command: "npm test", ok: true, durationMs: 1 }],
+    prUrl: PR,
+    head: HEAD_SHA,
+    repo: "o/r",
+    runId: 1,
+  });
+  assert.equal(verifyDueFor(store, item.id), null);
+  assert.deepEqual(await apply(review), [review]);
+
+  // A repository without verify commands has nothing due.
+  definition.factory.repositories = [{ owner: "o", name: "r" }];
+  const other = setup(t);
+  assert.deepEqual(await other.apply(record, review), [record, review]);
+  assert.equal(verifyDueFor(other.store, other.item.id), null);
 });

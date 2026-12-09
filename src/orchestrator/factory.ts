@@ -21,6 +21,7 @@ import { HumanInput } from "./human-input.ts";
 import { waitForReset } from "./limit-wait.ts";
 import { migrateOldLayout } from "./migrate-layout.ts";
 import { failRun, RunControl, recoverOrphanedRuns } from "./run-support.ts";
+import { VERIFY_DUE } from "./verify.ts";
 import { Scheduler } from "./scheduler.ts";
 
 export type { DefinitionWrite };
@@ -345,6 +346,11 @@ export class Factory {
    */
   async start(): Promise<void> {
     await this.reloadDefinition();
+    // A due verify a restart cut short starts again, with this definition.
+    for (const key of this.store.repos.kv.kvKeys(VERIFY_DUE)) {
+      const itemId = Number(key.slice(VERIFY_DUE.length));
+      if (this.owner(itemId) === this) this.startDueVerify(itemId);
+    }
     if (this.runtime) return;
     await migrateOldLayout(
       this.store,
@@ -565,7 +571,19 @@ export class Factory {
         fresh,
         `The foreman turn failed: ${turn.failure}. Send a message to retry.`,
       );
+    this.startDueVerify(itemId);
     this.checkStalled(fresh, accepted);
+  }
+
+  /** Verify a recorded PR's head that nothing verified yet (#98); pump when it ends. */
+  private startDueVerify(itemId: number): void {
+    const owner = this.owner(itemId);
+    const done = owner.agents.verifyDue(itemId);
+    if (done)
+      void done.then(
+        () => owner.pump(),
+        () => {},
+      );
   }
 
   /** Re-check every action against the current state and apply it; see ActionApplier. */

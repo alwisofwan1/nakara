@@ -13,7 +13,8 @@ export type EventKind =
   | "budget_raised"
   | "run_limit_raised"
   | "review_limit_raised"
-  | "verify_rerun";
+  | "verify_rerun"
+  | "pr_verified";
 
 export interface ItemEvent {
   id: number;

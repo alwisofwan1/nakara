@@ -17,6 +17,7 @@ import { Logger } from "../telemetry/log.ts";
 import { Metrics } from "../telemetry/metrics.ts";
 import { Factory } from "./factory.ts";
 import { renderEvent } from "./prompts.ts";
+import { markVerifyDue } from "./verify.ts";
 
 for (const { fails, mirror, commentFails } of [
   { fails: false, mirror: false, commentFails: false },
@@ -1837,4 +1838,45 @@ test("Add review raises the item's review limit and wakes the foreman", async (t
   const closed = factory.raiseReviewLimit(item.id);
   assert.equal(closed.ok ? "" : closed.code, "policy");
   assert.equal(factory.raiseReviewLimit(9999).ok, false);
+});
+
+test("a due verify starts after the foreman's turn and again at startup, and keeps the item from stalling (#98)", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nakara-verify-due-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  t.after(() => store.db.isOpen && store.close());
+  const factory = new Factory(
+    store,
+    loadConfig({ NAKARA_GITHUB_MIRROR: "false", NAKARA_DATA_DIR: dir }),
+  );
+  let pumped = 0;
+  factory.pump = async () => {
+    pumped++;
+  };
+  const PR = "https://github.com/o/r/pull/1";
+  const item = store.createItem({ title: "T", request: "R", source: "manual" });
+  store.updateItem(item.id, { stage: "building", pr_url: PR });
+  markVerifyDue(store, item.id, PR);
+  const started: number[] = [];
+  factory["agents"].verifyDue = (id: number) => {
+    started.push(id);
+    return Promise.resolve(null);
+  };
+
+  await factory.start();
+  await factory.drain(0);
+  assert.deepEqual(started, [item.id]);
+
+  factory["foreman"].run = async () => ({
+    eventIds: [],
+    recorded: [],
+    failure: undefined,
+  });
+  await factory.foremanTurn(item.id);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(started, [item.id, item.id]);
+  // Its end pumps, so the foreman hears the result.
+  assert.ok(pumped >= 1);
+  // Nothing runs, yet the item waits on Nakara, not on the Operator.
+  assert.equal(store.item(item.id)?.status, "active");
 });

@@ -31,7 +31,12 @@ import { AgentRunner } from "./agent-runner.ts";
 import { renderEvent } from "./prompts.ts";
 import { policyFor } from "./pull-request-gate.ts";
 import { RunControl } from "./run-support.ts";
-import { releaseUnrunVerify } from "./verify.ts";
+import {
+  clearVerify,
+  markVerifyDue,
+  releaseUnrunVerify,
+  verifyDueFor,
+} from "./verify.ts";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8" });
@@ -722,7 +727,7 @@ test("a verify that cannot run pauses the item and does not count as a failure",
   assert.equal(followUp.ok && followUp.next.revisionCount, 0);
   // Review waits for the Operator, whose message lets the item go on.
   assert.equal(v.review().ok, false);
-  releaseUnrunVerify(v.store, v.item.id);
+  releaseUnrunVerify(v.store, v.item.id, true);
   assert.ok(v.review().ok);
 });
 
@@ -1065,4 +1070,130 @@ test("the Operator re-runs a failed verify on the PR head: no revision, the fore
   v.def.factory.repositories = [{ owner: "acme", name: "widgets" }];
   const none = runner.reverify(v.item.id);
   assert.match(!none.ok ? none.reason : "", /no verify commands/);
+});
+
+test("a PR recorded after the run that opened it is verified once due, and the foreman hears it (#98)", async (t) => {
+  const v = await verifyFixture(t, ["npm test"], {
+    status: "passed",
+    commands: [{ command: "npm test", ok: true, durationMs: 1 }],
+  });
+  // As when the foreman records the PR after the run ended: no verify yet.
+  clearVerify(v.store, v.item.id);
+  markVerifyDue(v.store, v.item.id, v.PR);
+  assert.match(
+    v.review().ok ? "" : (v.review() as { reason: string }).reason,
+    /Nakara has not verified the PR head yet/,
+  );
+  assert.equal(v.handoff().ok, false);
+  const head = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: v.worktree,
+    encoding: "utf8",
+  }).trim();
+  const jobs: VerifyJob[] = [];
+  const runner = new AgentRunner(
+    v.store,
+    v.config,
+    new RunControl(),
+    () => v.def,
+    undefined,
+    async () => succeeded,
+    {
+      readPrHead: async () => ({ sha: head, branch: "nakara/1-snapshots" }),
+      onPr: async () => true,
+    },
+    undefined,
+    async (job) => {
+      jobs.push(job);
+      return {
+        status: "failed",
+        commands: [{ command: "npm test", ok: false, durationMs: 1 }],
+        failed: "npm test",
+        tail: "1 failing",
+      };
+    },
+  );
+
+  // A queued run of the item defers it: that run verifies on its own.
+  const queued = v.store.createRun({
+    item_id: v.item.id,
+    role: "agent",
+    agent: "review",
+    agent_type: "REVIEW",
+    harness: "claude",
+    model: null,
+    input: "Review",
+    session_id: null,
+    status: "queued",
+  });
+  assert.equal(runner.verifyDue(v.item.id), null);
+  v.store.cancelQueuedRuns(v.item.id);
+  assert.equal(v.store.runById(queued.id)?.status, "cancelled");
+
+  const done = runner.verifyDue(v.item.id);
+  assert.ok(done);
+  // Not twice at once.
+  assert.equal(runner.verifyDue(v.item.id), null);
+  await done;
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0]?.head, head);
+  assert.match(
+    jobs[0]?.logPath ?? "",
+    new RegExp(`run-${v.queued.id}\\.verify\\.log$`),
+  );
+  assert.equal(verifyDueFor(v.store, v.item.id), null);
+  // The failure now holds review back, as any failed verify does.
+  assert.match(
+    v.review().ok ? "" : (v.review() as { reason: string }).reason,
+    /failed at `npm test`/,
+  );
+  const [event] = v.store
+    .pendingEvents(v.item.id)
+    .filter((e) => e.kind === "pr_verified");
+  assert.ok(event);
+  assert.match(
+    renderEvent(event, v.store.item(v.item.id)!, v.def),
+    /## Checked by Nakara\n[\s\S]*Verify FAILED on acme\/widgets/,
+  );
+  // Nothing is due any more.
+  assert.equal(runner.verifyDue(v.item.id), null);
+
+  // A due verify that cannot start pauses the item instead of hanging unseen;
+  // the Operator's message to the paused item lets it go on without it.
+  markVerifyDue(v.store, v.item.id, v.PR);
+  const broken = new AgentRunner(
+    v.store,
+    v.config,
+    new RunControl(),
+    () => v.def,
+    undefined,
+    async () => succeeded,
+    {
+      readPrHead: async () => {
+        throw new Error("gh: HTTP 502");
+      },
+      onPr: async () => true,
+    },
+    undefined,
+    async () => {
+      throw new Error("not reached");
+    },
+  );
+  assert.equal(await broken.verifyDue(v.item.id), null);
+  assert.equal(v.store.item(v.item.id)?.status, "paused");
+  assert.match(
+    v.store.messages(v.item.id).at(-1)?.body ?? "",
+    /Nakara could not verify the pull request: Error: gh: HTTP 502\nReview and handoff wait/,
+  );
+  // A message to an item that is not paused leaves the due verify in place.
+  releaseUnrunVerify(v.store, v.item.id, false);
+  assert.equal(verifyDueFor(v.store, v.item.id), v.PR);
+  releaseUnrunVerify(v.store, v.item.id, true);
+  assert.equal(verifyDueFor(v.store, v.item.id), null);
+
+  // Without verify commands, a due verify is dropped and review goes on.
+  markVerifyDue(v.store, v.item.id, v.PR);
+  v.def.factory.repositories = [{ owner: "acme", name: "widgets" }];
+  assert.equal(runner.verifyDue(v.item.id), null);
+  assert.equal(verifyDueFor(v.store, v.item.id), null);
+  assert.equal(jobs.length, 1);
 });

@@ -3,6 +3,8 @@
 // on the PR. Kept in kv under `verify:<item>` with the PR and head it ran on:
 // each verify replaces the last, recording another PR clears it, and
 // PullRequestGate.refreshVerify drops one whose head the PR moved past.
+// A PR the foreman records is due for a verify (#98) until one is recorded:
+// the run that opened it ended before the PR was known, unverified.
 import type { Store } from "../db.ts";
 import type { Definition } from "../definition/load.ts";
 import { DEFAULT_VERIFY_TIMEOUT_MINUTES } from "../definition/schema.ts";
@@ -11,6 +13,8 @@ import { short } from "../domain/pushed.ts";
 import type { VerifyOutcome } from "../runner/verify.ts";
 
 export const VERIFY = "verify:";
+/** `verify-due:<item>`: the PR URL whose head Nakara has yet to verify (#98). */
+export const VERIFY_DUE = "verify-due:";
 
 export interface VerifyResult extends VerifyOutcome {
   prUrl: string;
@@ -94,31 +98,76 @@ export function latestVerify(
   }
 }
 
+/** Record a verify; any verify of the item ends its due one. */
 export function recordVerify(store: Store, itemId: number, r: VerifyResult) {
   store.setKv(VERIFY + itemId, JSON.stringify(r));
+  store.setKv(VERIFY_DUE + itemId, "");
 }
 
 export function clearVerify(store: Store, itemId: number) {
   store.setKv(VERIFY + itemId, "");
+  store.setKv(VERIFY_DUE + itemId, "");
+}
+
+/** The recorded PR's head is due for a verify Nakara runs itself (#98). */
+export function markVerifyDue(store: Store, itemId: number, prUrl: string) {
+  store.setKv(VERIFY_DUE + itemId, prUrl);
+}
+
+/** Nothing is due: no plan or no implementation run to verify after. */
+export function clearVerifyDue(store: Store, itemId: number) {
+  store.setKv(VERIFY_DUE + itemId, "");
 }
 
 /**
- * The Operator answered a paused item whose verify could not run: they
- * decided how to go on, so that verify no longer holds review and handoff.
+ * The PR whose head is due for a verify: the item's open PR, when it is the
+ * one marked due; null otherwise.
+ */
+export function verifyDueFor(store: Store, itemId: number): string | null {
+  const due = store.getKv(VERIFY_DUE + itemId);
+  if (!due) return null;
+  const item = store.item(itemId);
+  if (
+    !item?.pr_url ||
+    item.pr_merged ||
+    item.stage === "complete" ||
+    item.stage === "cancelled" ||
+    item.pr_url !== due
+  )
+    return null;
+  return due;
+}
+
+/**
+ * The Operator answered an item whose verify could not run, or a paused one
+ * whose due verify could not start: they decided how to go on, so that
+ * verify no longer holds review and handoff.
  * A failed verify stays: only a passing one lifts it.
  */
-export function releaseUnrunVerify(store: Store, itemId: number) {
+export function releaseUnrunVerify(
+  store: Store,
+  itemId: number,
+  paused: boolean,
+) {
   if (latestVerify(store, itemId)?.status === "error")
     clearVerify(store, itemId);
+  // A due verify that could not start paused the item (#98); otherwise it
+  // still runs after the turn.
+  if (paused) clearVerifyDue(store, itemId);
 }
 
 /** The policy's part of the latest verify. */
 export function verifyPolicy(
   store: Store,
   itemId: number,
-): { verifyFailed: string | null; verifyUnavailable: string | null } {
+): {
+  verifyFailed: string | null;
+  verifyUnavailable: string | null;
+  verifyDue: boolean;
+} {
   const r = latestVerify(store, itemId);
   return {
+    verifyDue: verifyDueFor(store, itemId) !== null,
     verifyFailed: r?.status === "failed" ? (r.failed ?? "a command") : null,
     verifyUnavailable:
       r?.status === "error" ? (r.reason ?? "unknown reason") : null,

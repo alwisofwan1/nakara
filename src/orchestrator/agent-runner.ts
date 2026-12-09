@@ -72,11 +72,13 @@ import {
 } from "./run-support.ts";
 import {
   clearVerify,
+  clearVerifyDue,
   latestVerify,
   recordVerify,
   type VerifyResult,
   currentVerify,
   verifyLogPath,
+  verifyDueFor,
   verifyPaused,
   verifySummary,
 } from "./verify.ts";
@@ -185,30 +187,78 @@ export class AgentRunner {
     );
     if (!implement?.log_path)
       return refuse("No implementation run of this work item has a log yet.");
-    const logPath = implement.log_path;
     const repo = `${plan.config.owner}/${plan.config.name}`;
-    const log = this.telemetry.log.child({
-      item_id: itemId,
-      run_id: implement.id,
-    });
-    this.reverifying.add(itemId);
     this.store.addMessage(
       itemId,
       "human",
       `Re-running verify on ${repo}: ${plan.config.commands.map((c) => `\`${c}\``).join(", ")}.`,
     );
-    const done = (async (): Promise<VerifyResult | null> => {
+    const done = this.launchVerify(itemId, prUrl, plan.def, implement, {
+      event: "verify_rerun",
+      failed: "Verify could not be re-run",
+    });
+    return { ok: true, done };
+  }
+
+  /**
+   * Verify the head of the PR the foreman recorded, when it is due (#98):
+   * the run that opened the PR ended before the PR was recorded, so nothing
+   * verified it. Waits while a run of the item runs or is queued (an
+   * implementation run verifies when it ends, which ends the due verify).
+   * Without a verify plan or an implementation run's log, nothing is due any
+   * more. The foreman hears the result as a `pr_verified` event. Null when
+   * no verify started.
+   */
+  verifyDue(itemId: number): Promise<VerifyResult | null> | null {
+    const prUrl = verifyDueFor(this.store, itemId);
+    if (!prUrl || this.reverifying.has(itemId)) return null;
+    const runs = this.store.runs(itemId);
+    if (runs.some((r) => r.status === "running" || r.status === "queued"))
+      return null;
+    const live = this.liveDefinition();
+    const plan = live && currentVerify(live, live, prUrl);
+    const implement = runs.findLast(
+      (r) => r.agent_type === "IMPLEMENT" && r.log_path,
+    );
+    if (!plan || !implement) {
+      clearVerifyDue(this.store, itemId);
+      return null;
+    }
+    return this.launchVerify(itemId, prUrl, plan.def, implement, {
+      event: "pr_verified",
+      failed: "Nakara could not verify the pull request",
+    });
+  }
+
+  /**
+   * Verify the PR head now, beside the implementation run's log, and record
+   * the result: a factory message, the foreman's event, and a paused item
+   * resumes. Settles when the verify ends; never rejects.
+   */
+  private launchVerify(
+    itemId: number,
+    prUrl: string,
+    def: Definition,
+    implement: Run,
+    opts: { event: "verify_rerun" | "pr_verified"; failed: string },
+  ): Promise<VerifyResult | null> {
+    // biome-ignore lint/style/noNonNullAssertion: The callers pick a run with a log.
+    const logPath = implement.log_path!;
+    const log = this.telemetry.log.child({
+      item_id: itemId,
+      run_id: implement.id,
+    });
+    this.reverifying.add(itemId);
+    return (async (): Promise<VerifyResult | null> => {
       try {
         const head = await this.pr.readPrHead(prUrl);
         const controller = new AbortController();
         const result = await this.verify(
-          plan.def,
+          def,
           itemId,
           implement.id,
           // The runner the implementation agent had, when the repository names none.
-          plan.def.agents.get(implement.agent) ?? {
-            runner: undefined,
-          },
+          def.agents.get(implement.agent) ?? { runner: undefined },
           { prUrl, head },
           logPath,
           controller.signal,
@@ -221,27 +271,36 @@ export class AgentRunner {
           // biome-ignore lint/style/noNonNullAssertion: Work items are never deleted.
           const now = this.store.item(itemId)!;
           if (now.stage === "complete" || now.stage === "cancelled") return;
-          if (now.status === "paused")
+          // A due verify that could not run pauses the item, as after an
+          // implementation run; a re-run the Operator pressed resumes it.
+          if (opts.event === "pr_verified" && result.status === "error") {
+            this.store.updateItem(itemId, { status: "paused" });
+            this.store.addMessage(itemId, "factory", verifyPaused(result));
+          } else if (now.status === "paused")
             this.store.updateItem(itemId, { status: "active" });
-          this.store.addEvent(itemId, "verify_rerun", {
+          this.store.addEvent(itemId, opts.event, {
             status: result.status,
             summary: verifySummary(result),
           });
         });
         return result;
       } catch (error) {
-        log.warn("verify.rerun_failed", { error });
-        this.store.addMessage(
-          itemId,
-          "factory",
-          `Verify could not be re-run: ${String(error).slice(0, 500)}`,
-        );
+        log.warn("verify.launch_failed", { event: opts.event, error });
+        this.store.transaction(() => {
+          this.store.addMessage(
+            itemId,
+            "factory",
+            `${opts.failed}: ${String(error).slice(0, 500)}${opts.event === "pr_verified" ? "\nReview and handoff wait for it. Press Re-run verify on the work item's page, or send a message to go on without it." : ""}`,
+          );
+          // A due verify the foreman waits on must not hang unseen.
+          if (opts.event === "pr_verified")
+            this.store.updateItem(itemId, { status: "paused" });
+        });
         return null;
       } finally {
         this.reverifying.delete(itemId);
       }
     })();
-    return { ok: true, done };
   }
 
   /** The definition live now, or null when none is loaded. */

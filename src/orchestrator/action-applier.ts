@@ -31,6 +31,7 @@ import {
   runLimitPause,
   stopItemRuns,
 } from "./run-support.ts";
+import { currentVerify, markVerifyDue, verifyDueFor } from "./verify.ts";
 
 /** The outside world an action touches: GitHub through gh, and the item's workspace. */
 export interface ActionIO extends PullRequestPort {
@@ -150,9 +151,12 @@ export class ActionApplier {
       // A different PR starts fresh before its checks are read.
       if (
         (action.type === "handoff" || action.type === "record_refs") &&
-        action.prUrl
+        action.prUrl &&
+        this.gate.record(itemId, action.prUrl) &&
+        currentVerify(def, def, action.prUrl)
       )
-        this.gate.record(itemId, action.prUrl);
+        // The run that opened it ended before it was recorded, unverified (#98).
+        markVerifyDue(this.store, itemId, action.prUrl);
       // The PR head the handoff's checks ran on.
       let headSha: string | null = null;
       if (action.type === "handoff") {
@@ -324,7 +328,9 @@ export class ActionApplier {
       return;
     if (
       this.store.pendingEvents(item.id).length > 0 ||
-      this.gate.waitingOnCi(item)
+      this.gate.waitingOnCi(item) ||
+      // Nakara verifies the recorded PR's head after the turn (#98).
+      verifyDueFor(this.store, item.id)
     )
       return;
     const moving = this.store
