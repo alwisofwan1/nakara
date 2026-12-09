@@ -479,9 +479,8 @@ test("automation switch, instructions and Run now write the definition and creat
   await expect(workspace).toHaveCSS("padding-bottom", "0px");
   try {
     await toggle.click();
-    const disabled = page
-      .locator(".toast")
-      .filter({ hasText: "Telegram request disabled" });
+    const toasts = page.locator(".toast");
+    const disabled = toasts.filter({ hasText: "Telegram request disabled" });
     await expect(disabled).toBeVisible();
     await expect(toggle).not.toBeChecked();
     // Hovered, the toast stays; scrolled to the end, the last row's switch
@@ -503,8 +502,32 @@ test("automation switch, instructions and Run now write the definition and creat
         );
       }),
     ).toBe(true);
-    await disabled.getByRole("button", { name: "Dismiss" }).click();
-    await expect(disabled).toHaveCount(0);
+    // With a toast still showing, the last row switches off and on again.
+    await last.click();
+    await expect(
+      toasts.filter({ hasText: "Nightly digest disabled" }),
+    ).toBeVisible();
+    await expect(last).not.toBeChecked();
+    await expect(last).toBeEnabled();
+    await last.click();
+    const swiped = toasts.filter({ hasText: "Nightly digest enabled" });
+    await expect(swiped).toBeVisible();
+    await expect(last).toBeChecked();
+    // Swiped right, the last toast goes, and the space with it.
+    await swiped.hover();
+    while ((await toasts.count()) > 1)
+      await toasts.first().getByRole("button", { name: "Dismiss" }).click();
+    const from = await swiped.boundingBox();
+    if (!from) throw new Error("The toast has no box");
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 300, from.y + from.height / 2, {
+      steps: 10,
+    });
+    // Held down, the toast is paused: it can only go by the swipe.
+    await expect(swiped).toHaveAttribute("data-swipe", "move");
+    await page.mouse.up();
+    await expect(toasts).toHaveCount(0);
     await expect(workspace).toHaveCSS("padding-bottom", "0px");
     expect(await readFile(path, "utf8")).toContain("enabled: false\n---");
     await page.screenshot({
