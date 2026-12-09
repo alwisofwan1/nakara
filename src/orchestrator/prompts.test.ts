@@ -5,7 +5,12 @@ import { loadConfig } from "../config.ts";
 import { HARNESS_DEFAULT, loadDefinition } from "../definition/load.ts";
 import type { ItemEvent, Run, WorkItem } from "../db.ts";
 import type { Workspace } from "../runner/workspace.ts";
-import { foremanSystemPrompt, renderEvent, renderState } from "./prompts.ts";
+import {
+  agentSystemPrompt,
+  foremanSystemPrompt,
+  renderEvent,
+  renderState,
+} from "./prompts.ts";
 
 const NONE_LINE =
   "- Your instructions may name integrations or skills that this factory does not have (Slack, Linear, `.agents/skills/*`).";
@@ -35,6 +40,32 @@ test("the foreman prompt names its configured MCP servers and tools, or says the
   );
   assert.match(named, /never through these servers/);
   assert.ok(!named.includes(NONE_LINE));
+});
+
+test("an agent's prompt names its MCP servers, and says Slack and Linear do not exist only when it has none", async () => {
+  const loaded = await loadDefinition("factory", HARNESS_DEFAULT);
+  assert.ok(loaded.ok);
+  const def = loaded.definition;
+  const agent = def.agents.get("implement");
+  assert.ok(agent);
+  const ws = { repos: [] } as unknown as Workspace;
+  const item = { id: 3, title: "T" } as WorkItem;
+  const prompt = () => agentSystemPrompt(def, agent, ws, item);
+
+  agent.mcpServers = {};
+  assert.match(
+    prompt(),
+    /do not exist here \(for example `\.agents\/skills\/github\/SKILL\.md`, Slack, Linear\)/,
+  );
+
+  agent.mcpServers = {
+    linear: { url: "https://mcp.linear.app/mcp", tools: ["get_issue"] },
+    sentry: { command: "sentry-mcp" },
+  };
+  const named = prompt();
+  assert.ok(named.includes("- `linear`: `mcp__linear__get_issue`"));
+  assert.ok(named.includes("- `sentry`: its tools, `mcp__sentry__*`"));
+  assert.ok(!named.includes("Slack, Linear"));
 });
 
 test("the foreman prompt says a re-review uses one review, dispatched or as a follow_up", async () => {
