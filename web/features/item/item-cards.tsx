@@ -509,6 +509,7 @@ function PrCard({ item, card }: { item: Item; card: Card<"pr"> }) {
             {error ? error.message : "Loading the pull request…"}
           </p>
         )}
+        {item.verify && <PrVerifyLine verify={item.verify} />}
       </div>
       {card.gateChecks.length > 0 && <GateChecks checks={card.gateChecks} />}
       <p className="text-small">
@@ -528,6 +529,26 @@ function PrCard({ item, card }: { item: Item; card: Card<"pr"> }) {
         <RequestChanges itemId={item.id} prLabel={card.prLabel} />
       </Actions>
     </CardShell>
+  );
+}
+
+/** Nakara's own verify of the PR head (#95), next to GitHub's checks. */
+function PrVerifyLine({ verify }: { verify: NonNullable<Item["verify"]> }) {
+  if (verify.status === "passed")
+    return (
+      <p className="text-tiny text-handoff">
+        Nakara verify passed on <span className="font-mono">{verify.head}</span>
+      </p>
+    );
+  if (verify.status === "failed")
+    return (
+      <p className="text-tiny text-bad">
+        Nakara verify failed:{" "}
+        <span className="font-mono">{verify.failed ?? "a command"}</span>
+      </p>
+    );
+  return (
+    <p className="text-tiny text-attention">Nakara verify could not run</p>
   );
 }
 
