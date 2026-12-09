@@ -732,6 +732,24 @@
   .automation-settings dt {
     @apply text-muted;
   }
+  /* Beside the open pane the table's column is narrow. A long token in a
+     description (a field list, a path) or a long schedule would set its
+     column's minimum width and push the On column out of view, so both may
+     wrap there. The trigger column keeps a floor so that short labels wrap
+     between words. Without the pane, and in the stacked layouts, nothing
+     changes. */
+  @media (min-width: 1101px) {
+    .automations-layout:has(.automation-pane) .automation-description {
+      overflow-wrap: anywhere;
+    }
+    .automations-layout:has(.automation-pane) .automation-triggers {
+      min-width: 9rem;
+    }
+    .automations-layout:has(.automation-pane) .trigger-chip {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
   @media (max-width: 1100px) {
     .automations-layout {
       flex-direction: column;

@@ -219,7 +219,7 @@ function Automations() {
                         </p>
                       </td>
                       <td>
-                        <div className="flex flex-wrap gap-xs">
+                        <div className="automation-triggers flex flex-wrap gap-xs">
                           {automation.triggers.map((trigger) => (
                             <span
                               className="trigger-chip"
