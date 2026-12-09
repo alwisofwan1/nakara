@@ -177,6 +177,11 @@ export interface PolicyState {
    */
   verifyUnavailable?: string | null;
   /**
+   * The recorded PR's head has not been verified yet, and Nakara verifies it
+   * once the foreman's turn ends (#98); false or absent otherwise.
+   */
+  verifyDue?: boolean;
+  /**
    * The PR branch while a push-only follow_up is available: once, after a
    * handoff was refused because the work is not on the PR.
    */
@@ -544,13 +549,16 @@ function checkAgentWork(
 }
 
 /**
- * Why review or handoff waits for the latest verify on the PR head: it
- * failed, or it could not run and the Operator decides; null otherwise.
+ * Why review or handoff waits for a verify of the PR head: none ran yet
+ * on the recorded PR, the latest failed, or it could not run and the
+ * Operator decides; null otherwise.
  */
 const verifyRefusal = (
   state: PolicyState,
   what: "Review" | "Handoff",
 ): string | null => {
+  if (state.verifyDue)
+    return `${what} is refused: Nakara has not verified the PR head yet. It runs the repository's verify commands on it after this turn, unless a run of the item is going (an implementation run verifies when it ends), and you hear the result as a "Checked by Nakara" event. End your turn.`;
   if (state.verifyFailed)
     return `${what} is refused: the latest verify on the PR head failed at \`${state.verifyFailed}\`. Send the implementation agent a follow_up with the failure; it counts toward the revision cap. Nakara verifies again when that run reports success.`;
   if (state.verifyUnavailable)

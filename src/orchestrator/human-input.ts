@@ -91,7 +91,7 @@ export class HumanInput {
       } else {
         this.store.resolveApproval(approvalId, "answered", decision.answer);
         this.store.updateItem(item.id, { status: "active" });
-        releaseUnrunVerify(this.store, item.id);
+        releaseUnrunVerify(this.store, item.id, item.status === "paused");
         this.store.addEvent(item.id, "human_reply", {
           kind: "question",
           prompt: approval.prompt,
@@ -125,7 +125,7 @@ export class HumanInput {
       if (item.status === "paused" || item.status === "waiting_human")
         this.store.updateItem(itemId, { status: "active" });
       // The Operator decided how to go on after a verify that could not run.
-      releaseUnrunVerify(this.store, itemId);
+      releaseUnrunVerify(this.store, itemId, item.status === "paused");
       this.store.addEvent(itemId, "human_message", { message });
     });
     this.pump();
