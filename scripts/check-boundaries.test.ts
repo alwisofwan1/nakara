@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { test } from "node:test";
 import { checkCss } from "./check-css.ts";
+import { checkTsColors, isCheckedTsFile } from "./check-ts-colors.ts";
 
 // Exercise the actual Biome configuration, not a copy of its rules.
 test("web lint rejects non-token styles and server imports", () => {
@@ -118,4 +119,41 @@ test("CSS token enforcement rejects arbitrary apply values and every literal col
     ),
     [],
   );
+});
+
+test("web TypeScript holds no colour literals outside stored data", () => {
+  for (const file of readdirSync("web", {
+    recursive: true,
+    encoding: "utf8",
+  })) {
+    if (isCheckedTsFile(file))
+      assert.deepEqual(
+        checkTsColors(readFileSync(`web/${file}`, "utf8"), `web/${file}`),
+        [],
+      );
+  }
+});
+
+test("TypeScript colour enforcement rejects every literal colour form", () => {
+  for (const source of [
+    'const c = "#6d4aff";',
+    "const c = '#fff';",
+    "const c = `#18161f80`;",
+    'const s = { color: "rgb(255 0 0)" };',
+    'const s = { background: "oklch(60% 0.2 290)" };',
+    'const s = { background: "color-mix(in srgb, red 10%, white)" };',
+    'export const probe = <div style={{ color: "#ff0000" }} />;',
+  ])
+    assert.ok(checkTsColors(source, "probe.tsx").length > 0, source);
+  assert.deepEqual(
+    checkTsColors(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: probe source text
+      'const id = `#${item.id}`; const label = "#142 needs you"; const c = "var(--color-accent)"; const cls = "bg-attn-soft text-attn";',
+      "allowed.tsx",
+    ),
+    [],
+  );
+  assert.equal(isCheckedTsFile("features/wizard/wizard-state.ts"), false);
+  assert.equal(isCheckedTsFile("features/wizard/wizard-state.test.ts"), false);
+  assert.equal(isCheckedTsFile("routes/inbox.tsx"), true);
 });

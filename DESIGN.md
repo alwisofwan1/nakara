@@ -456,8 +456,11 @@ If a design needs a value that has no token, add the token here and in `@theme` 
   choices have one definition, `AVATAR_COLORS` in `web/features/wizard/wizard-state.ts`. Such
   stored values, and computed ones (a budget bar's width), are the only values set through an
   inline `style`; every other value comes from a utility class.
-- **Enforcement:** Biome rejects arbitrary values, raw palette colours and colour literals outside
-  `@theme` in `web/`; `npm run check` runs it.
+- **Enforcement:** `npm run check` (and so CI) rejects, in `web/`: arbitrary Tailwind values and
+  raw palette classes (Biome); colour literals in CSS outside `@theme` (`scripts/check-css.ts`);
+  colour literals in TypeScript strings, hex or colour functions, outside `AVATAR_COLORS` and tests
+  (`scripts/check-ts-colors.ts`). Sizes, durations and z-indexes written in TypeScript (inline
+  `style`, constants) are not machine-checked; review holds them to the data-only rule above.
 - **Fonts and icons:** Geist and Geist Mono are self-hosted (no font CDN). Icons use Lucide
   geometry (24px viewBox, 2px stroke, round caps and joins), drawn at `icon`, `icon-sm` inline and
   `icon-rail` in the rail.
