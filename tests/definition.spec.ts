@@ -529,13 +529,7 @@ test("automation switch, instructions and Run now write the definition and creat
 
     // The switch reports a conflict too, with a Reload that lets it switch again.
     await writeFile(path, `${onDisk}Edited again.\n`);
-    // Toasts may cover the row's switch, and a pointer over a toast keeps it
-    // open, so the switch is pressed from the keyboard while they show.
-    const press = async () => {
-      await toggle.focus();
-      await page.keyboard.press("Space");
-    };
-    await press();
+    await toggle.click();
     const refused = page
       .locator(".toast")
       .filter({ hasText: "The switch was not saved" });
@@ -543,7 +537,7 @@ test("automation switch, instructions and Run now write the definition and creat
     await expect(toggle).toBeChecked();
     await refused.getByRole("button", { name: "Reload" }).click();
     await expect(instructions).toHaveValue(/Edited again\.$/);
-    await press();
+    await toggle.click();
     // The first "disabled" toast may still show, so wait for the switch itself.
     await expect(toggle).not.toBeChecked();
     expect(await readFile(path, "utf8")).toContain("enabled: false\n---");

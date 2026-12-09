@@ -252,9 +252,14 @@
     right: 0;
     bottom: 0;
     margin: 0;
+    /* The viewport spans the corner, padding and gaps included: left to take
+       the pointer, it blocks the controls beneath it, and Radix pauses every
+       toast while the pointer is over it. Only the toasts themselves may. */
+    pointer-events: none;
   }
   .toast {
     @apply relative grid gap-xs rounded-control border border-line bg-bg py-md pr-xxl pl-lg text-small;
+    pointer-events: auto;
     border-left-width: 4px;
     box-shadow: 0 4px 16px
       color-mix(in srgb, var(--color-text) 15%, transparent);
@@ -630,6 +635,9 @@
     min-width: 0;
     flex: 1;
     @apply rounded-control border border-line;
+    /* Beside the open pane the table is wider than its column; spilling over,
+       its On column would sit under the pane where no pointer reaches it. */
+    overflow-x: auto;
   }
   .automation-table {
     width: 100%;
