@@ -13,6 +13,7 @@ import {
   mergeItemPr,
   pullRequestQuery,
   raiseBudget,
+  reverifyItem,
   raiseRunLimit,
   retryItem,
   runQuery,
@@ -663,6 +664,58 @@ function RequestChanges({
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/**
+ * Nakara's verify of the PR head, when it failed or could not run (#91):
+ * the Operator re-runs it with the live definition instead of spending a
+ * revision, e.g. after fixing the verify list or a flaky test.
+ */
+export function VerifyCard({ item }: { item: Item }) {
+  const verify = item.verify;
+  const rerun = useItemMutation(() => reverifyItem(item.id));
+  if (!verify || item.closed || verify.status === "passed") return null;
+  const running = verify.rerunning || rerun.isPending;
+  return (
+    <CardShell
+      label="Verify"
+      icon="circle-alert"
+      tone="bad"
+      title={
+        verify.status === "failed"
+          ? `Verify failed: ${verify.failed ?? "a command"}`
+          : "Verify could not run"
+      }
+      subtitle={`${verify.repo} at ${verify.head}`}
+    >
+      <p className="text-small">
+        {verify.status === "error" && verify.reason ? `${verify.reason} ` : ""}
+        Review and handoff wait until verify passes.{" "}
+        <Link
+          to="/runs/$runId"
+          params={{ runId: String(verify.runId) }}
+          className="text-accent"
+        >
+          The output is on run #{verify.runId}.
+        </Link>{" "}
+        If the cause is outside the change (the verify list, a flaky test), fix
+        it and re-run verify: it runs the current definition's commands on the
+        PR head and spends no revision.
+      </p>
+      <FormError error={rerun.error} />
+      <Actions>
+        <button
+          type="button"
+          className="primary flex items-center gap-xs"
+          disabled={running}
+          onClick={() => rerun.mutate(undefined)}
+        >
+          <Icon name="rotate-ccw" className="h-md w-md" />
+          {running ? "Re-running verify…" : "Re-run verify"}
+        </button>
+      </Actions>
+    </CardShell>
   );
 }
 

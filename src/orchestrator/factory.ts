@@ -498,6 +498,22 @@ export class Factory {
     return this.owner(itemId).human.raiseRunLimit(itemId);
   }
 
+  isReverifying(itemId: number) {
+    return this.owner(itemId).agents.isReverifying(itemId);
+  }
+
+  /** The Operator re-runs the item's verify now (#91); the foreman hears the result. */
+  reverify(itemId: number) {
+    const owner = this.owner(itemId);
+    const result = owner.agents.reverify(itemId);
+    if (result.ok)
+      void result.done.then(
+        () => owner.pump(),
+        () => {},
+      );
+    return result;
+  }
+
   cancel(itemId: number): Promise<void> {
     return this.owner(itemId).human.cancel(itemId);
   }

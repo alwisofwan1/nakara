@@ -75,7 +75,7 @@ import {
   latestVerify,
   recordVerify,
   type VerifyResult,
-  verifyConfig,
+  currentVerify,
   verifyLogPath,
   verifyPaused,
   verifySummary,
@@ -130,6 +130,127 @@ export class AgentRunner {
     this.pr = pr;
     this.slug = slug;
     this.verifier = verifier;
+  }
+
+  /** Items whose verify the Operator re-runs now. */
+  private readonly reverifying = new Set<number>();
+
+  /** Whether the Operator's re-run of the item's verify is in progress. */
+  isReverifying(itemId: number): boolean {
+    return this.reverifying.has(itemId);
+  }
+
+  /**
+   * The Operator re-runs the item's verify on its PR head now (#91), with the
+   * live definition's plan: no implementation run, no revision spent. It
+   * waits while a run of the item runs or is queued (that run verifies on
+   * its own). The result replaces the item's verify like any other, and the
+   * foreman hears it as a `verify_rerun` event; a paused item resumes.
+   * `done` settles when the verify ends; the caller pumps then.
+   */
+  reverify(
+    itemId: number,
+  ):
+    | { ok: false; code: "not_found" | "policy"; reason: string }
+    | { ok: true; done: Promise<VerifyResult | null> } {
+    const refuse = (reason: string) => ({
+      ok: false as const,
+      code: "policy" as const,
+      reason,
+    });
+    const item = this.store.item(itemId);
+    if (!item)
+      return { ok: false, code: "not_found", reason: "Work item not found." };
+    if (item.stage === "complete" || item.stage === "cancelled")
+      return refuse("The work item is closed.");
+    const prUrl = item.pr_url;
+    if (!prUrl || item.pr_merged)
+      return refuse("The work item has no open pull request to verify.");
+    if (this.reverifying.has(itemId))
+      return refuse("Verify is already running for this work item.");
+    const runs = this.store.runs(itemId);
+    if (runs.some((r) => r.status === "running" || r.status === "queued"))
+      return refuse(
+        "A run of this work item is running or queued, and an implementation run verifies when it ends. Re-run verify once it is done.",
+      );
+    const live = this.liveDefinition();
+    const plan = live && currentVerify(live, live, prUrl);
+    if (!plan)
+      return refuse(
+        "The definition lists no verify commands for this pull request's repository.",
+      );
+    // The output goes beside the last implementation run's log, where the run page shows it.
+    const implement = runs.findLast(
+      (r) => r.agent_type === "IMPLEMENT" && r.log_path,
+    );
+    if (!implement?.log_path)
+      return refuse("No implementation run of this work item has a log yet.");
+    const logPath = implement.log_path;
+    const repo = `${plan.config.owner}/${plan.config.name}`;
+    const log = this.telemetry.log.child({
+      item_id: itemId,
+      run_id: implement.id,
+    });
+    this.reverifying.add(itemId);
+    this.store.addMessage(
+      itemId,
+      "human",
+      `Re-running verify on ${repo}: ${plan.config.commands.map((c) => `\`${c}\``).join(", ")}.`,
+    );
+    const done = (async (): Promise<VerifyResult | null> => {
+      try {
+        const head = await this.pr.readPrHead(prUrl);
+        const controller = new AbortController();
+        const result = await this.verify(
+          plan.def,
+          itemId,
+          implement.id,
+          // The runner the implementation agent had, when the repository names none.
+          plan.def.agents.get(implement.agent) ?? {
+            runner: undefined,
+          },
+          { prUrl, head },
+          logPath,
+          controller.signal,
+          log,
+        );
+        if (!result) return null;
+        this.store.transaction(() => {
+          recordVerify(this.store, itemId, result);
+          this.store.addMessage(itemId, "factory", verifySummary(result));
+          // biome-ignore lint/style/noNonNullAssertion: Work items are never deleted.
+          const now = this.store.item(itemId)!;
+          if (now.stage === "complete" || now.stage === "cancelled") return;
+          if (now.status === "paused")
+            this.store.updateItem(itemId, { status: "active" });
+          this.store.addEvent(itemId, "verify_rerun", {
+            status: result.status,
+            summary: verifySummary(result),
+          });
+        });
+        return result;
+      } catch (error) {
+        log.warn("verify.rerun_failed", { error });
+        this.store.addMessage(
+          itemId,
+          "factory",
+          `Verify could not be re-run: ${String(error).slice(0, 500)}`,
+        );
+        return null;
+      } finally {
+        this.reverifying.delete(itemId);
+      }
+    })();
+    return { ok: true, done };
+  }
+
+  /** The definition live now, or null when none is loaded. */
+  private liveDefinition(): Definition | null {
+    try {
+      return this.definition();
+    } catch {
+      return null;
+    }
   }
 
   async run(scheduled: ScheduledRun): Promise<void> {
@@ -781,21 +902,22 @@ export class AgentRunner {
     def: Definition,
     itemId: number,
     runId: number,
-    agent: AgentDef,
+    agent: Pick<AgentDef, "runner">,
     onPr: { prUrl: string; head: PrHead },
     logPath: string,
     signal: AbortSignal,
     log: Telemetry["log"],
   ): Promise<VerifyResult | null> {
-    const config = verifyConfig(def, onPr.prUrl);
+    const plan = currentVerify(this.liveDefinition(), def, onPr.prUrl);
     // Without verify, a result from when the repository had it holds nothing back.
-    if (!config) {
+    if (!plan) {
       if (latestVerify(this.store, itemId)) clearVerify(this.store, itemId);
       return null;
     }
+    const { config } = plan;
     const started = Date.now();
     const outcome = await this.verifier({
-      def,
+      def: plan.def,
       itemId,
       runId,
       owner: config.owner,

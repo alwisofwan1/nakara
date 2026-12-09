@@ -298,3 +298,48 @@ for (const recovery of ["Try again", "the live stream reconnecting"]) {
     ).toBeVisible();
   });
 }
+
+test("a failed verify shows on the item page, and Re-run verify starts it again", async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const id = await itemId(page, "Retry failed work items");
+  let rerunning = false;
+  const posted: string[] = [];
+  await page.route(`**/api/items/${id}`, async (route) => {
+    const response = await route.fetch();
+    const item = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...item,
+        verify: {
+          status: "failed",
+          repo: "acme/app",
+          head: "3e15a96",
+          failed: "npm test",
+          reason: null,
+          runId: 1,
+          rerunning,
+        },
+      },
+    });
+  });
+  await page.route(`**/api/items/${id}/reverify`, (route) => {
+    posted.push(route.request().method());
+    rerunning = true;
+    return route.fulfill({ status: 202, json: { started: true } });
+  });
+  await page.goto(`./items/${id}`);
+  const card = page.getByRole("region", { name: "Verify" });
+  await expect(card).toContainText("Verify failed: npm test");
+  await expect(card).toContainText("acme/app at 3e15a96");
+  await card.getByRole("button", { name: "Re-run verify" }).click();
+  await expect(
+    card.getByRole("button", { name: "Re-running verify…" }),
+  ).toBeDisabled();
+  expect(posted).toEqual(["POST"]);
+  await page.screenshot({ path: testInfo.outputPath("item-reverify.png") });
+  expect(errors).toEqual([]);
+});

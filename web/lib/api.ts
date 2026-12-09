@@ -400,6 +400,9 @@ export const deleteAgent = (slug: string, name: string, revision: string) =>
 export const itemQuery = (id: number) =>
   queryOptions({
     queryKey: ["items", id],
+    // A verify re-run reports back in minutes; poll until it does, live events or not.
+    refetchInterval: (query) =>
+      query.state.data?.verify?.rerunning ? 5000 : false,
     queryFn: () =>
       body(
         client.items[":id"].$get({ param: { id: String(id) } }),
@@ -448,6 +451,13 @@ export const raiseBudget = (id: number) =>
   body(
     client.items[":id"]["raise-budget"].$post({ param: { id: String(id) } }),
     "Unable to raise the budget",
+  );
+
+/** Runs the item's verify again on its PR head now (#91). */
+export const reverifyItem = (id: number) =>
+  body(
+    client.items[":id"].reverify.$post({ param: { id: String(id) } }),
+    "Unable to re-run verify",
   );
 
 export const raiseRunLimit = (id: number) =>

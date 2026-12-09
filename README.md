@@ -874,6 +874,19 @@ Settings page shows each repository's commands read-only; edit them in
   for the Operator with the reason, and review and handoff wait. A message to
   the item, or an answer to the foreman's question, lets it go on without that
   verify; the next implementation run verifies again.
+- **Re-run verify.** When a verify failed or could not run for a reason
+  outside the change (the verify list, its timeout, a flaky test), fix the
+  cause and press **Re-run verify** on the work item's page. Nakara runs the
+  commands of the definition live now on the PR head, writes the output
+  beside the last implementation run's log, and tells the foreman the result
+  (a paused item resumes); no implementation run starts and no revision is
+  spent. It waits while a run of the item is running or queued, since that
+  run verifies on its own.
+- **The live definition.** Every verify reads the repository's `verify`,
+  `runner` and `verifyTimeoutMinutes` from the definition live when it
+  starts, so a fix reloaded while an implementation run works applies to that
+  run's verify. When the live definition does not list the repository, the
+  one the run started with decides.
 - **Without `verify`** nothing changes.
 
 The latest result is kept per item in the `kv` table (`verify:<item>`, with
