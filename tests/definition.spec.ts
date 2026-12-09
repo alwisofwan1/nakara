@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { smokeDefinitionDir } from "./smoke.ts";
 
 // These tests edit the server's definition files, so they never overlap.
@@ -436,6 +436,82 @@ test("agents are created from + New agent and deleted from the danger zone", asy
   expect(errors).toEqual([]);
 });
 
+// Beside the open pane at 1440px the table fits its column: each On switch,
+// scrolled into view vertically, sits inside the column and takes the pointer
+// while the table stays unscrolled sideways.
+async function expectSwitchesInColumn(page: Page) {
+  const places = await page
+    .locator(".automation-table-wrap")
+    .evaluate((column) =>
+      [...column.querySelectorAll("tbody tr")].map((row) => {
+        const toggle = row.querySelector(".automation-switch");
+        if (!toggle) return null;
+        // Inline "nearest" scrolls the table sideways only if the switch is cut off.
+        toggle.scrollIntoView({ block: "center", inline: "nearest" });
+        const bounds = column.getBoundingClientRect();
+        const box = toggle.getBoundingClientRect();
+        return {
+          row: row.querySelector(".automation-name")?.textContent,
+          overflow: column.scrollWidth - column.clientWidth,
+          scrollLeft: column.scrollLeft,
+          inColumn: box.left >= bounds.left && box.right <= bounds.right,
+          takesPointer:
+            document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2,
+            ) === toggle,
+        };
+      }),
+    );
+  expect(places.length).toBeGreaterThan(0);
+  expect(places).toEqual(
+    places.map((place) => ({
+      row: place?.row,
+      overflow: 0,
+      scrollLeft: 0,
+      inColumn: true,
+      takesPointer: true,
+    })),
+  );
+}
+
+test("automation table fits beside the open pane with a long schedule and description", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  // A valid list-based schedule and a description with one long token: the
+  // words that would set their columns' minimum widths.
+  const cron =
+    "0,5,10,15,20,25,30,35,40,45,50,55 0,2,4,6,8,10,12,14,16,18,20,22 1,8,15,22,29 1,3,5,7,9,11 *";
+  // A fixed copy: proxying live refetches races the page closing.
+  const automations = await (
+    await page.request.get("./api/f/default/automations")
+  ).json();
+  const digest = automations.find(
+    (automation: { name: string }) => automation.name === "nightly-digest",
+  );
+  automations.push({
+    ...digest,
+    name: "release-train",
+    displayName: "Release train",
+    description:
+      "Reads `gh run list --json databaseId,headSha,conclusion,attempt,workflowName,displayTitle` and cuts a release.",
+    triggers: [{ ...digest.triggers[0], cron }],
+  });
+  await page.route("**/api/f/default/automations", (route) =>
+    route.fulfill({ json: automations }),
+  );
+  await page.goto("./automations");
+  await expect(page.getByText(`cron · ${cron}`)).toBeVisible();
+  await page
+    .getByRole("button", { name: "Release train", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expectSwitchesInColumn(page);
+  expect(errors).toEqual([]);
+});
+
 test("automation switch, instructions and Run now write the definition and create work", async ({
   page,
   request,
@@ -489,28 +565,7 @@ test("automation switch, instructions and Run now write the definition and creat
     });
 
     await open.click();
-    // Beside the open pane at 1440px the table fits its column: every On
-    // switch shows without scrolling sideways.
-    expect(
-      await page.locator(".automation-table-wrap").evaluate((wrap) => {
-        const column = wrap.getBoundingClientRect();
-        return (
-          wrap.scrollWidth <= wrap.clientWidth &&
-          [...wrap.querySelectorAll(".automation-switch")].every((toggle) => {
-            const box = toggle.getBoundingClientRect();
-            const hit = document.elementFromPoint(
-              box.left + box.width / 2,
-              box.top + box.height / 2,
-            );
-            return (
-              box.left >= column.left &&
-              box.right <= column.right &&
-              (hit === toggle || box.top > innerHeight)
-            );
-          })
-        );
-      }),
-    ).toBe(true);
+    await expectSwitchesInColumn(page);
     const enabled = pane.getByRole("switch", { name: "Enabled" });
     await expect(enabled).not.toBeChecked();
     await enabled.click();
