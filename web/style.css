@@ -678,6 +678,10 @@
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    /* A long token (a field list, a path) would otherwise set the Name
+       column's minimum width and push the On column out of view beside the
+       open pane. */
+    overflow-wrap: anywhere;
   }
   .trigger-chip {
     @apply rounded-control bg-surface-muted px-sm py-xs text-tiny;

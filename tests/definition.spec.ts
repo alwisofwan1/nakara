@@ -489,6 +489,28 @@ test("automation switch, instructions and Run now write the definition and creat
     });
 
     await open.click();
+    // Beside the open pane at 1440px the table fits its column: every On
+    // switch shows without scrolling sideways.
+    expect(
+      await page.locator(".automation-table-wrap").evaluate((wrap) => {
+        const column = wrap.getBoundingClientRect();
+        return (
+          wrap.scrollWidth <= wrap.clientWidth &&
+          [...wrap.querySelectorAll(".automation-switch")].every((toggle) => {
+            const box = toggle.getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2,
+            );
+            return (
+              box.left >= column.left &&
+              box.right <= column.right &&
+              (hit === toggle || box.top > innerHeight)
+            );
+          })
+        );
+      }),
+    ).toBe(true);
     const enabled = pane.getByRole("switch", { name: "Enabled" });
     await expect(enabled).not.toBeChecked();
     await enabled.click();
