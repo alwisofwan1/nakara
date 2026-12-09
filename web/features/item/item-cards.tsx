@@ -24,7 +24,8 @@ import { Icon, type IconName } from "../../ui/icons";
 import { NewWorkDialog } from "../new-work/newWork";
 import { useRunLog } from "../run/run-log";
 import { StopRunButton } from "../run/stop-run";
-import { TONE } from "../../ui/tone";
+import { TONE, TONE_TEXT } from "../../ui/tone";
+import { prVerifyLine } from "./pr-verify";
 
 // The action card at the bottom of a work item's conversation, one per state,
 // and the pieces the work item page shares with it.
@@ -482,6 +483,7 @@ export function GateChecks({ checks }: { checks: Item["handoffGate"] }) {
 function PrCard({ item, card }: { item: Item; card: Card<"pr"> }) {
   const { data: pr, error } = useQuery(pullRequestQuery(item.id));
   const green = pr?.checks === "passing" || pr?.checks === "none";
+  const verifyLine = prVerifyLine(item.verify);
   return (
     <CardShell
       label="Action"
@@ -509,7 +511,17 @@ function PrCard({ item, card }: { item: Item; card: Card<"pr"> }) {
             {error ? error.message : "Loading the pull request…"}
           </p>
         )}
-        {item.verify && <PrVerifyLine verify={item.verify} />}
+        {verifyLine && (
+          <p className={`text-tiny ${TONE_TEXT[verifyLine.tone]}`}>
+            {verifyLine.text}
+            {verifyLine.code && (
+              <>
+                {" "}
+                <span className="font-mono">{verifyLine.code}</span>
+              </>
+            )}
+          </p>
+        )}
       </div>
       {card.gateChecks.length > 0 && <GateChecks checks={card.gateChecks} />}
       <p className="text-small">
@@ -529,26 +541,6 @@ function PrCard({ item, card }: { item: Item; card: Card<"pr"> }) {
         <RequestChanges itemId={item.id} prLabel={card.prLabel} />
       </Actions>
     </CardShell>
-  );
-}
-
-/** Nakara's own verify of the PR head (#95), next to GitHub's checks. */
-function PrVerifyLine({ verify }: { verify: NonNullable<Item["verify"]> }) {
-  if (verify.status === "passed")
-    return (
-      <p className="text-tiny text-handoff">
-        Nakara verify passed on <span className="font-mono">{verify.head}</span>
-      </p>
-    );
-  if (verify.status === "failed")
-    return (
-      <p className="text-tiny text-bad">
-        Nakara verify failed:{" "}
-        <span className="font-mono">{verify.failed ?? "a command"}</span>
-      </p>
-    );
-  return (
-    <p className="text-tiny text-attention">Nakara verify could not run</p>
   );
 }
 

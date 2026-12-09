@@ -361,7 +361,7 @@ test("a passed verify shows on the PR card with its head", async ({ page }) => {
         verify: {
           status: "passed",
           repo: "acme/widgets",
-          head: "9f3c2a1",
+          head: "1a2b3c4",
           failed: null,
           reason: null,
           runId: 1,
@@ -373,7 +373,10 @@ test("a passed verify shows on the PR card with its head", async ({ page }) => {
   await page.goto(`./items/${id}`);
   const card = page.getByRole("region", { name: "Action" });
   await expect(card).toContainText("PR #14 ready for review");
-  await expect(card).toContainText("Nakara verify passed on 9f3c2a1");
+  // The verify ran on another head than the PR's current one; each line names its own.
+  await expect(card).toContainText("Nakara verify passed on 1a2b3c4");
+  await expect(card).toContainText("checks passing on 9f3c2a1");
+  await expect(card).not.toContainText("Nakara verify passed on 9f3c2a1");
   // Only a failed or errored verify gets its own card.
   await expect(page.getByRole("region", { name: "Verify" })).toHaveCount(0);
   // A refetch still in flight at teardown would read a disposed response.
