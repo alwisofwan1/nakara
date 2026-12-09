@@ -247,3 +247,20 @@ test("Factory.followUp queues into the agent's session under the policy", async 
   assert.equal(store.runs(item.id).length, 2);
   store.db.close();
 });
+
+test("the run page lists the external tools a run called, writes marked", () => {
+  const { store, run } = fixture();
+  const foreman = run({ role: "foreman", agent: "foreman" });
+  for (const tool of [
+    "mcp__linear__get_issue",
+    "mcp__linear__create_issue",
+    "mcp__linear__get_issue",
+    "mcp__slack__chat-postMessage",
+  ])
+    store.countRunTool(foreman.id, tool);
+  assert.deepEqual(readRun(store, foreman.id, context)?.tools, [
+    { name: "mcp__linear__get_issue", calls: 2, write: false },
+    { name: "mcp__linear__create_issue", calls: 1, write: true },
+    { name: "mcp__slack__chat-postMessage", calls: 1, write: true },
+  ]);
+});

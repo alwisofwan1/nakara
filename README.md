@@ -855,7 +855,7 @@ implementation run on a repository that no longer lists `verify`.
 
 The foreman reads the outside world through MCP servers in its `agent.md`.
 Each server lists the tools the foreman may call; it gets those, never the
-whole server, and its prompt names them. Keep them to reads: changes go through
+whole server, and its prompt names them. Prefer reads: changes go through
 Nakara's own tools or an agent the foreman dispatches. A read-only Linear:
 
 ```yaml
@@ -876,6 +876,27 @@ Put `LINEAR_API_KEY=...` in `NAKARA_SECRETS_FILE` (default
 `npm run validate -- factory`, and reload. The reload adds reach, so it waits
 for your approval on the Definition page. Every call shows on the run page and
 in the log as `tool.called`.
+
+**Write tools.** A tool named for a change (`create_issue`, `post_message`,
+`add_comment`, `update…`, `delete…`, …) is a write tool: the foreman may hold
+one only when it runs in its sandbox, a runner with `linux.dockerImage`. With
+the host foreman (`NAKARA_ALLOW_HOST_FOREMAN=1`) a write tool is a definition
+error. In the sandbox it loads with a warning, its approval line on the
+Definition page reads `tool create_issue (write)`, the foreman's prompt marks
+it and tells it to report each change in `post_update`, and its calls are
+marked `write` on the run page and in the log. Nakara knows a tool only by its
+name, so the server's credential is the real limit: give each server a bot or
+service account scoped to the channels, projects or spaces this factory owns,
+never your personal token.
+
+```yaml
+mcpServers:
+  linear:
+    url: https://mcp.linear.app/mcp
+    headers:
+      Authorization: "Bearer {{LINEAR_FACTORY_BOT_KEY}}"
+    tools: [get_issue, list_issues, create_comment]
+```
 
 ## Security
 

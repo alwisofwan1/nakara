@@ -381,7 +381,7 @@ Own.`,
     [
       [
         "agents/boss/agent.md",
-        "mcpServers.linear: the foreman may call createComment, which looks like it changes something outside Nakara",
+        "mcpServers.linear: createComment lets the Foreman write to linear; give the server a credential scoped to what this factory owns",
         6,
       ],
       [
@@ -391,6 +391,37 @@ Own.`,
       ],
     ],
   );
+});
+
+test("a foreman write tool is refused while the foreman runs on the host, even with the host opt-in", async (t) => {
+  const prior = process.env.NAKARA_ALLOW_HOST_FOREMAN;
+  process.env.NAKARA_ALLOW_HOST_FOREMAN = "1";
+  t.after(() => {
+    if (prior === undefined) delete process.env.NAKARA_ALLOW_HOST_FOREMAN;
+    else process.env.NAKARA_ALLOW_HOST_FOREMAN = prior;
+  });
+  const root = await tree({
+    "factory.yaml": FACTORY,
+    "runners/std.yaml": "platform: { os: linux }\n",
+    "agents/boss/agent.md": `---
+agentType: FOREMAN
+mcpServers:
+  slack:
+    url: https://slack.test/mcp
+    tools: [list_channels, post_message]
+---
+Lead.`,
+  });
+  const result = await loadDefinition(root, defaults);
+  assert.equal(result.ok, false);
+  assert.deepEqual(!result.ok && result.errors, [
+    {
+      path: "agents/boss/agent.md",
+      message:
+        'mcpServers.slack: post_message looks like a write tool, and the foreman\'s runner "std" has no dockerImage; the Foreman may write only from its sandbox (old issue 118), so give the runner a dockerImage or keep the server to reads',
+      line: 6,
+    },
+  ]);
 });
 
 test("an MCP url server must be in its agent's egress allow list; a foreman command server needs a sandbox or the host opt-in", async (t) => {

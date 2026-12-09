@@ -1,4 +1,5 @@
 import { pickSecrets } from "../secrets.ts";
+import { mcpTool, writesLike } from "../domain/write-tools.ts";
 import { constants, existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -335,7 +336,10 @@ export class ForemanRunner {
           ? undefined
           : (item.foreman_session ?? undefined),
         onTool: (tool) => {
-          log.info("tool.called", { tool });
+          log.info("tool.called", {
+            tool,
+            ...(writesLike(mcpTool(tool)) && { write: true }),
+          });
           this.store.countRunTool(run.id, tool);
         },
         mcpConfig: {
