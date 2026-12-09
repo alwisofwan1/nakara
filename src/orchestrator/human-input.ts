@@ -383,11 +383,24 @@ export class HumanInput {
         "human",
         `Raised the review limit to ${maxReviews} review${maxReviews === 1 ? "" : "s"}.`,
       );
-      if (raised.unblocked)
-        this.store.addEvent(itemId, "review_limit_raised", {
-          maxReviews: String(maxReviews),
-          reviewCount: String(item.review_count),
-        });
+      if (!raised.unblocked) return;
+      // The foreman asked how to go on once the reviews were used up: the
+      // raise is the Operator's answer, so the question does not stay open
+      // (#100). The event below is its one wake-up.
+      const question = this.store
+        .approvals(itemId)
+        .find((a) => a.kind === "question" && a.status === "pending");
+      if (question)
+        this.store.resolveApproval(
+          question.id,
+          "answered",
+          `Added a review: the limit is now ${maxReviews}.`,
+        );
+      this.store.addEvent(itemId, "review_limit_raised", {
+        maxReviews: String(maxReviews),
+        reviewCount: String(item.review_count),
+        ...(question ? { answered: question.prompt.slice(0, 300) } : {}),
+      });
     });
     this.pump();
     // biome-ignore lint/style/noNonNullAssertion: The item was read above.

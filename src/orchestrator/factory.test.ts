@@ -1807,6 +1807,14 @@ test("Add review raises the item's review limit and wakes the foreman", async (t
     review_count: 1,
     max_reviews: 1,
   });
+  // The foreman asked how to go on with the reviews used up.
+  const question = store.addApproval(
+    item.id,
+    "question",
+    "Both reviews are used up. How do you want to proceed?",
+    null,
+  );
+  const spec = store.addApproval(item.id, "spec", "Approve the spec?", null);
   const raised = factory.raiseReviewLimit(item.id);
   assert.ok(raised.ok);
   assert.equal(raised.item.max_reviews, 2);
@@ -1828,12 +1836,25 @@ test("Add review raises the item's review limit and wakes the foreman", async (t
       // biome-ignore lint/style/noNonNullAssertion: The definition loaded above.
       factory.definition!,
     ),
-    /raised the review limit to 2 \(1 used\), so you can run the review again/,
+    /raised the review limit to 2 \(1 used\), so you can run the review again[\s\S]*This answers your question, which is now closed:\n\n> Both reviews are used up/,
   );
-  // A second press, with a review left, adds one and wakes nothing.
+  // The raise answered the question; a spec approval is not the raise's to answer.
+  const approvals = new Map(store.approvals(item.id).map((a) => [a.id, a]));
+  assert.equal(approvals.get(question)?.status, "answered");
+  assert.equal(
+    approvals.get(question)?.answer,
+    "Added a review: the limit is now 2.",
+  );
+  assert.equal(approvals.get(spec)?.status, "pending");
+  // A second press, with a review left, adds one, wakes nothing and answers nothing.
   store.markEventsProcessed(events.map((e) => e.id));
+  const later = store.addApproval(item.id, "question", "Anything else?", null);
   assert.ok(factory.raiseReviewLimit(item.id).ok);
   assert.deepEqual(store.pendingEvents(item.id), []);
+  assert.equal(
+    store.approvals(item.id).find((a) => a.id === later)?.status,
+    "pending",
+  );
   store.updateItem(item.id, { stage: "complete", status: "done" });
   const closed = factory.raiseReviewLimit(item.id);
   assert.equal(closed.ok ? "" : closed.code, "policy");
