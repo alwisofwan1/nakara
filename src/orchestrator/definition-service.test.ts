@@ -122,6 +122,25 @@ test("a reload that widens what agents reach waits for the operator; narrowing a
   assert.equal(factory.pendingReach(), null);
   assert.equal(factory.approveReach(), null);
 
+  // A write tool on an approved server waits too, marked as a write.
+  await writeFile(
+    foreman,
+    original.replace(
+      "agentType: FOREMAN\n",
+      'agentType: FOREMAN\nmcpServers:\n  linear: { url: "https://linear.test", tools: [get_issue, create_issue] }\n',
+    ),
+  );
+  assert.equal((await factory.reloadDefinition()).ok, false);
+  assert.deepEqual(factory.pendingReach(), [
+    "foreman · linear · tool create_issue (write)",
+  ]);
+  assert.ok((await factory.approveReach())?.ok);
+  const linear = factory.definition?.foreman.mcpServers.linear;
+  assert.deepEqual(linear && "tools" in linear && linear.tools, [
+    "get_issue",
+    "create_issue",
+  ]);
+
   // Reject keeps the old one and closes the approval.
   await servers("linear", "sentry");
   await factory.reloadDefinition();

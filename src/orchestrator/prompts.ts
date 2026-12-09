@@ -2,6 +2,7 @@
 // and the rendering of events into a foreman turn prompt.
 import { relative } from "node:path";
 import type { AgentDef, Definition } from "../definition/load.ts";
+import { writesLike } from "../domain/write-tools.ts";
 import type { ItemEvent, Run, WorkItem } from "../db.ts";
 import {
   GATE_CHECK_LABEL,
@@ -22,15 +23,22 @@ const skillsBlock = (agent: AgentDef) =>
 
 /** The foreman's configured MCP servers and the tools it may call, or the line that there are none. */
 const integrationsBlock = (def: Definition) => {
-  const servers = Object.entries(def.foreman.mcpServers).flatMap(([n, s]) =>
-    "tools" in s && s.tools?.length
-      ? [`- \`${n}\`: ${s.tools.map((t) => `\`mcp__${n}__${t}\``).join(", ")}`]
-      : [],
+  const listed = Object.entries(def.foreman.mcpServers).flatMap(([n, s]) =>
+    "tools" in s && s.tools?.length ? [{ n, tools: s.tools }] : [],
   );
+  const servers = listed.map(
+    ({ n, tools }) =>
+      `- \`${n}\`: ${tools.map((t) => `\`mcp__${n}__${t}\`${writesLike(t) ? " (write)" : ""}`).join(", ")}`,
+  );
+  const writes = listed.some(({ tools }) => tools.some(writesLike));
   return servers.length
     ? `- This factory gives you these MCP servers, and only these tools of them:
 ${servers.join("\n")}
-- Use them to read. Changes to the outside world go through the nakara tools or an agent you dispatch, never through these servers.
+${
+  writes
+    ? "- The tools marked (write) change the outside world. Use one only when your instructions or the work item call for that change, and say in post_update what you changed. Everything else outside Nakara you only read; other changes go through the nakara tools or an agent you dispatch."
+    : "- Use them to read. Changes to the outside world go through the nakara tools or an agent you dispatch, never through these servers."
+}
 - Your instructions may name other integrations or skills that this factory does not have. Use GitHub through \`gh\`, and the factory UI through post_update.`
     : "- Your instructions may name integrations or skills that this factory does not have (Slack, Linear, `.agents/skills/*`). Use GitHub through `gh`, and the factory UI through post_update.";
 };

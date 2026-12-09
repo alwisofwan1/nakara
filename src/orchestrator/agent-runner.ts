@@ -1,4 +1,5 @@
 import { pickSecrets } from "../secrets.ts";
+import { mcpTool, writesLike } from "../domain/write-tools.ts";
 import { join } from "node:path";
 
 import type { Config } from "../config.ts";
@@ -294,7 +295,10 @@ export class AgentRunner {
         resumeSession: session,
         onSession: (id) => this.store.setRunSession(queued.id, id),
         onTool: (tool) => {
-          log.info("tool.called", { tool });
+          log.info("tool.called", {
+            tool,
+            ...(writesLike(mcpTool(tool)) && { write: true }),
+          });
           this.store.countRunTool(queued.id, tool);
         },
         mcpConfig: Object.keys(agent.mcpServers).length

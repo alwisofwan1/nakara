@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { Run, RunStatus, Store } from "../db.ts";
 import type { AgentType } from "../domain/policy.ts";
+import { mcpTool, writesLike } from "../domain/write-tools.ts";
 import { checkFollowUp } from "../orchestrator/follow-up.ts";
 import { fallbackOf } from "../orchestrator/limit-wait.ts";
 
@@ -135,7 +136,8 @@ export interface RunDetailDto extends RunSummaryDto {
     resetAt: string | null;
   } | null;
   /** External MCP tools called, with counts; Nakara's own are not listed. */
-  tools: { name: string; calls: number }[];
+  /** External MCP tools the run called; `write` when the tool is named for a change (domain/write-tools.ts). */
+  tools: { name: string; calls: number; write: boolean }[];
   followUp: {
     allowed: boolean;
     reason: string | null;
@@ -203,7 +205,11 @@ export function readRun(
     fallback: fallbackOf(store, run.id),
     tools: Object.entries(
       JSON.parse(run.tools ?? "{}") as Record<string, number>,
-    ).map(([name, calls]) => ({ name, calls })),
+    ).map(([name, calls]) => ({
+      name,
+      calls,
+      write: writesLike(mcpTool(name)),
+    })),
     followUp: {
       allowed: verdict.ok,
       reason: verdict.ok ? null : verdict.reason,

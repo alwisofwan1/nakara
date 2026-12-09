@@ -13,6 +13,7 @@ import {
 import type { z } from "zod";
 
 import type { AgentType } from "../domain/policy.ts";
+import { writesLike } from "../domain/write-tools.ts";
 import { parseCron } from "../intake/schedule.ts";
 import { allowedHost } from "../runner/egress-proxy.ts";
 import { harnessUnreachable, sandboxOf } from "./reach.ts";
@@ -92,21 +93,6 @@ function secretRefs(s: McpServer): { at: (string | number)[]; name: string }[] {
     [...v.matchAll(SECRET_REF)].map((m) => ({ at, name: m[1] as string })),
   );
 }
-
-const WRITE_VERBS = new Set([
-  "create",
-  "update",
-  "delete",
-  "post",
-  "send",
-  "write",
-  "merge",
-  "close",
-]);
-
-/** create_issue, issues-update or sendMessage: a tool named for a change. */
-const writesLike = (tool: string) =>
-  tool.split(/[_-]|(?=[A-Z])/).some((w) => WRITE_VERBS.has(w.toLowerCase()));
 
 export interface Skill {
   name: string;
@@ -778,12 +764,16 @@ export async function loadDefinition(
             lineOf(at),
           ),
         );
+      // A write tool needs the sandboxed Foreman (#24, ADR 0003): on the host,
+      // whatever the server's credential can change, the Operator's machine could too.
       for (const [i, tool] of (spec.tools ?? []).entries())
         if (writesLike(tool))
-          warnings.push(
+          (sandbox ? warnings : errors).push(
             problem(
               file,
-              `mcpServers.${server}: the foreman may call ${tool}, which looks like it changes something outside Nakara`,
+              sandbox
+                ? `mcpServers.${server}: ${tool} lets the Foreman write to ${server}; give the server a credential scoped to what this factory owns`
+                : `mcpServers.${server}: ${tool} looks like a write tool, and the foreman's runner "${runner ?? "(none)"}" has no dockerImage; the Foreman may write only from its sandbox (old issue 118), so give the runner a dockerImage or keep the server to reads`,
               lineOf([...at, "tools", i]),
             ),
           );

@@ -40,6 +40,22 @@ test("the foreman prompt names its configured MCP servers and tools, or says the
   );
   assert.match(named, /never through these servers/);
   assert.ok(!named.includes(NONE_LINE));
+
+  // A write tool is marked, and the prompt says when to use it.
+  def.foreman.mcpServers = {
+    linear: {
+      url: "https://mcp.linear.app/mcp",
+      tools: ["get_issue", "create_issue"],
+    },
+  };
+  const writes = prompt();
+  assert.ok(
+    writes.includes(
+      "- `linear`: `mcp__linear__get_issue`, `mcp__linear__create_issue` (write)",
+    ),
+  );
+  assert.match(writes, /marked \(write\) change the outside world/);
+  assert.doesNotMatch(writes, /never through these servers/);
 });
 
 test("an agent's prompt names its MCP servers, and says Slack and Linear do not exist only when it has none", async () => {

@@ -1,5 +1,6 @@
 // What a definition lets its agents reach, as readable lines. A reload whose
 // lines are not all approved waits for the operator (ADR 0005).
+import { writesLike } from "../domain/write-tools.ts";
 import { DEFAULT_EGRESS_ALLOW, HARNESS_HOSTS } from "../runner/docker.ts";
 import { allowedHost } from "../runner/egress-proxy.ts";
 import type { Definition, HarnessKind } from "./load.ts";
@@ -84,7 +85,9 @@ export function reachOf(def: Definition): string[] {
         for (const k of Object.keys(s.headers ?? {})) server(`header ${k}`);
       } else continue;
       // No list: the whole server, which an agent gets anyway.
-      for (const tool of s.tools ?? ["*"]) server(`tool ${tool}`);
+      // A write tool is marked, so its approval says what it lets the agent change.
+      for (const tool of s.tools ?? ["*"])
+        server(`tool ${tool}${writesLike(tool) ? " (write)" : ""}`);
     }
   }
   return [...lines].sort();

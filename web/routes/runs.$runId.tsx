@@ -196,7 +196,17 @@ function RunDetailView({ run }: { run: RunDetail }) {
                     key={tool.name}
                     className="flex justify-between gap-sm text-small"
                   >
-                    <code>{tool.name}</code>
+                    <span className="flex items-center gap-sm">
+                      <code>{tool.name}</code>
+                      {tool.write && (
+                        <span
+                          className="chip bg-attention-soft text-attention"
+                          title="Named for a change outside Nakara"
+                        >
+                          write
+                        </span>
+                      )}
+                    </span>
                     <span className="text-muted">× {tool.calls}</span>
                   </li>
                 ))}
