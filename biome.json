@@ -24,7 +24,7 @@
     }
   },
   "files": {
-    "includes": ["**", "!web/routeTree.gen.ts"]
+    "includes": ["**", "!web/routeTree.gen.ts", "!docs/design"]
   },
   "css": {
     "parser": {
