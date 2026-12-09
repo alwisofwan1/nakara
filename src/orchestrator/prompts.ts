@@ -35,6 +35,20 @@ ${servers.join("\n")}
     : "- Your instructions may name integrations or skills that this factory does not have (Slack, Linear, `.agents/skills/*`). Use GitHub through `gh`, and the factory UI through post_update.";
 };
 
+/** What an agent uses for the outside world: gh, and the MCP servers its definition gives it. */
+const agentIntegrations = (agent: AgentDef) => {
+  const servers = Object.entries(agent.mcpServers).map(([n, s]) =>
+    "tools" in s && s.tools?.length
+      ? `- \`${n}\`: ${s.tools.map((t) => `\`mcp__${n}__${t}\``).join(", ")}`
+      : `- \`${n}\`: its tools, \`mcp__${n}__*\``,
+  );
+  return servers.length
+    ? `- Use \`gh\` for GitHub issues and PRs. This factory gives you these MCP servers; use them where your instructions name their service:
+${servers.join("\n")}
+- Your instructions may name other skills or integrations that do not exist here (for example \`.agents/skills/github/SKILL.md\`). Use \`gh\` instead.`
+    : "- Use `gh` for GitHub issues and PRs. Your instructions may name skills or integrations that do not exist here (for example `.agents/skills/github/SKILL.md`, Slack, Linear). Use `gh` instead.";
+};
+
 const reposBlock = (ws: Workspace) =>
   ws.repos
     .map(
@@ -154,7 +168,7 @@ ${
 - When a spec PR already exists for this work item, work on its branch and PR. Do not open a second PR.
 - Never merge a PR. Never force-push to the default branch. Do not commit scratch files, logs, or screenshots.`
 }
-- Use \`gh\` for GitHub issues and PRs. Your instructions may name skills or integrations that do not exist here (for example \`.agents/skills/github/SKILL.md\`, Slack, Linear). Use \`gh\` instead.
+${agentIntegrations(agent)}
 - Report the URLs of every issue and PR that you created or updated.
 ${evidence.length ? evidenceBlock(ws, evidence) : ""}${skillsBlock(agent)}
 ---
