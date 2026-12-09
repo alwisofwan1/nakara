@@ -251,7 +251,12 @@ test("a multiline command keeps the whole plan, timeout included, on the log's s
   const secret = `ghp_${"p".repeat(36)}`;
   const f = fixture(t, () => ({ code: 0, output: "" }));
   const outcome = await f.verify({
-    commands: ["npm ci", `set -e\r\necho ${secret}\nnpm test`, "npm run lint"],
+    commands: [
+      "npm ci",
+      `set -e\r\necho ${secret}\nnpm test`,
+      // A literal backslash and `n`, not a line break: it must read differently.
+      String.raw`printf 'a\nb'`,
+    ],
     timeoutMs: 30 * 60_000,
   });
   assert.equal(outcome.status, "passed", JSON.stringify(outcome));
@@ -259,8 +264,11 @@ test("a multiline command keeps the whole plan, timeout included, on the log's s
   assert.match(lines[0] ?? "", /^# Verify of acme\/widgets /);
   assert.equal(
     lines[1],
-    "# Plan: npm ci → set -e\\r\\necho [redacted]\\nnpm test → npm run lint · timeout 30 min",
+    String.raw`# Plan: npm ci → set -e\r\necho [redacted]\nnpm test → printf 'a\\nb' · timeout 30 min`,
   );
+  // The real line break and the literal `\n` render differently.
+  assert.match(lines[1] ?? "", /echo \[redacted\]\\nnpm test/);
+  assert.match(lines[1] ?? "", /printf 'a\\\\nb'/);
 });
 
 test("verify stops at the first failing command and returns the tail of its output, redacted", async (t) => {
