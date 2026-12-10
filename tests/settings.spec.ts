@@ -56,10 +56,15 @@ test("factory settings: rename, managed history, delete refused, move and delete
   ).toBeVisible();
   await expect(page).toHaveURL(/\/f\/quarry\/settings$/);
   const group = sidebar.getByRole("group", { name: "Quarry Works" });
-  await expect(group.locator(".factory-avatar")).toHaveCSS(
-    "background-color",
-    "rgb(180, 83, 9)",
-  );
+  // The sidebar lists channels by slug; the avatar colour is saved for the
+  // channel header (#108).
+  await expect(
+    sidebar.getByRole("link", { name: "quarry", exact: true }),
+  ).toHaveAttribute("title", "Quarry Works");
+  const listed = await (await page.request.get("./api/factories")).json();
+  expect(
+    listed.find((f: { slug: string }) => f.slug === "quarry").avatarColor,
+  ).toBe("#b45309");
   await expect(
     group.getByRole("link", { name: "Activity", exact: true }),
   ).toHaveAttribute("href", /\/f\/quarry\/activity$/);

@@ -22,18 +22,24 @@ test("the sidebar lists every factory, and Inbox and Runs filter by factory", as
   await expect(
     factories.getByRole("link", { name: "New factory" }),
   ).toBeVisible();
-  for (const [name, slug] of [
-    ["Default", "default"],
-    ["Harbor", "harbor"],
-  ]) {
-    const group = factories.getByRole("group", { name });
-    await expect(group.locator(".factory-avatar")).toHaveText(
-      name?.charAt(0) ?? "",
+  // Each factory is a channel row: its slug, opening its Activity, with
+  // what waits for the Operator as the Inbox counts it.
+  for (const slug of ["default", "harbor"]) {
+    const row = factories.getByRole("link", { name: slug, exact: true });
+    await expect(row).toHaveAttribute(
+      "href",
+      new RegExp(`/f/${slug}/activity$`),
     );
-    await expect(
-      group.getByRole("link", { name: "Activity", exact: true }),
-    ).toHaveAttribute("href", new RegExp(`/f/${slug}/activity$`));
+    const inbox = await (
+      await page.request.get(`./api/inbox?factory=${slug}`)
+    ).json();
+    expect(inbox.counts.all).toBeGreaterThan(0);
+    await expect(row).toHaveAccessibleDescription(
+      new RegExp(`${inbox.counts.all} waiting`),
+    );
   }
+  // On the Inbox no factory is open, so none lists its pages.
+  await expect(factories.getByRole("group")).toHaveCount(0);
 
   // The Inbox spans factories; the filter keeps one factory's items.
   const rows = page.getByRole("list", { name: "Needs you" });
@@ -82,10 +88,8 @@ test("the sidebar lists every factory, and Inbox and Runs filter by factory", as
   await expect(smokeRun.first()).toBeVisible();
 
   // Each factory's Activity shows only its own items.
-  await factories
-    .getByRole("group", { name: "Harbor" })
-    .getByRole("link", { name: "Activity", exact: true })
-    .click();
+  // Selecting a factory opens it at its Activity.
+  await factories.getByRole("link", { name: "harbor", exact: true }).click();
   await expect(page).toHaveURL(/\/f\/harbor\/activity$/);
   await expect(page.getByText("Harbor tide table import")).toBeVisible();
   await expect(page.getByText("Smoke test work item")).toHaveCount(0);
@@ -120,18 +124,16 @@ test("a factory without a valid definition is flagged while the others keep runn
   await expect(
     banner.getByRole("link", { name: "Definition" }),
   ).toHaveAttribute("href", /\/f\/lighthouse\/definition$/);
-  const sidebar = page.locator(".desktop-sidebar");
+  const factories = page
+    .locator(".desktop-sidebar")
+    .getByRole("navigation", { name: "Factories" });
   await expect(
-    sidebar
-      .getByRole("group", { name: "Lighthouse" })
-      .getByText("No valid definition is loaded"),
-  ).toBeAttached();
-  for (const name of ["Default", "Harbor"])
+    factories.getByRole("link", { name: "lighthouse", exact: true }),
+  ).toHaveAccessibleDescription(/No valid definition is loaded/);
+  for (const slug of ["default", "harbor"])
     await expect(
-      sidebar
-        .getByRole("group", { name })
-        .getByText("No valid definition is loaded"),
-    ).toHaveCount(0);
+      factories.getByRole("link", { name: slug, exact: true }),
+    ).not.toHaveAccessibleDescription(/No valid definition/);
   // The default factory keeps running and listing its work.
   await expect(
     page.getByRole("heading", { name: "Activity", exact: true }),

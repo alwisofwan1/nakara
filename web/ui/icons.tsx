@@ -42,7 +42,9 @@ const PATHS: Record<
   | "sun"
   | "moon"
   | "menu"
-  | "logo",
+  | "logo"
+  | "hash"
+  | "pause",
   ReactNode
 > = {
   sparkles: (
@@ -140,6 +142,8 @@ const PATHS: Record<
   ),
   moon: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  hash: <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />,
+  pause: <path d="M8 5v14M16 5v14" />,
   // Nakara's mark: a hammer.
   logo: <path d="m14 5 5 5-3 3-5-5 3-3ZM12 10 4 18l2 2 8-8M14 5l2-2 5 5-2 2" />,
   inbox: (

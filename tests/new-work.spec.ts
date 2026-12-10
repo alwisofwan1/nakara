@@ -6,7 +6,10 @@ test("New work modal creates an item, imports issues and closes on Esc", async (
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("./");
-  await page.getByRole("button", { name: "New work", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("button", { name: "New work" })
+    .click();
   const dialog = page.getByRole("dialog", { name: "New work" });
   await expect(dialog).toBeVisible();
   await expect(page).toHaveURL(/[?&]new=1/);
@@ -69,13 +72,17 @@ test("New work modal creates an item, imports issues and closes on Esc", async (
   await page.screenshot({ path: testInfo.outputPath("desktop-created.png") });
 
   // The header button opens the same modal on any page; Esc closes it.
-  await page.getByRole("button", { name: "New work", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("button", { name: "New work" })
+    .click();
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(page).not.toHaveURL(/new=1/);
 
   await page.setViewportSize({ width: 390, height: 844 });
+  // Narrow, the top bar's New work is the only one on screen.
   await page.getByRole("button", { name: "New work", exact: true }).click();
   await expect(dialog).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("mobile.png") });
