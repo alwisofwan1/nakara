@@ -190,6 +190,9 @@
   --spacing-meter: 5px;
   --spacing-run-card: 600px;
   --spacing-ask: 640px;
+  --spacing-composer-min: 44px;
+  --spacing-composer-max: 160px;
+  --spacing-mention-list: 300px;
   /* A message's text edge: its padding, the 36px avatar and the gap. */
   --spacing-message-gutter: 56px;
   --spacing-message: 680px;

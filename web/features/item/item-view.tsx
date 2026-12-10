@@ -1,8 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
-import { raiseReviewLimit, sendItemMessage } from "../../lib/api";
+import type { ReactNode } from "react";
+import { raiseReviewLimit } from "../../lib/api";
 import { formatDuration, relativeTime, runDuration } from "../../lib/format";
 import { Icon } from "../../ui/icons";
+import { Composer } from "./composer";
 import { Conversation } from "./conversation";
 import { ThreadHeader } from "./thread-header";
 import {
@@ -38,56 +39,11 @@ export function ItemView({ item }: { item: Item }) {
           <Conversation item={item} now={now} />
           <ActionCard item={item} now={now} />
           <VerifyCard item={item} />
-          {!item.closed && <Composer itemId={item.id} />}
+          {!item.closed && <Composer item={item} />}
         </section>
         <Properties item={item} now={now} />
       </div>
     </div>
-  );
-}
-
-function Composer({ itemId }: { itemId: number }) {
-  const id = useId();
-  const [message, setMessage] = useState("");
-  const mutation = useItemMutation((text: string) =>
-    sendItemMessage(itemId, text),
-  );
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!message.trim()) return;
-    mutation.mutate(message.trim(), { onSuccess: () => setMessage("") });
-  };
-  return (
-    <form
-      onSubmit={submit}
-      className="flex flex-col gap-2 rounded-control border border-line p-3 focus-within:border-accent"
-    >
-      <label className="sr-only" htmlFor={id}>
-        Message the factory
-      </label>
-      <div className="flex items-end gap-2">
-        <textarea
-          id={id}
-          rows={2}
-          className="min-w-0 grow resize-y bg-bg text-body outline-none"
-          placeholder="Message the factory…"
-          value={message}
-          onChange={(event) => setMessage(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey))
-              submit(event);
-          }}
-        />
-        <button
-          type="submit"
-          className="primary"
-          disabled={!message.trim() || mutation.isPending}
-        >
-          Send
-        </button>
-      </div>
-      <FormError error={mutation.error} />
-    </form>
   );
 }
 
