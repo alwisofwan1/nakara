@@ -4,6 +4,7 @@ import type { FactoryDto } from "../../src/web/api.ts";
 import { agentsQuery, automationsQuery, definitionQuery } from "../lib/api";
 import { Icon, type IconName } from "../ui/icons";
 import { FactoryAvatar, PausedChip } from "./factory";
+import { useOpenPalette } from "./palette";
 
 type TabRoute =
   | "/f/$slug/activity"
@@ -58,6 +59,7 @@ function Tab({
  */
 export function ChannelHeader({ factory }: { factory: FactoryDto }) {
   const { slug } = factory;
+  const openPalette = useOpenPalette();
   const agents = useQuery(agentsQuery(slug)).data;
   const automations = useQuery(automationsQuery(slug)).data;
   const definition = useQuery(definitionQuery(slug)).data;
@@ -84,7 +86,15 @@ export function ChannelHeader({ factory }: { factory: FactoryDto }) {
             </p>
           )}
         </div>
-        {/* The command palette (#107) adds a search button here. */}
+        <button
+          type="button"
+          className="channel-icon"
+          aria-label="Search"
+          title="Search"
+          onClick={openPalette}
+        >
+          <Icon name="search" className="size-icon-rail" />
+        </button>
         <Link
           className="channel-icon"
           to="/f/$slug/settings"

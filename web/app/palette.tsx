@@ -1,0 +1,330 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { useQueries } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  createContext,
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+} from "react";
+import { activityQuery, agentsQuery } from "../lib/api";
+import { Icon, type IconName } from "../ui/icons";
+import { useFactories } from "./factory";
+
+const OpenPalette = createContext<() => void>(() => {});
+
+/** Opens the "Search or jump to" palette. */
+export const useOpenPalette = () => useContext(OpenPalette);
+
+/** "⌘K" where the Command key is the habit, "Ctrl K" elsewhere. */
+export const PALETTE_KEY =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad/.test(navigator.userAgent)
+    ? "⌘K"
+    : "Ctrl K";
+
+interface Result {
+  key: string;
+  group: "Factories" | "Work items" | "Agents" | "Pages";
+  icon: IconName;
+  label: string;
+  detail?: string;
+  /** The URL clicking it anywhere else opens. */
+  href: string;
+  /** Extra text matched by the query. */
+  terms?: string;
+}
+
+const PAGES: Result[] = [
+  ["Inbox", "/inbox", "inbox"],
+  ["Runs", "/runs", "play"],
+  ["Setup", "/setup", "wrench"],
+  ["Settings", "/settings", "sliders"],
+  ["New factory", "/factories/new", "plus"],
+].map(([label, href, icon]) => ({
+  key: `page:${href}`,
+  group: "Pages" as const,
+  icon: icon as IconName,
+  label: label as string,
+  href: href as string,
+}));
+
+const GROUP_LIMIT = 6;
+
+function useResults(open: boolean, query: string): Result[] {
+  const factories = useFactories();
+  // Loaded once the palette opens, from the pages' own queries.
+  const items = useQueries({
+    queries: factories.map((f) => ({
+      ...activityQuery(f.slug),
+      enabled: open,
+    })),
+  });
+  const agents = useQueries({
+    queries: factories.map((f) => ({ ...agentsQuery(f.slug), enabled: open })),
+  });
+  return useMemo(() => {
+    const all: Result[] = [];
+    for (const f of factories)
+      all.push({
+        key: `factory:${f.slug}`,
+        group: "Factories",
+        icon: "hash",
+        label: f.slug,
+        detail: f.name,
+        href: `/f/${f.slug}/activity`,
+      });
+    factories.forEach((f, index) => {
+      for (const item of items[index]?.data?.items ?? [])
+        all.push({
+          key: `item:${item.id}`,
+          group: "Work items",
+          icon: "file-text",
+          label: item.title,
+          detail: `#${item.id} · ${f.slug}`,
+          href: `/items/${item.id}`,
+          terms: `#${item.id}`,
+        });
+      for (const agent of agents[index]?.data ?? [])
+        all.push({
+          key: `agent:${f.slug}:${agent.name}`,
+          group: "Agents",
+          icon: "bot",
+          label: agent.name,
+          detail: f.slug,
+          href: `/f/${f.slug}/agents/${agent.name}`,
+        });
+    });
+    all.push(...PAGES);
+
+    const q = query.trim().toLowerCase();
+    // A number ("#" optional) means that one item, not every id containing it.
+    const id = /^#?(\d+)$/.exec(q)?.[1];
+    const matches = id
+      ? all.filter((r) => r.terms === `#${id}`)
+      : q
+        ? all.filter((r) =>
+            [r.label, r.detail].some((text) => text?.toLowerCase().includes(q)),
+          )
+        : all;
+    const counts = new Map<string, number>();
+    const shown = matches.filter((r) => {
+      const n = counts.get(r.group) ?? 0;
+      counts.set(r.group, n + 1);
+      return n < GROUP_LIMIT;
+    });
+    // An item number ("#" and digits) opens that item even when it is older than the lists hold.
+    if (id && !shown.some((r) => r.key === `item:${id}`))
+      shown.push({
+        key: `item:${id}`,
+        group: "Work items",
+        icon: "file-text",
+        label: `Open work item #${id}`,
+        href: `/items/${id}`,
+      });
+    const order = ["Factories", "Work items", "Agents", "Pages"];
+    return shown.sort(
+      (a, b) => order.indexOf(a.group) - order.indexOf(b.group),
+    );
+  }, [factories, items, agents, query]);
+}
+
+function Palette({
+  open,
+  onOpenChange,
+  returnTo,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  returnTo: HTMLElement | null;
+}) {
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const results = useResults(open, query);
+  const navigate = useNavigate();
+  const listId = useId();
+  const optionId = (index: number) => `${listId}-${index}`;
+  const current = Math.min(active, Math.max(results.length - 1, 0));
+
+  const choose = (result: Result | undefined) => {
+    if (!result) return;
+    onOpenChange(false);
+    void navigate({ to: result.href });
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step) {
+      event.preventDefault();
+      if (results.length)
+        setActive((current + step + results.length) % results.length);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      choose(results[current]);
+    }
+  };
+  useEffect(() => {
+    if (!open) return;
+    setQuery("");
+    setActive(0);
+  }, [open]);
+  useEffect(() => {
+    document
+      .getElementById(optionId(current))
+      ?.scrollIntoView({ block: "nearest" });
+  });
+
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="palette-scrim" />
+        <Dialog.Content
+          className="palette"
+          aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            // Opened by a shortcut or another component's button, not a
+            // Dialog.Trigger: give focus back to whatever had it.
+            if (returnTo?.isConnected) {
+              event.preventDefault();
+              returnTo.focus();
+            }
+          }}
+        >
+          <Dialog.Title className="sr-only">Search or jump to</Dialog.Title>
+          <div className="palette-search">
+            <Icon name="search" className="size-icon-rail shrink-0" />
+            <input
+              className="palette-input"
+              role="combobox"
+              aria-label="Search or jump to"
+              aria-expanded="true"
+              aria-controls={listId}
+              aria-autocomplete="list"
+              aria-activedescendant={
+                results.length ? optionId(current) : undefined
+              }
+              placeholder="Factories, work items, agents, pages…"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setActive(0);
+              }}
+              onKeyDown={onKeyDown}
+            />
+            <kbd className="kbd">Esc</kbd>
+          </div>
+          <div
+            id={listId}
+            role="listbox"
+            aria-label="Results"
+            className="palette-results"
+          >
+            {results.length === 0 && (
+              <p className="palette-empty">Nothing matches “{query}”.</p>
+            )}
+            {results.map((result, index) => (
+              <ResultRow
+                key={result.key}
+                id={optionId(index)}
+                result={result}
+                heading={
+                  index === 0 || results[index - 1]?.group !== result.group
+                }
+                active={index === current}
+                onPoint={() => setActive(index)}
+                onChoose={() => choose(result)}
+              />
+            ))}
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function ResultRow({
+  id,
+  result,
+  heading,
+  active,
+  onPoint,
+  onChoose,
+}: {
+  id: string;
+  result: Result;
+  heading: boolean;
+  active: boolean;
+  onPoint: () => void;
+  onChoose: () => void;
+}) {
+  return (
+    <>
+      {heading && (
+        <div className="palette-group" role="presentation">
+          {result.group}
+        </div>
+      )}
+      {/* biome-ignore lint/a11y/useFocusableInteractive: The input keeps focus; aria-activedescendant points here. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: Arrows and Enter on the input choose it. */}
+      <div
+        id={id}
+        role="option"
+        aria-selected={active}
+        className="palette-row"
+        onMouseMove={onPoint}
+        onClick={onChoose}
+      >
+        <span className="palette-icon" aria-hidden="true">
+          <Icon name={result.icon} className="size-icon" />
+        </span>
+        <span className="min-w-0 flex-1 truncate">{result.label}</span>
+        {result.detail && (
+          <span className="palette-detail">{result.detail}</span>
+        )}
+      </div>
+    </>
+  );
+}
+
+const focused = () =>
+  document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+/**
+ * Holds the palette: ⌘K / Ctrl K anywhere, and the buttons that call
+ * useOpenPalette(), open it. Radix returns focus to where it was.
+ */
+export function PaletteProvider({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [returnTo, setReturnTo] = useState<HTMLElement | null>(null);
+  const show = useCallback(() => {
+    setReturnTo(focused());
+    setOpen(true);
+  }, []);
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        event.key.toLowerCase() === "k"
+      ) {
+        event.preventDefault();
+        setOpen((was) => {
+          if (!was) setReturnTo(focused());
+          return !was;
+        });
+      }
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+  return (
+    <OpenPalette.Provider value={show}>
+      {children}
+      <Palette open={open} onOpenChange={setOpen} returnTo={returnTo} />
+    </OpenPalette.Provider>
+  );
+}

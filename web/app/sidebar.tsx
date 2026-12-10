@@ -6,6 +6,7 @@ import { inboxQuery, runsQuery, statusQuery } from "../lib/api";
 import { backupStale, relativeTime } from "../lib/format";
 import { Icon } from "../ui/icons";
 import { useFactories } from "./factory";
+import { useOpenPalette } from "./palette";
 
 /** An agent's avatar colour, keyed by its type (DESIGN.md: never stored). */
 const AGENT_TILE: Record<AgentType, string> = {
@@ -219,14 +220,19 @@ export function Sidebar({
   const factories = useFactories();
   const waiting = useWaiting();
   const headingId = useId();
+  const openPalette = useOpenPalette();
   return (
     <>
       <div className="sidebar-head">
-        {/* The command palette (#107) opens from here. */}
-        <p className="workspace-name">
+        <button
+          type="button"
+          className="workspace-name"
+          aria-label="Nakara: search or jump to"
+          onClick={openPalette}
+        >
           Nakara
           <Icon name="chevron-down" className="size-icon-sm" />
-        </p>
+        </button>
         <Link
           className="sidebar-icon"
           to="/setup"
@@ -246,6 +252,10 @@ export function Sidebar({
           <Icon name="plus" className="size-icon-sm" />
         </button>
       </div>
+      <button type="button" className="sidebar-find" onClick={openPalette}>
+        <Icon name="search" className="size-icon-sm shrink-0" />
+        Find a factory or Work Item…
+      </button>
       <nav className="sidebar-section" aria-labelledby={headingId}>
         <div className="sidebar-heading">
           <Icon name="hash" className="size-icon shrink-0" />

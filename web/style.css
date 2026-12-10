@@ -154,6 +154,12 @@
   --spacing-avatar-md: 24px;
   --spacing-pill: 26px;
   --spacing-tab: 38px;
+  --spacing-control-sm: 30px;
+  --spacing-control: 34px;
+  --spacing-palette-icon: 28px;
+  --spacing-result-row: 42px;
+  --spacing-palette: 600px;
+  --spacing-search: 640px;
   --spacing-top-bar: 46px;
   --spacing-rail: 68px;
   --spacing-tile: 36px;
@@ -182,7 +188,6 @@
   --radius-avatar: 5px;
   --radius-control: 8px;
   --radius-chip: 12px;
-  --radius-modal: 14px;
 
   --radius-xs: 5px;
   --radius-sm: 6px;
@@ -190,6 +195,7 @@
   --radius-control-sm: 8px;
   --radius-tile: 10px;
   --radius-frame: 12px;
+  --radius-modal: 18px;
   --radius-card: 14px;
   --radius-full: 999px;
 
@@ -283,6 +289,22 @@
   .top-bar-button.new-work {
     @apply bg-accent-btn text-on-accent;
   }
+  /* The top bar's search, centred; an icon button on a phone. */
+  .top-bar-search {
+    @apply flex flex-1 justify-center;
+  }
+  .search-button {
+    @apply flex h-control-sm w-full max-w-search items-center gap-2 rounded-control-sm border border-line bg-bg px-inset-control-sm text-control text-muted;
+  }
+  .search-button:hover {
+    @apply border-line2 text-text;
+  }
+  .search-label {
+    @apply flex-1 text-left;
+  }
+  .kbd {
+    @apply rounded-xs border border-line bg-soft px-1 font-mono text-caption text-muted;
+  }
   .desktop-rail {
     @apply sticky;
     top: var(--spacing-top-bar);
@@ -367,7 +389,16 @@
     @apply flex items-center gap-1 pl-2;
   }
   .workspace-name {
-    @apply flex flex-1 items-center gap-1 text-heading text-text;
+    @apply -ml-2 flex flex-1 items-center gap-1 rounded-control-sm px-2 py-0.5 text-heading text-text;
+  }
+  .workspace-name:hover {
+    @apply bg-hover;
+  }
+  .sidebar-find {
+    @apply mx-1 flex h-control-sm items-center gap-2 rounded-control-sm border border-line bg-soft px-inset-control-sm text-control text-muted;
+  }
+  .sidebar-find:hover {
+    @apply text-text;
   }
   .sidebar-icon {
     @apply flex size-icon-button-sm shrink-0 items-center justify-center rounded-control-sm text-muted;
@@ -848,6 +879,52 @@
     margin: 0;
     @apply rounded-control border border-bad-line bg-bad-soft px-3 py-2 text-bad text-meta;
   }
+  /* The command palette: the one modal (DESIGN.md), over a flat scrim. */
+  .palette-scrim {
+    @apply fixed inset-0 bg-scrim;
+    z-index: var(--z-overlay);
+    animation: fade-in var(--duration-panel) var(--ease-out-quart);
+  }
+  .palette {
+    @apply fixed left-1/2 flex flex-col overflow-hidden rounded-modal bg-bg shadow-overlay;
+    top: 9vh;
+    width: min(var(--spacing-palette), calc(100vw - --spacing(6)));
+    max-height: min(70vh, calc(100dvh - 18vh));
+    translate: -50% 0;
+    z-index: var(--z-overlay);
+    animation: palette-in var(--duration-panel) var(--ease-out-quart);
+  }
+  .palette-search {
+    @apply flex items-center gap-3 border-line border-b px-inset-card py-3 text-muted;
+  }
+  .palette-input {
+    @apply min-w-0 flex-1 bg-transparent text-dialog-title text-text outline-none;
+  }
+  .palette-input::placeholder {
+    @apply text-faint;
+  }
+  .palette-results {
+    @apply overflow-y-auto p-2;
+  }
+  .palette-group {
+    @apply px-inset-row pt-2 pb-1 font-semibold text-label text-muted uppercase;
+  }
+  .palette-row {
+    @apply flex h-result-row cursor-pointer items-center gap-3 rounded-frame px-inset-row text-body text-text;
+  }
+  .palette-row[aria-selected="true"] {
+    @apply bg-accent-soft;
+  }
+  .palette-icon {
+    @apply flex size-palette-icon shrink-0 items-center justify-center rounded-control-sm bg-soft text-muted;
+  }
+  .palette-detail {
+    @apply shrink-0 truncate text-caption text-muted;
+    max-width: 45%;
+  }
+  .palette-empty {
+    @apply px-inset-row py-6 text-center text-meta text-muted;
+  }
   .menu-overlay {
     @apply fixed inset-0 bg-scrim;
     z-index: var(--z-nav-scrim);
@@ -874,6 +951,16 @@
     }
     .top-bar-button {
       display: flex;
+    }
+    .top-bar-search {
+      @apply justify-end;
+    }
+    .search-button {
+      @apply size-control justify-center rounded-full border-0 bg-transparent p-0;
+    }
+    .search-label,
+    .search-kbd {
+      display: none;
     }
     .frame {
       @apply m-0 rounded-none border-0;
@@ -1449,5 +1536,18 @@
     .wizard-summary-row dt {
       @apply w-full;
     }
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* Fades and settles in; no overshoot (DESIGN.md D7). */
+@keyframes palette-in {
+  from {
+    opacity: 0;
+    scale: 0.98;
   }
 }

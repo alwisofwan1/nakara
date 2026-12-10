@@ -791,3 +791,92 @@ test("channel header: every factory page's tabs, counts and phone scrolling", as
     path: testInfo.outputPath("channel-390.png"),
   });
 });
+
+test("palette: Ctrl K and Cmd K, filter, keyboard choice and Escape", async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("./inbox");
+  const palette = page.getByRole("dialog", { name: "Search or jump to" });
+  const input = palette.getByRole("combobox", { name: "Search or jump to" });
+  const active = palette.locator('[role="option"][aria-selected="true"]');
+
+  // Ctrl K from any page; typing filters; arrows and Enter choose.
+  await page.keyboard.press("Control+k");
+  await expect(palette).toBeVisible();
+  await expect(input).toBeFocused();
+  await input.fill("harbor");
+  await expect(
+    palette.getByRole("option", { name: /^harbor/ }).first(),
+  ).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("palette-desktop.png") });
+  await expect(active).toContainText("harbor");
+  await page.keyboard.press("Enter");
+  await expect(palette).toBeHidden();
+  await expect(page).toHaveURL(/\/f\/harbor\/activity$/);
+
+  // Work items by title or number, from the top bar's button.
+  const search = page
+    .locator(".top-bar")
+    .getByRole("button", { name: "Search or jump to" });
+  await search.click();
+  await input.fill("Smoke test work");
+  await expect(active).toContainText("Smoke test work item");
+  const id = (await active.textContent())?.match(/#(\d+)/)?.[1];
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/items/${id}$`));
+  await page.keyboard.press("Meta+k");
+  await expect(palette).toBeVisible();
+  await input.fill(`#${id}`);
+  await expect(active).toContainText("Smoke test work item");
+
+  // Agents and pages; arrows move through the results.
+  await input.fill("review");
+  await expect(
+    palette.getByRole("option", { name: /^review default$/ }),
+  ).toBeVisible();
+  await input.fill("runs");
+  await expect(active).toContainText("Runs");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/runs$/);
+
+  // Escape closes and gives focus back to where it was.
+  await search.click();
+  await expect(palette).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(palette).toBeHidden();
+  await expect(search).toBeFocused();
+
+  // The sidebar's find button and the workspace name open it too.
+  const sidebar = page.locator(".desktop-sidebar");
+  await sidebar
+    .getByRole("button", { name: "Find a factory or Work Item…" })
+    .click();
+  await expect(palette).toBeVisible();
+  await page.keyboard.press("Escape");
+  await sidebar
+    .getByRole("button", { name: "Nakara: search or jump to" })
+    .click();
+  await expect(palette).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // On a phone: the search icon, the same choices, no sideways scroll.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await search.click();
+  await expect(palette).toBeVisible();
+  await input.fill("setup");
+  await expect(active).toContainText("Setup");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("palette-390.png") });
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/setup$/);
+  expect(errors).toEqual([]);
+});
