@@ -103,6 +103,34 @@ test("a CLI that exits before reading its input fails the lookup, not Nakara", a
   await assert.rejects(catalog.list("codex"), /exited \(code 1\)/);
 });
 
+test("a CLI whose answer arrives after it exits is still read", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "nakara-models-"));
+  try {
+    const bin = join(dir, "claude");
+    const answer = JSON.stringify({
+      type: "control_response",
+      response: {
+        subtype: "success",
+        request_id: "models",
+        response: {
+          models: [{ value: "sonnet", displayName: "Sonnet 5.5" }],
+        },
+      },
+    });
+    // The CLI exits at once; a process it started writes the answer to the
+    // same stdout a moment later, as a launcher's child would.
+    await writeFile(
+      bin,
+      `#!/bin/sh\nread -r _\n(sleep 0.3; echo '${answer}') &\nexit 0\n`,
+    );
+    await chmod(bin, 0o755);
+    const catalog = new ModelCatalog({ claude: bin, codex: "false" });
+    assert.equal((await catalog.list("claude"))[0]?.label, "Sonnet 5.5");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("a chosen Claude model id runs as written, not as its family alias", () => {
   const fallback = { kind: "claude" as const, model: undefined };
   assert.deepEqual(
