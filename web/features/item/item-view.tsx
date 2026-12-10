@@ -1,6 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
-import { raiseReviewLimit, sendItemMessage } from "../../lib/api";
+import {
+  answerApproval,
+  raiseReviewLimit,
+  sendItemMessage,
+} from "../../lib/api";
 import { formatDuration, relativeTime, runDuration } from "../../lib/format";
 import { Icon } from "../../ui/icons";
 import { Conversation } from "./conversation";
@@ -38,7 +42,12 @@ export function ItemView({ item }: { item: Item }) {
           <Conversation item={item} now={now} />
           <ActionCard item={item} now={now} />
           <VerifyCard item={item} />
-          {!item.closed && <Composer itemId={item.id} />}
+          {!item.closed && (
+            <Composer
+              itemId={item.id}
+              question={item.card.kind === "question" ? item.card : null}
+            />
+          )}
         </section>
         <Properties item={item} now={now} />
       </div>
@@ -46,11 +55,23 @@ export function ItemView({ item }: { item: Item }) {
   );
 }
 
-function Composer({ itemId }: { itemId: number }) {
+/** Messages the factory; while the Foreman asks, it answers the question instead. */
+function Composer({
+  itemId,
+  question,
+}: {
+  itemId: number;
+  question: Extract<Item["card"], { kind: "question" }> | null;
+}) {
   const id = useId();
   const [message, setMessage] = useState("");
   const mutation = useItemMutation((text: string) =>
-    sendItemMessage(itemId, text),
+    question
+      ? answerApproval(question.approvalId, {
+          decision: "answer",
+          answer: text,
+        })
+      : sendItemMessage(itemId, text),
   );
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -63,14 +84,16 @@ function Composer({ itemId }: { itemId: number }) {
       className="flex flex-col gap-2 rounded-control border border-line p-3 focus-within:border-accent"
     >
       <label className="sr-only" htmlFor={id}>
-        Message the factory
+        {question ? "Answer" : "Message the factory"}
       </label>
       <div className="flex items-end gap-2">
         <textarea
           id={id}
           rows={2}
           className="min-w-0 grow resize-y bg-bg text-body outline-none"
-          placeholder="Message the factory…"
+          placeholder={
+            question ? "Write your own answer…" : "Message the factory…"
+          }
           value={message}
           onChange={(event) => setMessage(event.target.value)}
           onKeyDown={(event) => {
@@ -83,7 +106,7 @@ function Composer({ itemId }: { itemId: number }) {
           className="primary"
           disabled={!message.trim() || mutation.isPending}
         >
-          Send
+          {question ? "Send answer" : "Send"}
         </button>
       </div>
       <FormError error={mutation.error} />

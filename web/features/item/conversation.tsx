@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type {
   AgentType,
   ConversationEntryDto,
@@ -17,6 +17,7 @@ import {
 import { Icon, type IconName } from "../../ui/icons";
 import { MarkdownText } from "../../ui/markdown";
 import { LogView } from "../run/log-view";
+import { AskCard } from "./ask-card";
 import { useRunLog } from "../run/run-log";
 import { type Item, Linkified, money, RUN_STATUS } from "./item-cards";
 
@@ -139,6 +140,7 @@ export function Conversation({ item, now }: { item: Item; now: number }) {
           </div>
         );
       })}
+      <AskCard item={item} />
     </div>
   );
 }
@@ -222,18 +224,15 @@ function RowView({
     case "run":
       return <RunMessage run={entry} durationMs={durationMs} now={now} />;
     case "approval": {
-      const spec = entry.approval === "spec";
-      const ref = entry.refLabel ? `spec ${entry.refLabel}` : "the spec";
-      const text = !spec
-        ? "Question answered"
-        : entry.status === "approved"
-          ? `Approved ${ref}`
-          : `Requested changes to ${ref}`;
+      const ref = entry.refLabel ? `Spec ${entry.refLabel}` : "the spec";
+      const text =
+        entry.approval === "question"
+          ? `Answered${entry.answer ? `: “${entry.answer}”` : ""}`
+          : entry.status === "approved"
+            ? `Approved ${ref}`
+            : `Requested changes to ${ref}`;
       return (
-        <EventLine
-          icon={entry.status === "rejected" ? "message-square" : "check"}
-          at={entry.at}
-        >
+        <ResolvedLine at={entry.at}>
           {entry.refUrl ? (
             <a href={entry.refUrl} className="hover:underline">
               {text}
@@ -241,10 +240,37 @@ function RowView({
           ) : (
             text
           )}
-        </EventLine>
+        </ResolvedLine>
       );
     }
+    case "resolved":
+      return (
+        <ResolvedLine at={entry.at}>
+          {entry.ask === "handoff" ? (
+            <a href={entry.prUrl} className="hover:underline">
+              Merged {entry.prLabel}
+            </a>
+          ) : entry.ask === "budget" ? (
+            `Raised the budget to ${money(entry.limitUsd)}`
+          ) : (
+            `Raised the run limit to ${entry.maxRuns} runs`
+          )}
+        </ResolvedLine>
+      );
   }
+}
+
+/** A settled ask: what was decided, and when. */
+function ResolvedLine({ at, children }: { at: string; children: ReactNode }) {
+  return (
+    <p className="resolved-line">
+      <Icon name="check" className="size-icon-sm shrink-0 text-ok" />
+      <span className="min-w-0">{children}</span>
+      <time className="message-time" dateTime={at} title={at}>
+        {timeOfDay(at)}
+      </time>
+    </p>
+  );
 }
 
 function Message({
@@ -254,11 +280,11 @@ function Message({
   at,
   children,
 }: {
-  avatar: React.ReactNode;
+  avatar: ReactNode;
   name: string;
   tag?: string | null;
   at: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <article className="message">
@@ -284,7 +310,7 @@ function EventLine({
 }: {
   icon: IconName;
   at: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <p className="event-line">

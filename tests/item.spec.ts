@@ -60,7 +60,12 @@ test("work item page: progress, conversation, properties and spec approval", asy
   await expect(triage.getByRole("link", { name: "View log →" })).toBeVisible();
 
   const card = page.getByRole("region", { name: "Action" });
-  await expect(card).toContainText("Waiting for you: approve Spec #12");
+  await expect(card).toContainText("Spec waits for your approval");
+  await expect(card.getByRole("link", { name: "Spec #12" })).toHaveAttribute(
+    "href",
+    "https://github.com/alwisofwan1/nakara/pull/12",
+  );
+  await expect(card.getByRole("link", { name: "Read the spec" })).toBeVisible();
   await expect(
     card.getByRole("button", { name: "Approve spec" }),
   ).toBeEnabled();
@@ -120,7 +125,11 @@ test("work item page renders each state's action card", async ({
     {
       title: "Retry the last agent",
       name: "question",
-      expected: ["Foreman asks", "should retry re-run review", "Send answer"],
+      expected: [
+        "The Foreman asks you",
+        "should retry re-run review",
+        "Or write your own answer below.",
+      ],
     },
     {
       title: "Verify the retry flow",
@@ -132,30 +141,27 @@ test("work item page renders each state's action card", async ({
       title: "Retry failed work items",
       name: "handoff",
       expected: [
-        "PR #14 ready for review",
+        "Handoff: ready for you to merge",
         "feat: retry failed work items",
-        "acme/widgets · nakara/item-23 → main · +184 −22 · checks passing on 9f3c2a1",
-        "Open PR on GitHub",
+        "PR #14 · acme/widgets · nakara/item-23 → main",
+        "CI: checks passing on 9f3c2a1",
+        "+184−22",
+        "View diff",
       ],
       enabled: ["Merge PR #14", "Request changes"],
     },
     {
       title: "Budget exhausted item",
       name: "failed",
-      expected: ["Budget exhausted", "$15.00 of $15.00", "Raise budget +$10"],
+      expected: ["Paused at its Budget", "$15.00 of $15.00 spent"],
       // No failed run to retry: only the budget blocks this item.
       enabled: ["Raise budget +$10", "Cancel item"],
     },
     {
       title: "Run limit item",
       name: "run-limit",
-      expected: [
-        "Run limit reached",
-        "$0.00 of $15.00",
-        "50 of 50 runs",
-        "Raise run limit +10",
-      ],
-      enabled: ["Raise run limit +10", "Raise budget +$10", "Cancel item"],
+      expected: ["Paused at its run limit", "50 of 50 runs used"],
+      enabled: ["Raise run limit +10", "Cancel item"],
     },
     {
       title: "Smoke test work item",
@@ -193,7 +199,13 @@ test("work item page renders each state's action card", async ({
       await expect(card.getByRole("button", { name: label })).toBeEnabled();
     if (name === "cancelled" || name === "complete")
       await expect(page.getByLabel("Message the factory")).toHaveCount(0);
-    else await expect(page.getByLabel("Message the factory")).toBeVisible();
+    // While the Foreman asks, the composer answers its question.
+    else if (name === "question") {
+      await expect(page.getByLabel("Answer", { exact: true })).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Send answer" }),
+      ).toBeVisible();
+    } else await expect(page.getByLabel("Message the factory")).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath(`state-${name}.png`),
       fullPage: true,
@@ -374,7 +386,7 @@ test("a passed verify shows on the PR card with its head", async ({ page }) => {
   });
   await page.goto(`./items/${id}`);
   const card = page.getByRole("region", { name: "Action" });
-  await expect(card).toContainText("PR #14 ready for review");
+  await expect(card).toContainText("Handoff: ready for you to merge");
   // The verify ran on another head than the PR's current one; each line names its own.
   await expect(card).toContainText("Nakara verify passed on 1a2b3c4");
   await expect(card).toContainText("checks passing on 9f3c2a1");

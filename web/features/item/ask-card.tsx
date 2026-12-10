@@ -1,0 +1,370 @@
+import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
+import {
+  answerApproval,
+  pullRequestQuery,
+  raiseBudget,
+  raiseRunLimit,
+} from "../../lib/api";
+import { Icon, type IconName } from "../../ui/icons";
+import { TONE_TEXT } from "../../ui/tone";
+import {
+  Actions,
+  CancelButton,
+  type Card,
+  CHECKS_LABEL,
+  FormError,
+  type Item,
+  Linkified,
+  MergeButton,
+  money,
+  pausedAt,
+  RequestChanges,
+  useItemMutation,
+} from "./item-cards";
+import { prVerifyLine } from "./pr-verify";
+
+// What waits on the Operator, as an amber ask card in the conversation: the
+// spec to approve, the Foreman's question, the PR to merge, or a paused item.
+// Answered, it leaves a resolved line (see the conversation).
+
+/** The ask card for the item's state, or nothing when nothing waits on the Operator. */
+export function AskCard({ item }: { item: Item }) {
+  const { card } = item;
+  switch (card.kind) {
+    case "spec":
+      return <SpecAsk card={card} />;
+    case "question":
+      return <QuestionAsk card={card} />;
+    case "pr":
+      return <HandoffAsk item={item} card={card} />;
+    case "failed": {
+      const limit = pausedAt(item);
+      return limit ? <PausedAsk item={item} limit={limit} /> : null;
+    }
+    default:
+      return null;
+  }
+}
+
+function AskShell({
+  icon,
+  label,
+  children,
+}: {
+  icon: IconName;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label="Action" className="ask-card">
+      <h2 className="ask-label">
+        <Icon name={icon} className="size-icon-sm" />
+        {label}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function Chip({
+  href,
+  tone,
+  children,
+}: {
+  href?: string;
+  tone?: "ok" | "bad" | "muted";
+  children: ReactNode;
+}) {
+  const className = `ask-chip${tone ? ` ask-chip-${tone}` : ""}`;
+  return href ? (
+    <a href={href} className={className}>
+      {children}
+    </a>
+  ) : (
+    <span className={className}>{children}</span>
+  );
+}
+
+function SpecAsk({ card }: { card: Card<"spec"> }) {
+  const [changes, setChanges] = useState<string | null>(null);
+  const mutation = useItemMutation(
+    (decision: { decision: "approve" | "reject"; answer: string }) =>
+      answerApproval(card.approvalId, decision),
+  );
+  return (
+    <AskShell icon="file-text" label="Spec waits for your approval">
+      <p className="ask-text whitespace-pre-wrap">
+        <Linkified text={card.prompt} />
+      </p>
+      {card.refUrl && (
+        <ul className="ask-chips" aria-label="Spec">
+          <li>
+            <Chip href={card.refUrl}>
+              <Icon name="git-pull-request" className="size-icon-sm" />
+              {card.refLabel ?? "Draft PR"}
+            </Chip>
+          </li>
+        </ul>
+      )}
+      {changes !== null && (
+        <>
+          <label className="sr-only" htmlFor="spec-changes">
+            What should change
+          </label>
+          <textarea
+            id="spec-changes"
+            rows={3}
+            className="input"
+            placeholder="Say what should change in the spec"
+            value={changes}
+            onChange={(event) => setChanges(event.target.value)}
+          />
+        </>
+      )}
+      <FormError error={mutation.error} />
+      <Actions>
+        {changes === null ? (
+          <>
+            <button
+              type="button"
+              className="primary"
+              disabled={mutation.isPending}
+              onClick={() =>
+                mutation.mutate({ decision: "approve", answer: "" })
+              }
+            >
+              Approve spec
+            </button>
+            <button
+              type="button"
+              className="ghost bg-bg"
+              onClick={() => setChanges("")}
+            >
+              Request changes
+            </button>
+            {card.refUrl && (
+              <a href={card.refUrl} className="ghost bg-bg">
+                Read the spec
+              </a>
+            )}
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="primary"
+              disabled={!changes.trim() || mutation.isPending}
+              onClick={() =>
+                mutation.mutate({ decision: "reject", answer: changes.trim() })
+              }
+            >
+              Send changes
+            </button>
+            <button
+              type="button"
+              className="ghost bg-bg"
+              onClick={() => setChanges(null)}
+            >
+              Back
+            </button>
+          </>
+        )}
+      </Actions>
+    </AskShell>
+  );
+}
+
+/** The Foreman's question: one chip per suggested answer; the composer takes any other. */
+function QuestionAsk({ card }: { card: Card<"question"> }) {
+  const mutation = useItemMutation((answer: string) =>
+    answerApproval(card.approvalId, { decision: "answer", answer }),
+  );
+  return (
+    <AskShell icon="message-circle-question" label="The Foreman asks you">
+      <p className="ask-text whitespace-pre-wrap">
+        <Linkified text={card.prompt} />
+      </p>
+      {card.options.length > 0 && (
+        <ul className="ask-chips" aria-label="Suggested answers">
+          {card.options.map((option) => (
+            <li key={option}>
+              <button
+                type="button"
+                className="ask-chip ask-option"
+                disabled={mutation.isPending}
+                onClick={() => mutation.mutate(option)}
+              >
+                {option}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <FormError error={mutation.error} />
+      <p className="ask-hint">Or write your own answer below.</p>
+    </AskShell>
+  );
+}
+
+function HandoffAsk({ item, card }: { item: Item; card: Card<"pr"> }) {
+  const { data: pr, error } = useQuery(pullRequestQuery(item.id));
+  const green = pr?.checks === "passing" || pr?.checks === "none";
+  const verifyLine = prVerifyLine(item.verify);
+  return (
+    <AskShell icon="git-pull-request" label="Handoff: ready for you to merge">
+      <p className="ask-title">
+        <a href={card.prUrl} className="hover:underline">
+          {pr ? pr.title : card.prLabel}
+        </a>
+      </p>
+      <p className="ask-hint">
+        {pr && `${card.prLabel} · ${pr.repo} · ${pr.head} → ${pr.base} · `}
+        {card.reviews.used} of {card.reviews.max} reviews ·{" "}
+        {card.revisions.used} of {card.revisions.max} revisions
+      </p>
+      {!pr && (
+        <p className="ask-hint">
+          {error ? error.message : "Loading the pull request…"}
+        </p>
+      )}
+      <ul className="ask-chips" aria-label="Handoff checks">
+        {pr && (
+          <li>
+            <Chip
+              tone={
+                pr.checks === "passing"
+                  ? "ok"
+                  : pr.checks === "failing"
+                    ? "bad"
+                    : "muted"
+              }
+            >
+              <Icon
+                name={pr.checks === "failing" ? "circle-x" : "circle-check"}
+                className="size-icon-sm"
+              />
+              CI: {CHECKS_LABEL[pr.checks]} on{" "}
+              <span className="font-mono" title={pr.headSha}>
+                {pr.headSha.slice(0, 7)}
+              </span>
+            </Chip>
+          </li>
+        )}
+        {card.gateChecks.map((check) => (
+          <li key={check.check}>
+            <Chip tone={check.met ? "ok" : "muted"}>
+              <Icon
+                name={check.met ? "circle-check" : "square"}
+                className="size-icon-sm"
+              />
+              {check.label} {check.met ? "met" : "not met"}
+            </Chip>
+          </li>
+        ))}
+        {pr && (
+          <li>
+            <Chip>
+              <span className="text-ok">+{pr.additions}</span>
+              <span className="text-bad">−{pr.deletions}</span>
+            </Chip>
+          </li>
+        )}
+      </ul>
+      {verifyLine && (
+        <p className={`text-caption ${TONE_TEXT[verifyLine.tone]}`}>
+          {verifyLine.text}
+          {verifyLine.code && (
+            <>
+              {" "}
+              <span className="font-mono">{verifyLine.code}</span>
+            </>
+          )}
+        </p>
+      )}
+      <p className="ask-hint">
+        Agents never merge. Merge here or on GitHub; the merge wakes the
+        foreman, which completes the item.
+      </p>
+      <Actions>
+        {/* Hidden until the checks are green, as the server refuses otherwise. */}
+        {green && <MergeButton itemId={item.id} prLabel={card.prLabel} />}
+        <a
+          href={`${card.prUrl}/files`}
+          className={`${green ? "ghost bg-bg" : "primary"} flex items-center gap-1`}
+        >
+          <Icon name="github" className="h-3 w-3" />
+          View diff
+        </a>
+        <RequestChanges itemId={item.id} prLabel={card.prLabel} />
+      </Actions>
+    </AskShell>
+  );
+}
+
+function PausedAsk({
+  item,
+  limit,
+}: {
+  item: Item;
+  limit: "budget" | "run-limit";
+}) {
+  const { budget, runLimit } = item;
+  const raise = useItemMutation(() => raiseBudget(item.id));
+  const raiseRuns = useItemMutation(() => raiseRunLimit(item.id));
+  const busy = raise.isPending || raiseRuns.isPending;
+  const detail = item.card.kind === "failed" ? item.card.detail : null;
+  return (
+    <AskShell
+      icon="pause"
+      label={
+        limit === "budget" ? "Paused at its Budget" : "Paused at its run limit"
+      }
+    >
+      <p className="ask-title">
+        {limit === "budget"
+          ? `${money(budget.usedUsd)} of ${money(budget.limitUsd)} spent`
+          : `${runLimit.used} of ${runLimit.max} runs used`}
+      </p>
+      {/* The amounts are written above the bar. */}
+      <div className="ask-bar" aria-hidden="true" />
+      {detail && (
+        <p className="ask-text whitespace-pre-wrap">
+          <Linkified text={detail} />
+        </p>
+      )}
+      <FormError error={raise.error ?? raiseRuns.error} />
+      <Actions>
+        {budget.exhausted && (
+          <button
+            type="button"
+            className="primary flex items-center gap-1"
+            disabled={busy}
+            onClick={() => {
+              raiseRuns.reset();
+              raise.mutate(undefined);
+            }}
+          >
+            <Icon name="plus" className="h-3 w-3" />
+            Raise budget +$10
+          </button>
+        )}
+        {runLimit.exhausted && (
+          <button
+            type="button"
+            className={`${budget.exhausted ? "ghost bg-bg" : "primary"} flex items-center gap-1`}
+            disabled={busy}
+            onClick={() => {
+              raise.reset();
+              raiseRuns.mutate(undefined);
+            }}
+          >
+            <Icon name="plus" className="h-3 w-3" />
+            Raise run limit +10
+          </button>
+        )}
+        <CancelButton item={item} label="Cancel item" />
+      </Actions>
+    </AskShell>
+  );
+}
