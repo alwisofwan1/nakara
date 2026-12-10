@@ -436,7 +436,7 @@ values; the dark table in Colors and the token tables below (layout, motion, lay
 the only other places a raw value appears. Everything after this point names tokens, never values.
 If a design needs a value that has no token, add the token here and in `@theme` first.
 
-- **Where tokens live in code:** `web/style.css`, inside `@theme`, named after the frontmatter keys
+- **Where tokens live in code:** `web/styles/tokens.css` (imported by `web/style.css`), inside `@theme`, named after the frontmatter keys
   by Tailwind's namespaces: `--color-attn-soft`, `--radius-card`, `--spacing-thread-panel`,
   `--text-meta` (with its `--line-height`, `--font-weight` and `--letter-spacing` companions),
   `--font-sans`, `--font-mono`, `--shadow-float`, `--stroke-indicator`, `--ease-out-quart`, `--breakpoint-drawer`.

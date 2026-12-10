@@ -1,0 +1,87 @@
+/* Agents page: tree, cards, tabs and prompt. */
+@layer components {
+  .agent-tree {
+    @apply grid gap-4;
+  }
+  .agent-card {
+    @apply flex items-center gap-4 rounded-control border border-line bg-bg p-4;
+  }
+  .agent-card:hover {
+    @apply bg-soft;
+  }
+  .agent-name {
+    flex: 1;
+    min-width: 0;
+  }
+  /* Catch-all tile colour for triage, verify and custom agents. */
+  .agent-tile {
+    @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-ok-soft text-ok;
+  }
+  .agent-foreman {
+    @apply bg-accent-soft text-accent;
+  }
+  .agent-implement {
+    @apply bg-building-soft text-building;
+  }
+  .agent-spec {
+    @apply bg-attn-soft text-attn;
+  }
+  .agent-review {
+    @apply bg-reviewing-soft text-reviewing;
+  }
+  .agent-chip {
+    @apply inline-block rounded-control bg-soft px-2 py-1 text-caption;
+  }
+  .agent-child {
+    @apply ml-8;
+    position: relative;
+  }
+  .agent-child::before {
+    content: "";
+    position: absolute;
+    left: calc(-1 * --spacing(4));
+    top: calc(-1 * --spacing(4));
+    bottom: 50%;
+    width: --spacing(4);
+    border-left: 1px solid var(--color-line);
+    border-bottom: 1px solid var(--color-line);
+  }
+  .agent-child:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    left: calc(-1 * --spacing(4));
+    top: 50%;
+    bottom: 0;
+    border-left: 1px solid var(--color-line);
+  }
+  .new-agent {
+    @apply mt-4 block w-full rounded-control border border-line border-dashed p-4 text-center text-muted;
+  }
+  .new-agent:hover {
+    @apply border-accent text-accent;
+  }
+  .danger-zone {
+    @apply mt-6 grid gap-3 rounded-control border border-bad-line p-4;
+  }
+  .agent-tabs {
+    @apply flex gap-4 border-line border-b;
+  }
+  .agent-tabs button {
+    @apply py-3 text-muted text-meta;
+  }
+  .agent-tabs button[data-state="active"] {
+    @apply border-accent border-b text-accent;
+  }
+  .agent-prompt-input {
+    @apply font-mono text-meta;
+    resize: vertical;
+  }
+  @media (max-width: 700px) {
+    .agent-card {
+      @apply flex-wrap gap-2 p-3;
+    }
+    .agent-card .agent-chip {
+      @apply ml-auto;
+    }
+  }
+}

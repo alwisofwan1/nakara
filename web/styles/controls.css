@@ -1,0 +1,272 @@
+/* Shared controls: buttons, chips, tabs, banners, toasts, menus, modals and fields. */
+@layer components {
+  .kbd {
+    @apply rounded-xs border border-line bg-soft px-1 font-mono text-caption text-muted;
+  }
+  .status-pill {
+    @apply inline-flex h-pill items-center rounded-full px-inset-row font-semibold text-caption whitespace-nowrap;
+  }
+  .ghost {
+    @apply rounded-control border border-line px-3 py-2 text-meta text-text;
+  }
+  .ghost:disabled,
+  .primary:disabled {
+    cursor: progress;
+    opacity: 0.6;
+  }
+  .primary {
+    @apply rounded-control border border-text bg-text px-3 py-2 font-semibold text-bg text-meta;
+  }
+  .icon {
+    @apply h-icon w-icon shrink-0;
+    margin-top: 0.2em;
+  }
+  .box {
+    @apply rounded-control border border-line;
+  }
+  .box-row {
+    @apply flex items-start gap-3 border-line border-t px-4 py-3 text-meta;
+  }
+  .box > .box-row:first-child {
+    @apply border-t-0 text-body;
+  }
+  .box ul {
+    @apply border-line border-t;
+  }
+  .banner {
+    @apply grid gap-2 rounded-control border px-4 py-3 text-meta;
+  }
+  .banner a {
+    @apply underline;
+  }
+  .banner.bad {
+    @apply border-bad-line bg-bad-soft text-bad;
+  }
+  .banner.ok {
+    @apply border-line bg-ok-soft text-ok;
+  }
+  .problem {
+    @apply pl-6;
+  }
+  .toast-viewport {
+    @apply fixed z-10 grid w-toast max-w-full list-none gap-2 p-4;
+    right: 0;
+    bottom: 0;
+    margin: 0;
+    /* The viewport spans the corner, padding and gaps included: left to take
+       the pointer, it blocks the controls beneath it, and Radix pauses every
+       toast while the pointer is over it. Only the toasts themselves may. */
+    pointer-events: none;
+  }
+  .toast {
+    @apply relative grid gap-1 rounded-control border border-line bg-bg py-3 pr-8 pl-4 text-meta;
+    pointer-events: auto;
+    border-left-width: 4px;
+    box-shadow: 0 4px 16px
+      color-mix(in srgb, var(--color-text) 15%, transparent);
+  }
+  .toast.ok {
+    @apply border-l-ok;
+  }
+  .toast.bad {
+    @apply border-l-bad;
+  }
+  .toast-close {
+    @apply absolute top-2 right-2 px-2 text-muted;
+  }
+  .filter-button {
+    @apply flex items-center gap-2 rounded-control border border-line px-3 py-1 text-meta text-text;
+  }
+  .filter-button[aria-pressed="true"],
+  .filter-button[data-state="open"] {
+    @apply bg-hover;
+  }
+  .menu {
+    @apply grid min-w-drawer rounded-control border border-line bg-bg p-1 text-meta;
+  }
+  .menu-item {
+    @apply cursor-pointer rounded-control px-3 py-2 outline-none;
+  }
+  .menu-item[data-highlighted] {
+    @apply bg-soft;
+  }
+  .menu-item[data-state="checked"] {
+    @apply font-semibold;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 whitespace-nowrap rounded-chip px-2 text-meta;
+  }
+  .ghost:disabled {
+    @apply text-muted;
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+  .tab {
+    @apply rounded-control px-3 py-1 font-semibold text-muted text-meta;
+  }
+  .tab[data-state="active"] {
+    @apply bg-soft text-text;
+  }
+  .primary {
+    @apply rounded-control bg-text px-3 py-2 font-semibold text-bg text-meta;
+  }
+  .primary:disabled {
+    @apply bg-muted;
+    cursor: not-allowed;
+  }
+  .danger {
+    @apply inline-flex items-center gap-1 rounded-control border border-bad-line bg-bg px-3 py-2 font-semibold text-bad text-meta;
+  }
+  .danger:disabled {
+    @apply text-muted border-line;
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+  .danger-solid {
+    @apply rounded-control border border-bad bg-bad px-3 py-2 font-semibold text-bg text-meta;
+  }
+  .danger-solid:disabled {
+    cursor: progress;
+    opacity: 0.6;
+  }
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: color-mix(in srgb, var(--color-text) 40%, transparent);
+  }
+  .modal {
+    @apply rounded-modal border border-line bg-bg;
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(var(--spacing-modal), calc(100vw - 2 * --spacing(4)));
+    max-height: calc(100dvh - 2 * --spacing(4));
+    overflow-y: auto;
+  }
+  .modal-head {
+    @apply flex items-center justify-between border-line border-b px-6 py-4;
+  }
+  .icon-button {
+    @apply rounded-control px-2 text-muted;
+  }
+  .modal-body {
+    @apply grid gap-4 p-6;
+  }
+  .modal-foot {
+    @apply flex flex-wrap items-center justify-between gap-3 border-line border-t px-6 py-3;
+  }
+  .field {
+    @apply grid gap-1;
+    min-width: 0;
+  }
+  .field-label {
+    @apply flex items-baseline gap-2 font-semibold text-meta;
+  }
+  .field-hint {
+    @apply font-normal text-muted text-meta;
+  }
+  .field-row {
+    @apply grid grid-cols-2 gap-3;
+  }
+  /* The input stays beside its label at every width; a long label wraps instead. */
+  .limit-row {
+    @apply flex items-center justify-between gap-3;
+  }
+  .limit-row > .field-label {
+    @apply flex-1 flex-wrap;
+    min-width: 0;
+  }
+  .limit-input {
+    @apply flex shrink-0 items-center gap-1;
+  }
+  /* A label and its hint, with a switch at the end of the row. */
+  .switch-field {
+    @apply flex items-center justify-between gap-3;
+  }
+  /* A one-of-three choice, such as Spec before code. */
+  .segmented {
+    @apply flex shrink-0 overflow-hidden rounded-control border border-line;
+  }
+  .segmented-option {
+    @apply px-3 py-1 text-meta text-muted;
+  }
+  .segmented-option + .segmented-option {
+    @apply border-l border-line;
+  }
+  .segmented-option[aria-pressed="true"] {
+    @apply bg-hover font-semibold text-text;
+  }
+  .segmented:disabled .segmented-option {
+    cursor: progress;
+  }
+  .input {
+    @apply w-full rounded-control border border-line bg-bg px-3 py-2 font-sans text-body text-text;
+  }
+  .input:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+  .input:disabled {
+    @apply bg-soft;
+  }
+  .input-narrow {
+    width: 9rem;
+  }
+  .import-issue {
+    @apply grid gap-2 rounded-control bg-soft px-3 py-3;
+  }
+  .shell-alert {
+    @apply mb-4 rounded-control border border-bad-line bg-bad-soft px-3 py-2 text-bad text-meta;
+  }
+  .shell-alert a {
+    @apply underline;
+  }
+  .form-error {
+    margin: 0;
+    @apply rounded-control border border-bad-line bg-bad-soft px-3 py-2 text-bad text-meta;
+  }
+  .pane-heading {
+    @apply mb-2 font-semibold text-muted text-caption;
+    text-transform: uppercase;
+  }
+  .detail-row {
+    @apply flex flex-wrap items-start gap-4 border-line border-b py-4;
+  }
+  .detail-row dt {
+    @apply w-sidebar;
+  }
+  .detail-row dd {
+    flex: 1;
+    min-width: 0;
+  }
+  /* Empty States mockup: shown in place of a page's list, one next step each. */
+  .empty-state {
+    @apply grid justify-items-center gap-3 rounded-chip border border-line bg-bg px-6 py-8 text-center;
+  }
+  .empty-state-icon {
+    @apply flex h-empty-icon w-empty-icon items-center justify-center rounded-full bg-soft text-text;
+  }
+  .banner.attention {
+    @apply border-line bg-attn-soft text-attn;
+  }
+  @media (max-width: 700px) {
+    .box-row .w-key {
+      @apply w-auto;
+    }
+    .box-row:has(.w-key) {
+      @apply flex-wrap gap-1;
+    }
+    .field-row {
+      @apply grid-cols-1;
+    }
+    .detail-row {
+      @apply flex-col items-stretch gap-2;
+    }
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}

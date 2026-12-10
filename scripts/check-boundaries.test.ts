@@ -97,6 +97,20 @@ test("web CSS uses tokens outside theme definitions", () => {
   }
 });
 
+test("web CSS modules stay under 700 lines each", () => {
+  for (const file of readdirSync("web", {
+    recursive: true,
+    encoding: "utf8",
+  })) {
+    if (!file.endsWith(".css")) continue;
+    const lines = readFileSync(`web/${file}`, "utf8").split("\n").length;
+    assert.ok(
+      lines <= 700,
+      `web/${file} has ${lines} lines; split it into web/styles/ modules`,
+    );
+  }
+});
+
 test("CSS token enforcement rejects arbitrary apply values and every literal color form", () => {
   for (const source of [
     ".probe { @apply bg-[#123456]; }",

@@ -1,0 +1,16 @@
+/* Activity page: outcome tiles. */
+@layer components {
+  /* Outcome tiles on Activity: as many columns as fit, hairlines between. */
+  .outcomes {
+    @apply grid overflow-hidden rounded-control border border-line bg-line;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 1px;
+    margin: 0;
+  }
+  .outcomes > div {
+    @apply grid gap-1 bg-bg px-4 py-3;
+  }
+  .outcomes dd {
+    margin: 0;
+  }
+}

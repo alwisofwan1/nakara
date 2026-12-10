@@ -1,0 +1,31 @@
+/* Run page: its meta grid and body. */
+@layer components {
+  .run-meta {
+    @apply grid rounded-control border border-line;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .run-meta > div {
+    @apply border-line border-r px-3 py-2;
+  }
+  .run-meta > div:last-child {
+    border-right: 0;
+  }
+  .run-body {
+    @apply grid items-start gap-6;
+    grid-template-columns: minmax(0, 1fr) var(--spacing-aside);
+  }
+  @media (max-width: 700px) {
+    .run-meta {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .run-meta > div {
+      @apply border-b;
+    }
+    .run-meta > div:nth-child(2n) {
+      border-right: 0;
+    }
+    .run-body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

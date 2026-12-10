@@ -1,0 +1,212 @@
+/* Threads (#109): a factory's work items as posts, the selected one beside them. */
+@layer components {
+  /* Threads (#109): a factory's work items as posts, the selected one beside them. */
+  main:has(> .threads) {
+    @apply max-w-none p-0;
+  }
+  .threads {
+    @apply grid items-start;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .threads[data-selected] {
+    grid-template-columns: minmax(0, 1fr) min(var(--spacing-thread-panel), 52%);
+  }
+  .thread-column {
+    @apply flex min-w-0 flex-col;
+    /* The composer docks at the window's foot even under a short feed. */
+    min-height: calc(100dvh - var(--spacing-top-bar) - --spacing(30));
+  }
+  .thread-feed {
+    @apply flex flex-1 flex-col px-inset-page pt-2 pb-2;
+  }
+  .thread-day-label {
+    @apply my-2 flex items-center gap-3 text-caption text-muted;
+  }
+  .thread-day-label::before,
+  .thread-day-label::after {
+    content: "";
+    @apply h-px flex-1 bg-line;
+  }
+  .thread-day-label > span {
+    @apply rounded-full border border-line px-inset-tag py-0.5;
+  }
+  .thread-post {
+    @apply relative flex gap-3 rounded-control px-3 py-3;
+    /* Clear of the sticky top bar and the docked composer. */
+    scroll-margin-top: calc(var(--spacing-top-bar) + --spacing(2));
+    scroll-margin-bottom: --spacing(36);
+  }
+  .thread-post:hover {
+    @apply bg-soft;
+  }
+  .thread-post[data-selected] {
+    @apply bg-accent-soft;
+  }
+  /* Waiting for the Operator: a tint and a "Needs you" tag (D4), never a
+       side stripe. Secondary text stays muted on the tint. */
+  .thread-post[data-attention] {
+    @apply bg-attn-soft;
+  }
+  .thread-post[data-attention][data-selected] {
+    @apply bg-accent-soft;
+  }
+  .tag-attention {
+    @apply inline-flex items-center gap-1 self-center rounded-chip bg-bg px-inset-badge font-semibold text-attn;
+    box-shadow: inset 0 0 0 1px var(--color-attn-line);
+  }
+  .thread-avatar {
+    @apply flex size-tile shrink-0 items-center justify-center rounded-full bg-hover font-semibold text-caption text-text;
+  }
+  .thread-avatar-you {
+    @apply bg-accent text-on-accent;
+  }
+  .thread-avatar-clock {
+    @apply bg-soft text-muted;
+  }
+  .thread-post-body {
+    @apply grid min-w-0 flex-1 content-start gap-1;
+  }
+  .thread-meta {
+    @apply flex flex-wrap items-baseline gap-x-2 text-caption text-muted;
+  }
+  .thread-poster {
+    @apply font-semibold text-meta text-text;
+  }
+  .thread-via {
+    @apply rounded-chip bg-soft px-inset-badge;
+  }
+  .thread-post[data-attention] .thread-via {
+    @apply bg-bg;
+  }
+  .thread-title {
+    @apply text-title text-text;
+  }
+  /* The title's link covers the post; the post shows its focus. */
+  .thread-title a::after {
+    content: "";
+    @apply absolute inset-0 rounded-control;
+  }
+  .thread-title a:focus-visible {
+    outline: none;
+  }
+  .thread-title a:focus-visible::after {
+    outline: var(--stroke-indicator) solid var(--color-accent);
+    outline-offset: calc(-1 * var(--stroke-indicator));
+  }
+  .thread-request {
+    @apply truncate text-meta text-muted;
+  }
+  .thread-tags {
+    @apply mt-1 flex flex-wrap items-center gap-1.5;
+  }
+  .thread-tag {
+    @apply inline-flex items-center gap-1.5 rounded-chip border border-line px-inset-tag text-caption text-muted;
+  }
+  .thread-stage-dot {
+    @apply size-dot-sm shrink-0 rounded-full;
+  }
+  .thread-stage-dot[data-live] {
+    @apply animate-pulse;
+  }
+  .thread-replies {
+    @apply mt-1 flex flex-wrap items-center gap-2 text-caption;
+  }
+  .thread-repliers {
+    @apply flex -space-x-1;
+  }
+  .thread-repliers > .agent-avatar {
+    @apply ring-2 ring-bg;
+  }
+  .thread-reply-count {
+    @apply font-semibold text-accent;
+  }
+  .thread-composer-dock {
+    @apply sticky bottom-0 bg-bg px-inset-page pb-4;
+    z-index: var(--z-sticky);
+  }
+  .thread-composer {
+    @apply grid gap-2 rounded-card border border-line bg-bg p-3 shadow-seat;
+  }
+  .thread-composer:focus-within {
+    @apply border-accent;
+  }
+  .thread-composer-input {
+    @apply min-w-0 resize-none bg-bg text-body outline-none;
+  }
+  .thread-composer-bar {
+    @apply flex items-center gap-2;
+  }
+  .thread-composer-more {
+    @apply flex h-control-sm items-center gap-1.5 rounded-control-sm border border-line px-inset-control-sm text-caption text-muted;
+  }
+  .thread-composer-more:hover {
+    @apply bg-hover text-text;
+  }
+  .thread-composer-hint {
+    @apply min-w-0 flex-1 truncate text-caption text-faint;
+  }
+  .thread-send {
+    @apply flex size-icon-button shrink-0 items-center justify-center rounded-control-sm bg-accent-btn text-on-accent;
+  }
+  .thread-send:disabled {
+    @apply bg-soft text-faint;
+  }
+  .thread-panel {
+    @apply sticky flex flex-col border-line border-l bg-bg;
+    top: var(--spacing-top-bar);
+    height: calc(100dvh - var(--spacing-top-bar) - --spacing(2));
+    container-type: inline-size;
+  }
+  .thread-panel-bar {
+    @apply flex min-h-tab items-center gap-1 border-line border-b px-3 py-1.5;
+  }
+  .thread-panel-label {
+    @apply flex-1 font-semibold text-meta;
+  }
+  .thread-back {
+    @apply hidden flex-1 items-center gap-1.5 font-semibold text-meta;
+  }
+  .thread-panel-body {
+    @apply flex-1 overflow-y-auto p-inset-thread;
+    overscroll-behavior: contain;
+  }
+  @variant max-panel {
+    .threads[data-selected] {
+      grid-template-columns: minmax(0, 1fr) min(
+          var(--spacing-thread-panel-sm),
+          52%
+        );
+    }
+  }
+  /* One at a time: the feed, or the thread with a way back. */
+  @variant max-drawer {
+    .threads[data-selected] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .threads[data-selected] .thread-column {
+      display: none;
+    }
+    .thread-panel {
+      @apply static h-auto border-l-0;
+    }
+    .thread-panel-body {
+      @apply overflow-visible px-4;
+    }
+    .thread-back {
+      @apply flex;
+    }
+    .thread-panel-label,
+    .thread-close {
+      display: none;
+    }
+    .thread-feed {
+      @apply px-2;
+    }
+    .thread-composer-dock {
+      @apply px-3 pb-3;
+    }
+    .thread-composer-hint {
+      display: none;
+    }
+  }
+}
