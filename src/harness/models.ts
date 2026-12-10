@@ -104,7 +104,9 @@ function converse<T>(
     child.on("error", (error) => finish(error));
     // A CLI that exits before reading its input closes the pipe; the exit reports it.
     child.stdin.on("error", () => undefined);
-    child.on("exit", (code) =>
+    // "close", not "exit": a CLI that answers and exits at once may still
+    // have its answer in the stdout pipe when it exits.
+    child.on("close", (code) =>
       finish(
         new Error(
           `${bin} exited (code ${code}) without listing models. ${stderr.trim().slice(-500)}`,
