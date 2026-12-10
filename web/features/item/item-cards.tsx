@@ -22,7 +22,6 @@ import {
 import { formatDuration, relativeTime, runDuration } from "../../lib/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { NewWorkDialog } from "../new-work/newWork";
-import { useRunLog } from "../run/run-log";
 import { StopRunButton } from "../run/stop-run";
 import { TONE, TONE_TEXT } from "../../ui/tone";
 import { prVerifyLine } from "./pr-verify";
@@ -399,10 +398,8 @@ function SpecCard({ card }: { card: Card<"spec"> }) {
 function LiveCard({ card }: { card: Card<"live"> }) {
   const { run } = card;
   const now = useNow(1000);
-  const log = useRunLog(run.id);
   // Only the dialog's wording depends on the runner; the run page query has it.
   const docker = useQuery(runQuery(run.id)).data?.docker ?? false;
-  const tail = log.entries.slice(-6);
   const elapsed = runDuration(
     { status: run.status, startedAt: run.startedAt, durationMs: null },
     now,
@@ -419,25 +416,6 @@ function LiveCard({ card }: { card: Card<"live"> }) {
           : `Running ${elapsed === null ? "" : formatDuration(elapsed)}`
       }
     >
-      <div
-        role="log"
-        aria-label="Live log"
-        className="flex flex-col gap-1 rounded-control bg-log-bg p-3 font-mono text-caption text-log-text"
-      >
-        {tail.length === 0 ? (
-          <p className="text-log-faint">Waiting for output…</p>
-        ) : (
-          tail.map((entry) => (
-            <p key={entry.id} className="truncate">
-              {entry.text}
-            </p>
-          ))
-        )}
-      </div>
-      <p className="text-caption text-muted">
-        Streaming from run #{run.id}
-        {log.ended ? " · run ended" : ""}
-      </p>
       <Actions>
         <Link
           to="/runs/$runId"

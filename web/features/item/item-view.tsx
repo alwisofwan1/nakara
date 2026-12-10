@@ -1,11 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
-import type { ConversationEntryDto } from "../../../src/web/api.ts";
 import { raiseReviewLimit, sendItemMessage } from "../../lib/api";
 import { formatDuration, relativeTime, runDuration } from "../../lib/format";
 import { Icon } from "../../ui/icons";
+import { Conversation } from "./conversation";
 import { ThreadHeader } from "./thread-header";
-import { MarkdownText } from "../../ui/markdown";
 import {
   ActionCard,
   VerifyCard,
@@ -14,22 +13,12 @@ import {
   FormError,
   GateChecks,
   type Item,
-  Linkified,
   money,
   RUN_STATUS,
-  Tile,
   useItemMutation,
   useNow,
 } from "./item-cards";
-import { TONE, TONE_FILL, TONE_TEXT } from "../../ui/tone";
-
-const initials = (name: string) =>
-  name
-    .split(/[\s._-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("") || "?";
+import { TONE_FILL, TONE_TEXT } from "../../ui/tone";
 
 /** A work item's page body: its header, conversation and properties. */
 export function ItemView({ item }: { item: Item }) {
@@ -46,9 +35,7 @@ export function ItemView({ item }: { item: Item }) {
           className="flex min-w-0 flex-col gap-4"
           aria-label="Conversation"
         >
-          {item.conversation.map((entry) => (
-            <Entry key={`${entry.kind}:${entry.id}`} entry={entry} now={now} />
-          ))}
+          <Conversation item={item} now={now} />
           <ActionCard item={item} now={now} />
           <VerifyCard item={item} />
           {!item.closed && <Composer itemId={item.id} />}
@@ -57,96 +44,6 @@ export function ItemView({ item }: { item: Item }) {
       </div>
     </div>
   );
-}
-
-function Entry({ entry, now }: { entry: ConversationEntryDto; now: number }) {
-  switch (entry.kind) {
-    case "message":
-      return (
-        <article className="flex gap-3">
-          {entry.author === "factory" ? (
-            <Tile icon="sparkles" tone="accent" />
-          ) : (
-            <span className="flex h-tile w-tile shrink-0 items-center justify-center rounded-chip bg-hover text-caption font-semibold">
-              {initials(entry.name)}
-            </span>
-          )}
-          <div className="flex min-w-0 flex-col gap-1">
-            <p className="flex items-baseline gap-2">
-              <span className="text-meta font-semibold">{entry.name}</span>
-              <time
-                className="text-caption text-muted"
-                dateTime={entry.at}
-                title={entry.at}
-              >
-                {relativeTime(entry.at, now)}
-              </time>
-            </p>
-            {entry.id === 0 && entry.author === "human" ? (
-              // The request, as written: Markdown.
-              <MarkdownText text={entry.body} />
-            ) : (
-              <p className="whitespace-pre-wrap">
-                <Linkified text={entry.body} />
-              </p>
-            )}
-          </div>
-        </article>
-      );
-    case "run": {
-      const status = RUN_STATUS[entry.status];
-      return (
-        <article className="flex flex-wrap items-center gap-3 rounded-control border border-line px-4 py-3">
-          <Tile icon={entry.icon} tone={entry.tone} />
-          <div className="min-w-0 grow basis-title">
-            <h2 className="font-semibold">{entry.title}</h2>
-            {entry.summary && (
-              <p className="text-meta text-muted">{entry.summary}</p>
-            )}
-          </div>
-          <span
-            className={`chip text-caption font-medium ${TONE[status.tone]}`}
-          >
-            {status.label}
-          </span>
-          <span className="text-caption text-muted tabular-nums">
-            {money(entry.costUsd)}
-          </span>
-          <Link
-            to="/runs/$runId"
-            params={{ runId: String(entry.id) }}
-            className="text-caption text-accent hover:underline"
-          >
-            View log →
-          </Link>
-        </article>
-      );
-    }
-    case "approval": {
-      const spec = entry.approval === "spec";
-      const ref = entry.refLabel ? `spec ${entry.refLabel}` : "the spec";
-      const text = !spec
-        ? "Question answered"
-        : entry.status === "approved"
-          ? `Approved ${ref}`
-          : `Requested changes to ${ref}`;
-      return (
-        <article className="flex items-center gap-3 rounded-control bg-soft px-4 py-2 text-meta">
-          <Icon
-            name={entry.status === "rejected" ? "message-square" : "check"}
-            className="h-3 w-3 text-muted"
-          />
-          {entry.refUrl ? (
-            <a href={entry.refUrl} className="hover:underline">
-              {text}
-            </a>
-          ) : (
-            text
-          )}
-        </article>
-      );
-    }
-  }
 }
 
 function Composer({ itemId }: { itemId: number }) {

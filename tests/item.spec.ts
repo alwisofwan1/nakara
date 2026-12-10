@@ -125,12 +125,7 @@ test("work item page renders each state's action card", async ({
     {
       title: "Verify the retry flow",
       name: "building",
-      expected: [
-        "verify · codex",
-        /Running \d/,
-        "✓ retry.test.ts (4)",
-        "Open run",
-      ],
+      expected: ["verify · codex", /Running \d/, "Open run"],
       enabled: ["Stop run"],
     },
     {

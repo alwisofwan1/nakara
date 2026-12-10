@@ -1,0 +1,394 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useEffect, useId, useRef, useState } from "react";
+import type {
+  AgentType,
+  ConversationEntryDto,
+  Tone,
+} from "../../../src/web/api.ts";
+import { AGENT_TILE } from "../../app/sidebar";
+import { newWorkQuery } from "../../lib/api";
+import {
+  dayLabel,
+  formatDuration,
+  runDuration,
+  timeOfDay,
+} from "../../lib/format";
+import { Icon, type IconName } from "../../ui/icons";
+import { MarkdownText } from "../../ui/markdown";
+import { LogView } from "../run/log-view";
+import { useRunLog } from "../run/run-log";
+import { type Item, Linkified, money, RUN_STATUS } from "./item-cards";
+
+type Run = Extract<ConversationEntryDto, { kind: "run" }>;
+type Row =
+  | { key: string; at: string; kind: "created" }
+  | { key: string; at: string; kind: "entry"; entry: ConversationEntryDto }
+  | { key: string; at: string; kind: "live"; run: Omit<Run, "kind" | "at"> };
+
+const initials = (name: string) =>
+  name
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("") || "?";
+
+/** An agent's type from its run's look (see AGENT_LOOK on the server). */
+function agentType(icon: IconName, tone: Tone): AgentType {
+  switch (icon) {
+    case "scan-search":
+      return "TRIAGE";
+    case "file-text":
+      return "SPEC";
+    case "code-xml":
+      return "IMPLEMENT";
+    case "git-pull-request":
+      return "REVIEW";
+    case "check":
+      return tone === "handoff" ? "VERIFY" : "SCORE";
+    case "sparkles":
+      return tone === "accent" ? "FOREMAN" : "REFLECT";
+    default:
+      return "CUSTOM";
+  }
+}
+
+/** "spec · claude opus" runs on claude. */
+const harnessOf = (title: string) =>
+  title.split(" · ")[1]?.split(" ")[0] ?? null;
+
+const STATUS_ICON: Partial<Record<Run["status"], IconName>> = {
+  succeeded: "check",
+  failed: "circle-x",
+  cancelled: "ban",
+  interrupted: "ban",
+};
+
+/**
+ * A work item's conversation in time order, as a thread: day separators,
+ * messages with their author's avatar, event lines, and each run as a card
+ * inside its agent's message. Rows that arrive live rise in; the rest do not.
+ */
+export function Conversation({ item, now }: { item: Item; now: number }) {
+  const operator = useQuery({
+    ...newWorkQuery(item.factory),
+    enabled: Boolean(item.factory),
+  }).data?.defaults.requester;
+  const rows: Row[] = [
+    { key: "created", at: item.details.createdAt, kind: "created" },
+    ...item.conversation.map(
+      (entry): Row => ({
+        key: `${entry.kind}:${entry.id}`,
+        at: entry.at,
+        kind: "entry",
+        entry,
+      }),
+    ),
+  ];
+  if (item.card.kind === "live")
+    rows.push({
+      key: `run:${item.card.run.id}`,
+      at: item.card.run.startedAt,
+      kind: "live",
+      run: item.card.run,
+    });
+  // Stable: the request stays after its creation at the same instant.
+  rows.sort((a, b) => a.at.localeCompare(b.at));
+
+  // Rows on screen when the page opened stay still; later ones rise in.
+  const seen = useRef<Set<string> | null>(null);
+  const fresh = useRef(new Set<string>());
+  if (seen.current)
+    for (const row of rows)
+      if (!seen.current.has(row.key)) fresh.current.add(row.key);
+  useEffect(() => {
+    seen.current ??= new Set();
+    for (const row of rows) seen.current.add(row.key);
+  });
+
+  const durations = new Map(item.runs.map((run) => [run.id, run]));
+  let day = "";
+  return (
+    <div className="conversation">
+      {rows.map((row) => {
+        const label = dayLabel(row.at, now);
+        const separator = label !== day;
+        day = label;
+        return (
+          <div
+            key={row.key}
+            className={fresh.current.has(row.key) ? "rise-in" : undefined}
+          >
+            {separator && (
+              <div className="day-separator">
+                <span>{label}</span>
+              </div>
+            )}
+            <RowView
+              row={row}
+              item={item}
+              operator={operator}
+              now={now}
+              durationMs={
+                row.kind === "entry" && row.entry.kind === "run"
+                  ? (durations.get(row.entry.id)?.durationMs ?? null)
+                  : null
+              }
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function RowView({
+  row,
+  item,
+  operator,
+  now,
+  durationMs,
+}: {
+  row: Row;
+  item: Item;
+  operator: string | undefined;
+  now: number;
+  durationMs: number | null;
+}) {
+  if (row.kind === "created") {
+    const { source, automation } = item.details;
+    return (
+      <EventLine icon="plus" at={row.at}>
+        Created from {source}
+        {automation ? ` by the ${automation} automation` : ""}
+      </EventLine>
+    );
+  }
+  if (row.kind === "live")
+    return (
+      <RunMessage
+        run={{ ...row.run, at: row.at }}
+        durationMs={null}
+        now={now}
+      />
+    );
+  const { entry } = row;
+  switch (entry.kind) {
+    case "message": {
+      if (entry.author === "factory")
+        return (
+          <Message
+            avatar={
+              <span className={`message-avatar ${AGENT_TILE.FOREMAN}`}>F</span>
+            }
+            name="Foreman"
+            at={entry.at}
+          >
+            <p className="message-text whitespace-pre-wrap">
+              <Linkified text={entry.body} />
+            </p>
+          </Message>
+        );
+      // The request is the requester's; later human messages are the Operator's.
+      const you =
+        entry.id !== 0 || entry.name === "You" || entry.name === operator;
+      return (
+        <Message
+          avatar={
+            you ? (
+              <span className="message-avatar message-avatar-you">OP</span>
+            ) : (
+              <span className="message-avatar message-avatar-person">
+                {initials(entry.name)}
+              </span>
+            )
+          }
+          name={you ? "You" : entry.name}
+          at={entry.at}
+        >
+          {entry.id === 0 ? (
+            <div className="message-text">
+              <MarkdownText text={entry.body} />
+            </div>
+          ) : (
+            <p className="message-text whitespace-pre-wrap">
+              <Linkified text={entry.body} />
+            </p>
+          )}
+        </Message>
+      );
+    }
+    case "run":
+      return <RunMessage run={entry} durationMs={durationMs} now={now} />;
+    case "approval": {
+      const spec = entry.approval === "spec";
+      const ref = entry.refLabel ? `spec ${entry.refLabel}` : "the spec";
+      const text = !spec
+        ? "Question answered"
+        : entry.status === "approved"
+          ? `Approved ${ref}`
+          : `Requested changes to ${ref}`;
+      return (
+        <EventLine
+          icon={entry.status === "rejected" ? "message-square" : "check"}
+          at={entry.at}
+        >
+          {entry.refUrl ? (
+            <a href={entry.refUrl} className="hover:underline">
+              {text}
+            </a>
+          ) : (
+            text
+          )}
+        </EventLine>
+      );
+    }
+  }
+}
+
+function Message({
+  avatar,
+  name,
+  tag,
+  at,
+  children,
+}: {
+  avatar: React.ReactNode;
+  name: string;
+  tag?: string | null;
+  at: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <article className="message">
+      <span aria-hidden="true">{avatar}</span>
+      <div className="message-body">
+        <p className="message-meta">
+          <span className="message-name">{name}</span>
+          {tag && <span className="message-tag">{tag}</span>}
+          <time className="message-time" dateTime={at} title={at}>
+            {timeOfDay(at)}
+          </time>
+        </p>
+        {children}
+      </div>
+    </article>
+  );
+}
+
+function EventLine({
+  icon,
+  at,
+  children,
+}: {
+  icon: IconName;
+  at: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <p className="event-line">
+      <span className="event-icon" aria-hidden="true">
+        <Icon name={icon} className="size-icon-sm" />
+      </span>
+      <span className="min-w-0">{children}</span>
+      <time className="message-time" dateTime={at} title={at}>
+        {timeOfDay(at)}
+      </time>
+    </p>
+  );
+}
+
+/** A run as its agent's message, with the run as a card inside it. */
+function RunMessage({
+  run,
+  durationMs,
+  now,
+}: {
+  run: Omit<Run, "kind">;
+  durationMs: number | null;
+  now: number;
+}) {
+  const type = agentType(run.icon, run.tone);
+  return (
+    <Message
+      avatar={
+        <span className={`message-avatar ${AGENT_TILE[type]}`}>
+          {run.agent[0]?.toUpperCase()}
+        </span>
+      }
+      name={run.agent}
+      tag={harnessOf(run.title)}
+      at={run.startedAt}
+    >
+      <RunCard run={run} durationMs={durationMs} now={now} />
+    </Message>
+  );
+}
+
+function RunCard({
+  run,
+  durationMs,
+  now,
+}: {
+  run: Omit<Run, "kind">;
+  durationMs: number | null;
+  now: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const status = RUN_STATUS[run.status];
+  const live = run.status === "running" || run.status === "queued";
+  const elapsed = runDuration(
+    { status: run.status, startedAt: run.startedAt, durationMs },
+    now,
+  );
+  const icon = STATUS_ICON[run.status];
+  return (
+    <div className="run-card" data-status={run.status}>
+      <button
+        type="button"
+        className="run-head"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="run-title">{run.title}</span>
+        <span className={`run-status run-status-${status.tone}`}>
+          {live ? (
+            <span className="live-dot" aria-hidden="true" />
+          ) : (
+            icon && <Icon name={icon} className="size-icon-sm" />
+          )}
+          {status.label}
+        </span>
+        {elapsed !== null && (
+          <span className="run-figure">{formatDuration(elapsed)}</span>
+        )}
+        <span className="run-figure">{money(run.costUsd)}</span>
+        <Icon name="chevron-down" className="run-chevron size-icon" />
+      </button>
+      {run.summary && <p className="run-summary">{run.summary}</p>}
+      {open && (
+        <div id={id} className="run-open">
+          <RunLog id={run.id} queued={run.status === "queued"} />
+        </div>
+      )}
+      <Link
+        to="/runs/$runId"
+        params={{ runId: String(run.id) }}
+        className="run-link"
+      >
+        View log →
+      </Link>
+    </div>
+  );
+}
+
+/** Opened only: the stream starts when the card opens and stops when it closes. */
+function RunLog({ id, queued }: { id: number; queued: boolean }) {
+  const log = useRunLog(id);
+  return (
+    <LogView entries={log.entries} ended={log.ended} queued={queued} compact />
+  );
+}
