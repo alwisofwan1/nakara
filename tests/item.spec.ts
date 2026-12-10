@@ -344,6 +344,8 @@ test("a failed verify shows on the item page, and Re-run verify starts it again"
   ).toBeDisabled();
   expect(posted).toEqual(["POST"]);
   await page.screenshot({ path: testInfo.outputPath("item-reverify.png") });
+  // A refetch still in flight at teardown would read a disposed response.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   expect(errors).toEqual([]);
 });
 
@@ -420,5 +422,7 @@ test("Add review shows once the PR has used every review, and raises the limit",
   await expect(properties).toContainText("2 of 2");
   await properties.getByRole("button", { name: "Add review" }).click();
   await expect.poll(() => posted).toEqual(["POST"]);
+  // A refetch still in flight at teardown would read a disposed response.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   expect(errors).toEqual([]);
 });

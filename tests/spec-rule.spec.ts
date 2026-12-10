@@ -144,4 +144,6 @@ test("Spec before code: Always warns when the definition has no spec agent", asy
     "true",
   );
   await expect(warning).toHaveCount(0);
+  // A refetch still in flight at teardown would read a disposed response.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
