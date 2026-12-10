@@ -6,7 +6,10 @@ import { expect, type Page, test } from "@playwright/test";
 test.describe.configure({ mode: "serial" });
 
 const openNewWork = async (page: Page) => {
-  await page.getByRole("button", { name: "New work", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("button", { name: "New work" })
+    .click();
   const dialog = page.getByRole("dialog", { name: "New work" });
   await expect(dialog.getByLabel("Requester")).toBeVisible();
   return dialog;

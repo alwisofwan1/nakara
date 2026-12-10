@@ -143,8 +143,13 @@
   /* The first layout's dimensions. Layout slices of #28 replace them with the
      DESIGN.md sizes of the same purpose; until then a name here may differ
      from DESIGN.md (sidebar, drawer, tile, icon, dot, avatar). */
-  --spacing-sidebar: 240px;
-  /* The shell (#104), as in DESIGN.md. */
+  /* The shell (#104) and sidebar (#105), as in DESIGN.md. */
+  --spacing-sidebar: 256px;
+  --spacing-row: 30px;
+  --spacing-icon-sm: 14px;
+  --spacing-avatar-xs: 18px;
+  --spacing-dot-sm: 6px;
+  --spacing-icon-button-sm: 28px;
   --spacing-top-bar: 46px;
   --spacing-rail: 68px;
   --spacing-tile: 36px;
@@ -342,11 +347,11 @@
     overflow: clip;
   }
   .sidebar {
-    @apply flex flex-col gap-6 bg-chrome px-3 py-4;
+    @apply flex flex-col gap-5 bg-bg px-2 pt-3 pb-4;
     overflow-y: auto;
   }
   .sidebar-column {
-    @apply bg-chrome;
+    @apply bg-bg;
     box-shadow: inset calc(-1 * var(--stroke-hairline)) 0 var(--color-line);
   }
   .desktop-sidebar {
@@ -354,36 +359,100 @@
     top: var(--spacing-top-bar);
     height: calc(100dvh - var(--spacing-top-bar) - --spacing(2));
   }
-  .sidebar nav {
-    @apply flex flex-col gap-1;
+  .sidebar-head {
+    @apply flex items-center gap-1 pl-2;
   }
-  .nav-link {
-    @apply flex items-center gap-2 rounded-control px-3 py-2 text-meta text-text;
+  .workspace-name {
+    @apply flex flex-1 items-center gap-1 text-heading text-text;
   }
-  .nav-link:hover {
-    @apply bg-soft;
+  .sidebar-icon {
+    @apply flex size-icon-button-sm shrink-0 items-center justify-center rounded-control-sm text-muted;
   }
-  .nav-link[aria-current] {
-    @apply bg-hover font-semibold;
+  .sidebar-icon:hover {
+    @apply bg-hover text-text;
   }
-  .nav-heading {
-    @apply mb-2 flex items-center justify-between pl-3 text-muted text-caption;
+  .sidebar-section ul {
+    @apply grid gap-px;
   }
-  .factory-name {
-    @apply flex items-center gap-2 px-3 py-1 font-semibold text-meta;
-    overflow-wrap: anywhere;
+  .sidebar-heading {
+    @apply mb-1 flex h-row items-center gap-2 px-inset-row text-nav text-muted;
+  }
+  /* A section's "+" shows on hover or focus where there is a pointer. */
+  @media (hover: hover) {
+    .sidebar-heading .reveal {
+      opacity: 0;
+      transition: opacity var(--duration-fast);
+    }
+    .sidebar-section:hover .reveal,
+    .sidebar-section:focus-within .reveal {
+      opacity: 1;
+    }
+  }
+  .sidebar-row {
+    @apply flex h-row items-center gap-2 rounded-row px-inset-row text-nav text-muted;
+  }
+  .sidebar-row:hover {
+    @apply bg-hover text-text;
+  }
+  .sidebar-row[data-waiting] {
+    @apply font-bold text-text;
+  }
+  .sidebar-row[aria-current] {
+    @apply font-semibold text-text;
+  }
+  .sidebar-row[data-current],
+  .sidebar-row[data-current]:hover {
+    @apply bg-accent-btn text-on-accent;
+  }
+  .sidebar-add {
+    @apply text-faint;
+  }
+  .factory-pages {
+    @apply my-1 grid gap-px pl-6;
+  }
+  .sidebar-subrow {
+    @apply flex h-row items-center rounded-row px-inset-row text-meta text-muted;
+  }
+  .sidebar-subrow:hover {
+    @apply bg-hover text-text;
+  }
+  .sidebar-subrow[aria-current] {
+    @apply bg-hover font-semibold text-text;
+  }
+  .sidebar-badge {
+    @apply flex h-badge min-w-badge items-center justify-center rounded-full bg-attn-dot px-inset-badge font-semibold text-on-attn tabular-nums;
+    font-size: var(--text-label);
+  }
+  .sidebar-empty {
+    @apply px-inset-row text-faint text-meta;
+  }
+  .agent-avatar {
+    @apply flex size-avatar-xs shrink-0 items-center justify-center rounded-xs font-bold text-on-accent;
+    font-size: var(--text-label);
+  }
+  .live-dot {
+    @apply size-2 shrink-0 animate-pulse rounded-full bg-live;
   }
   .factory-avatar {
     @apply flex h-avatar w-avatar shrink-0 items-center justify-center rounded-avatar bg-accent font-bold text-caption text-on-accent;
   }
-  .sidebar nav .factory-pages {
-    @apply mb-2 pl-4;
-  }
-  .badge {
-    @apply ml-auto rounded-control bg-attn px-2 text-bg text-caption;
-  }
   .sidebar-footer {
-    @apply mt-auto grid gap-2 border-line border-t px-2 pt-4 text-muted text-caption;
+    @apply grid gap-1 border-line border-t px-inset-row pt-3 text-caption text-faint;
+  }
+  .status-line {
+    @apply flex items-center gap-2;
+  }
+  .status-dot {
+    @apply size-dot-sm shrink-0 rounded-full;
+  }
+  .status-dot-ok {
+    @apply bg-ok;
+  }
+  .status-dot-bad {
+    @apply bg-bad;
+  }
+  .status-dot-idle {
+    @apply bg-faint;
   }
   .workspace {
     min-width: 0;

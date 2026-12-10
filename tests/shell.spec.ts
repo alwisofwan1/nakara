@@ -231,7 +231,7 @@ test("shell, live status, legacy navigation and mobile menu", async ({
   ).toBeVisible();
   await expect(page).toHaveTitle("Page not found · Default · Nakara");
   await expect(page.locator("footer")).toContainText("Slots · 1/2 busy");
-  await expect(page.locator(".desktop-sidebar")).toHaveCSS("width", "240px");
+  await expect(page.locator(".desktop-sidebar")).toHaveCSS("width", "256px");
   await page.goto("./");
   await page.setViewportSize({ width: 390, height: 844 });
   const trigger = page.getByRole("button", { name: "Open navigation menu" });
@@ -280,7 +280,7 @@ async function activity(page: Page) {
   await expect(header("Planning")).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByText("Support month and day names")).toBeHidden();
   await header("Planning").click();
-  const spec = page.getByRole("listitem").filter({
+  const spec = page.getByRole("main").getByRole("listitem").filter({
     hasText: "Support month and day names in cron",
   });
   await expect(spec).toContainText("Spec needs approval");
@@ -288,6 +288,7 @@ async function activity(page: Page) {
   await expect(spec).toContainText("nakara#5");
   await expect(spec).toContainText("$1.12");
   const smoke = page
+    .getByRole("main")
     .getByRole("listitem")
     .filter({ hasText: "Smoke test work item" });
   await expect(smoke).toContainText("Manual");
@@ -296,7 +297,7 @@ async function activity(page: Page) {
   await page.getByRole("button", { name: "Source: all" }).click();
   await page.getByRole("menuitemradio", { name: "Telegram" }).click();
   await expect(page).toHaveURL(/source=telegram/);
-  await expect(page.getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(1);
   await expect(group("Building")).toContainText("Daily digest");
   await page.getByRole("button", { name: "Source: Telegram" }).click();
   await page.getByRole("menuitemradio", { name: "All sources" }).click();
@@ -646,4 +647,68 @@ test("app shell: rail badges, current page, New work and the theme switch", asyn
   await expect(drawer).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(drawer).toBeHidden();
+});
+
+test("sidebar: factories as channels, agents at work and the status footer", async ({
+  page,
+}, testInfo) => {
+  const live = await (
+    await page.request.get("./api/runs?status=running")
+  ).json();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("./f/harbor/blueprint");
+  const sidebar = page.locator(".desktop-sidebar");
+  const factories = sidebar.getByRole("navigation", { name: "Factories" });
+
+  // The open factory is marked, and only it lists its pages (until #108).
+  const harbor = factories.getByRole("link", { name: "harbor", exact: true });
+  await expect(harbor).toHaveAttribute("aria-current", "true");
+  await expect(
+    factories.getByRole("link", { name: "default", exact: true }),
+  ).not.toHaveAttribute("aria-current");
+  await expect(factories.getByRole("group")).toHaveCount(1);
+  await expect(
+    factories
+      .getByRole("group", { name: "Harbor" })
+      .getByRole("link", { name: "Blueprint" }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(
+    factories.getByRole("link", { name: "Add a factory" }),
+  ).toHaveAttribute("href", /\/factories\/new$/);
+
+  // Agents at work: exactly the running runs, each linking to its item.
+  const agents = sidebar
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Agents at work" }) });
+  const rows = agents.getByRole("link");
+  await expect(rows).toHaveCount(live.runs.length);
+  for (const run of live.runs as { agent: string; itemId: number }[])
+    await expect(
+      rows.filter({ hasText: `${run.agent} · #${run.itemId}` }).first(),
+    ).toHaveAttribute("href", new RegExp(`/items/${run.itemId}$`));
+  await expect(agents).not.toContainText("No agent is running");
+
+  // The footer keeps today's facts.
+  const footer = sidebar.locator("footer");
+  await expect(footer).toContainText("GitHub poll ·");
+  await expect(footer).toContainText(/Telegram · (Not configured|Configured)/);
+  await expect(footer).toContainText(/Slots · \d+\/\d+ busy/);
+  await expect(footer).toContainText("Backup ·");
+
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+    }, theme);
+    await sidebar.screenshot({
+      path: testInfo.outputPath(`sidebar-${theme}.png`),
+    });
+  }
+
+  // With no run going, the section says so.
+  await page.route("**/api/runs?status=running", (route) =>
+    route.fulfill({ json: { runs: [], agents: [], truncated: false } }),
+  );
+  await page.reload();
+  await expect(agents).toContainText("No agent is running");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });

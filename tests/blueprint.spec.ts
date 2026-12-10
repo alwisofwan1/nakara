@@ -41,7 +41,10 @@ test("the blueprint draws the stages and filters moves by the chosen one", async
   const building = page.getByRole("button", { name: /^Building/ });
   await expect(building).toContainText("5 runs");
   await expect(building).toContainText("2 open");
-  const transitions = page.getByRole("complementary").getByRole("listitem");
+  const transitions = page
+    .getByRole("main")
+    .getByRole("complementary")
+    .getByRole("listitem");
   await expect(transitions).toHaveCount(8);
   await page.screenshot({
     path: testInfo.outputPath("blueprint-desktop.png"),

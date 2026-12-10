@@ -17,9 +17,10 @@ import {
 } from "react";
 import { statusQuery } from "../lib/api";
 import { backupStale, plural, relativeTime } from "../lib/format";
-import { FactoryAvatar, PausedChip, useFactories } from "./factory";
+import { PausedChip, useFactories } from "./factory";
 import { Icon } from "../ui/icons";
 import { Rail } from "./rail";
+import { Sidebar } from "./sidebar";
 import { useChangeEvents } from "./live-events";
 import { NewWorkDialog } from "../features/new-work/newWork";
 import { defaultFactory } from "./runtime";
@@ -55,130 +56,6 @@ export function usePageCrumbs(crumbs: Crumb[], factory?: string) {
     setCrumbs(JSON.parse(key));
     return () => setCrumbs(null);
   }, [key, setCrumbs]);
-}
-
-function Navigation({ onNavigate }: { onNavigate?: () => void }) {
-  const { data, isError } = useQuery(statusQuery);
-  const factories = useFactories();
-  return (
-    <>
-      {/* Inbox, Runs and Setup are on the rail. */}
-      <nav aria-label="Workspace">
-        <Link
-          className="nav-link"
-          to="/settings"
-          activeProps={{ "aria-current": "page" }}
-          onClick={onNavigate}
-        >
-          Settings
-        </Link>
-      </nav>
-      <nav aria-label="Factories">
-        <div className="nav-heading">
-          <p>Factories</p>
-          <Link
-            className="icon-button"
-            to="/factories/new"
-            aria-label="New factory"
-            title="New factory"
-            onClick={onNavigate}
-          >
-            <Icon name="plus" className="h-icon w-icon" />
-          </Link>
-        </div>
-        {factories.map(({ slug, name, avatarColor, paused }) => {
-          const problems = data?.factories.find((f) => f.slug === slug);
-          return (
-            // biome-ignore lint/a11y/useSemanticElements: A fieldset groups form controls; this groups one factory's page links.
-            <div key={slug} className="contents" role="group" aria-label={name}>
-              <div className="factory-name">
-                <FactoryAvatar name={name} color={avatarColor} />
-                <span className="flex-1">{name}</span>
-                {paused && <PausedChip />}
-                {problems && !problems.loaded && (
-                  <span
-                    className="flex text-bad"
-                    title="No valid definition is loaded"
-                  >
-                    <Icon name="circle-x" className="h-icon w-icon" />
-                    <span className="sr-only">
-                      No valid definition is loaded
-                    </span>
-                  </span>
-                )}
-              </div>
-              <div className="factory-pages">
-                {(
-                  [
-                    ["/f/$slug/activity", "Activity"],
-                    ["/f/$slug/blueprint", "Blueprint"],
-                    ["/f/$slug/agents", "Agents"],
-                    ["/f/$slug/automations", "Automations"],
-                    ["/f/$slug/definition", "Definition"],
-                    ["/f/$slug/settings", "Settings"],
-                  ] as const
-                ).map(([to, label]) => (
-                  <Link
-                    key={to}
-                    className="nav-link"
-                    to={to}
-                    params={{ slug }}
-                    activeProps={{ "aria-current": "page" }}
-                    onClick={onNavigate}
-                  >
-                    {label}
-                  </Link>
-                ))}
-              </div>
-            </div>
-          );
-        })}
-      </nav>
-      <footer className="sidebar-footer">
-        {data ? (
-          <>
-            <div>
-              GitHub poll ·{" "}
-              {data.github ? (
-                <>
-                  <time dateTime={data.github.at} title={data.github.at}>
-                    {new Date(data.github.at).toLocaleTimeString()}
-                  </time>
-                  {data.github.error ? " · Failed" : ""}
-                </>
-              ) : (
-                "Not yet polled"
-              )}
-            </div>
-            <div>
-              Telegram ·{" "}
-              {data.telegram.configured ? "Configured" : "Not configured"}
-            </div>
-            <div>
-              Slots · {data.slots.busy}/{data.slots.total} busy
-            </div>
-            <div>
-              Backup ·{" "}
-              {data.backup.at ? (
-                <>
-                  <time dateTime={data.backup.at} title={data.backup.at}>
-                    {relativeTime(data.backup.at)}
-                  </time>
-                  {backupStale(data.backup) ? " · Stale" : ""}
-                </>
-              ) : (
-                "None yet"
-              )}
-            </div>
-          </>
-        ) : (
-          <p role="status">
-            {isError ? "Status unavailable. Reconnecting…" : "Loading status…"}
-          </p>
-        )}
-      </footer>
-    </>
-  );
 }
 
 /** Factory-wide problems that would otherwise leave pages silently empty. */
@@ -286,7 +163,14 @@ export function Shell({ children }: { children: ReactNode }) {
                   <Dialog.Close className="ghost close-menu">
                     Close menu
                   </Dialog.Close>
-                  <Navigation onNavigate={() => setOpen(false)} />
+                  <Sidebar
+                    current={slug}
+                    onNewWork={() => {
+                      setOpen(false);
+                      setNewWork(true);
+                    }}
+                    onNavigate={() => setOpen(false)}
+                  />
                 </div>
               </Dialog.Content>
             </Dialog.Portal>
@@ -310,7 +194,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {/* The column runs the frame's height; the sidebar stays in view. */}
           <div className="sidebar-column">
             <aside className="sidebar desktop-sidebar" aria-label="Sidebar">
-              <Navigation />
+              <Sidebar current={slug} onNewWork={() => setNewWork(true)} />
             </aside>
           </div>
           <div className="workspace">
