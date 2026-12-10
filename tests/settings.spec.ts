@@ -29,11 +29,10 @@ test("factory settings: rename, managed history, delete refused, move and delete
   await expect(
     page.getByRole("heading", { name: "Settings", exact: true }),
   ).toBeVisible();
+  const tabs = page.getByRole("tablist", { name: "Factory pages" });
   await expect(
-    sidebar
-      .getByRole("group", { name: "Quarry" })
-      .getByRole("link", { name: "Settings" }),
-  ).toHaveAttribute("aria-current", "page");
+    tabs.getByRole("tab", { name: "Settings", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
   const definition = page.getByRole("region", { name: "Definition" });
   await expect(definition).toContainText("Nakara-managed");
   await page.screenshot({
@@ -55,24 +54,20 @@ test("factory settings: rename, managed history, delete refused, move and delete
     page.locator(".toast").getByText("Settings saved", { exact: true }),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/f\/quarry\/settings$/);
-  const group = sidebar.getByRole("group", { name: "Quarry Works" });
-  // The sidebar lists channels by slug; the avatar colour is saved for the
-  // channel header (#108).
+  // The sidebar lists channels by slug, titled with the name.
   await expect(
     sidebar.getByRole("link", { name: "quarry", exact: true }),
   ).toHaveAttribute("title", "Quarry Works");
-  const listed = await (await page.request.get("./api/factories")).json();
-  expect(
-    listed.find((f: { slug: string }) => f.slug === "quarry").avatarColor,
-  ).toBe("#b45309");
   await expect(
-    group.getByRole("link", { name: "Activity", exact: true }),
+    tabs.getByRole("tab", { name: "Activity", exact: true }),
   ).toHaveAttribute("href", /\/f\/quarry\/activity$/);
+  // The channel header names it by slug, with its new name and colour.
+  const avatar = page.locator(".channel-header .factory-avatar");
+  await expect(avatar).toHaveText("Q");
+  await expect(avatar).toHaveCSS("background-color", "rgb(180, 83, 9)");
   await expect(
-    page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", {
-      name: "Quarry Works",
-    }),
-  ).toBeVisible();
+    page.getByRole("heading", { name: "quarry", exact: true }),
+  ).toHaveAttribute("title", "Quarry Works");
 
   // A web edit of the managed definition is a commit.
   await expect(definition).toContainText("No commits yet");
@@ -85,7 +80,7 @@ test("factory settings: rename, managed history, delete refused, move and delete
   await expect(
     page.locator(".toast").getByText("Agent created", { exact: true }),
   ).toBeVisible();
-  await group.getByRole("link", { name: "Settings" }).click();
+  await tabs.getByRole("tab", { name: "Settings", exact: true }).click();
   const history = page.getByRole("list", { name: "Definition history" });
   await expect(history.getByRole("listitem")).toHaveText([
     /Create agent surveyor/,
@@ -135,7 +130,7 @@ test("factory settings: rename, managed history, delete refused, move and delete
   expect(await saveDefaults("25")).toBe(200);
   await expect(defaults.getByRole("alert")).toHaveCount(0);
   await page.unroute("**/api/f/quarry/settings");
-  await expect(page.locator(".header-description")).toHaveText(
+  await expect(page.locator(".channel-description")).toHaveText(
     "Quarry digs gravel and sand.",
   );
   const stored = await (await request.get("./api/f/quarry/settings")).json();
@@ -250,7 +245,7 @@ test("factory settings: rename, managed history, delete refused, move and delete
   ).toBeVisible();
   await expect(page).toHaveURL(/\/f\/default\/activity$/);
   await expect(
-    sidebar.getByRole("group", { name: "Quarry Works" }),
+    sidebar.getByRole("link", { name: "quarry", exact: true }),
   ).toHaveCount(0);
   expect((await request.get("./api/f/quarry/settings")).status()).toBe(404);
   expect(errors).toEqual([]);

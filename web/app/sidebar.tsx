@@ -20,19 +20,6 @@ const AGENT_TILE: Record<AgentType, string> = {
   SCORE: "bg-agent-custom",
 };
 
-/**
- * A factory's pages, shown under the open factory only until its channel
- * header carries them as tabs (#108).
- */
-const FACTORY_PAGES = [
-  ["/f/$slug/activity", "Activity"],
-  ["/f/$slug/blueprint", "Blueprint"],
-  ["/f/$slug/agents", "Agents"],
-  ["/f/$slug/automations", "Automations"],
-  ["/f/$slug/definition", "Definition"],
-  ["/f/$slug/settings", "Settings"],
-] as const;
-
 /** What waits for the Operator in each factory, as the Inbox counts it. */
 function useWaiting(): Map<string, number> {
   const { data } = useQuery(inboxQuery());
@@ -102,23 +89,6 @@ function FactoryRow({
           </span>
         )}
       </Link>
-      {current && (
-        // biome-ignore lint/a11y/useSemanticElements: A fieldset groups form controls; this groups one factory's page links.
-        <div className="factory-pages" role="group" aria-label={name}>
-          {FACTORY_PAGES.map(([to, label]) => (
-            <Link
-              key={to}
-              className="sidebar-subrow"
-              to={to}
-              params={{ slug }}
-              activeProps={{ "aria-current": "page" }}
-              onClick={onNavigate}
-            >
-              {label}
-            </Link>
-          ))}
-        </div>
-      )}
     </li>
   );
 }

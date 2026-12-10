@@ -9,13 +9,18 @@ export const useFactories = () => useQuery(factoriesQuery).data;
 export function FactoryAvatar({
   name,
   color,
+  size,
 }: {
   name: string;
   color: string;
+  /** "md" in the channel header. */
+  size?: "md";
 }) {
   return (
     <span
-      className="factory-avatar"
+      className={
+        size ? `factory-avatar factory-avatar-${size}` : "factory-avatar"
+      }
       style={color ? { backgroundColor: color } : undefined}
       aria-hidden="true"
     >
@@ -24,11 +29,11 @@ export function FactoryAvatar({
   );
 }
 
-/** Shown next to a paused factory in the sidebar and the page header. */
+/** The status pill beside a paused factory's name. */
 export function PausedChip() {
   return (
     <span
-      className="chip bg-attn-soft text-caption font-medium text-attn"
+      className="status-pill bg-bad-soft text-bad"
       title="Paused: new Work Items wait in Intake until you resume."
     >
       Paused

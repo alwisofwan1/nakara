@@ -17,9 +17,9 @@ test("definition page: repositories, defaults, files, validate and reload", asyn
   ).toBeVisible();
   await expect(
     page
-      .getByRole("group", { name: "Default" })
-      .getByRole("link", { name: "Definition" }),
-  ).toHaveAttribute("aria-current", "page");
+      .getByRole("tablist", { name: "Factory pages" })
+      .getByRole("tab", { name: /^Definition/ }),
+  ).toHaveAttribute("aria-selected", "true");
   const repositories = page.getByRole("region", { name: "Repositories" });
   await expect(repositories).toContainText(
     /acme\/widgets\s*main\s*cloned · fetched/,
@@ -142,7 +142,9 @@ test("agent page edits settings and prompt, saves and reloads", async ({
   page.on("pageerror", (error) => errors.push(error.message));
   const save = page.getByRole("button", { name: "Save changes" });
   const prompt = page.getByRole("textbox", { name: "Prompt" });
-  const settings = page.getByRole("tab", { name: "Settings", exact: true });
+  const settings = page
+    .getByRole("main")
+    .getByRole("tab", { name: "Settings", exact: true });
 
   // The dev project shares the root project's server; only one may edit its files.
   if (testInfo.project.name === "dev") {
@@ -372,7 +374,10 @@ test("agents are created from + New agent and deleted from the danger zone", asy
       '---\ndisplayName: Docs refresh\nagent: docs-writer\nenabled: false\ntriggers:\n  - provider: schedule\n    event: cron_fired\n    schedule:\n      cron: "0 2 * * 1"\n---\nRefresh the docs.\n',
     );
     await page.goto("./agents/docs-writer");
-    await page.getByRole("tab", { name: "Settings", exact: true }).click();
+    await page
+      .getByRole("main")
+      .getByRole("tab", { name: "Settings", exact: true })
+      .click();
     await expect(
       page.getByRole("heading", { name: "Danger zone" }),
     ).toBeVisible();

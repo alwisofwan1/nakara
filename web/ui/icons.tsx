@@ -44,7 +44,11 @@ const PATHS: Record<
   | "menu"
   | "logo"
   | "hash"
-  | "pause",
+  | "pause"
+  | "chart"
+  | "workflow"
+  | "zap"
+  | "sliders",
   ReactNode
 > = {
   sparkles: (
@@ -144,6 +148,20 @@ const PATHS: Record<
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   hash: <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />,
   pause: <path d="M8 5v14M16 5v14" />,
+  chart: <path d="M3 3v16a2 2 0 0 0 2 2h16M18 17V9M13 17V5M8 17v-3" />,
+  workflow: (
+    <>
+      <rect width="8" height="8" x="3" y="3" rx="2" />
+      <path d="M7 11v4a2 2 0 0 0 2 2h4" />
+      <rect width="8" height="8" x="13" y="13" rx="2" />
+    </>
+  ),
+  zap: (
+    <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" />
+  ),
+  sliders: (
+    <path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4" />
+  ),
   // Nakara's mark: a hammer.
   logo: <path d="m14 5 5 5-3 3-5-5 3-3ZM12 10 4 18l2 2 8-8M14 5l2-2 5 5-2 2" />,
   inbox: (

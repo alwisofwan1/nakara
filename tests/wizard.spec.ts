@@ -382,9 +382,7 @@ test("New factory wizard: definition, agents, intake, review, and Create with a 
   // The new factory is listed in the sidebar behind the dialog.
   await page.keyboard.press("Escape");
   await expect(
-    page
-      .locator(".desktop-sidebar")
-      .getByRole("group", { name: `Shop ${project}` }),
+    page.locator(".desktop-sidebar").getByTitle(`Shop ${project}`),
   ).toBeVisible();
   const done = await (
     await page.request.get(`./api/wizard/creations/${job}`)

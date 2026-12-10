@@ -216,11 +216,12 @@ test("shell, live status, legacy navigation and mobile menu", async ({
   await expect(
     page.getByRole("heading", { name: "review", exact: true }),
   ).toBeVisible();
+  // A factory page's header is its channel; the Agents tab stays selected.
   await expect(
-    page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", {
-      name: "Default",
-    }),
-  ).toHaveAttribute("href", /\/f\/default\/activity$/);
+    page
+      .getByRole("tablist", { name: "Factory pages" })
+      .getByRole("tab", { name: /^Agents/ }),
+  ).toHaveAttribute("aria-selected", "true");
   await page.screenshot({
     path: testInfo.outputPath("legacy-agent-link.png"),
     fullPage: true,
@@ -248,10 +249,7 @@ test("shell, live status, legacy navigation and mobile menu", async ({
     path: testInfo.outputPath("mobile-menu.png"),
     fullPage: true,
   });
-  await dialog
-    .getByRole("group", { name: "Default" })
-    .getByRole("link", { name: "Activity", exact: true })
-    .click();
+  await dialog.getByRole("link", { name: "default", exact: true }).click();
   await expect(dialog).toBeHidden();
   await trigger.click();
   await page.keyboard.press("Escape");
@@ -437,13 +435,19 @@ test("agents tree and detail tabs", async ({ page }, testInfo) => {
   await expect(page.getByRole("textbox", { name: "Prompt" })).toHaveValue(
     /^# Foreman/,
   );
-  await page.getByRole("tab", { name: "Automations", exact: true }).click();
+  await page
+    .getByRole("main")
+    .getByRole("tab", { name: "Automations", exact: true })
+    .click();
   await expect(page.getByRole("tabpanel")).toContainText("issue-labeled");
   await page.screenshot({
     path: testInfo.outputPath("automations-390.png"),
     fullPage: true,
   });
-  await page.getByRole("tab", { name: "Settings", exact: true }).click();
+  await page
+    .getByRole("main")
+    .getByRole("tab", { name: "Settings", exact: true })
+    .click();
   const runner = page.getByRole("combobox", { name: "Runner" });
   await expect(runner).toHaveValue("");
   await expect(runner.locator("option:checked")).toHaveText("Default (docker)");
@@ -455,14 +459,20 @@ test("agents tree and detail tabs", async ({ page }, testInfo) => {
     });
   }
   await page.goto("./agents/implement");
-  await page.getByRole("tab", { name: "Runs", exact: true }).click();
+  await page
+    .getByRole("main")
+    .getByRole("tab", { name: "Runs", exact: true })
+    .click();
   await expect(page.getByRole("tabpanel")).toContainText("Run #1");
   await expect(page.getByRole("tabpanel")).toContainText("succeeded");
   await page.screenshot({
     path: testInfo.outputPath("runs-desktop.png"),
     fullPage: true,
   });
-  await page.getByRole("tab", { name: "Automations", exact: true }).click();
+  await page
+    .getByRole("main")
+    .getByRole("tab", { name: "Automations", exact: true })
+    .click();
   await expect(page.getByRole("tabpanel")).toContainText(
     "No automations use this agent.",
   );
@@ -660,18 +670,13 @@ test("sidebar: factories as channels, agents at work and the status footer", asy
   const sidebar = page.locator(".desktop-sidebar");
   const factories = sidebar.getByRole("navigation", { name: "Factories" });
 
-  // The open factory is marked, and only it lists its pages (until #108).
+  // The open factory is marked; its pages are the channel header's tabs.
   const harbor = factories.getByRole("link", { name: "harbor", exact: true });
   await expect(harbor).toHaveAttribute("aria-current", "true");
   await expect(
     factories.getByRole("link", { name: "default", exact: true }),
   ).not.toHaveAttribute("aria-current");
-  await expect(factories.getByRole("group")).toHaveCount(1);
-  await expect(
-    factories
-      .getByRole("group", { name: "Harbor" })
-      .getByRole("link", { name: "Blueprint" }),
-  ).toHaveAttribute("aria-current", "page");
+  await expect(factories.getByRole("group")).toHaveCount(0);
   await expect(
     factories.getByRole("link", { name: "Add a factory" }),
   ).toHaveAttribute("href", /\/factories\/new$/);
@@ -711,4 +716,78 @@ test("sidebar: factories as channels, agents at work and the status footer", asy
   await page.reload();
   await expect(agents).toContainText("No agent is running");
   await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("channel header: every factory page's tabs, counts and phone scrolling", async ({
+  page,
+}, testInfo) => {
+  const agents = await (
+    await page.request.get("./api/f/default/agents")
+  ).json();
+  const automations = await (
+    await page.request.get("./api/f/default/automations")
+  ).json();
+  const definition = await (
+    await page.request.get("./api/f/default/definition")
+  ).json();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const tabs = page.getByRole("tablist", { name: "Factory pages" });
+  const tab = (name: string) =>
+    tabs.getByRole("tab", { name: new RegExp(`^${name}`) });
+  for (const [path, name] of [
+    ["activity", "Activity"],
+    ["blueprint", "Blueprint"],
+    ["agents", "Agents"],
+    ["automations", "Automations"],
+    ["definition", "Definition"],
+    ["settings", "Settings"],
+  ] as const) {
+    await page.goto(`./f/default/${path}`);
+    await expect(
+      page.getByRole("heading", { name: "default", exact: true }),
+    ).toBeVisible();
+    await expect(tab(name)).toHaveAttribute("aria-selected", "true");
+    await expect(tabs.locator('[aria-selected="true"]')).toHaveCount(1);
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((t) => {
+        document.documentElement.dataset.theme = t;
+      }, theme);
+      await page.locator(".channel-header").screenshot({
+        path: testInfo.outputPath(`channel-${path}-${theme}.png`),
+      });
+    }
+  }
+  // Counts are what each tab lists.
+  await expect(tab("Agents")).toHaveText(`Agents${agents.length}`);
+  await expect(tab("Automations")).toHaveText(
+    `Automations${automations.length}`,
+  );
+  const problems = definition.errors.length + definition.warnings.length;
+  await expect(tab("Definition")).toHaveText(
+    problems ? `Definition${problems}` : "Definition",
+  );
+  // A nested page keeps its tab selected; links keep their URLs.
+  await page.goto("./f/default/agents/review");
+  await expect(tab("Agents")).toHaveAttribute("aria-selected", "true");
+  await tab("Blueprint").click();
+  await expect(page).toHaveURL(/\/f\/default\/blueprint$/);
+  await expect(
+    page.getByRole("link", { name: "Factory settings" }),
+  ).toHaveAttribute("href", /\/f\/default\/settings$/);
+
+  // On a phone the tab row scrolls within itself, not the page.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./f/default/activity");
+  const row = page.locator(".channel-tabs");
+  expect(await row.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+    true,
+  );
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: testInfo.outputPath("channel-390.png"),
+  });
 });

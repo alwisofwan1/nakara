@@ -19,6 +19,7 @@ import { statusQuery } from "../lib/api";
 import { backupStale, plural, relativeTime } from "../lib/format";
 import { PausedChip, useFactories } from "./factory";
 import { Icon } from "../ui/icons";
+import { ChannelHeader } from "./channel-header";
 import { Rail } from "./rail";
 import { Sidebar } from "./sidebar";
 import { useChangeEvents } from "./live-events";
@@ -103,9 +104,14 @@ export function Shell({ children }: { children: ReactNode }) {
   const newWork = useSearch({ from: "__root__" }).new === 1;
   // Item and run pages have no factory in their path; they name their item's
   // factory, and other pages without one show the first factory.
-  const slug = useParams({ strict: false }).slug ?? page?.factory;
+  const routeSlug = useParams({ strict: false }).slug;
+  const slug = routeSlug ?? page?.factory;
   const factories = useFactories();
   const factory = factories.find((f) => f.slug === slug) ?? defaultFactory;
+  // A factory's own pages carry its channel header instead of a breadcrumb.
+  const channel = routeSlug
+    ? factories.find((f) => f.slug === routeSlug)
+    : undefined;
   const navigate = useNavigate();
   const setNewWork = (show: boolean) =>
     void navigate({
@@ -198,35 +204,45 @@ export function Shell({ children }: { children: ReactNode }) {
             </aside>
           </div>
           <div className="workspace">
-            <header className="page-header">
-              <div className="header-title">
-                <nav className="breadcrumb" aria-label="Breadcrumb">
-                  <Link to="/f/$slug/activity" params={{ slug: factory.slug }}>
-                    {factory.name}
-                  </Link>
-                  {trail.map((crumb, index, all) => (
-                    <span
-                      className="contents"
-                      key={`${crumb.href ?? ""}:${crumb.label}`}
+            {channel ? (
+              <ChannelHeader factory={channel} />
+            ) : (
+              <header className="page-header">
+                <div className="header-title">
+                  <nav className="breadcrumb" aria-label="Breadcrumb">
+                    <Link
+                      to="/f/$slug/activity"
+                      params={{ slug: factory.slug }}
                     >
-                      <span aria-hidden="true">/</span>
-                      {crumb.href && index < all.length - 1 ? (
-                        <Link to={crumb.href}>{crumb.label}</Link>
-                      ) : (
-                        <span aria-current="page">{crumb.label}</span>
-                      )}
-                    </span>
-                  ))}
-                </nav>
-                {/* factory.yaml's description, under the factory name. */}
-                {factory.description && (
-                  <p className="header-description" title={factory.description}>
-                    {factory.description}
-                  </p>
-                )}
-              </div>
-              {factory.paused && <PausedChip />}
-            </header>
+                      {factory.name}
+                    </Link>
+                    {trail.map((crumb, index, all) => (
+                      <span
+                        className="contents"
+                        key={`${crumb.href ?? ""}:${crumb.label}`}
+                      >
+                        <span aria-hidden="true">/</span>
+                        {crumb.href && index < all.length - 1 ? (
+                          <Link to={crumb.href}>{crumb.label}</Link>
+                        ) : (
+                          <span aria-current="page">{crumb.label}</span>
+                        )}
+                      </span>
+                    ))}
+                  </nav>
+                  {/* factory.yaml's description, under the factory name. */}
+                  {factory.description && (
+                    <p
+                      className="header-description"
+                      title={factory.description}
+                    >
+                      {factory.description}
+                    </p>
+                  )}
+                </div>
+                {factory.paused && <PausedChip />}
+              </header>
+            )}
             <main>
               <Warnings />
               <CrumbsContext.Provider value={setPage}>
