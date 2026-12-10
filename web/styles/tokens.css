@@ -183,7 +183,10 @@
   --spacing-panel: 320px;
   --spacing-modal: 640px;
   --spacing-pane: 360px;
-  --spacing-inbox-pane: 460px;
+  /* The Inbox (#114): its list column and the factory tile of a row. */
+  --spacing-inbox-list: 384px;
+  --spacing-avatar-row: 34px;
+  --spacing-tag: 22px;
   --spacing-thread-panel: 460px;
   --spacing-thread-panel-sm: 420px;
   --spacing-budget-bar: 46px;

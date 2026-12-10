@@ -1,73 +1,181 @@
-/* Inbox page: kind pills, rows and the pane; empty states. */
+/* Inbox (#114): the list beside the selected work item's thread; kind pills. */
 @layer components {
+  /* The automation form's choices still use the earlier pill. */
   .kind-pill {
     @apply rounded-chip border border-line px-3 py-1 text-meta text-text;
   }
   .kind-pill[aria-pressed="true"] {
     @apply border-text bg-text font-medium text-bg;
   }
-  .inbox-layout {
-    @apply flex items-start gap-6;
+
+  /* The split: the list at inbox-list with a line on its right, the thread
+     beside it. Both stay in view while the window scrolls. */
+  main:has(> .inbox) {
+    @apply max-w-none p-0;
+  }
+  .inbox {
+    @apply grid items-start;
+    grid-template-columns: var(--spacing-inbox-list) minmax(0, 1fr);
   }
   .inbox-list {
-    @apply grid gap-1;
-    grid-template-columns: minmax(0, 1fr);
-    min-width: 0;
-    flex: 1;
+    @apply sticky min-w-0 border-line border-r bg-bg pb-4;
+    top: var(--spacing-top-bar);
+    height: calc(100dvh - var(--spacing-top-bar) - --spacing(2));
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
+  .inbox .thread-panel {
+    @apply border-l-0;
+  }
+  .inbox-no-thread {
+    @apply sticky grid place-items-center p-inset-page;
+    top: var(--spacing-top-bar);
+    height: calc(100dvh - var(--spacing-top-bar) - --spacing(2));
+  }
+  .inbox-no-thread .empty-state {
+    @apply border-0;
+  }
+
+  /* The sticky head: title, how many wait, the kind pills. */
+  .inbox-head {
+    @apply sticky top-0 flex flex-col gap-3 bg-bg pt-5 pr-4 pb-3 pl-5;
+    z-index: var(--z-sticky);
+  }
+  .inbox-head-row {
+    @apply flex items-baseline justify-between gap-2;
+  }
+  .inbox-title {
+    @apply text-page-title;
+    text-wrap: balance;
+  }
+  .inbox-pills {
+    @apply flex flex-wrap gap-1.5;
+  }
+  .filter-pill {
+    @apply inline-flex h-icon-button-sm items-center gap-1.5 rounded-full border border-line px-inset-row font-semibold text-meta text-muted;
+    transition:
+      color var(--duration-base) var(--ease-out-quart),
+      border-color var(--duration-base) var(--ease-out-quart);
+  }
+  .filter-pill:hover {
+    @apply border-line2 text-text;
+  }
+  .filter-pill[aria-pressed="true"] {
+    @apply border-text bg-text text-bg;
+  }
+  /* Counts stay at full opacity: 65% would drop below 4.5:1 (D5). */
+  .filter-pill-count {
+    @apply font-normal tabular-nums;
+  }
+
+  .inbox-notices {
+    @apply grid gap-2 px-4 pb-3;
+  }
+  .inbox-lessons {
+    @apply grid gap-2 px-2.5;
+  }
+
+  /* Groups under small uppercase labels with a dot. */
+  .inbox-group {
+    @apply px-2.5 pt-1 pb-3.5;
+  }
+  .inbox-group-label {
+    @apply flex items-center gap-2 px-2.5 py-1.5 text-faint text-label uppercase;
+  }
+  .inbox-group-dot {
+    @apply size-dot-sm shrink-0 rounded-full;
+  }
+  .inbox-group-dot.bg-live {
+    @apply animate-pulse;
+  }
+  .inbox-note {
+    @apply flex items-center gap-2.5 px-2.5 py-3 text-control text-muted;
+  }
+  .inbox-rows {
+    @apply grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .inbox-fold {
+    @apply flex w-full items-center gap-2 rounded-control-sm px-2.5 py-2 text-faint text-label uppercase;
+  }
+  .inbox-fold:hover {
+    @apply bg-soft text-text;
+  }
+  .inbox-fold-chevron {
+    @apply -rotate-90;
+    transition: transform var(--duration-toggle) var(--ease-out-quart);
+  }
+  .inbox-fold[aria-expanded="true"] .inbox-fold-chevron {
+    @apply rotate-0;
+  }
+
+  /* A row: factory tile, where and when, the title, a tag and a preview. */
   .inbox-row {
-    @apply flex w-full items-center gap-3 rounded-control border border-transparent px-3 py-3 text-left;
+    @apply flex w-full items-start gap-3 rounded-frame px-2.5 py-3 text-left text-text;
+    transition: background-color var(--duration-fast) var(--ease-out-quart);
   }
   .inbox-row:hover {
-    @apply bg-soft;
+    @apply bg-panel;
+    box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-line);
   }
-  .inbox-row-text {
-    @apply grid flex-1 gap-1;
-    min-width: 0;
+  .inbox-row[data-selected] {
+    @apply bg-accent-soft;
+    box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-accent-line);
   }
-  .inbox-row-line {
-    @apply flex items-baseline gap-2;
-    min-width: 0;
+  .inbox-row-tile {
+    @apply flex size-avatar-row shrink-0 items-center justify-center rounded-tile bg-accent font-bold text-control text-on-accent;
+  }
+  .inbox-row-main {
+    @apply flex min-w-0 flex-1 flex-col gap-0.5;
+  }
+  .inbox-row-top {
+    @apply flex min-w-0 items-center gap-2 text-caption text-faint;
+  }
+  .inbox-row-top time {
+    @apply ml-auto shrink-0 whitespace-nowrap;
   }
   .inbox-row-title {
-    @apply flex-1 truncate font-semibold;
-    min-width: 0;
+    @apply truncate font-semibold;
   }
-  .inbox-row[aria-expanded="true"] {
-    @apply border-line bg-soft;
+  .inbox-row-sub {
+    @apply mt-1 flex min-w-0 items-center gap-2;
   }
-  .inbox-pane {
-    @apply grid content-start gap-4 rounded-control border border-line bg-bg p-6;
-    width: var(--spacing-inbox-pane);
-    flex-shrink: 0;
-    max-height: calc(100dvh - var(--spacing-top-bar) - --spacing(10));
-    overflow-y: auto;
-    position: sticky;
-    top: calc(var(--spacing-top-bar) + --spacing(4));
+  .inbox-row-preview {
+    @apply min-w-0 flex-1 truncate text-control text-muted;
   }
-  /* Narrow rows: kind, id and age on one line, the title wrapped below. */
-  @media (max-width: 700px) {
-    .inbox-row-line {
-      flex-wrap: wrap;
-    }
-    .inbox-row-line time {
-      margin-left: auto;
-    }
-    .inbox-row-title {
-      flex-basis: 100%;
-      order: 1;
-      white-space: normal;
-    }
+  /* Done rows: faint text at full opacity (D5), and a faint tile. */
+  .inbox-row[data-done] .inbox-row-tile {
+    @apply bg-faint;
   }
-  @media (max-width: 1100px) {
-    .inbox-layout {
-      flex-direction: column;
-      align-items: stretch;
+  .inbox-row[data-done]:not([data-selected]) .inbox-row-title,
+  .inbox-row[data-done]:not([data-selected]) .inbox-row-preview {
+    @apply text-faint;
+  }
+  .inbox-tag {
+    @apply inline-flex h-tag shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm bg-soft px-inset-tag font-semibold text-caption text-muted;
+  }
+  .inbox-tag-attention {
+    @apply bg-attn-soft text-attn;
+    box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-attn-line);
+  }
+
+  /* One at a time below the drawer width: the list, or the thread with a
+     way back. */
+  @variant max-drawer {
+    .inbox {
+      grid-template-columns: minmax(0, 1fr);
     }
-    .inbox-pane {
-      width: auto;
-      position: static;
-      max-height: none;
+    .inbox-list {
+      @apply static h-auto border-r-0;
+      overflow-y: visible;
+    }
+    .inbox-head {
+      top: var(--spacing-top-bar);
+      @apply pr-4 pl-4;
+    }
+    .inbox[data-selected] .inbox-list,
+    .inbox:not([data-selected]) .inbox-no-thread {
+      display: none;
     }
   }
 }

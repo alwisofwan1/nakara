@@ -43,10 +43,10 @@ test("the sidebar lists every factory, and Inbox and Runs filter by factory", as
 
   // The Inbox spans factories; the filter keeps one factory's items.
   const rows = page.getByRole("list", { name: "Needs you" });
-  const harbor = rows.getByRole("button", { name: /Harbor berth schedule/ });
-  const smoke = rows.getByRole("button", { name: /Smoke test work item/ });
-  await expect(harbor).toContainText("Harbor");
-  await expect(smoke).toContainText("Default");
+  const harbor = rows.getByRole("link", { name: /Harbor berth schedule/ });
+  const smoke = rows.getByRole("link", { name: /Smoke test work item/ });
+  await expect(harbor).toContainText("#harbor");
+  await expect(smoke).toContainText("#default");
   await page.screenshot({
     path: testInfo.outputPath("inbox-all-factories.png"),
     fullPage: true,
