@@ -1778,3 +1778,65 @@
     translate: -100% 0;
   }
 }
+
+/* A work item's request as Markdown (#103). */
+@layer components {
+  .markdown {
+    @apply grid min-w-0 gap-2;
+    overflow-wrap: anywhere;
+  }
+  .markdown :where(h3, h4, h5, h6) {
+    @apply mt-1 text-text;
+  }
+  .markdown .md-h3 {
+    @apply text-title;
+  }
+  .markdown .md-h4 {
+    @apply font-semibold text-body;
+  }
+  .markdown :where(ul, ol) {
+    @apply grid gap-1 pl-5;
+  }
+  .markdown ul {
+    list-style: disc;
+  }
+  .markdown ol {
+    list-style: decimal;
+  }
+  .markdown li > :where(ul, ol) {
+    @apply mt-1;
+  }
+  .markdown a {
+    @apply text-accent underline-offset-2 hover:underline;
+  }
+  .markdown strong {
+    @apply font-semibold;
+  }
+  .markdown :not(pre) > code {
+    @apply rounded-xs bg-soft px-1 font-mono text-meta;
+  }
+  .markdown pre {
+    @apply overflow-x-auto rounded-control border border-line bg-soft px-inset-log py-3 font-mono text-meta;
+  }
+  .markdown blockquote {
+    @apply border-line border-l-2 pl-3 text-muted;
+  }
+  .markdown hr {
+    @apply border-line;
+  }
+  .md-table {
+    @apply overflow-x-auto;
+  }
+  .markdown table {
+    @apply border-collapse text-meta;
+  }
+  .markdown :where(th, td) {
+    @apply border border-line px-2 py-1 text-left;
+  }
+  .markdown th {
+    @apply bg-soft font-semibold;
+  }
+  .markdown input[type="checkbox"] {
+    @apply mr-1.5 align-middle;
+  }
+}
