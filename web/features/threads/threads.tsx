@@ -72,6 +72,13 @@ const titleOf = (text: string) =>
 
 const postId = (id: number) => `thread-${id}`;
 
+/** A request's first line without its Markdown marks, for the post. */
+const plainLine = (line: string) =>
+  line
+    .replace(/^\s*(?:#{1,6}|[-*+]|\d+[.)]|>)\s+/, "")
+    .replace(/(\*\*|__|\*|_|`)(.+?)\1/g, "$2")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+
 /**
  * A factory's Threads: one post per work item, oldest first by day, the
  * composer under them, and the selected item in a panel beside the feed.
@@ -246,7 +253,7 @@ function Post({
           </Link>
         </h3>
         {thread.requestLine && thread.requestLine !== item.title && (
-          <p className="thread-request">{thread.requestLine}</p>
+          <p className="thread-request">{plainLine(thread.requestLine)}</p>
         )}
         <ul className="thread-tags" aria-label="Status">
           {waiting && (

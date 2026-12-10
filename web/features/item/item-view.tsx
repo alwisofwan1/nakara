@@ -4,6 +4,7 @@ import type { ConversationEntryDto } from "../../../src/web/api.ts";
 import { raiseReviewLimit, sendItemMessage } from "../../lib/api";
 import { formatDuration, relativeTime, runDuration } from "../../lib/format";
 import { Icon } from "../../ui/icons";
+import { MarkdownText } from "../../ui/markdown";
 import {
   ActionCard,
   VerifyCard,
@@ -144,9 +145,14 @@ function Entry({ entry, now }: { entry: ConversationEntryDto; now: number }) {
                 {relativeTime(entry.at, now)}
               </time>
             </p>
-            <p className="whitespace-pre-wrap">
-              <Linkified text={entry.body} />
-            </p>
+            {entry.id === 0 && entry.author === "human" ? (
+              // The request, as written: Markdown.
+              <MarkdownText text={entry.body} />
+            ) : (
+              <p className="whitespace-pre-wrap">
+                <Linkified text={entry.body} />
+              </p>
+            )}
           </div>
         </article>
       );
