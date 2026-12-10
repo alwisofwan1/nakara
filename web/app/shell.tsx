@@ -20,6 +20,7 @@ import { backupStale, plural, relativeTime } from "../lib/format";
 import { PausedChip, useFactories } from "./factory";
 import { Icon } from "../ui/icons";
 import { ChannelHeader } from "./channel-header";
+import { PALETTE_KEY, PaletteProvider, useOpenPalette } from "./palette";
 import { Rail } from "./rail";
 import { Sidebar } from "./sidebar";
 import { useChangeEvents } from "./live-events";
@@ -97,6 +98,26 @@ function Warnings() {
   );
 }
 
+/** The top bar's way into the palette; an icon on a phone. */
+function SearchButton() {
+  const open = useOpenPalette();
+  return (
+    <div className="top-bar-search">
+      <button
+        type="button"
+        className="search-button"
+        aria-label="Search or jump to"
+        aria-keyshortcuts="Meta+K Control+K"
+        onClick={open}
+      >
+        <Icon name="search" className="size-icon-sm shrink-0" />
+        <span className="search-label">Search Nakara</span>
+        <kbd className="kbd search-kbd">{PALETTE_KEY}</kbd>
+      </button>
+    </div>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<PageCrumbs | null>(null);
@@ -141,122 +162,123 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [open]);
   return (
     <Toaster>
-      <div className="shell">
-        <header className="top-bar">
-          <Dialog.Root open={open} onOpenChange={setOpen}>
-            <Dialog.Trigger
-              ref={trigger}
-              className="top-bar-button menu-button"
-              aria-label="Open navigation menu"
-            >
-              <Icon name="menu" className="size-icon-rail" />
-            </Dialog.Trigger>
-            <Dialog.Portal>
-              <Dialog.Overlay className="menu-overlay" />
-              <Dialog.Content
-                className="mobile-drawer"
-                aria-describedby={undefined}
+      <PaletteProvider>
+        <div className="shell">
+          <header className="top-bar">
+            <Dialog.Root open={open} onOpenChange={setOpen}>
+              <Dialog.Trigger
+                ref={trigger}
+                className="top-bar-button menu-button"
+                aria-label="Open navigation menu"
               >
-                <Dialog.Title className="sr-only">Navigation</Dialog.Title>
-                <Rail
-                  onNewWork={() => {
-                    setOpen(false);
-                    setNewWork(true);
-                  }}
-                  onNavigate={() => setOpen(false)}
-                />
-                <div className="sidebar mobile-sidebar">
-                  <Dialog.Close className="ghost close-menu">
-                    Close menu
-                  </Dialog.Close>
-                  <Sidebar
-                    current={slug}
+                <Icon name="menu" className="size-icon-rail" />
+              </Dialog.Trigger>
+              <Dialog.Portal>
+                <Dialog.Overlay className="menu-overlay" />
+                <Dialog.Content
+                  className="mobile-drawer"
+                  aria-describedby={undefined}
+                >
+                  <Dialog.Title className="sr-only">Navigation</Dialog.Title>
+                  <Rail
                     onNewWork={() => {
                       setOpen(false);
                       setNewWork(true);
                     }}
                     onNavigate={() => setOpen(false)}
                   />
-                </div>
-              </Dialog.Content>
-            </Dialog.Portal>
-          </Dialog.Root>
-          {/* The search slot; the command palette fills it. */}
-          <span className="flex-1" />
-          <button
-            type="button"
-            className="top-bar-button new-work"
-            aria-label="New work"
-            title="New work"
-            onClick={() => setNewWork(true)}
-          >
-            <Icon name="plus" className="size-icon-rail" />
-          </button>
-        </header>
-        <div className="desktop-rail">
-          <Rail onNewWork={() => setNewWork(true)} />
-        </div>
-        <div className="frame">
-          {/* The column runs the frame's height; the sidebar stays in view. */}
-          <div className="sidebar-column">
-            <aside className="sidebar desktop-sidebar" aria-label="Sidebar">
-              <Sidebar current={slug} onNewWork={() => setNewWork(true)} />
-            </aside>
+                  <div className="sidebar mobile-sidebar">
+                    <Dialog.Close className="ghost close-menu">
+                      Close menu
+                    </Dialog.Close>
+                    <Sidebar
+                      current={slug}
+                      onNewWork={() => {
+                        setOpen(false);
+                        setNewWork(true);
+                      }}
+                      onNavigate={() => setOpen(false)}
+                    />
+                  </div>
+                </Dialog.Content>
+              </Dialog.Portal>
+            </Dialog.Root>
+            <SearchButton />
+            <button
+              type="button"
+              className="top-bar-button new-work"
+              aria-label="New work"
+              title="New work"
+              onClick={() => setNewWork(true)}
+            >
+              <Icon name="plus" className="size-icon-rail" />
+            </button>
+          </header>
+          <div className="desktop-rail">
+            <Rail onNewWork={() => setNewWork(true)} />
           </div>
-          <div className="workspace">
-            {channel ? (
-              <ChannelHeader factory={channel} />
-            ) : (
-              <header className="page-header">
-                <div className="header-title">
-                  <nav className="breadcrumb" aria-label="Breadcrumb">
-                    <Link
-                      to="/f/$slug/activity"
-                      params={{ slug: factory.slug }}
-                    >
-                      {factory.name}
-                    </Link>
-                    {trail.map((crumb, index, all) => (
-                      <span
-                        className="contents"
-                        key={`${crumb.href ?? ""}:${crumb.label}`}
+          <div className="frame">
+            {/* The column runs the frame's height; the sidebar stays in view. */}
+            <div className="sidebar-column">
+              <aside className="sidebar desktop-sidebar" aria-label="Sidebar">
+                <Sidebar current={slug} onNewWork={() => setNewWork(true)} />
+              </aside>
+            </div>
+            <div className="workspace">
+              {channel ? (
+                <ChannelHeader factory={channel} />
+              ) : (
+                <header className="page-header">
+                  <div className="header-title">
+                    <nav className="breadcrumb" aria-label="Breadcrumb">
+                      <Link
+                        to="/f/$slug/activity"
+                        params={{ slug: factory.slug }}
                       >
-                        <span aria-hidden="true">/</span>
-                        {crumb.href && index < all.length - 1 ? (
-                          <Link to={crumb.href}>{crumb.label}</Link>
-                        ) : (
-                          <span aria-current="page">{crumb.label}</span>
-                        )}
-                      </span>
-                    ))}
-                  </nav>
-                  {/* factory.yaml's description, under the factory name. */}
-                  {factory.description && (
-                    <p
-                      className="header-description"
-                      title={factory.description}
-                    >
-                      {factory.description}
-                    </p>
-                  )}
-                </div>
-                {factory.paused && <PausedChip />}
-              </header>
-            )}
-            <main>
-              <Warnings />
-              <CrumbsContext.Provider value={setPage}>
-                {children}
-              </CrumbsContext.Provider>
-            </main>
+                        {factory.name}
+                      </Link>
+                      {trail.map((crumb, index, all) => (
+                        <span
+                          className="contents"
+                          key={`${crumb.href ?? ""}:${crumb.label}`}
+                        >
+                          <span aria-hidden="true">/</span>
+                          {crumb.href && index < all.length - 1 ? (
+                            <Link to={crumb.href}>{crumb.label}</Link>
+                          ) : (
+                            <span aria-current="page">{crumb.label}</span>
+                          )}
+                        </span>
+                      ))}
+                    </nav>
+                    {/* factory.yaml's description, under the factory name. */}
+                    {factory.description && (
+                      <p
+                        className="header-description"
+                        title={factory.description}
+                      >
+                        {factory.description}
+                      </p>
+                    )}
+                  </div>
+                  {factory.paused && <PausedChip />}
+                </header>
+              )}
+              <main>
+                <Warnings />
+                <CrumbsContext.Provider value={setPage}>
+                  {children}
+                </CrumbsContext.Provider>
+              </main>
+            </div>
           </div>
+          <NewWorkDialog
+            slug={factory.slug}
+            open={newWork}
+            onOpenChange={setNewWork}
+          />
         </div>
-        <NewWorkDialog
-          slug={factory.slug}
-          open={newWork}
-          onOpenChange={setNewWork}
-        />
-      </div>
+      </PaletteProvider>
     </Toaster>
   );
 }
