@@ -1,7 +1,7 @@
 import type { Approval, Message, Run, Store, WorkItem } from "../db.ts";
 import type { AgentType } from "../domain/policy.ts";
 import { itemConversation } from "./item-detail.ts";
-import { type ActivityDto, type ItemViewDto, refLabel } from "./items.ts";
+import { type ItemViewDto, readActivity, refLabel } from "./items.ts";
 
 /** A work item as a post in its factory's Threads feed (#109, #124). */
 export interface ThreadSummaryDto {
@@ -73,27 +73,12 @@ export function threadSummary(
   };
 }
 
-/** The Activity list with a thread summary on each item. */
-export function withThreads(
-  store: Store,
-  activity: ActivityDto,
-): Omit<ActivityDto, "items"> & { items: ThreadItemDto[] } {
-  return {
-    ...activity,
-    items: activity.items.flatMap((view) => {
-      const item = store.item(view.id);
-      if (!item) return [];
-      return [
-        {
-          ...view,
-          thread: threadSummary(
-            item,
-            store.runs(item.id),
-            store.approvals(item.id),
-            store.messages(item.id),
-          ),
-        },
-      ];
-    }),
-  };
+/**
+ * The Activity list with a thread summary on each item. The summary reuses
+ * the runs and approvals read for the item's view; only messages are added.
+ */
+export function readThreads(store: Store, factoryId?: number) {
+  return readActivity(store, factoryId, (item, runs, approvals) => ({
+    thread: threadSummary(item, runs, approvals, store.messages(item.id)),
+  }));
 }

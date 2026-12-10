@@ -1,12 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { FactoryDto } from "../../src/web/api.ts";
-import { agentsQuery, automationsQuery, definitionQuery } from "../lib/api";
+import {
+  activityQuery,
+  agentsQuery,
+  automationsQuery,
+  definitionQuery,
+} from "../lib/api";
 import { Icon, type IconName } from "../ui/icons";
 import { FactoryAvatar, PausedChip } from "./factory";
 import { useOpenPalette } from "./palette";
 
 type TabRoute =
+  | "/f/$slug/threads"
   | "/f/$slug/activity"
   | "/f/$slug/blueprint"
   | "/f/$slug/agents"
@@ -60,6 +66,7 @@ function Tab({
 export function ChannelHeader({ factory }: { factory: FactoryDto }) {
   const { slug } = factory;
   const openPalette = useOpenPalette();
+  const open = useQuery(activityQuery(slug)).data?.summary.open;
   const agents = useQuery(agentsQuery(slug)).data;
   const automations = useQuery(automationsQuery(slug)).data;
   const definition = useQuery(definitionQuery(slug)).data;
@@ -106,6 +113,13 @@ export function ChannelHeader({ factory }: { factory: FactoryDto }) {
         </Link>
       </div>
       <div className="channel-tabs" role="tablist" aria-label="Factory pages">
+        <Tab
+          slug={slug}
+          to="/f/$slug/threads"
+          icon="message-square"
+          label="Threads"
+          count={open}
+        />
         <Tab slug={slug} to="/f/$slug/activity" icon="chart" label="Activity" />
         <Tab
           slug={slug}

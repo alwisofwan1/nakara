@@ -176,7 +176,6 @@ test("work item page renders each state's action card", async ({
   ];
   // Client-side navigation only: the dev project would rebuild every module on a reload.
   await page.goto("./activity");
-  const sidebar = page.getByRole("complementary", { name: "Sidebar" });
   for (const { title, name, expected, disabled = [], enabled = [] } of states) {
     const link = page.getByRole("link", { name: title, exact: true });
     const complete = page.getByRole("button", { name: /^Complete \d+$/ });
@@ -210,7 +209,10 @@ test("work item page renders each state's action card", async ({
       });
       await page.setViewportSize({ width: 1440, height: 900 });
     }
-    await sidebar.getByRole("link", { name: "default", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .getByRole("link", { name: "Activity" })
+      .click();
   }
   expect(errors).toEqual([]);
 });

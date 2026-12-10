@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   backupStale,
+  dayLabel,
   formatDuration,
   plural,
   problemKey,
@@ -10,6 +11,14 @@ import {
 } from "./format";
 
 describe("format", () => {
+  it("names a feed's days as Today, Yesterday or the date", () => {
+    const now = new Date(2026, 11, 10, 9, 0).getTime();
+    const at = (d: number, h = 12) => new Date(2026, 11, d, h).toISOString();
+    expect(dayLabel(at(10, 1), now)).toBe("Today");
+    expect(dayLabel(at(9, 23), now)).toBe("Yesterday");
+    expect(dayLabel(at(8), now)).toContain("8");
+    expect(dayLabel(new Date(2025, 0, 2).toISOString(), now)).toContain("2025");
+  });
   it("flags a backup older than twice the interval, or none", () => {
     const now = Date.parse("2026-10-23T12:00:00Z");
     const backup = (at: string | null) => ({ at, intervalHours: 24 });

@@ -364,9 +364,21 @@ export function readScores(store: Store, factoryId?: number): ScorerDto[] {
 export const CLOSED_LIMIT = 200;
 
 /** The items of the factory with factoryId, or of every factory when omitted. */
-export function readActivity(store: Store, factoryId?: number): ActivityDto {
-  const view = (item: WorkItem) =>
-    itemView(item, store.runs(item.id), store.approvals(item.id));
+export function readActivity<T extends object = Record<never, never>>(
+  store: Store,
+  factoryId?: number,
+  /** More fields per item, from what was read for its view. */
+  extend: (item: WorkItem, runs: Run[], approvals: Approval[]) => T = () =>
+    ({}) as T,
+): Omit<ActivityDto, "items"> & { items: (ItemViewDto & T)[] } {
+  const view = (item: WorkItem) => {
+    const runs = store.runs(item.id);
+    const approvals = store.approvals(item.id);
+    return {
+      ...itemView(item, runs, approvals),
+      ...extend(item, runs, approvals),
+    };
+  };
   const open = store.items({ open: true, factoryId }).map(view);
   return {
     items: [...open, ...store.closedItems(CLOSED_LIMIT, factoryId).map(view)],

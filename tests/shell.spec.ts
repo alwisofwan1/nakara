@@ -819,7 +819,7 @@ test("palette: Ctrl K and Cmd K, filter, keyboard choice and Escape", async ({
   await expect(active).toContainText("harbor");
   await page.keyboard.press("Enter");
   await expect(palette).toBeHidden();
-  await expect(page).toHaveURL(/\/f\/harbor\/activity$/);
+  await expect(page).toHaveURL(/\/f\/harbor\/threads$/);
 
   // Work items by title or number, from the top bar's button.
   const search = page
@@ -882,5 +882,167 @@ test("palette: Ctrl K and Cmd K, filter, keyboard choice and Escape", async ({
   await page.screenshot({ path: testInfo.outputPath("palette-390.png") });
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/setup$/);
+  expect(errors).toEqual([]);
+});
+
+test("threads: feed, panel, composer and one at a time on a phone", async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  type Thread = {
+    id: number;
+    title: string;
+    source: string;
+    needsYou: { kind: string };
+    thread: { replies: number; poster: string };
+  };
+  const activity = await (
+    await page.request.get("./api/f/default/items")
+  ).json();
+  const items: Thread[] = activity.items;
+
+  // /f/<slug> opens Threads, the first tab, counting open work items.
+  await page.goto("./f/default");
+  await expect(page).toHaveURL(/\/f\/default\/threads$/);
+  const tabs = page.getByRole("tablist", { name: "Factory pages" });
+  const tab = tabs.getByRole("tab", { name: /^Threads/ });
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(tab).toContainText(String(activity.summary.open));
+  await expect(tabs.getByRole("tab").first()).toHaveText(/^Threads/);
+
+  // One post per work item, with its poster, intake, number and replies.
+  const replied = items.find((item) => item.thread.replies > 1);
+  if (!replied) throw new Error("The fixture has an item with replies");
+  const post = page.locator(`#thread-${replied.id}`);
+  await expect(post).toContainText(replied.title);
+  await expect(post).toContainText(`#${replied.id}`);
+  await expect(post).toContainText(replied.thread.poster);
+  await expect(post).toContainText(`${replied.thread.replies} replies`);
+  await expect(post).toContainText("Last reply");
+  await expect(page.locator(".thread-post")).toHaveCount(items.length);
+  await expect(page.locator(".thread-day-label").first()).toBeVisible();
+  // Items waiting for the Operator carry the attention bar.
+  const waiting = items.filter((item) => item.needsYou.kind !== "none");
+  expect(waiting.length).toBeGreaterThan(0);
+  await expect(page.locator(".thread-post[data-attention]")).toHaveCount(
+    waiting.length,
+  );
+  // It opens on the newest post, by the composer.
+  await expect(page.locator(".thread-post").last()).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath("threads-feed.png") });
+
+  // Selecting a post opens it beside the feed; a reload keeps it.
+  await post.getByRole("link", { name: replied.title }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/f/default/threads\\?item=${replied.id}$`),
+  );
+  const panel = page.getByRole("complementary", {
+    name: `Work item #${replied.id}`,
+  });
+  await expect(panel.getByRole("heading", { level: 1 })).toContainText(
+    replied.title,
+  );
+  await expect(post.getByRole("link", { name: replied.title })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(page.locator('.thread-post a[aria-current="page"]')).toHaveCount(
+    1,
+  );
+  await expect(page.locator(".thread-column")).toBeVisible();
+  await expect(post).toBeInViewport();
+  const box = await panel.boundingBox();
+  expect(box?.width).toBe(460);
+  await page.screenshot({ path: testInfo.outputPath("threads-panel.png") });
+  await page.reload();
+  await expect(panel.getByRole("heading", { level: 1 })).toContainText(
+    replied.title,
+  );
+  // Closing returns to the feed, and to the post.
+  await panel.getByRole("link", { name: "Close thread" }).click();
+  await expect(page).toHaveURL(/\/f\/default\/threads$/);
+  await expect(panel).toHaveCount(0);
+  await expect(post.getByRole("link", { name: replied.title })).toBeFocused();
+  // Escape closes it too.
+  await post.getByRole("link", { name: replied.title }).click();
+  await panel.getByRole("link", { name: "Open as a page" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+
+  // The dialog button carries the composer's text over.
+  const composer = page.getByLabel("New work for #default");
+  await expect(composer).toHaveAttribute(
+    "placeholder",
+    "Describe new work for #default…",
+  );
+  await composer.fill("Threads composer check\nWith a second line.");
+  await page.getByRole("button", { name: "Repository, Budget, Spec…" }).click();
+  const dialog = page.getByRole("dialog", { name: "New work" });
+  await expect(dialog.getByLabel("Title")).toHaveValue(
+    "Threads composer check",
+  );
+  await expect(dialog.getByRole("textbox", { name: /^Request/ })).toHaveValue(
+    "Threads composer check\nWith a second line.",
+  );
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // Shift+Enter is a new line; Enter starts the work item and opens it.
+  await composer.press("Shift+Enter");
+  await expect(composer).toHaveValue(
+    "Threads composer check\nWith a second line.\n",
+  );
+  await composer.press("Enter");
+  await expect(page).toHaveURL(/\/f\/default\/threads\?item=\d+$/);
+  const created = Number(new URL(page.url()).searchParams.get("item"));
+  await expect(composer).toHaveValue("");
+  await expect(
+    page.getByRole("complementary", { name: `Work item #${created}` }),
+  ).toContainText("Threads composer check");
+  await expect(page.locator(`#thread-${created}`)).toContainText(
+    "Threads composer check",
+  );
+  await expect(
+    page.locator(`#thread-${created}`).locator(".thread-poster"),
+  ).toHaveText("You");
+  await expect(page.locator(`#thread-${created}`)).toBeInViewport({
+    ratio: 1,
+  });
+  const item = await (await page.request.get(`./api/items/${created}`)).json();
+  expect(item.factory).toBe("default");
+  expect(item.request).toBe("Threads composer check\nWith a second line.");
+
+  // Dark theme.
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.screenshot({ path: testInfo.outputPath("threads-dark.png") });
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+
+  // On a phone: the feed, or the thread with a way back.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./f/default/threads");
+  await expect(post).toBeVisible();
+  await post.getByRole("link", { name: replied.title }).click();
+  await expect(post).toBeHidden();
+  await expect(panel.getByRole("heading", { level: 1 })).toContainText(
+    replied.title,
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+    .toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("threads-390-panel.png") });
+  await panel.getByRole("link", { name: "Threads" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(post).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    )
+    .toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("threads-390.png") });
   expect(errors).toEqual([]);
 });

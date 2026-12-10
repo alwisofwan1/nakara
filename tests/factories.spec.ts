@@ -22,13 +22,13 @@ test("the sidebar lists every factory, and Inbox and Runs filter by factory", as
   await expect(
     factories.getByRole("link", { name: "New factory" }),
   ).toBeVisible();
-  // Each factory is a channel row: its slug, opening its Activity, with
+  // Each factory is a channel row: its slug, opening its Threads, with
   // what waits for the Operator as the Inbox counts it.
   for (const slug of ["default", "harbor"]) {
     const row = factories.getByRole("link", { name: slug, exact: true });
     await expect(row).toHaveAttribute(
       "href",
-      new RegExp(`/f/${slug}/activity$`),
+      new RegExp(`/f/${slug}/threads$`),
     );
     const inbox = await (
       await page.request.get(`./api/inbox?factory=${slug}`)
@@ -87,10 +87,10 @@ test("the sidebar lists every factory, and Inbox and Runs filter by factory", as
   await factoryFilter.selectOption("");
   await expect(smokeRun.first()).toBeVisible();
 
-  // Each factory's Activity shows only its own items.
-  // Selecting a factory opens it at its Activity.
+  // Each factory's Threads show only its own items.
+  // Selecting a factory opens it at its Threads.
   await factories.getByRole("link", { name: "harbor", exact: true }).click();
-  await expect(page).toHaveURL(/\/f\/harbor\/activity$/);
+  await expect(page).toHaveURL(/\/f\/harbor\/threads$/);
   await expect(page.getByText("Harbor tide table import")).toBeVisible();
   await expect(page.getByText("Smoke test work item")).toHaveCount(0);
   await expect(
@@ -101,6 +101,7 @@ test("the sidebar lists every factory, and Inbox and Runs filter by factory", as
     fullPage: true,
   });
   // An item page names its own factory.
+  await page.getByRole("tab", { name: "Activity" }).click();
   await page.getByText("Harbor tide table import").click();
   await expect(
     page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", {

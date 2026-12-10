@@ -24,6 +24,7 @@ import { Route as FSlugAutomationsRouteImport } from './routes/f.$slug.automatio
 import { Route as FSlugBlueprintRouteImport } from './routes/f.$slug.blueprint'
 import { Route as FSlugDefinitionRouteImport } from './routes/f.$slug.definition'
 import { Route as FSlugSettingsRouteImport } from './routes/f.$slug.settings'
+import { Route as FSlugThreadsRouteImport } from './routes/f.$slug.threads'
 import { Route as FSlugAgentsIndexRouteImport } from './routes/f.$slug.agents.index'
 import { Route as FSlugAgentsNameRouteImport } from './routes/f.$slug.agents.$name'
 import { Route as FSlugAgentsNewRouteImport } from './routes/f.$slug.agents.new'
@@ -103,6 +104,11 @@ const FSlugSettingsRoute = FSlugSettingsRouteImport.update({
   path: '/f/$slug/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FSlugThreadsRoute = FSlugThreadsRouteImport.update({
+  id: '/f/$slug/threads',
+  path: '/f/$slug/threads',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FSlugAgentsIndexRoute = FSlugAgentsIndexRouteImport.update({
   id: '/f/$slug/agents/',
   path: '/f/$slug/agents/',
@@ -134,6 +140,7 @@ export interface FileRoutesByFullPath {
   '/f/$slug/blueprint': typeof FSlugBlueprintRoute
   '/f/$slug/definition': typeof FSlugDefinitionRoute
   '/f/$slug/settings': typeof FSlugSettingsRoute
+  '/f/$slug/threads': typeof FSlugThreadsRoute
   '/f/$slug/': typeof FSlugIndexRoute
   '/f/$slug/agents/$name': typeof FSlugAgentsNameRoute
   '/f/$slug/agents/new': typeof FSlugAgentsNewRoute
@@ -154,6 +161,7 @@ export interface FileRoutesByTo {
   '/f/$slug/blueprint': typeof FSlugBlueprintRoute
   '/f/$slug/definition': typeof FSlugDefinitionRoute
   '/f/$slug/settings': typeof FSlugSettingsRoute
+  '/f/$slug/threads': typeof FSlugThreadsRoute
   '/f/$slug': typeof FSlugIndexRoute
   '/f/$slug/agents/$name': typeof FSlugAgentsNameRoute
   '/f/$slug/agents/new': typeof FSlugAgentsNewRoute
@@ -175,6 +183,7 @@ export interface FileRoutesById {
   '/f/$slug/blueprint': typeof FSlugBlueprintRoute
   '/f/$slug/definition': typeof FSlugDefinitionRoute
   '/f/$slug/settings': typeof FSlugSettingsRoute
+  '/f/$slug/threads': typeof FSlugThreadsRoute
   '/f/$slug/': typeof FSlugIndexRoute
   '/f/$slug/agents/$name': typeof FSlugAgentsNameRoute
   '/f/$slug/agents/new': typeof FSlugAgentsNewRoute
@@ -197,6 +206,7 @@ export interface FileRouteTypes {
     | '/f/$slug/blueprint'
     | '/f/$slug/definition'
     | '/f/$slug/settings'
+    | '/f/$slug/threads'
     | '/f/$slug/'
     | '/f/$slug/agents/$name'
     | '/f/$slug/agents/new'
@@ -217,6 +227,7 @@ export interface FileRouteTypes {
     | '/f/$slug/blueprint'
     | '/f/$slug/definition'
     | '/f/$slug/settings'
+    | '/f/$slug/threads'
     | '/f/$slug'
     | '/f/$slug/agents/$name'
     | '/f/$slug/agents/new'
@@ -237,6 +248,7 @@ export interface FileRouteTypes {
     | '/f/$slug/blueprint'
     | '/f/$slug/definition'
     | '/f/$slug/settings'
+    | '/f/$slug/threads'
     | '/f/$slug/'
     | '/f/$slug/agents/$name'
     | '/f/$slug/agents/new'
@@ -258,6 +270,7 @@ export interface RootRouteChildren {
   FSlugBlueprintRoute: typeof FSlugBlueprintRoute
   FSlugDefinitionRoute: typeof FSlugDefinitionRoute
   FSlugSettingsRoute: typeof FSlugSettingsRoute
+  FSlugThreadsRoute: typeof FSlugThreadsRoute
   FSlugIndexRoute: typeof FSlugIndexRoute
   FSlugAgentsNameRoute: typeof FSlugAgentsNameRoute
   FSlugAgentsNewRoute: typeof FSlugAgentsNewRoute
@@ -371,6 +384,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FSlugSettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/f/$slug/threads': {
+      id: '/f/$slug/threads'
+      path: '/f/$slug/threads'
+      fullPath: '/f/$slug/threads'
+      preLoaderRoute: typeof FSlugThreadsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/f/$slug/agents/': {
       id: '/f/$slug/agents/'
       path: '/f/$slug/agents'
@@ -410,6 +430,7 @@ const rootRouteChildren: RootRouteChildren = {
   FSlugBlueprintRoute: FSlugBlueprintRoute,
   FSlugDefinitionRoute: FSlugDefinitionRoute,
   FSlugSettingsRoute: FSlugSettingsRoute,
+  FSlugThreadsRoute: FSlugThreadsRoute,
   FSlugIndexRoute: FSlugIndexRoute,
   FSlugAgentsNameRoute: FSlugAgentsNameRoute,
   FSlugAgentsNewRoute: FSlugAgentsNewRoute,

@@ -232,7 +232,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   <div className="header-title">
                     <nav className="breadcrumb" aria-label="Breadcrumb">
                       <Link
-                        to="/f/$slug/activity"
+                        to="/f/$slug/threads"
                         params={{ slug: factory.slug }}
                       >
                         {factory.name}
