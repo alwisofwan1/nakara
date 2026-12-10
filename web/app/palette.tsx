@@ -77,7 +77,7 @@ function useResults(open: boolean, query: string): Result[] {
         icon: "hash",
         label: f.slug,
         detail: f.name,
-        href: `/f/${f.slug}/activity`,
+        href: `/f/${f.slug}/threads`,
       });
     factories.forEach((f, index) => {
       for (const item of items[index]?.data?.items ?? [])

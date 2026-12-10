@@ -9,7 +9,7 @@ import { useFactories } from "./factory";
 import { useOpenPalette } from "./palette";
 
 /** An agent's avatar colour, keyed by its type (DESIGN.md: never stored). */
-const AGENT_TILE: Record<AgentType, string> = {
+export const AGENT_TILE: Record<AgentType, string> = {
   FOREMAN: "bg-agent-foreman",
   TRIAGE: "bg-agent-triage",
   SPEC: "bg-agent-spec",
@@ -64,7 +64,7 @@ function FactoryRow({
     <li>
       <Link
         className="sidebar-row"
-        to="/f/$slug/activity"
+        to="/f/$slug/threads"
         params={{ slug }}
         title={name}
         data-current={current || undefined}

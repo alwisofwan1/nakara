@@ -4,7 +4,7 @@ import { type Run, Store, type WorkItem } from "../db.ts";
 import type { AgentType } from "../domain/policy.ts";
 import { readItem } from "./item-detail.ts";
 import { readActivity } from "./items.ts";
-import { SHOWN_AGENTS, threadSummary, withThreads } from "./thread.ts";
+import { readThreads, SHOWN_AGENTS, threadSummary } from "./thread.ts";
 
 function addRun(store: Store, item: WorkItem, agent: string, type: AgentType) {
   const run = store.createRun({
@@ -162,7 +162,7 @@ test("the Activity list carries a summary on every item and keeps its other fiel
   store.createItem({ title: "One", request: "r", source: "manual" });
   store.createItem({ title: "Two", request: "r", source: "manual" });
   const activity = readActivity(store);
-  const listed = withThreads(store, activity);
+  const listed = readThreads(store);
   assert.equal(listed.items.length, activity.items.length);
   for (const [index, item] of listed.items.entries()) {
     const { thread, ...view } = item;

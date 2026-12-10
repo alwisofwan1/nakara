@@ -29,6 +29,22 @@ export function backupStale(
 export const timeOfDay = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
+/** "Today", "Yesterday", or the weekday and date, for a feed's day separator. */
+export function dayLabel(iso: string, now = Date.now()): string {
+  const day = (t: number) => new Date(t).toDateString();
+  const at = Date.parse(iso);
+  if (day(at) === day(now)) return "Today";
+  if (day(at) === day(now - 86_400_000)) return "Yesterday";
+  return new Date(at).toLocaleDateString([], {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    ...(new Date(at).getFullYear() === new Date(now).getFullYear()
+      ? {}
+      : { year: "numeric" }),
+  });
+}
+
 export const plural = (n: number, noun: string) =>
   `${n} ${noun}${n === 1 ? "" : "s"}`;
 

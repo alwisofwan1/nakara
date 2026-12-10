@@ -70,9 +70,8 @@ import {
   readInbox,
 } from "./inbox.ts";
 import { readSetup, repositoriesOf, verifyGithubToken } from "./setup.ts";
-import { withThreads } from "./thread.ts";
+import { readThreads } from "./thread.ts";
 import { readBlueprint } from "./blueprint.ts";
-import { readActivity } from "./items.ts";
 import {
   type FetchPullRequest,
   fetchGithubPullRequest,
@@ -134,6 +133,7 @@ import {
 export type { ChangeEvent };
 export type { RunStatus } from "../db.ts";
 export type { AgentType, Stage } from "../domain/policy.ts";
+export type { ThreadItemDto, ThreadSummaryDto } from "./thread.ts";
 export type {
   ActivityDto,
   Icon,
@@ -677,9 +677,7 @@ function createFactoryApi(
             ),
       )
       .get("/items", (c) =>
-        c.json(
-          withThreads(store, readActivity(store, c.var.factory.record?.id)),
-        ),
+        c.json(readThreads(store, c.var.factory.record?.id)),
       )
       .get("/blueprint", (c) =>
         c.json(readBlueprint(store, c.var.factory.record?.id)),

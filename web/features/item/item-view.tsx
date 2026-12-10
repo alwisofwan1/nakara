@@ -1,0 +1,425 @@
+import { Link } from "@tanstack/react-router";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
+import type { ConversationEntryDto } from "../../../src/web/api.ts";
+import { raiseReviewLimit, sendItemMessage } from "../../lib/api";
+import { formatDuration, relativeTime, runDuration } from "../../lib/format";
+import { Icon } from "../../ui/icons";
+import {
+  ActionCard,
+  VerifyCard,
+  BudgetBar,
+  CancelButton,
+  FormError,
+  GateChecks,
+  type Item,
+  Linkified,
+  money,
+  RUN_STATUS,
+  Tile,
+  useItemMutation,
+  useNow,
+} from "./item-cards";
+import { TONE, TONE_FILL, TONE_TEXT } from "../../ui/tone";
+
+const initials = (name: string) =>
+  name
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("") || "?";
+
+/** A work item's page body: its header, conversation and properties. */
+export function ItemView({ item }: { item: Item }) {
+  // Relative times only change by the minute; live durations tick on their own.
+  const now = useNow(30_000);
+  return (
+    <div className="flex flex-col gap-6">
+      <header className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-start gap-3">
+          <h1 className="min-w-0 grow basis-title text-page-title font-bold">
+            <span className="text-muted">#{item.id}</span> {item.title}
+          </h1>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ["github", item.details.issue],
+                ["file-text", item.details.specPr],
+                ["git-pull-request", item.details.pr],
+              ] as const
+            ).map(
+              ([icon, link]) =>
+                link && (
+                  <a
+                    key={link.url}
+                    href={link.url}
+                    className="ghost flex items-center gap-1"
+                  >
+                    <Icon name={icon} className="h-3 w-3 text-muted" />
+                    {link.label}
+                  </a>
+                ),
+            )}
+            {!item.closed && <CancelButton item={item} />}
+          </div>
+        </div>
+        <StageProgress steps={item.progress} />
+      </header>
+      <div className="item-body">
+        <section
+          className="flex min-w-0 flex-col gap-4"
+          aria-label="Conversation"
+        >
+          {item.conversation.map((entry) => (
+            <Entry key={`${entry.kind}:${entry.id}`} entry={entry} now={now} />
+          ))}
+          <ActionCard item={item} now={now} />
+          <VerifyCard item={item} />
+          {!item.closed && <Composer itemId={item.id} />}
+        </section>
+        <Properties item={item} now={now} />
+      </div>
+    </div>
+  );
+}
+
+function StageProgress({ steps }: { steps: Item["progress"] }) {
+  return (
+    <ol className="stage-progress" aria-label="Stage progress">
+      {steps.map((step) => (
+        <li
+          key={step.key}
+          aria-current={step.state === "current" ? "step" : undefined}
+          className="flex min-w-0 flex-col gap-1"
+        >
+          <span
+            className={`h-1 rounded-control ${
+              step.state === "done"
+                ? "bg-text"
+                : step.state === "current"
+                  ? TONE_FILL[step.tone]
+                  : "bg-line"
+            }`}
+          />
+          <span
+            className={`text-caption ${
+              step.state === "done"
+                ? "text-text"
+                : step.state === "current"
+                  ? `font-semibold ${TONE_TEXT[step.tone]}`
+                  : "text-muted"
+            }`}
+          >
+            {step.label}
+            {step.state === "skipped" && (
+              <span className="sr-only"> (skipped)</span>
+            )}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Entry({ entry, now }: { entry: ConversationEntryDto; now: number }) {
+  switch (entry.kind) {
+    case "message":
+      return (
+        <article className="flex gap-3">
+          {entry.author === "factory" ? (
+            <Tile icon="sparkles" tone="accent" />
+          ) : (
+            <span className="flex h-tile w-tile shrink-0 items-center justify-center rounded-chip bg-hover text-caption font-semibold">
+              {initials(entry.name)}
+            </span>
+          )}
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="flex items-baseline gap-2">
+              <span className="text-meta font-semibold">{entry.name}</span>
+              <time
+                className="text-caption text-muted"
+                dateTime={entry.at}
+                title={entry.at}
+              >
+                {relativeTime(entry.at, now)}
+              </time>
+            </p>
+            <p className="whitespace-pre-wrap">
+              <Linkified text={entry.body} />
+            </p>
+          </div>
+        </article>
+      );
+    case "run": {
+      const status = RUN_STATUS[entry.status];
+      return (
+        <article className="flex flex-wrap items-center gap-3 rounded-control border border-line px-4 py-3">
+          <Tile icon={entry.icon} tone={entry.tone} />
+          <div className="min-w-0 grow basis-title">
+            <h2 className="font-semibold">{entry.title}</h2>
+            {entry.summary && (
+              <p className="text-meta text-muted">{entry.summary}</p>
+            )}
+          </div>
+          <span
+            className={`chip text-caption font-medium ${TONE[status.tone]}`}
+          >
+            {status.label}
+          </span>
+          <span className="text-caption text-muted tabular-nums">
+            {money(entry.costUsd)}
+          </span>
+          <Link
+            to="/runs/$runId"
+            params={{ runId: String(entry.id) }}
+            className="text-caption text-accent hover:underline"
+          >
+            View log →
+          </Link>
+        </article>
+      );
+    }
+    case "approval": {
+      const spec = entry.approval === "spec";
+      const ref = entry.refLabel ? `spec ${entry.refLabel}` : "the spec";
+      const text = !spec
+        ? "Question answered"
+        : entry.status === "approved"
+          ? `Approved ${ref}`
+          : `Requested changes to ${ref}`;
+      return (
+        <article className="flex items-center gap-3 rounded-control bg-soft px-4 py-2 text-meta">
+          <Icon
+            name={entry.status === "rejected" ? "message-square" : "check"}
+            className="h-3 w-3 text-muted"
+          />
+          {entry.refUrl ? (
+            <a href={entry.refUrl} className="hover:underline">
+              {text}
+            </a>
+          ) : (
+            text
+          )}
+        </article>
+      );
+    }
+  }
+}
+
+function Composer({ itemId }: { itemId: number }) {
+  const id = useId();
+  const [message, setMessage] = useState("");
+  const mutation = useItemMutation((text: string) =>
+    sendItemMessage(itemId, text),
+  );
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!message.trim()) return;
+    mutation.mutate(message.trim(), { onSuccess: () => setMessage("") });
+  };
+  return (
+    <form
+      onSubmit={submit}
+      className="flex flex-col gap-2 rounded-control border border-line p-3 focus-within:border-accent"
+    >
+      <label className="sr-only" htmlFor={id}>
+        Message the factory
+      </label>
+      <div className="flex items-end gap-2">
+        <textarea
+          id={id}
+          rows={2}
+          className="min-w-0 grow resize-y bg-bg text-body outline-none"
+          placeholder="Message the factory…"
+          value={message}
+          onChange={(event) => setMessage(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey))
+              submit(event);
+          }}
+        />
+        <button
+          type="submit"
+          className="primary"
+          disabled={!message.trim() || mutation.isPending}
+        >
+          Send
+        </button>
+      </div>
+      <FormError error={mutation.error} />
+    </form>
+  );
+}
+
+function Prop({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-3 text-meta">
+      <dt className="text-muted">{label}</dt>
+      <dd className="min-w-0 text-right">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * Reviews used of the item's limit. Once the PR has used every review, the
+ * Operator can add one, so the foreman may review again.
+ */
+function ReviewsProp({ item }: { item: Item }) {
+  const { used, max } = item.counters.reviews;
+  const raise = useItemMutation(() => raiseReviewLimit(item.id));
+  const usedUp = used >= max;
+  const offer =
+    usedUp && !item.closed && item.details.pr && !item.details.pr.merged;
+  return (
+    <Prop label="Reviews">
+      <span className="flex items-center justify-end gap-2">
+        <span className={usedUp ? "text-attn" : undefined}>
+          {used} of {max}
+        </span>
+        {offer && (
+          <button
+            type="button"
+            className="ghost flex items-center gap-1"
+            disabled={raise.isPending}
+            onClick={() => raise.mutate(undefined)}
+          >
+            <Icon name="plus" className="h-3 w-3" />
+            Add review
+          </button>
+        )}
+      </span>
+      <FormError error={raise.error} />
+    </Prop>
+  );
+}
+
+function Properties({ item, now: page }: { item: Item; now: number }) {
+  const running = item.runs.some((run) => run.status === "running");
+  const ticking = useNow(running ? 1000 : 60_000);
+  const now = Math.max(page, ticking);
+  const { details, budget, counters } = item;
+  const links = [
+    { label: "Issue", link: details.issue },
+    { label: "Spec", link: details.specPr },
+    {
+      label: "Pull request",
+      link: details.pr && {
+        ...details.pr,
+        label: `${details.pr.label}${details.pr.merged ? " (merged)" : ""}`,
+      },
+    },
+  ];
+  return (
+    <aside className="item-properties" aria-label="Properties">
+      <section className="flex flex-col gap-2">
+        <h2 className="pane-heading">Details</h2>
+        <dl className="flex flex-col gap-2">
+          <Prop label="Status">
+            <span className={TONE_TEXT[item.status.tone]}>
+              {item.status.label}
+            </span>
+          </Prop>
+          <Prop label="Source">{details.source}</Prop>
+          <Prop label="Repository">{details.repo ?? "—"}</Prop>
+          <Prop label="Automation">{details.automation ?? "—"}</Prop>
+          <Prop label="Requester">{details.requester ?? "—"}</Prop>
+          {item.requestEdited && (
+            <Prop label="Request">
+              <span className={TONE_TEXT.attention}>
+                Changed after labelling
+              </span>
+            </Prop>
+          )}
+          <Prop label="Created">
+            <time dateTime={details.createdAt} title={details.createdAt}>
+              {relativeTime(details.createdAt, now)}
+            </time>
+          </Prop>
+          {links.map(
+            ({ label, link }) =>
+              link && (
+                <Prop key={label} label={label}>
+                  <a href={link.url} className="text-accent hover:underline">
+                    {link.label}
+                  </a>
+                </Prop>
+              ),
+          )}
+        </dl>
+      </section>
+      <section className="flex flex-col gap-2">
+        <h2 className="pane-heading">Budget</h2>
+        <p className="flex justify-between text-meta">
+          <span>
+            {money(budget.usedUsd)} of {money(budget.limitUsd)}
+          </span>
+          <span className="text-muted">{Math.round(budget.ratio * 100)}%</span>
+        </p>
+        <BudgetBar ratio={budget.ratio} exhausted={budget.exhausted} />
+        <dl className="flex flex-col gap-2">
+          <ReviewsProp item={item} />
+          <Prop label="Revisions">
+            {counters.revisions.used} of {counters.revisions.max}
+          </Prop>
+          <Prop label="Runs">
+            <span className={item.runLimit.exhausted ? "text-bad" : undefined}>
+              {item.runLimit.used} of {item.runLimit.max}
+            </span>
+          </Prop>
+        </dl>
+      </section>
+      {item.handoffGate.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h2 className="pane-heading">Handoff Gate</h2>
+          <p className="text-meta text-muted">
+            Pushed to the PR and CI passes, plus:
+          </p>
+          <GateChecks checks={item.handoffGate} />
+        </section>
+      )}
+      <section className="flex flex-col gap-2">
+        <h2 className="pane-heading">Runs</h2>
+        {item.runs.length === 0 ? (
+          <p className="text-meta text-muted">No runs yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {item.runs.map((run) => {
+              const duration = runDuration(run, now);
+              return (
+                <li key={run.id}>
+                  <Link
+                    to="/runs/$runId"
+                    params={{ runId: String(run.id) }}
+                    className="flex items-center gap-2 rounded-control py-1 text-meta hover:bg-soft"
+                  >
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-chip ${TONE_FILL[RUN_STATUS[run.status].tone]}`}
+                      title={RUN_STATUS[run.status].label}
+                    />
+                    <span className="font-medium">{run.name}</span>
+                    <span className="sr-only">
+                      , {RUN_STATUS[run.status].label.toLowerCase()}
+                    </span>
+                    <span className="min-w-0 grow truncate text-caption text-muted">
+                      {run.model}
+                    </span>
+                    <span className="text-caption text-muted">
+                      {run.turns !== null
+                        ? `${run.turns} turn${run.turns === 1 ? "" : "s"}`
+                        : duration === null
+                          ? "—"
+                          : formatDuration(duration)}
+                    </span>
+                    <span className="text-caption tabular-nums">
+                      {money(run.costUsd)}
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </aside>
+  );
+}
