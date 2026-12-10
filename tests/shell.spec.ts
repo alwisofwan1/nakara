@@ -565,3 +565,85 @@ test("runs page filters, live duration and row links", async ({
   });
   expect(errors).toEqual([]);
 });
+
+test("app shell: rail badges, current page, New work and the theme switch", async ({
+  page,
+}, testInfo) => {
+  const status = await (await page.request.get("./api/status")).json();
+  const setup = await (await page.request.get("./api/setup")).json();
+  const live = await (
+    await page.request.get("./api/runs?status=running")
+  ).json();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("./inbox");
+  const rail = page.getByRole("navigation", { name: "Main" });
+  const inbox = rail.getByRole("link", { name: "Inbox", exact: true });
+  const runs = rail.getByRole("link", { name: "Runs", exact: true });
+  const setupLink = rail.getByRole("link", { name: "Setup", exact: true });
+  // Counts are the links' descriptions, from the data the pages show.
+  await expect(inbox).toHaveAccessibleDescription(`${status.inbox} waiting`);
+  expect(live.runs.length).toBeGreaterThan(0);
+  await expect(runs).toHaveAccessibleDescription(`${live.runs.length} running`);
+  expect(setup.counts.fail).toBeGreaterThan(0);
+  await expect(setupLink).toHaveAccessibleDescription(
+    `${setup.counts.fail} ${setup.counts.fail === 1 ? "check fails" : "checks fail"}`,
+  );
+  await expect(inbox).toHaveAttribute("aria-current", "page");
+  await expect(runs).not.toHaveAttribute("aria-current");
+  await runs.click();
+  await expect(page).toHaveURL(/\/runs$/);
+  await expect(runs).toHaveAttribute("aria-current", "page");
+  await expect(inbox).not.toHaveAttribute("aria-current");
+
+  // New work opens the dialog on any page.
+  await rail.getByRole("button", { name: "New work" }).click();
+  const dialog = page.getByRole("dialog", { name: "New work" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  // The theme switch overrides the OS theme and is remembered.
+  await page.emulateMedia({ colorScheme: "light" });
+  const root = page.locator("html");
+  await rail.getByRole("button", { name: "Switch to dark theme" }).click();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(17, 16, 21)",
+  );
+  await page.screenshot({ path: testInfo.outputPath("shell-dark.png") });
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await expect(
+    rail.getByRole("button", { name: "Switch to light theme" }),
+  ).toBeVisible();
+  await rail.getByRole("button", { name: "Switch to light theme" }).click();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await page.screenshot({ path: testInfo.outputPath("shell-light.png") });
+
+  // Narrow, the rail and sidebar are one drawer behind the menu button.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(rail).toBeHidden();
+  await page.getByRole("button", { name: "Open navigation menu" }).click();
+  const drawer = page.getByRole("dialog", { name: "Navigation" });
+  await drawer
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Inbox", exact: true })
+    .click();
+  await expect(drawer).toBeHidden();
+  await expect(page).toHaveURL(/\/inbox$/);
+  await page.getByRole("button", { name: "New work", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "New work" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("shell-390.png") });
+  // Widening closes an open drawer.
+  await page.getByRole("button", { name: "Open navigation menu" }).click();
+  await expect(drawer).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(drawer).toBeHidden();
+});

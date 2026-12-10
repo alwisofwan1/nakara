@@ -103,7 +103,7 @@ function Check({ check }: { check: SetupCheckDto }) {
   return (
     <div className="flex items-start gap-3 rounded-control bg-soft p-3">
       <span
-        className={`flex h-tile w-tile shrink-0 items-center justify-center rounded-control ${look.tile}`}
+        className={`flex h-row-tile w-row-tile shrink-0 items-center justify-center rounded-control ${look.tile}`}
       >
         <Icon name={look.icon} className="h-4 w-4" />
         <span className="sr-only">{look.label}</span>

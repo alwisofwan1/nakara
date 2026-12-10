@@ -144,6 +144,12 @@
      DESIGN.md sizes of the same purpose; until then a name here may differ
      from DESIGN.md (sidebar, drawer, tile, icon, dot, avatar). */
   --spacing-sidebar: 240px;
+  /* The shell (#104), as in DESIGN.md. */
+  --spacing-top-bar: 46px;
+  --spacing-rail: 68px;
+  --spacing-tile: 36px;
+  --spacing-icon-rail: 18px;
+  --spacing-badge: 18px;
   --spacing-drawer: 300px;
   --spacing-header: 64px;
   --spacing-content: 1200px;
@@ -152,7 +158,7 @@
   --spacing-key: 200px;
   --spacing-files: 360px;
   --spacing-toast: 360px;
-  --spacing-tile: 28px;
+  --spacing-row-tile: 28px;
   --spacing-empty-icon: 48px;
   --spacing-title: 240px;
   --spacing-cost: 48px;
@@ -164,7 +170,6 @@
   --spacing-modal: 640px;
   --spacing-pane: 360px;
   --spacing-inbox-pane: 460px;
-  --radius-logo: 6px;
   --radius-avatar: 5px;
   --radius-control: 8px;
   --radius-chip: 12px;
@@ -246,25 +251,108 @@
   }
 }
 @layer components {
+  /* Top bar and rail on chrome around one frame: the sidebar and the page.
+     The window scrolls; the top bar, rail and sidebar stay in place. */
   .shell {
     display: grid;
-    grid-template-columns: var(--spacing-sidebar) minmax(0, 1fr);
+    grid-template-columns: var(--spacing-rail) minmax(0, 1fr);
+    grid-template-rows: var(--spacing-top-bar) auto;
     min-height: 100dvh;
+    @apply bg-chrome;
   }
-  .sidebar {
-    @apply flex flex-col gap-6 border-line border-r bg-chrome px-3 py-4;
-    height: 100dvh;
+  .top-bar {
+    @apply sticky top-0 flex items-center gap-2 bg-chrome px-2;
+    z-index: var(--z-sticky);
+    grid-column: 1 / -1;
+  }
+  .top-bar-button {
+    @apply hidden size-tile items-center justify-center rounded-full text-muted;
+  }
+  .top-bar-button:hover {
+    @apply bg-hover text-text;
+  }
+  .top-bar-button.new-work {
+    @apply bg-accent-btn text-on-accent;
+  }
+  .desktop-rail {
+    @apply sticky;
+    top: var(--spacing-top-bar);
+    height: calc(100dvh - var(--spacing-top-bar));
+  }
+  .rail {
+    @apply flex h-full flex-col items-center gap-3 bg-chrome pt-1 pb-3;
+    width: var(--spacing-rail);
     overflow-y: auto;
   }
+  .rail-logo {
+    @apply mb-1 flex size-tile shrink-0 items-center justify-center rounded-tile bg-text text-bg;
+  }
+  .rail-item {
+    @apply flex flex-col items-center gap-1 font-semibold text-muted;
+    font-size: var(--text-label);
+    line-height: var(--text-label--line-height);
+  }
+  .rail-tile {
+    @apply relative flex size-tile items-center justify-center rounded-tile;
+  }
+  .rail-item:hover {
+    @apply text-text;
+  }
+  .rail-item:hover .rail-tile {
+    @apply bg-hover;
+  }
+  .rail-item[aria-current] {
+    @apply text-text;
+  }
+  .rail-item[aria-current] .rail-tile {
+    @apply bg-bg text-accent;
+    box-shadow:
+      var(--shadow-seat),
+      inset 0 0 0 var(--stroke-hairline) var(--color-line);
+  }
+  /* Counts and dots ring themselves in chrome so they read over the tile. */
+  .rail-badge {
+    @apply absolute -top-1 -right-1.5 flex items-center justify-center rounded-full bg-attn-dot px-inset-badge font-semibold text-on-attn tabular-nums;
+    height: var(--spacing-badge);
+    min-width: var(--spacing-badge);
+    font-size: var(--text-label);
+    box-shadow: 0 0 0 var(--stroke-indicator) var(--color-chrome);
+  }
+  .rail-badge-live {
+    @apply bg-live text-on-live;
+  }
+  .rail-dot {
+    @apply absolute top-0.5 right-0.5 size-2 rounded-full bg-attn-dot;
+    box-shadow: 0 0 0 var(--stroke-indicator) var(--color-chrome);
+  }
+  .rail-button {
+    @apply flex size-tile shrink-0 items-center justify-center rounded-full border border-line bg-bg text-muted;
+  }
+  .rail-button:hover {
+    @apply bg-hover text-text;
+  }
+  .rail-operator {
+    @apply flex size-tile shrink-0 items-center justify-center rounded-tile bg-accent font-bold text-caption text-on-accent;
+  }
+  .frame {
+    @apply mr-2 mb-2 grid rounded-frame border border-line bg-bg;
+    grid-template-columns: var(--spacing-sidebar) minmax(0, 1fr);
+    min-height: calc(100dvh - var(--spacing-top-bar) - --spacing(2));
+    /* Rounds the sidebar and page corners without breaking sticky. */
+    overflow: clip;
+  }
+  .sidebar {
+    @apply flex flex-col gap-6 bg-chrome px-3 py-4;
+    overflow-y: auto;
+  }
+  .sidebar-column {
+    @apply bg-chrome;
+    box-shadow: inset calc(-1 * var(--stroke-hairline)) 0 var(--color-line);
+  }
   .desktop-sidebar {
-    position: sticky;
-    top: 0;
-  }
-  .brand {
-    @apply flex items-center gap-2 px-2 py-1 font-semibold text-text;
-  }
-  .logo {
-    @apply h-6 w-6 rounded-logo bg-text p-1 text-bg;
+    @apply sticky;
+    top: var(--spacing-top-bar);
+    height: calc(100dvh - var(--spacing-top-bar) - --spacing(2));
   }
   .sidebar nav {
     @apply flex flex-col gap-1;
@@ -321,9 +409,6 @@
   .header-description {
     @apply truncate text-muted text-caption;
   }
-  .new-work {
-    @apply ml-auto rounded-control bg-text px-3 py-1 font-semibold text-bg text-meta;
-  }
   main {
     @apply mx-auto max-w-content px-8 py-6;
     overflow-wrap: anywhere;
@@ -342,9 +427,6 @@
   .icon {
     @apply h-icon w-icon shrink-0;
     margin-top: 0.2em;
-  }
-  .menu-button {
-    display: none;
   }
   .box {
     @apply rounded-control border border-line;
@@ -650,28 +732,41 @@
     @apply rounded-control border border-bad-line bg-bad-soft px-3 py-2 text-bad text-meta;
   }
   .menu-overlay {
-    position: fixed;
-    inset: 0;
-    background: color-mix(in srgb, var(--color-text) 35%, transparent);
+    @apply fixed inset-0 bg-scrim;
+    z-index: var(--z-nav-scrim);
+  }
+  /* Below the drawer breakpoint the rail and sidebar slide in as one. */
+  .mobile-drawer {
+    @apply fixed inset-y-0 left-0 flex bg-chrome shadow-overlay;
+    z-index: var(--z-nav);
+    width: min(calc(var(--spacing-rail) + var(--spacing-drawer)), 90vw);
+  }
+  .mobile-drawer .rail {
+    @apply pt-3;
   }
   .mobile-sidebar {
-    position: fixed;
-    inset: 0 auto 0 0;
-    width: min(var(--spacing-drawer), 90vw);
+    @apply min-w-0 flex-1;
+  }
+  @variant max-drawer {
+    .shell {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .desktop-rail,
+    .sidebar-column {
+      display: none;
+    }
+    .top-bar-button {
+      display: flex;
+    }
+    .frame {
+      @apply m-0 rounded-none border-0;
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   .close-menu {
     align-self: flex-end;
   }
   @media (max-width: 700px) {
-    .shell {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .desktop-sidebar {
-      display: none;
-    }
-    .menu-button {
-      display: inline-flex;
-    }
     .page-header {
       @apply px-4;
     }
@@ -875,10 +970,10 @@
     @apply grid gap-6 rounded-control border border-line bg-bg p-4;
     width: var(--spacing-pane);
     flex-shrink: 0;
-    max-height: calc(100dvh - var(--spacing-header) - --spacing(8));
+    max-height: calc(100dvh - var(--spacing-top-bar) - --spacing(10));
     overflow-y: auto;
     position: sticky;
-    top: calc(var(--spacing-header) + --spacing(4));
+    top: calc(var(--spacing-top-bar) + --spacing(4));
   }
   .pane-heading {
     @apply mb-2 font-semibold text-muted text-caption;
@@ -1097,10 +1192,10 @@
     @apply grid content-start gap-4 rounded-control border border-line bg-bg p-6;
     width: var(--spacing-inbox-pane);
     flex-shrink: 0;
-    max-height: calc(100dvh - var(--spacing-header) - --spacing(8));
+    max-height: calc(100dvh - var(--spacing-top-bar) - --spacing(10));
     overflow-y: auto;
     position: sticky;
-    top: calc(var(--spacing-header) + --spacing(4));
+    top: calc(var(--spacing-top-bar) + --spacing(4));
   }
   /* Empty States mockup: shown in place of a page's list, one next step each. */
   .empty-state {
