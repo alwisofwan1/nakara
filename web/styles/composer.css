@@ -1,0 +1,62 @@
+/* The work item's composer and its @ mention list (#113). */
+@layer components {
+  .composer {
+    @apply relative grid gap-2 rounded-card border border-line2 bg-bg p-3;
+  }
+  .composer:focus-within {
+    @apply border-accent;
+    box-shadow: 0 0 0 var(--stroke-halo) var(--color-accent-soft);
+  }
+  .composer-input {
+    @apply w-full min-w-0 resize-none overflow-y-auto bg-bg text-body outline-none;
+    min-height: var(--spacing-composer-min);
+    max-height: var(--spacing-composer-max);
+  }
+  .composer-bar {
+    @apply flex items-center gap-2;
+  }
+  .composer-at {
+    @apply flex size-icon-button-sm shrink-0 items-center justify-center rounded-control-sm font-semibold text-meta text-muted;
+  }
+  .composer-at:hover {
+    @apply bg-hover text-text;
+  }
+  .composer-hint {
+    @apply min-w-0 flex-1 truncate text-caption text-faint;
+  }
+  .composer-send {
+    @apply flex size-icon-button shrink-0 items-center justify-center rounded-control-sm bg-accent-btn text-on-accent;
+  }
+  .composer-send:disabled {
+    @apply opacity-30;
+  }
+  /* Opens above the composer, so it stays on screen at the page's foot. */
+  .mention-list {
+    @apply absolute bottom-full left-3 z-10 mb-1 grid max-h-64 overflow-y-auto rounded-frame border border-line bg-bg p-1;
+    width: min(var(--spacing-mention-list), calc(100% - --spacing(6)));
+    box-shadow: var(--shadow-float);
+  }
+  .mention-option {
+    @apply flex cursor-pointer items-center gap-2 rounded-control-sm px-2 py-1.5 text-meta;
+  }
+  .mention-option[aria-selected="true"] {
+    @apply bg-accent-soft;
+  }
+  .mention-avatar {
+    @apply flex size-avatar-md shrink-0 items-center justify-center rounded-avatar font-bold text-caption text-on-accent;
+  }
+  .mention-name {
+    @apply min-w-0 flex-1 truncate font-semibold text-text;
+  }
+  .mention-harness {
+    @apply shrink-0 text-caption text-muted;
+  }
+  .mention-empty {
+    @apply px-2 py-1.5 text-meta text-muted;
+  }
+  @variant max-drawer {
+    .composer-hint {
+      @apply sr-only;
+    }
+  }
+}
