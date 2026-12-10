@@ -1,4 +1,11 @@
-import type { Approval, Message, Run, Store, WorkItem } from "../db.ts";
+import type {
+  Approval,
+  ItemEvent,
+  Message,
+  Run,
+  Store,
+  WorkItem,
+} from "../db.ts";
 import { short } from "../domain/pushed.ts";
 import { latestVerify } from "../orchestrator/verify.ts";
 import {
@@ -70,10 +77,24 @@ export type ConversationEntryDto =
       refLabel: string | null;
       answer: string | null;
       at: string;
-    };
+    }
+  | ({ kind: "resolved"; id: number; at: string } & ResolvedAskDto);
+
+/** A past Handoff or Paused ask the Operator settled, from the item's events. */
+export type ResolvedAskDto =
+  | { ask: "handoff"; prUrl: string; prLabel: string }
+  | { ask: "budget"; limitUsd: number }
+  | { ask: "run-limit"; maxRuns: number };
 
 export type ActionCardDto =
-  | { kind: "question"; approvalId: number; prompt: string; askedAt: string }
+  | {
+      kind: "question";
+      approvalId: number;
+      prompt: string;
+      /** Suggested answers the Foreman offered; empty when it offered none. */
+      options: string[];
+      askedAt: string;
+    }
   | {
       kind: "spec";
       approvalId: number;
@@ -302,6 +323,47 @@ function statusOf(
   return { label: "Active", tone: "accent" };
 }
 
+/** The stored JSON array of suggested answers; anything else reads as none. */
+function questionOptions(stored: string | null): string[] {
+  if (!stored) return [];
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    return Array.isArray(parsed)
+      ? parsed.filter((o): o is string => typeof o === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A merge or a raised limit, as the resolved ask it settled. */
+function resolvedAsk(event: ItemEvent): ResolvedAskDto | null {
+  let payload: Record<string, unknown>;
+  try {
+    payload = JSON.parse(event.payload) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  switch (event.kind) {
+    case "pr_merged": {
+      const url = typeof payload.prUrl === "string" ? payload.prUrl : null;
+      return url
+        ? { ask: "handoff", prUrl: url, prLabel: `PR ${refLabel(url)}` }
+        : null;
+    }
+    case "budget_raised": {
+      const limit = Number(payload.budgetUsd);
+      return Number.isFinite(limit) ? { ask: "budget", limitUsd: limit } : null;
+    }
+    case "run_limit_raised": {
+      const max = Number(payload.maxRuns);
+      return Number.isInteger(max) ? { ask: "run-limit", maxRuns: max } : null;
+    }
+    default:
+      return null;
+  }
+}
+
 function actionCard(
   item: WorkItem,
   view: ItemViewDto,
@@ -319,6 +381,7 @@ function actionCard(
         kind: "question",
         approvalId: approval.id,
         prompt: approval.prompt,
+        options: questionOptions(approval.options),
         askedAt: approval.created_at,
       };
     }
@@ -451,6 +514,8 @@ export function itemConversation(
   runs: Run[],
   approvals: Approval[],
   messages: Message[],
+  /** The item's events: merges and raised limits close past asks. */
+  events: ItemEvent[] = [],
   card: ActionCardDto = actionCard(
     item,
     itemView(item, runs, approvals),
@@ -506,8 +571,14 @@ export function itemConversation(
             },
           ],
     ),
+    ...events.flatMap((e): ConversationEntryDto[] => {
+      const ask = resolvedAsk(e);
+      return ask
+        ? [{ kind: "resolved", id: e.id, at: e.created_at, ...ask }]
+        : [];
+    }),
   ];
-  // Stable: same-instant entries keep messages, then runs, then approvals.
+  // Stable: same-instant entries keep messages, runs, approvals, then resolved asks.
   conversation.sort((a, b) => a.at.localeCompare(b.at));
   return conversation;
 }
@@ -519,10 +590,18 @@ export function itemDetail(
   approvals: Approval[],
   messages: Message[],
   factory = "",
+  events: ItemEvent[] = [],
 ): ItemDetailDto {
   const view = itemView(item, runs, approvals);
   const card = actionCard(item, view, runs, approvals);
-  const conversation = itemConversation(item, runs, approvals, messages, card);
+  const conversation = itemConversation(
+    item,
+    runs,
+    approvals,
+    messages,
+    events,
+    card,
+  );
 
   // A workflow run's item comes from GitHub too, but its source is no issue.
   const sourceIssue =
@@ -589,6 +668,7 @@ export function readItem(
     store.approvals(id),
     store.messages(id),
     store.repos.factories.factoryById(item.factory_id)?.slug,
+    store.events(id),
   );
   const v = latestVerify(store, id);
   return {
