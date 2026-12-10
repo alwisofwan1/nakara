@@ -94,10 +94,8 @@ test("the sidebar lists every factory, and Inbox and Runs filter by factory", as
   await expect(page.getByText("Harbor tide table import")).toBeVisible();
   await expect(page.getByText("Smoke test work item")).toHaveCount(0);
   await expect(
-    page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", {
-      name: "Harbor",
-    }),
-  ).toBeVisible();
+    page.getByRole("heading", { name: "harbor", exact: true }),
+  ).toHaveAttribute("title", "Harbor");
   await page.screenshot({
     path: testInfo.outputPath("activity-harbor.png"),
     fullPage: true,

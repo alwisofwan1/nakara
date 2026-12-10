@@ -150,6 +150,10 @@
   --spacing-avatar-xs: 18px;
   --spacing-dot-sm: 6px;
   --spacing-icon-button-sm: 28px;
+  --spacing-icon-button: 32px;
+  --spacing-avatar-md: 24px;
+  --spacing-pill: 26px;
+  --spacing-tab: 38px;
   --spacing-top-bar: 46px;
   --spacing-rail: 68px;
   --spacing-tile: 36px;
@@ -407,18 +411,6 @@
   .sidebar-add {
     @apply text-faint;
   }
-  .factory-pages {
-    @apply my-1 grid gap-px pl-6;
-  }
-  .sidebar-subrow {
-    @apply flex h-row items-center rounded-row px-inset-row text-meta text-muted;
-  }
-  .sidebar-subrow:hover {
-    @apply bg-hover text-text;
-  }
-  .sidebar-subrow[aria-current] {
-    @apply bg-hover font-semibold text-text;
-  }
   .sidebar-badge {
     @apply flex h-badge min-w-badge items-center justify-center rounded-full bg-attn-dot px-inset-badge font-semibold text-on-attn tabular-nums;
     font-size: var(--text-label);
@@ -435,6 +427,62 @@
   }
   .factory-avatar {
     @apply flex h-avatar w-avatar shrink-0 items-center justify-center rounded-avatar bg-accent font-bold text-caption text-on-accent;
+  }
+  .factory-avatar-md {
+    @apply size-avatar-md rounded-row;
+  }
+  .status-pill {
+    @apply inline-flex h-pill items-center rounded-full px-inset-row font-semibold text-caption whitespace-nowrap;
+  }
+  /* A factory page's header: the factory as a channel, its pages as tabs. */
+  .channel-header {
+    @apply border-line border-b px-inset-page pt-3;
+  }
+  .channel-top {
+    @apply flex min-h-tile items-center gap-3;
+  }
+  .channel-name {
+    @apply flex items-center gap-2 text-heading text-text;
+    overflow-wrap: anywhere;
+  }
+  .channel-description {
+    @apply truncate text-caption text-muted;
+  }
+  .channel-icon {
+    @apply flex size-icon-button shrink-0 items-center justify-center rounded-control-sm text-muted;
+  }
+  .channel-icon:hover {
+    @apply bg-hover text-text;
+  }
+  /* Scrolls within itself on a phone, with no visible scrollbar. */
+  .channel-tabs {
+    @apply -mb-px mt-2 flex gap-4 overflow-x-auto;
+    scrollbar-width: none;
+  }
+  .channel-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .channel-tab {
+    @apply flex h-tab shrink-0 items-center gap-1.5 whitespace-nowrap border-transparent border-b-2 text-muted text-tab;
+  }
+  .channel-tab:hover {
+    @apply text-text;
+  }
+  .channel-tab[aria-selected="true"] {
+    @apply border-accent text-text;
+  }
+  .channel-tab-icon {
+    @apply size-icon-sm shrink-0;
+  }
+  .channel-tab[aria-selected="true"] .channel-tab-icon {
+    @apply text-accent;
+  }
+  .tab-count {
+    @apply rounded-full bg-soft px-1.5 font-semibold text-muted tabular-nums;
+    font-size: var(--text-label);
+  }
+  .tab-count-attention {
+    @apply bg-attn-dot text-on-attn;
   }
   .sidebar-footer {
     @apply grid gap-1 border-line border-t px-inset-row pt-3 text-caption text-faint;

@@ -210,10 +210,7 @@ test("work item page renders each state's action card", async ({
       });
       await page.setViewportSize({ width: 1440, height: 900 });
     }
-    await sidebar
-      .getByRole("group", { name: "Default" })
-      .getByRole("link", { name: "Activity", exact: true })
-      .click();
+    await sidebar.getByRole("link", { name: "default", exact: true }).click();
   }
   expect(errors).toEqual([]);
 });
