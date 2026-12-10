@@ -3,6 +3,12 @@
 @layer components {
   .conversation {
     @apply grid gap-1;
+    /* Where ask cards and resolved lines start: the messages' text edge. */
+    --ask-inset: var(--spacing-message-gutter);
+  }
+  /* :where keeps the small-screen reset below able to win. */
+  :where(.thread-panel) .conversation {
+    --ask-inset: var(--spacing-inset-thread);
   }
   .day-separator {
     @apply my-3 flex items-center gap-3 text-caption text-muted;
@@ -116,6 +122,53 @@
   .log-cursor {
     animation: blink 1s steps(2, start) infinite;
   }
+  /* What waits on the Operator, in line with the messages' text (#112). */
+  .ask-card {
+    @apply mt-2 mb-1 grid gap-3 rounded-card bg-attn-soft p-inset-card text-text;
+    margin-left: var(--ask-inset);
+    max-width: var(--spacing-ask);
+    box-shadow: inset 0 0 0 1px var(--color-attn-line);
+  }
+  .ask-label {
+    @apply flex items-center gap-1.5 text-label text-attn uppercase;
+  }
+  .ask-title {
+    @apply font-semibold text-text;
+  }
+  .ask-text {
+    @apply text-body;
+  }
+  .ask-hint {
+    @apply text-meta text-muted;
+  }
+  .ask-chips {
+    @apply flex flex-wrap gap-2;
+  }
+  .ask-chip {
+    @apply inline-flex items-center gap-1.5 rounded-chip border border-line bg-bg px-2.5 py-1 text-caption text-text;
+  }
+  a.ask-chip:hover,
+  .ask-option:hover:not(:disabled) {
+    @apply border-attn;
+  }
+  .ask-chip-ok {
+    @apply text-ok;
+  }
+  .ask-chip-bad {
+    @apply text-bad;
+  }
+  .ask-chip-muted {
+    @apply text-muted;
+  }
+  /* A paused item has used all of its limit: the bar is full. */
+  .ask-bar {
+    @apply h-1 rounded-full bg-attn;
+  }
+  .resolved-line {
+    @apply my-1 flex items-center gap-2 rounded-tile bg-soft px-inset-control py-2 text-meta text-muted;
+    margin-left: var(--ask-inset);
+    max-width: var(--spacing-ask);
+  }
   /* Only rows that arrive while the page is open (D7: no bounce). */
   .rise-in {
     animation: rise-in var(--duration-enter) var(--ease-out-quart);
@@ -123,6 +176,9 @@
   @variant max-drawer {
     .message {
       @apply px-0;
+    }
+    .conversation {
+      --ask-inset: 0px;
     }
     .run-head {
       @apply flex-wrap gap-y-1;

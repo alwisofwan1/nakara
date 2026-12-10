@@ -8,10 +8,8 @@ import type {
   Tone,
 } from "../../../src/web/api.ts";
 import {
-  answerApproval,
   cancelItem,
   mergeItemPr,
-  pullRequestQuery,
   raiseBudget,
   reverifyItem,
   raiseRunLimit,
@@ -23,14 +21,13 @@ import { formatDuration, relativeTime, runDuration } from "../../lib/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { NewWorkDialog } from "../new-work/newWork";
 import { StopRunButton } from "../run/stop-run";
-import { TONE, TONE_TEXT } from "../../ui/tone";
-import { prVerifyLine } from "./pr-verify";
+import { TONE } from "../../ui/tone";
 
 // The action card at the bottom of a work item's conversation, one per state,
 // and the pieces the work item page shares with it.
 
 export type Item = ItemDetailDto;
-type Card<K extends ActionCardDto["kind"]> = Extract<
+export type Card<K extends ActionCardDto["kind"]> = Extract<
   ActionCardDto,
   { kind: K }
 >;
@@ -131,23 +128,31 @@ function CardShell({
   );
 }
 
-function Actions({ children }: { children: ReactNode }) {
+export function Actions({ children }: { children: ReactNode }) {
   return <div className="flex flex-wrap gap-2">{children}</div>;
 }
 
+/** The limit a failed item stopped at, when that is why it waits. */
+export function pausedAt(item: Item): "budget" | "run-limit" | null {
+  if (item.card.kind !== "failed") return null;
+  if (item.budget.exhausted) return "budget";
+  if (item.runLimit.exhausted) return "run-limit";
+  return null;
+}
+
+/** The action card at the bottom of the conversation, for what is not an ask. */
 export function ActionCard({ item, now }: { item: Item; now: number }) {
   const card = item.card;
   switch (card.kind) {
+    // What waits on the Operator is an ask card in the conversation.
     case "question":
-      return <QuestionCard card={card} now={now} />;
     case "spec":
-      return <SpecCard card={card} />;
+    case "pr":
+      return null;
     case "live":
       return <LiveCard card={card} />;
-    case "pr":
-      return <PrCard item={item} card={card} />;
     case "failed":
-      return <FailedCard item={item} card={card} />;
+      return pausedAt(item) ? null : <FailedCard item={item} card={card} />;
     case "complete":
       return (
         <CardShell
@@ -258,143 +263,6 @@ export function useItemMutation<T>(fn: (value: T) => Promise<unknown>) {
   });
 }
 
-function QuestionCard({ card, now }: { card: Card<"question">; now: number }) {
-  const [answer, setAnswer] = useState("");
-  const mutation = useItemMutation((text: string) =>
-    answerApproval(card.approvalId, { decision: "answer", answer: text }),
-  );
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (answer.trim()) mutation.mutate(answer.trim());
-  };
-  return (
-    <CardShell
-      label="Action"
-      icon="message-circle"
-      tone="attention"
-      title="Foreman asks"
-      subtitle={`${relativeTime(card.askedAt, now)} · blocks the work`}
-    >
-      <p className="whitespace-pre-wrap">
-        <Linkified text={card.prompt} />
-      </p>
-      <form onSubmit={submit} className="flex flex-col gap-2">
-        <label className="sr-only" htmlFor="answer">
-          Answer
-        </label>
-        <textarea
-          id="answer"
-          rows={3}
-          className="input"
-          placeholder="Type an answer…"
-          value={answer}
-          onChange={(event) => setAnswer(event.target.value)}
-        />
-        <FormError error={mutation.error} />
-        <Actions>
-          <button
-            type="submit"
-            className="primary flex items-center gap-1"
-            disabled={!answer.trim() || mutation.isPending}
-          >
-            <Icon name="send" className="h-3 w-3" />
-            Send answer
-          </button>
-        </Actions>
-      </form>
-    </CardShell>
-  );
-}
-
-function SpecCard({ card }: { card: Card<"spec"> }) {
-  const [changes, setChanges] = useState<string | null>(null);
-  const mutation = useItemMutation(
-    (decision: { decision: "approve" | "reject"; answer: string }) =>
-      answerApproval(card.approvalId, decision),
-  );
-  const ref = card.refLabel ?? "the spec";
-  return (
-    <section
-      aria-label="Action"
-      className="flex flex-col gap-3 rounded-control border border-attn bg-attn-soft p-4"
-    >
-      <h2 className="flex items-center gap-2 font-semibold text-attn">
-        <Icon name="circle-alert" className="h-4 w-4" />
-        Waiting for you: approve{" "}
-        {card.refUrl ? (
-          <a href={card.refUrl} className="underline">
-            {ref}
-          </a>
-        ) : (
-          ref
-        )}
-      </h2>
-      <p className="text-meta whitespace-pre-wrap">
-        <Linkified text={card.prompt} />
-      </p>
-      {changes !== null && (
-        <>
-          <label className="sr-only" htmlFor="spec-changes">
-            What should change
-          </label>
-          <textarea
-            id="spec-changes"
-            rows={3}
-            className="input"
-            placeholder="Say what should change in the spec"
-            value={changes}
-            onChange={(event) => setChanges(event.target.value)}
-          />
-        </>
-      )}
-      <FormError error={mutation.error} />
-      <Actions>
-        {changes === null ? (
-          <>
-            <button
-              type="button"
-              className="primary"
-              disabled={mutation.isPending}
-              onClick={() =>
-                mutation.mutate({ decision: "approve", answer: "" })
-              }
-            >
-              Approve spec
-            </button>
-            <button
-              type="button"
-              className="ghost bg-bg"
-              onClick={() => setChanges("")}
-            >
-              Request changes
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              className="primary"
-              disabled={!changes.trim() || mutation.isPending}
-              onClick={() =>
-                mutation.mutate({ decision: "reject", answer: changes.trim() })
-              }
-            >
-              Send changes
-            </button>
-            <button
-              type="button"
-              className="ghost bg-bg"
-              onClick={() => setChanges(null)}
-            >
-              Back
-            </button>
-          </>
-        )}
-      </Actions>
-    </section>
-  );
-}
-
 function LiveCard({ card }: { card: Card<"live"> }) {
   const { run } = card;
   const now = useNow(1000);
@@ -431,7 +299,7 @@ function LiveCard({ card }: { card: Card<"live"> }) {
   );
 }
 
-const CHECKS_LABEL = {
+export const CHECKS_LABEL = {
   passing: "checks passing",
   failing: "checks failing",
   pending: "checks pending",
@@ -458,71 +326,13 @@ export function GateChecks({ checks }: { checks: Item["handoffGate"] }) {
   );
 }
 
-function PrCard({ item, card }: { item: Item; card: Card<"pr"> }) {
-  const { data: pr, error } = useQuery(pullRequestQuery(item.id));
-  const green = pr?.checks === "passing" || pr?.checks === "none";
-  const verifyLine = prVerifyLine(item.verify);
-  return (
-    <CardShell
-      label="Action"
-      icon="git-pull-request"
-      tone="handoff"
-      title={`${card.prLabel} ready for review`}
-      subtitle={`${card.reviews.used} of ${card.reviews.max} reviews · ${card.revisions.used} of ${card.revisions.max} revisions`}
-    >
-      <div className="flex flex-col gap-1 rounded-control bg-soft px-4 py-3">
-        {pr ? (
-          <>
-            <p className="font-semibold">{pr.title}</p>
-            <p className="text-caption text-muted">
-              {pr.repo} · {pr.head} → {pr.base} ·{" "}
-              <span className="text-ok">+{pr.additions}</span>{" "}
-              <span className="text-bad">−{pr.deletions}</span> ·{" "}
-              {CHECKS_LABEL[pr.checks]} on{" "}
-              <span className="font-mono" title={pr.headSha}>
-                {pr.headSha.slice(0, 7)}
-              </span>
-            </p>
-          </>
-        ) : (
-          <p className="text-meta text-muted">
-            {error ? error.message : "Loading the pull request…"}
-          </p>
-        )}
-        {verifyLine && (
-          <p className={`text-caption ${TONE_TEXT[verifyLine.tone]}`}>
-            {verifyLine.text}
-            {verifyLine.code && (
-              <>
-                {" "}
-                <span className="font-mono">{verifyLine.code}</span>
-              </>
-            )}
-          </p>
-        )}
-      </div>
-      {card.gateChecks.length > 0 && <GateChecks checks={card.gateChecks} />}
-      <p className="text-meta">
-        Agents never merge. Merge here or on GitHub; the merge wakes the
-        foreman, which completes the item.
-      </p>
-      <Actions>
-        {/* Hidden until the checks are green, as the server refuses otherwise. */}
-        {green && <MergeButton itemId={item.id} prLabel={card.prLabel} />}
-        <a
-          href={card.prUrl}
-          className={`${green ? "ghost" : "primary"} flex items-center gap-1`}
-        >
-          <Icon name="github" className="h-3 w-3" />
-          Open PR on GitHub
-        </a>
-        <RequestChanges itemId={item.id} prLabel={card.prLabel} />
-      </Actions>
-    </CardShell>
-  );
-}
-
-function MergeButton({ itemId, prLabel }: { itemId: number; prLabel: string }) {
+export function MergeButton({
+  itemId,
+  prLabel,
+}: {
+  itemId: number;
+  prLabel: string;
+}) {
   const [open, setOpen] = useState(false);
   const mutation = useItemMutation(() => mergeItemPr(itemId));
   // Until the poller reports the merge, the card stays; do not offer it twice.
@@ -585,7 +395,7 @@ function MergeButton({ itemId, prLabel }: { itemId: number; prLabel: string }) {
   );
 }
 
-function RequestChanges({
+export function RequestChanges({
   itemId,
   prLabel,
 }: {
