@@ -1,0 +1,74 @@
+/* Definition page: files, repositories and the model picker. */
+@layer components {
+  .file {
+    @apply border-t-0 py-1;
+  }
+  .file.depth-1 {
+    @apply pl-8;
+  }
+  .file.broken {
+    @apply text-bad;
+  }
+  .definition-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--spacing-files);
+    @apply items-start gap-4;
+  }
+  .repo-slug {
+    @apply w-key shrink-0 font-semibold;
+  }
+  .repo-status {
+    @apply flex flex-1 items-center gap-2 text-muted;
+    min-width: 0;
+  }
+  .repo-status .dot {
+    @apply h-dot w-dot shrink-0 bg-muted;
+    border-radius: 50%;
+  }
+  .repo-status.cloned .dot {
+    @apply bg-ok;
+  }
+  .repo-status.error {
+    @apply text-bad;
+  }
+  .repo-status.error .dot {
+    @apply bg-bad;
+  }
+  .model-picker {
+    @apply absolute z-10 mt-1 grid w-full rounded-control border border-line bg-bg text-meta;
+    max-width: 28rem;
+  }
+  /* At the end of a Settings row: the panel opens leftward from the button. */
+  .agent-defaults .model-picker {
+    right: 0;
+    width: min(28rem, calc(100vw - 2rem));
+  }
+  .model-picker-list {
+    @apply grid overflow-y-auto p-1;
+    max-height: 18rem;
+  }
+  .model-option {
+    @apply flex items-center justify-between gap-2 rounded-control px-3 py-2 text-left;
+  }
+  .model-option:hover,
+  .model-option:focus-visible {
+    @apply bg-soft;
+  }
+  .effort-option {
+    @apply rounded-control px-2 py-1 text-muted;
+  }
+  .effort-option[aria-pressed="true"] {
+    @apply bg-soft font-semibold text-text;
+  }
+  @media (max-width: 700px) {
+    .definition-body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .repo-slug {
+      @apply w-auto;
+    }
+    .repo-status {
+      flex-basis: 100%;
+    }
+  }
+}

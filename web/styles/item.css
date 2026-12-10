@@ -1,0 +1,180 @@
+/* Work item view: body, properties, thread header (#110) and the request as Markdown (#103). */
+@layer components {
+  .item-body {
+    @apply grid items-start gap-6;
+    grid-template-columns: minmax(0, 1fr) var(--spacing-panel);
+  }
+  .item-properties {
+    @apply flex flex-col gap-6 border-line border-l pl-6;
+  }
+  /* A work item's request as Markdown (#103). */
+  .markdown {
+    @apply grid min-w-0 gap-2;
+    overflow-wrap: anywhere;
+  }
+  .markdown :where(h3, h4, h5, h6) {
+    @apply mt-1 text-text;
+  }
+  .markdown .md-h3 {
+    @apply text-title;
+  }
+  .markdown .md-h4 {
+    @apply font-semibold text-body;
+  }
+  .markdown :where(ul, ol) {
+    @apply grid gap-1 pl-5;
+  }
+  .markdown ul {
+    list-style: disc;
+  }
+  .markdown ol {
+    list-style: decimal;
+  }
+  .markdown li > :where(ul, ol) {
+    @apply mt-1;
+  }
+  .markdown a {
+    @apply text-accent underline-offset-2 hover:underline;
+  }
+  .markdown strong {
+    @apply font-semibold;
+  }
+  .markdown :not(pre) > code {
+    @apply rounded-xs bg-soft px-1 font-mono text-meta;
+  }
+  .markdown pre {
+    @apply overflow-x-auto rounded-control border border-line bg-soft px-inset-log py-3 font-mono text-meta;
+  }
+  .markdown blockquote {
+    @apply border-line border-l-2 pl-3 text-muted;
+  }
+  .markdown hr {
+    @apply border-line;
+  }
+  .md-table {
+    @apply overflow-x-auto;
+  }
+  .markdown table {
+    @apply border-collapse text-meta;
+  }
+  .markdown :where(th, td) {
+    @apply border border-line px-2 py-1 text-left;
+  }
+  .markdown th {
+    @apply bg-soft font-semibold;
+  }
+  .markdown input[type="checkbox"] {
+    @apply mr-1.5 align-middle;
+  }
+  /* A work item's thread header (#110): meta, title, facts and stage steps. */
+  .thread-header {
+    @apply grid gap-2.5 border-line border-b pb-3.5;
+  }
+  .thread-header-meta {
+    @apply flex min-w-0 items-center gap-2 text-caption text-muted;
+  }
+  .thread-header-factory {
+    @apply font-semibold text-text hover:underline;
+  }
+  .thread-header-title {
+    @apply min-w-0 grow basis-title text-thread-title text-text;
+    text-wrap: balance;
+  }
+  .status-needs-you {
+    @apply bg-attn-soft text-attn;
+  }
+  .status-paused {
+    @apply bg-bad-soft text-bad;
+  }
+  .status-stage {
+    @apply gap-1.5 bg-soft text-text;
+  }
+  .status-closed {
+    @apply bg-soft text-faint;
+  }
+  .thread-facts {
+    @apply flex flex-wrap items-center gap-x-4 gap-y-1 text-meta text-muted;
+  }
+  .thread-fact {
+    @apply inline-flex items-center gap-1.5;
+  }
+  .thread-fact a {
+    @apply text-muted underline-offset-2 hover:text-text hover:underline;
+  }
+  .thread-fact-stage {
+    display: none;
+  }
+  .thread-budget {
+    @apply inline-block h-meter w-budget-bar overflow-hidden rounded-full bg-line;
+  }
+  .thread-budget > span {
+    @apply block h-full rounded-full bg-accent;
+  }
+  .thread-budget[data-high] > span {
+    @apply bg-attn-dot;
+  }
+  .thread-steps {
+    @apply mt-1 grid gap-1.5;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .thread-step {
+    @apply grid min-w-0 gap-1;
+  }
+  .thread-step-bar {
+    @apply h-1 rounded-full bg-line;
+  }
+  .thread-step-label {
+    @apply truncate text-faint;
+    font-size: var(--text-label);
+  }
+  .thread-step[data-state="done"] .thread-step-bar {
+    @apply bg-muted;
+  }
+  .thread-step[data-state="done"] .thread-step-label {
+    @apply text-muted;
+  }
+  .thread-step[data-state="current"] .thread-step-bar {
+    @apply bg-accent;
+  }
+  .thread-step[data-state="current"] .thread-step-label {
+    @apply font-bold text-accent;
+  }
+  @media (max-width: 700px) {
+    .item-body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .item-properties {
+      @apply border-t border-l-0 pt-6;
+      padding-left: 0;
+    }
+  }
+  /* In the Threads panel: a smaller title, and only the current label. */
+  @container (max-width: 760px) {
+    .item-body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .item-properties {
+      @apply border-t border-l-0 pt-6;
+      padding-left: 0;
+    }
+    .thread-header-title {
+      @apply text-heading;
+    }
+    .thread-step:not([data-state="current"]) .thread-step-label {
+      visibility: hidden;
+    }
+  }
+  /* On a phone: no steps, three facts, and the stage among them. */
+  @variant max-drawer {
+    .thread-header-title {
+      @apply text-heading;
+    }
+    .thread-steps,
+    .thread-fact:nth-child(n + 4) {
+      display: none;
+    }
+    .thread-fact.thread-fact-stage {
+      display: inline-flex;
+    }
+  }
+}

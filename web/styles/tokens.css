@@ -1,0 +1,235 @@
+@theme {
+  /* Tokens from DESIGN.md: one definition per value. Colours carry both themes
+     through light-dark(); the root's color-scheme picks one (see @layer base). */
+  --color-*: initial;
+  --spacing-*: initial;
+  --radius-*: initial;
+  --text-*: initial;
+
+  --color-bg: light-dark(#ffffff, #111015);
+  --color-chrome: light-dark(#efeef4, #1c1b22);
+  --color-panel: light-dark(#fbfbfd, #121117);
+  --color-soft: light-dark(#f2f1f6, #1b1a22);
+  --color-hover: light-dark(#ecebf3, #22202b);
+  --color-line: light-dark(#e9e7ef, #24222d);
+  --color-line2: light-dark(#d8d5e1, #34313f);
+  --color-text: light-dark(#18161f, #ecebf2);
+  --color-muted: light-dark(#5f5c6b, #a6a3b3);
+  --color-faint: light-dark(#6e6b78, #848193);
+  --color-accent: light-dark(#6d4aff, #9a86ff);
+  --color-accent-btn: light-dark(#6d4aff, #7256ff);
+  --color-accent-btn-hover: light-dark(#6444eb, #694feb);
+  --color-accent-soft: light-dark(#f3f0ff, #8c76ff24);
+  --color-accent-line: light-dark(#d8cdff, #8c76ff61);
+  --color-on-accent: #ffffff;
+  --color-attn: light-dark(#9c4705, #fbbf24);
+  --color-attn-dot: #f59e0b;
+  --color-attn-soft: light-dark(#fff7e9, #f5a52417);
+  --color-attn-line: light-dark(#f9dfaa, #f5a52442);
+  --color-on-attn: #2b1700;
+  --color-ok: light-dark(#15803d, #4ade80);
+  --color-ok-soft: light-dark(#ecf8f0, #4ade801a);
+  --color-bad: light-dark(#c42b2b, #ff8080);
+  --color-bad-soft: light-dark(#fdeeee, #ff6b6b1a);
+  --color-bad-line: light-dark(#f4c4c4, #ff6b6b4d);
+  --color-live: #22c55e;
+  --color-on-live: #04210f;
+  --color-building: light-dark(#2563eb, #60a5fa);
+  --color-building-soft: light-dark(#eff4ff, #60a5fa1a);
+  --color-reviewing: light-dark(#be185d, #f472b6);
+  --color-reviewing-soft: light-dark(#fceef5, #f472b61a);
+  --color-stage-intake: var(--color-faint);
+  --color-stage-triage: var(--color-faint);
+  --color-stage-planning: var(--color-accent);
+  --color-stage-building: var(--color-building);
+  --color-stage-reviewing: var(--color-reviewing);
+  --color-stage-handoff: var(--color-ok);
+  --color-stage-complete: var(--color-muted);
+  --color-agent-foreman: #6d4aff;
+  --color-agent-triage: #c2410c;
+  --color-agent-spec: #0f766e;
+  --color-agent-implement: #2563eb;
+  --color-agent-review: #be185d;
+  --color-agent-verify: #15803d;
+  --color-agent-custom: #64748b;
+  --color-human-bg: light-dark(#ece6dc, #3a3226);
+  --color-human-fg: light-dark(#5b4a2e, #f0dfc0);
+  --color-me-bg: light-dark(#ebe5ff, #2b2350);
+  --color-me-fg: light-dark(#3b2a8f, #d9d0ff);
+  --color-code-bg: light-dark(#f8f7fb, #15141b);
+  --color-log-bg: light-dark(#16141d, #09080c);
+  --color-log-text: #dcd9e5;
+  --color-log-faint: #807c8f;
+  --color-log-line: #2a2833;
+  --color-log-control: #3a3845;
+  --color-log-add: #86efac;
+  --color-log-del: #fca5a5;
+  --color-log-hunk: #93c5fd;
+  --color-log-bad: #ff8a8a;
+  --color-scrim: light-dark(#14121c52, #0000008c);
+
+  --font-sans:
+    "Geist Variable", Geist, Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-sans--font-feature-settings: "ss01";
+  --font-mono:
+    "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo,
+    Consolas, monospace;
+
+  --text-page-title: 21px;
+  --text-page-title--line-height: 1.3;
+  --text-page-title--letter-spacing: -0.02em;
+  --text-page-title--font-weight: 700;
+  --text-thread-title: 19px;
+  --text-thread-title--line-height: 1.3;
+  --text-thread-title--letter-spacing: -0.018em;
+  --text-thread-title--font-weight: 700;
+  --text-heading: 17px;
+  --text-heading--line-height: 1.35;
+  --text-heading--letter-spacing: -0.015em;
+  --text-heading--font-weight: 700;
+  --text-dialog-title: 16px;
+  --text-dialog-title--line-height: 1.35;
+  --text-dialog-title--font-weight: 700;
+  --text-title: 15px;
+  --text-title--line-height: 1.4;
+  --text-title--font-weight: 650;
+  --text-body: 14px;
+  --text-body--line-height: 1.5;
+  --text-nav: 14.5px;
+  --text-nav--line-height: 1.4;
+  --text-tab: 13.5px;
+  --text-tab--line-height: 1.4;
+  --text-tab--font-weight: 550;
+  --text-control: 13px;
+  --text-control--line-height: 1.4;
+  --text-control--font-weight: 550;
+  --text-meta: 12.5px;
+  --text-meta--line-height: 1.45;
+  --text-caption: 12px;
+  --text-caption--line-height: 1.4;
+  --text-caption--font-weight: 550;
+  --text-label: 11px;
+  --text-label--line-height: 1.4;
+  --text-label--letter-spacing: 0.07em;
+  --text-label--font-weight: 700;
+  --text-stat: 24px;
+  --text-stat--line-height: 1.2;
+  --text-stat--letter-spacing: -0.02em;
+  --text-stat--font-weight: 700;
+  --text-stat-lg: 26px;
+  --text-stat-lg--line-height: 1.2;
+  --text-stat-lg--letter-spacing: -0.03em;
+  --text-stat-lg--font-weight: 700;
+  --text-mono: 12.5px;
+  --text-mono--line-height: 1.7;
+  --text-log: 12px;
+  --text-log--line-height: 1.75;
+
+  /* Tailwind's numeric scale on a 4px base: p-2 is 8px. Only the DESIGN.md
+     steps are used (0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8). */
+  --spacing: 4px;
+  --spacing-inset-badge: 6px;
+  --spacing-inset-tag: 8px;
+  --spacing-inset-control-sm: 10px;
+  --spacing-inset-row: 10px;
+  --spacing-inset-control: 12px;
+  --spacing-inset-field: 12px;
+  --spacing-inset-log: 14px;
+  --spacing-inset-card: 16px;
+  --spacing-inset-thread: 20px;
+  --spacing-inset-page: 24px;
+
+  /* The first layout's dimensions. Layout slices of #28 replace them with the
+     DESIGN.md sizes of the same purpose; until then a name here may differ
+     from DESIGN.md (sidebar, drawer, tile, icon, dot, avatar). */
+  /* The shell (#104) and sidebar (#105), as in DESIGN.md. */
+  --spacing-sidebar: 256px;
+  --spacing-row: 30px;
+  --spacing-icon-sm: 14px;
+  --spacing-avatar-xs: 18px;
+  --spacing-dot-sm: 6px;
+  --spacing-icon-button-sm: 28px;
+  --spacing-icon-button: 32px;
+  --spacing-avatar-md: 24px;
+  --spacing-pill: 26px;
+  --spacing-tab: 38px;
+  --spacing-control-sm: 30px;
+  --spacing-control: 34px;
+  --spacing-palette-icon: 28px;
+  --spacing-result-row: 42px;
+  --spacing-palette: 600px;
+  --spacing-search: 640px;
+  --spacing-top-bar: 46px;
+  --spacing-rail: 68px;
+  --spacing-tile: 36px;
+  --spacing-icon-rail: 18px;
+  --spacing-badge: 18px;
+  --spacing-drawer: 300px;
+  --spacing-header: 64px;
+  --spacing-content: 1200px;
+  --spacing-icon: 14px;
+  --spacing-dot: 7px;
+  --spacing-key: 200px;
+  --spacing-files: 360px;
+  --spacing-toast: 360px;
+  --spacing-row-tile: 28px;
+  --spacing-empty-icon: 48px;
+  --spacing-title: 240px;
+  --spacing-cost: 48px;
+  --spacing-age: 32px;
+  --spacing-avatar: 20px;
+  --spacing-aside: 340px;
+  --spacing-log: 560px;
+  --spacing-panel: 320px;
+  --spacing-modal: 640px;
+  --spacing-pane: 360px;
+  --spacing-inbox-pane: 460px;
+  --spacing-thread-panel: 460px;
+  --spacing-thread-panel-sm: 420px;
+  --spacing-budget-bar: 46px;
+  --spacing-meter: 5px;
+  --radius-avatar: 5px;
+  --radius-control: 8px;
+  --radius-chip: 12px;
+
+  --radius-xs: 5px;
+  --radius-sm: 6px;
+  --radius-row: 7px;
+  --radius-control-sm: 8px;
+  --radius-tile: 10px;
+  --radius-frame: 12px;
+  --radius-modal: 18px;
+  --radius-card: 14px;
+  --radius-full: 999px;
+
+  --shadow-*: initial;
+  --shadow-seat: 0 1px 2px light-dark(#18161f0f, #00000066);
+  --shadow-float:
+    0 1px 2px light-dark(#18161f0a, #0000004d),
+    0 6px 20px light-dark(#18161f12, #00000066);
+  --shadow-overlay:
+    0 2px 6px light-dark(#18161f0f, #00000000),
+    0 24px 60px light-dark(#18161f29, #00000099);
+
+  --ease-*: initial;
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+
+  --breakpoint-panel: 1180px;
+  --breakpoint-drawer: 900px;
+
+  --stroke-hairline: 1px;
+  --stroke-indicator: 2px;
+  --stroke-halo: 3px;
+  --duration-press: 80ms;
+  --duration-fast: 120ms;
+  --duration-base: 150ms;
+  --duration-toggle: 180ms;
+  --duration-panel: 220ms;
+  --duration-enter: 280ms;
+  --z-sticky: 2;
+  --z-popover: 5;
+  --z-overlay: 50;
+  --z-nav-scrim: 55;
+  --z-nav: 60;
+  --z-toast: 70;
+}

@@ -1,0 +1,353 @@
+/* The app shell: top bar, rail, frame, sidebar, channel header and the phone drawer. */
+@layer components {
+  /* Top bar and rail on chrome around one frame: the sidebar and the page.
+       The window scrolls; the top bar, rail and sidebar stay in place. */
+  .shell {
+    display: grid;
+    grid-template-columns: var(--spacing-rail) minmax(0, 1fr);
+    grid-template-rows: var(--spacing-top-bar) auto;
+    min-height: 100dvh;
+    @apply bg-chrome;
+  }
+  .top-bar {
+    @apply sticky top-0 flex items-center gap-2 bg-chrome px-2;
+    z-index: var(--z-sticky);
+    grid-column: 1 / -1;
+  }
+  .top-bar-button {
+    @apply hidden size-tile items-center justify-center rounded-full text-muted;
+  }
+  .top-bar-button:hover {
+    @apply bg-hover text-text;
+  }
+  .top-bar-button.new-work {
+    @apply bg-accent-btn text-on-accent;
+  }
+  /* The top bar's search, centred; an icon button on a phone. */
+  .top-bar-search {
+    @apply flex flex-1 justify-center;
+  }
+  .search-button {
+    @apply flex h-control-sm w-full max-w-search items-center gap-2 rounded-control-sm border border-line bg-bg px-inset-control-sm text-control text-muted;
+  }
+  .search-button:hover {
+    @apply border-line2 text-text;
+  }
+  .search-label {
+    @apply flex-1 text-left;
+  }
+  .desktop-rail {
+    @apply sticky;
+    top: var(--spacing-top-bar);
+    height: calc(100dvh - var(--spacing-top-bar));
+  }
+  .rail {
+    @apply flex h-full flex-col items-center gap-3 bg-chrome pt-1 pb-3;
+    width: var(--spacing-rail);
+    overflow-y: auto;
+  }
+  .rail-logo {
+    @apply mb-1 flex size-tile shrink-0 items-center justify-center rounded-tile bg-text text-bg;
+  }
+  .rail-item {
+    @apply flex flex-col items-center gap-1 font-semibold text-muted;
+    font-size: var(--text-label);
+    line-height: var(--text-label--line-height);
+  }
+  .rail-tile {
+    @apply relative flex size-tile items-center justify-center rounded-tile;
+  }
+  .rail-item:hover {
+    @apply text-text;
+  }
+  .rail-item:hover .rail-tile {
+    @apply bg-hover;
+  }
+  .rail-item[aria-current] {
+    @apply text-text;
+  }
+  .rail-item[aria-current] .rail-tile {
+    @apply bg-bg text-accent;
+    box-shadow:
+      var(--shadow-seat),
+      inset 0 0 0 var(--stroke-hairline) var(--color-line);
+  }
+  /* Counts and dots ring themselves in chrome so they read over the tile. */
+  .rail-badge {
+    @apply absolute -top-1 -right-1.5 flex items-center justify-center rounded-full bg-attn-dot px-inset-badge font-semibold text-on-attn tabular-nums;
+    height: var(--spacing-badge);
+    min-width: var(--spacing-badge);
+    font-size: var(--text-label);
+    box-shadow: 0 0 0 var(--stroke-indicator) var(--color-chrome);
+  }
+  .rail-badge-live {
+    @apply bg-live text-on-live;
+  }
+  .rail-dot {
+    @apply absolute top-0.5 right-0.5 size-2 rounded-full bg-attn-dot;
+    box-shadow: 0 0 0 var(--stroke-indicator) var(--color-chrome);
+  }
+  .rail-button {
+    @apply flex size-tile shrink-0 items-center justify-center rounded-full border border-line bg-bg text-muted;
+  }
+  .rail-button:hover {
+    @apply bg-hover text-text;
+  }
+  .rail-operator {
+    @apply flex size-tile shrink-0 items-center justify-center rounded-tile bg-accent font-bold text-caption text-on-accent;
+  }
+  .frame {
+    @apply mr-2 mb-2 grid rounded-frame border border-line bg-bg;
+    grid-template-columns: var(--spacing-sidebar) minmax(0, 1fr);
+    min-height: calc(100dvh - var(--spacing-top-bar) - --spacing(2));
+    /* Rounds the sidebar and page corners without breaking sticky. */
+    overflow: clip;
+  }
+  .sidebar {
+    @apply flex flex-col gap-5 bg-bg px-2 pt-3 pb-4;
+    overflow-y: auto;
+  }
+  .sidebar-column {
+    @apply bg-bg;
+    box-shadow: inset calc(-1 * var(--stroke-hairline)) 0 var(--color-line);
+  }
+  .desktop-sidebar {
+    @apply sticky;
+    top: var(--spacing-top-bar);
+    height: calc(100dvh - var(--spacing-top-bar) - --spacing(2));
+  }
+  .sidebar-head {
+    @apply flex items-center gap-1 pl-2;
+  }
+  .workspace-name {
+    @apply -ml-2 flex flex-1 items-center gap-1 rounded-control-sm px-2 py-0.5 text-heading text-text;
+  }
+  .workspace-name:hover {
+    @apply bg-hover;
+  }
+  .sidebar-find {
+    @apply mx-1 flex h-control-sm items-center gap-2 rounded-control-sm border border-line bg-soft px-inset-control-sm text-control text-muted;
+  }
+  .sidebar-find:hover {
+    @apply text-text;
+  }
+  .sidebar-icon {
+    @apply flex size-icon-button-sm shrink-0 items-center justify-center rounded-control-sm text-muted;
+  }
+  .sidebar-icon:hover {
+    @apply bg-hover text-text;
+  }
+  .sidebar-section ul {
+    @apply grid gap-px;
+  }
+  .sidebar-heading {
+    @apply mb-1 flex h-row items-center gap-2 px-inset-row text-nav text-muted;
+  }
+  .sidebar-row {
+    @apply flex h-row items-center gap-2 rounded-row px-inset-row text-nav text-muted;
+  }
+  .sidebar-row:hover {
+    @apply bg-hover text-text;
+  }
+  .sidebar-row[data-waiting] {
+    @apply font-bold text-text;
+  }
+  .sidebar-row[aria-current] {
+    @apply font-semibold text-text;
+  }
+  .sidebar-row[data-current],
+  .sidebar-row[data-current]:hover {
+    @apply bg-accent-btn text-on-accent;
+  }
+  .sidebar-add {
+    @apply text-faint;
+  }
+  .sidebar-badge {
+    @apply flex h-badge min-w-badge items-center justify-center rounded-full bg-attn-dot px-inset-badge font-semibold text-on-attn tabular-nums;
+    font-size: var(--text-label);
+  }
+  .sidebar-empty {
+    @apply px-inset-row text-faint text-meta;
+  }
+  .agent-avatar {
+    @apply flex size-avatar-xs shrink-0 items-center justify-center rounded-xs font-bold text-on-accent;
+    font-size: var(--text-label);
+  }
+  .live-dot {
+    @apply size-2 shrink-0 animate-pulse rounded-full bg-live;
+  }
+  .factory-avatar {
+    @apply flex h-avatar w-avatar shrink-0 items-center justify-center rounded-avatar bg-accent font-bold text-caption text-on-accent;
+  }
+  .factory-avatar-md {
+    @apply size-avatar-md rounded-row;
+  }
+  /* A factory page's header: the factory as a channel, its pages as tabs. */
+  .channel-header {
+    @apply border-line border-b px-inset-page pt-3;
+  }
+  .channel-top {
+    @apply flex min-h-tile items-center gap-3;
+  }
+  .channel-name {
+    @apply flex items-center gap-2 text-heading text-text;
+    overflow-wrap: anywhere;
+  }
+  .channel-description {
+    @apply truncate text-caption text-muted;
+  }
+  .channel-icon {
+    @apply flex size-icon-button shrink-0 items-center justify-center rounded-control-sm text-muted;
+  }
+  .channel-icon:hover {
+    @apply bg-hover text-text;
+  }
+  /* Scrolls within itself on a phone, with no visible scrollbar. */
+  .channel-tabs {
+    @apply -mb-px mt-2 flex gap-4 overflow-x-auto;
+    scrollbar-width: none;
+  }
+  .channel-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .channel-tab {
+    @apply flex h-tab shrink-0 items-center gap-1.5 whitespace-nowrap border-transparent border-b-2 text-muted text-tab;
+  }
+  .channel-tab:hover {
+    @apply text-text;
+  }
+  .channel-tab[aria-selected="true"] {
+    @apply border-accent text-text;
+  }
+  .channel-tab-icon {
+    @apply size-icon-sm shrink-0;
+  }
+  .channel-tab[aria-selected="true"] .channel-tab-icon {
+    @apply text-accent;
+  }
+  .tab-count {
+    @apply rounded-full bg-soft px-1.5 font-semibold text-muted tabular-nums;
+    font-size: var(--text-label);
+  }
+  .tab-count-attention {
+    @apply bg-attn-dot text-on-attn;
+  }
+  .sidebar-footer {
+    @apply grid gap-1 border-line border-t px-inset-row pt-3 text-caption text-faint;
+  }
+  .status-line {
+    @apply flex items-center gap-2;
+  }
+  .status-dot {
+    @apply size-dot-sm shrink-0 rounded-full;
+  }
+  .status-dot-ok {
+    @apply bg-ok;
+  }
+  .status-dot-bad {
+    @apply bg-bad;
+  }
+  .status-dot-idle {
+    @apply bg-faint;
+  }
+  .workspace {
+    min-width: 0;
+    /* The window scrolls: while toasts show, the page ends above them. */
+    padding-bottom: var(--toast-space, 0px);
+  }
+  .page-header {
+    @apply flex min-h-header flex-wrap items-center gap-3 border-line border-b px-6 py-3;
+  }
+  .breadcrumb {
+    @apply flex flex-wrap gap-2 text-meta;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .breadcrumb a {
+    @apply text-muted;
+  }
+  .header-title {
+    @apply grid flex-1 gap-1;
+    min-width: 0;
+  }
+  /* One line under the factory name; the full text is its title. */
+  .header-description {
+    @apply truncate text-muted text-caption;
+  }
+  main {
+    @apply mx-auto max-w-content px-8 py-6;
+    overflow-wrap: anywhere;
+  }
+  .menu-overlay {
+    @apply fixed inset-0 bg-scrim;
+    z-index: var(--z-nav-scrim);
+    animation: fade-in var(--duration-panel) var(--ease-out-quart);
+  }
+  /* Below the drawer breakpoint the rail and sidebar slide in as one. */
+  .mobile-drawer {
+    @apply fixed inset-y-0 left-0 flex bg-chrome shadow-overlay;
+    z-index: var(--z-nav);
+    width: min(calc(var(--spacing-rail) + var(--spacing-drawer)), 90vw);
+    /* Slides in from the left edge and settles, with no overshoot (D7). */
+    animation: drawer-in var(--duration-panel) var(--ease-out-quart);
+  }
+  .mobile-drawer .rail {
+    @apply pt-3;
+  }
+  .mobile-sidebar {
+    @apply min-w-0 flex-1;
+  }
+  .close-menu {
+    align-self: flex-end;
+  }
+  /* A section's "+" shows on hover or focus where there is a pointer. */
+  @media (hover: hover) {
+    .sidebar-heading .reveal {
+      opacity: 0;
+      transition: opacity var(--duration-fast);
+    }
+    .sidebar-section:hover .reveal,
+    .sidebar-section:focus-within .reveal {
+      opacity: 1;
+    }
+  }
+  @variant max-drawer {
+    .shell {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .desktop-rail,
+    .sidebar-column {
+      display: none;
+    }
+    .top-bar-button {
+      display: flex;
+    }
+    .top-bar-search {
+      @apply justify-end;
+    }
+    .search-button {
+      @apply size-control justify-center rounded-full border-0 bg-transparent p-0;
+    }
+    .search-label,
+    .search-kbd {
+      display: none;
+    }
+    .frame {
+      @apply m-0 rounded-none border-0;
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 700px) {
+    .page-header {
+      @apply px-4;
+    }
+    main {
+      @apply px-4;
+    }
+  }
+}
+@keyframes drawer-in {
+  from {
+    translate: -100% 0;
+  }
+}

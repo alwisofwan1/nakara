@@ -1,0 +1,101 @@
+/* New factory wizard: full page, no sidebar. */
+@layer components {
+  /* New factory wizard: full page, no sidebar, from the New Factory Wizard board. */
+  .wizard {
+    @apply mx-auto grid max-w-modal gap-6 px-6 py-8;
+  }
+  .wizard-top {
+    @apply flex items-center justify-between gap-3;
+  }
+  .wizard-progress {
+    @apply flex gap-2;
+  }
+  .wizard-progress span {
+    @apply h-2 w-8 rounded-control bg-line;
+  }
+  .wizard-progress span.done {
+    @apply bg-accent;
+  }
+  .wizard-card {
+    @apply grid gap-4 rounded-modal border border-line p-6;
+    min-width: 0;
+  }
+  .wizard-host {
+    @apply flex flex-wrap items-center gap-3 rounded-control border border-line p-4;
+  }
+  .wizard-host.connected {
+    @apply border-accent bg-accent-soft;
+  }
+  .wizard-logo {
+    @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-text text-bg;
+  }
+  .wizard-results {
+    @apply grid max-h-panel gap-1 overflow-y-auto rounded-control border border-line p-1;
+  }
+  .wizard-option {
+    @apply flex cursor-pointer items-center gap-3 rounded-control px-3 py-2;
+  }
+  .wizard-option:hover,
+  .wizard-option:has(input:checked) {
+    @apply bg-accent-soft;
+  }
+  .wizard-option input {
+    accent-color: var(--color-accent);
+  }
+  .wizard-avatar {
+    @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-control font-bold text-bg text-heading;
+  }
+  .wizard-swatch {
+    @apply relative h-6 w-6 cursor-pointer rounded-control;
+  }
+  .wizard-swatch input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .wizard-swatch:has(input:checked) {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+  }
+  .wizard-swatch:has(input:focus-visible) {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  .wizard-foot {
+    @apply flex items-center justify-between gap-3;
+  }
+  .wizard-agent {
+    @apply flex flex-wrap items-center gap-3 rounded-control border border-line p-3;
+  }
+  .wizard-agent.off {
+    @apply bg-soft;
+  }
+  .wizard-summary-row {
+    @apply flex flex-wrap items-baseline gap-3 border-b border-line pb-2;
+  }
+  .wizard-summary-row dt {
+    @apply w-key shrink-0;
+  }
+  .wizard-files {
+    @apply grid max-h-panel gap-1 overflow-y-auto break-all rounded-control bg-soft p-3 font-mono text-meta;
+  }
+  .wizard-step {
+    @apply flex flex-wrap items-start gap-3 rounded-control border border-line p-3;
+  }
+  @media (max-width: 700px) {
+    .wizard {
+      @apply px-4 py-6;
+    }
+    .wizard-card {
+      @apply p-4;
+    }
+    .wizard-progress span {
+      @apply w-6;
+    }
+    .wizard-summary-row dt {
+      @apply w-full;
+    }
+  }
+}

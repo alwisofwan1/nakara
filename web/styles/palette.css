@@ -1,0 +1,56 @@
+/* The Search or jump to palette (#107): the one modal, over a flat scrim. */
+@layer components {
+  /* The command palette: the one modal (DESIGN.md), over a flat scrim. */
+  .palette-scrim {
+    @apply fixed inset-0 bg-scrim;
+    z-index: var(--z-overlay);
+    animation: fade-in var(--duration-panel) var(--ease-out-quart);
+  }
+  .palette {
+    @apply fixed left-1/2 flex flex-col overflow-hidden rounded-modal bg-bg shadow-overlay;
+    top: 9vh;
+    width: min(var(--spacing-palette), calc(100vw - --spacing(6)));
+    max-height: min(70vh, calc(100dvh - 18vh));
+    translate: -50% 0;
+    z-index: var(--z-overlay);
+    animation: palette-in var(--duration-panel) var(--ease-out-quart);
+  }
+  .palette-search {
+    @apply flex items-center gap-3 border-line border-b px-inset-card py-3 text-muted;
+  }
+  .palette-input {
+    @apply min-w-0 flex-1 bg-transparent text-dialog-title text-text outline-none;
+  }
+  .palette-input::placeholder {
+    @apply text-faint;
+  }
+  .palette-results {
+    @apply overflow-y-auto p-2;
+  }
+  .palette-group {
+    @apply px-inset-row pt-2 pb-1 font-semibold text-label text-muted uppercase;
+  }
+  .palette-row {
+    @apply flex h-result-row cursor-pointer items-center gap-3 rounded-frame px-inset-row text-body text-text;
+  }
+  .palette-row[aria-selected="true"] {
+    @apply bg-accent-soft;
+  }
+  .palette-icon {
+    @apply flex size-palette-icon shrink-0 items-center justify-center rounded-control-sm bg-soft text-muted;
+  }
+  .palette-detail {
+    @apply shrink-0 truncate text-caption text-muted;
+    max-width: 45%;
+  }
+  .palette-empty {
+    @apply px-inset-row py-6 text-center text-meta text-muted;
+  }
+}
+/* Fades and settles in; no overshoot (DESIGN.md D7). */
+@keyframes palette-in {
+  from {
+    opacity: 0;
+    scale: 0.98;
+  }
+}

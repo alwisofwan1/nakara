@@ -1,0 +1,35 @@
+@layer base {
+  /* The OS picks the theme; data-theme on the root, set by the theme switch,
+     overrides it. light-dark() in every colour token follows color-scheme. */
+  :root {
+    color-scheme: light dark;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+  }
+  body {
+    margin: 0;
+    @apply bg-bg font-sans text-body text-text antialiased;
+  }
+  a:focus-visible,
+  button:focus-visible {
+    outline: var(--stroke-indicator) solid var(--color-accent);
+    outline-offset: var(--stroke-indicator);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      /* biome-ignore lint/complexity/noImportantStyles: must beat utility transitions */
+      animation: none !important;
+      /* biome-ignore lint/complexity/noImportantStyles: must beat utility transitions */
+      transition: none !important;
+    }
+  }
+  button {
+    cursor: pointer;
+  }
+}
