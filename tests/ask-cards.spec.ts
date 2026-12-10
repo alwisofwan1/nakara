@@ -147,9 +147,12 @@ test("a suggested answer answers the question, and the ask collapses to a resolv
       "Re-run review",
       "Back to implement",
     ]);
-    await expect(card).toContainText("Or write your own answer below.");
-    // The composer below takes an answer of the Operator's own.
-    await expect(page.getByLabel("Answer", { exact: true })).toBeVisible();
+    // An answer of the Operator's own goes in the card; the composer stays for messages.
+    await expect(card.getByLabel("Or write your own answer")).toBeVisible();
+    await expect(
+      card.getByRole("button", { name: "Send answer" }),
+    ).toBeDisabled();
+    await expect(page.getByLabel("Message the factory")).toBeVisible();
     await options.getByRole("button", { name: "Re-run review" }).click();
     expect(posted).toEqual({ decision: "answer", answer: "Re-run review" });
     await expect(card).toHaveCount(0);

@@ -128,7 +128,7 @@ test("work item page renders each state's action card", async ({
       expected: [
         "The Foreman asks you",
         "should retry re-run review",
-        "Or write your own answer below.",
+        "Your answer",
       ],
     },
     {
@@ -146,6 +146,7 @@ test("work item page renders each state's action card", async ({
         "PR #14 · acme/widgets · nakara/item-23 → main",
         "CI: checks passing on 9f3c2a1",
         "+184−22",
+        "Open PR on GitHub",
         "View diff",
       ],
       enabled: ["Merge PR #14", "Request changes"],
@@ -199,13 +200,7 @@ test("work item page renders each state's action card", async ({
       await expect(card.getByRole("button", { name: label })).toBeEnabled();
     if (name === "cancelled" || name === "complete")
       await expect(page.getByLabel("Message the factory")).toHaveCount(0);
-    // While the Foreman asks, the composer answers its question.
-    else if (name === "question") {
-      await expect(page.getByLabel("Answer", { exact: true })).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Send answer" }),
-      ).toBeVisible();
-    } else await expect(page.getByLabel("Message the factory")).toBeVisible();
+    else await expect(page.getByLabel("Message the factory")).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath(`state-${name}.png`),
       fullPage: true,

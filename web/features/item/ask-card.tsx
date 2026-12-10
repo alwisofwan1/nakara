@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import {
   answerApproval,
   pullRequestQuery,
   raiseBudget,
   raiseRunLimit,
+  retryItem,
 } from "../../lib/api";
 import { Icon, type IconName } from "../../ui/icons";
 import { TONE_TEXT } from "../../ui/tone";
@@ -175,11 +176,16 @@ function SpecAsk({ card }: { card: Card<"spec"> }) {
   );
 }
 
-/** The Foreman's question: one chip per suggested answer; the composer takes any other. */
+/** The Foreman's question: one chip per suggested answer, or an answer of the Operator's own. */
 function QuestionAsk({ card }: { card: Card<"question"> }) {
-  const mutation = useItemMutation((answer: string) =>
-    answerApproval(card.approvalId, { decision: "answer", answer }),
+  const [answer, setAnswer] = useState("");
+  const mutation = useItemMutation((text: string) =>
+    answerApproval(card.approvalId, { decision: "answer", answer: text }),
   );
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (answer.trim()) mutation.mutate(answer.trim());
+  };
   return (
     <AskShell icon="message-circle-question" label="The Foreman asks you">
       <p className="ask-text whitespace-pre-wrap">
@@ -201,8 +207,30 @@ function QuestionAsk({ card }: { card: Card<"question"> }) {
           ))}
         </ul>
       )}
-      <FormError error={mutation.error} />
-      <p className="ask-hint">Or write your own answer below.</p>
+      <form onSubmit={submit} className="grid gap-2">
+        <label className="ask-hint" htmlFor="answer">
+          {card.options.length > 0 ? "Or write your own answer" : "Your answer"}
+        </label>
+        <textarea
+          id="answer"
+          rows={2}
+          className="input"
+          placeholder="Type an answer…"
+          value={answer}
+          onChange={(event) => setAnswer(event.target.value)}
+        />
+        <FormError error={mutation.error} />
+        <Actions>
+          <button
+            type="submit"
+            className="primary flex items-center gap-1"
+            disabled={!answer.trim() || mutation.isPending}
+          >
+            <Icon name="send" className="h-3 w-3" />
+            Send answer
+          </button>
+        </Actions>
+      </form>
     </AskShell>
   );
 }
@@ -290,10 +318,17 @@ function HandoffAsk({ item, card }: { item: Item; card: Card<"pr"> }) {
         {/* Hidden until the checks are green, as the server refuses otherwise. */}
         {green && <MergeButton itemId={item.id} prLabel={card.prLabel} />}
         <a
-          href={`${card.prUrl}/files`}
+          href={card.prUrl}
           className={`${green ? "ghost bg-bg" : "primary"} flex items-center gap-1`}
         >
           <Icon name="github" className="h-3 w-3" />
+          Open PR on GitHub
+        </a>
+        <a
+          href={`${card.prUrl}/files`}
+          className="ghost flex items-center gap-1 bg-bg"
+        >
+          <Icon name="file-text" className="h-3 w-3" />
           View diff
         </a>
         <RequestChanges itemId={item.id} prLabel={card.prLabel} />
@@ -310,10 +345,17 @@ function PausedAsk({
   limit: "budget" | "run-limit";
 }) {
   const { budget, runLimit } = item;
+  const retry = useItemMutation(() => retryItem(item.id));
   const raise = useItemMutation(() => raiseBudget(item.id));
   const raiseRuns = useItemMutation(() => raiseRunLimit(item.id));
-  const busy = raise.isPending || raiseRuns.isPending;
-  const detail = item.card.kind === "failed" ? item.card.detail : null;
+  const busy = retry.isPending || raise.isPending || raiseRuns.isPending;
+  const card = item.card.kind === "failed" ? item.card : null;
+  const detail = card?.detail ?? null;
+  const held = budget.exhausted
+    ? "Raise the budget first"
+    : runLimit.exhausted
+      ? "Raise the run limit first"
+      : undefined;
   return (
     <AskShell
       icon="pause"
@@ -333,8 +375,24 @@ function PausedAsk({
           <Linkified text={detail} />
         </p>
       )}
-      <FormError error={raise.error ?? raiseRuns.error} />
+      <FormError error={retry.error ?? raise.error ?? raiseRuns.error} />
       <Actions>
+        {card?.lastRun && (
+          <button
+            type="button"
+            className="ghost flex items-center gap-1 bg-bg"
+            disabled={busy || Boolean(held)}
+            title={held}
+            onClick={() => {
+              raise.reset();
+              raiseRuns.reset();
+              retry.mutate(undefined);
+            }}
+          >
+            <Icon name="rotate-ccw" className="h-3 w-3" />
+            Retry
+          </button>
+        )}
         {budget.exhausted && (
           <button
             type="button"
