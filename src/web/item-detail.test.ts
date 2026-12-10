@@ -88,7 +88,20 @@ const cases: Case[] = [
       store.updateItem(item.id, { stage: "triage", status: "waiting_human" });
       store.addApproval(item.id, "question", "Re-run review?", null);
     },
-    card: { kind: "question", prompt: "Re-run review?" },
+    card: { kind: "question", prompt: "Re-run review?", options: [] },
+    current: "triage",
+    status: "Asked you a question",
+  },
+  {
+    name: "question with suggested answers",
+    setup: (store, item) => {
+      store.updateItem(item.id, { stage: "triage", status: "waiting_human" });
+      store.addApproval(item.id, "question", "Which branch?", null, [
+        "main",
+        "release",
+      ]);
+    },
+    card: { kind: "question", options: ["main", "release"] },
     current: "triage",
     status: "Asked you a question",
   },
@@ -398,6 +411,47 @@ test("item detail: conversation interleaves messages, agent runs and resolved ap
       ["foreman", "claude sonnet", 1, 0.16],
       ["triage", "claude", null, 0],
     ],
+  );
+});
+
+test("item detail: merges and raised limits close past asks in the conversation", () => {
+  const dto = fixture((store, item) => {
+    store.addMessage(item.id, "factory", "Picked up #1.");
+    store.addEvent(item.id, "budget_raised", {
+      budgetUsd: "25.00",
+      costUsd: "15.10",
+    });
+    store.addEvent(item.id, "run_limit_raised", {
+      maxRuns: "60",
+      runCount: "50",
+    });
+    store.addEvent(item.id, "pr_merged", { prUrl: PR });
+    // Other events are the foreman's inbox, not asks.
+    store.addEvent(item.id, "human_message", { text: "hi" });
+    store.addEvent(item.id, "pr_merged", {});
+  });
+  assert.deepEqual(
+    dto.conversation.flatMap((e) =>
+      e.kind === "resolved"
+        ? [
+            e.ask === "handoff"
+              ? [e.ask, e.prLabel, e.prUrl]
+              : e.ask === "budget"
+                ? [e.ask, e.limitUsd]
+                : [e.ask, e.maxRuns],
+          ]
+        : [],
+    ),
+    [
+      ["budget", 25],
+      ["run-limit", 60],
+      ["handoff", "PR #14", PR],
+    ],
+  );
+  // In time order after what came before them.
+  assert.deepEqual(
+    dto.conversation.map((e) => e.kind),
+    ["message", "message", "resolved", "resolved", "resolved"],
   );
 });
 
