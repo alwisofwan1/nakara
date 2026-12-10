@@ -803,7 +803,11 @@ test("palette: Ctrl K and Cmd K, filter, keyboard choice and Escape", async ({
   const input = palette.getByRole("combobox", { name: "Search or jump to" });
   const active = palette.locator('[role="option"][aria-selected="true"]');
 
-  // Ctrl K from any page; typing filters; arrows and Enter choose.
+  // Ctrl K from any page; typing filters; arrows and Enter choose. The
+  // shortcut listens once the app has rendered.
+  await expect(
+    page.getByRole("button", { name: "Search or jump to", exact: true }),
+  ).toBeVisible();
   await page.keyboard.press("Control+k");
   await expect(palette).toBeVisible();
   await expect(input).toBeFocused();
