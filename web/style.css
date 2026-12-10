@@ -931,12 +931,15 @@
   .menu-overlay {
     @apply fixed inset-0 bg-scrim;
     z-index: var(--z-nav-scrim);
+    animation: fade-in var(--duration-panel) var(--ease-out-quart);
   }
   /* Below the drawer breakpoint the rail and sidebar slide in as one. */
   .mobile-drawer {
     @apply fixed inset-y-0 left-0 flex bg-chrome shadow-overlay;
     z-index: var(--z-nav);
     width: min(calc(var(--spacing-rail) + var(--spacing-drawer)), 90vw);
+    /* Slides in from the left edge and settles, with no overshoot (D7). */
+    animation: drawer-in var(--duration-panel) var(--ease-out-quart);
   }
   .mobile-drawer .rail {
     @apply pt-3;
@@ -1768,5 +1771,10 @@
     .thread-composer-hint {
       display: none;
     }
+  }
+}
+@keyframes drawer-in {
+  from {
+    translate: -100% 0;
   }
 }
