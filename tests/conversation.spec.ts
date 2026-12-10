@@ -60,7 +60,10 @@ test("conversation: days, messages, events and run cards that open", async ({
         "Created from",
       );
       const shown = finished.conversation.filter((e) => e.kind !== "approval");
-      await expect(conversation.getByRole("article")).toHaveCount(shown.length);
+      // A live run is its agent's message too.
+      await expect(conversation.getByRole("article")).toHaveCount(
+        shown.length + (finished.card.kind === "live" ? 1 : 0),
+      );
       // Messages present on load do not rise in.
       await expect(conversation.locator(".rise-in")).toHaveCount(0);
       // A finished run is a card inside its agent's message.
@@ -110,32 +113,34 @@ test("conversation: days, messages, events and run cards that open", async ({
   await expect(log).toBeVisible();
   const line = (text: string) =>
     `${JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text }] } })}\n`;
-  appendFileSync(live.logPath ?? "", line("Checking the retry flow."));
+  // The dev project shares this server with root: each writes its own lines.
+  const tag = testInfo.project.name;
+  appendFileSync(live.logPath ?? "", line(`Checking the retry flow (${tag}).`));
   const first = log.locator(".run-log-line").filter({
-    hasText: "Checking the retry flow.",
+    hasText: `Checking the retry flow (${tag}).`,
   });
-  await expect(first).toBeVisible();
+  await expect(first).toBeVisible({ timeout: 15_000 });
   await expect(log.locator(".log-cursor")).toHaveCount(1);
   // Numbered lines, and a new one arrives while the card is open.
   const numbers = await log.locator(".run-log-number").allTextContents();
   expect(numbers[0]).toBe("1");
-  appendFileSync(live.logPath ?? "", line("Retry flow verified."));
+  appendFileSync(live.logPath ?? "", line(`Retry flow verified (${tag}).`));
   await expect(
-    log.locator(".run-log-line").filter({ hasText: "Retry flow verified." }),
-  ).toContainText(String(numbers.length + 1));
+    log
+      .locator(".run-log-line")
+      .filter({ hasText: `Retry flow verified (${tag}).` }),
+  ).toBeVisible({ timeout: 15_000 });
   await page.screenshot({
     path: testInfo.outputPath("conversation-live.png"),
     fullPage: true,
   });
 
   // A message sent now rises in.
-  const composer = page.getByLabel("Message the factory");
-  await composer.fill("Please also cover the weekend case.");
+  const text = `Please also cover the weekend case (${tag}).`;
+  await page.getByLabel("Message the factory").fill(text);
   await page.getByRole("button", { name: "Send" }).click();
-  const sent = conversation
-    .getByRole("article")
-    .filter({ hasText: "Please also cover the weekend case." });
+  const sent = conversation.getByRole("article").filter({ hasText: text });
   await expect(sent).toContainText("You");
-  await expect(conversation.locator(".rise-in")).toHaveCount(1);
+  await expect(sent.locator("xpath=..")).toHaveClass(/rise-in/);
   expect(errors).toEqual([]);
 });
