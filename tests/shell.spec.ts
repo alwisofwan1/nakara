@@ -923,12 +923,15 @@ test("threads: feed, panel, composer and one at a time on a phone", async ({
   await expect(post).toContainText("Last reply");
   await expect(page.locator(".thread-post")).toHaveCount(items.length);
   await expect(page.locator(".thread-day-label").first()).toBeVisible();
-  // Items waiting for the Operator carry the attention bar.
+  // Items waiting for the Operator are tinted and tagged "Needs you" (D4).
   const waiting = items.filter((item) => item.needsYou.kind !== "none");
   expect(waiting.length).toBeGreaterThan(0);
   await expect(page.locator(".thread-post[data-attention]")).toHaveCount(
     waiting.length,
   );
+  await expect(
+    page.locator(".thread-post .tag-attention", { hasText: "Needs you" }),
+  ).toHaveCount(waiting.length);
   // It opens on the newest post, by the composer.
   await expect(page.locator(".thread-post").last()).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath("threads-feed.png") });

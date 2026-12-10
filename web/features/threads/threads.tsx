@@ -235,6 +235,12 @@ function Post({
       <PosterAvatar item={item} you={you} />
       <div className="thread-post-body">
         <p className="thread-meta">
+          {waiting && (
+            <span className="tag-attention">
+              <Icon name="circle-alert" className="size-icon-sm" />
+              Needs you
+            </span>
+          )}
           <span className="thread-poster">{you ? "You" : thread.poster}</span>
           <span className="thread-via">via {INTAKE[item.source]}</span>
           <time dateTime={thread.createdAt} title={thread.createdAt}>

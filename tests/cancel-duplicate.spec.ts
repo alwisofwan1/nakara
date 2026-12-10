@@ -89,9 +89,11 @@ test("Cancel asks for confirmation and Duplicate creates a prefilled new item", 
   expect(copy).not.toBe(id);
   await page.waitForURL(new RegExp(`/items/${copy}$`));
   await expect(modal).toBeHidden();
+  // The number sits in the header's meta row, the title on its own.
   await expect(
-    page.getByRole("heading", { level: 1, name: `#${copy} ${title}` }),
+    page.getByRole("heading", { level: 1, name: title, exact: true }),
   ).toBeVisible();
+  await expect(page.locator(".thread-header-meta")).toContainText(`#${copy}`);
   const properties = page.getByRole("complementary", { name: "Properties" });
   await expect(properties).toContainText("acme/gadgets");
   await expect(properties).toContainText("issue-labeled");
