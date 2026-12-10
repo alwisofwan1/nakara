@@ -61,9 +61,11 @@ test("New work modal creates an item, imports issues and closes on Esc", async (
   const id = page.url().split("/").pop();
   await expect(
     page.getByRole("heading", {
-      name: `#${id} Add retry button to failed items`,
+      level: 1,
+      name: "Add retry button to failed items",
     }),
   ).toBeVisible();
+  await expect(page.locator(".thread-header-meta")).toContainText(`#${id}`);
   const properties = page.getByRole("complementary", { name: "Properties" });
   await expect(properties).toContainText("$0.00 of $7.50");
   await expect(properties).toContainText("Manual");

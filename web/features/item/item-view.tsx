@@ -4,6 +4,7 @@ import type { ConversationEntryDto } from "../../../src/web/api.ts";
 import { raiseReviewLimit, sendItemMessage } from "../../lib/api";
 import { formatDuration, relativeTime, runDuration } from "../../lib/format";
 import { Icon } from "../../ui/icons";
+import { ThreadHeader } from "./thread-header";
 import { MarkdownText } from "../../ui/markdown";
 import {
   ActionCard,
@@ -36,36 +37,10 @@ export function ItemView({ item }: { item: Item }) {
   const now = useNow(30_000);
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-start gap-3">
-          <h1 className="min-w-0 grow basis-title text-page-title font-bold">
-            <span className="text-muted">#{item.id}</span> {item.title}
-          </h1>
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                ["github", item.details.issue],
-                ["file-text", item.details.specPr],
-                ["git-pull-request", item.details.pr],
-              ] as const
-            ).map(
-              ([icon, link]) =>
-                link && (
-                  <a
-                    key={link.url}
-                    href={link.url}
-                    className="ghost flex items-center gap-1"
-                  >
-                    <Icon name={icon} className="h-3 w-3 text-muted" />
-                    {link.label}
-                  </a>
-                ),
-            )}
-            {!item.closed && <CancelButton item={item} />}
-          </div>
-        </div>
-        <StageProgress steps={item.progress} />
-      </header>
+      <ThreadHeader
+        item={item}
+        actions={!item.closed && <CancelButton item={item} />}
+      />
       <div className="item-body">
         <section
           className="flex min-w-0 flex-col gap-4"
@@ -81,44 +56,6 @@ export function ItemView({ item }: { item: Item }) {
         <Properties item={item} now={now} />
       </div>
     </div>
-  );
-}
-
-function StageProgress({ steps }: { steps: Item["progress"] }) {
-  return (
-    <ol className="stage-progress" aria-label="Stage progress">
-      {steps.map((step) => (
-        <li
-          key={step.key}
-          aria-current={step.state === "current" ? "step" : undefined}
-          className="flex min-w-0 flex-col gap-1"
-        >
-          <span
-            className={`h-1 rounded-control ${
-              step.state === "done"
-                ? "bg-text"
-                : step.state === "current"
-                  ? TONE_FILL[step.tone]
-                  : "bg-line"
-            }`}
-          />
-          <span
-            className={`text-caption ${
-              step.state === "done"
-                ? "text-text"
-                : step.state === "current"
-                  ? `font-semibold ${TONE_TEXT[step.tone]}`
-                  : "text-muted"
-            }`}
-          >
-            {step.label}
-            {step.state === "skipped" && (
-              <span className="sr-only"> (skipped)</span>
-            )}
-          </span>
-        </li>
-      ))}
-    </ol>
   );
 }
 

@@ -35,9 +35,15 @@ test("work item page: progress, conversation, properties and spec approval", asy
   expect(loads).toBe(0);
   await expect(page.getByLabel("Breadcrumb")).toContainText("Activity");
 
-  const progress = page.getByRole("list", { name: "Stage progress" });
+  // Waiting on its spec, the item is at Planning, and needs the Operator.
+  const progress = page.getByRole("list", {
+    name: "Stage: Planning, step 3 of 7",
+  });
   await expect(progress.locator('[aria-current="step"]')).toHaveText(
-    "Spec approval",
+    "Planning",
+  );
+  await expect(page.locator(".thread-header .status-pill")).toHaveText(
+    "Needs you",
   );
 
   const conversation = page.getByRole("region", { name: "Conversation" });

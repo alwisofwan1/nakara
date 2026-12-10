@@ -187,7 +187,8 @@
   --spacing-inbox-pane: 460px;
   --spacing-thread-panel: 460px;
   --spacing-thread-panel-sm: 420px;
-  --spacing-attention-bar: 3px;
+  --spacing-budget-bar: 46px;
+  --spacing-meter: 5px;
   --radius-avatar: 5px;
   --radius-control: 8px;
   --radius-chip: 12px;
@@ -1601,10 +1602,17 @@
   .thread-post[data-selected] {
     @apply bg-accent-soft;
   }
-  /* Waiting for the Operator. */
-  .thread-post[data-attention]::before {
-    content: "";
-    @apply absolute top-2 bottom-2 left-0 w-attention-bar rounded-full bg-attn-dot;
+  /* Waiting for the Operator: a tint and a "Needs you" tag (D4), never a
+     side stripe. Secondary text stays muted on the tint. */
+  .thread-post[data-attention] {
+    @apply bg-attn-soft;
+  }
+  .thread-post[data-attention][data-selected] {
+    @apply bg-accent-soft;
+  }
+  .tag-attention {
+    @apply inline-flex items-center gap-1 self-center rounded-chip bg-bg px-inset-badge font-semibold text-attn;
+    box-shadow: inset 0 0 0 1px var(--color-attn-line);
   }
   .thread-avatar {
     @apply flex size-tile shrink-0 items-center justify-center rounded-full bg-hover font-semibold text-caption text-text;
@@ -1626,6 +1634,9 @@
   }
   .thread-via {
     @apply rounded-chip bg-soft px-inset-badge;
+  }
+  .thread-post[data-attention] .thread-via {
+    @apply bg-bg;
   }
   .thread-title {
     @apply text-title text-text;
@@ -1838,5 +1849,103 @@
   }
   .markdown input[type="checkbox"] {
     @apply mr-1.5 align-middle;
+  }
+}
+
+/* A work item's thread header (#110): meta, title, facts and stage steps. */
+@layer components {
+  .thread-header {
+    @apply grid gap-2.5 border-line border-b pb-3.5;
+  }
+  .thread-header-meta {
+    @apply flex min-w-0 items-center gap-2 text-caption text-muted;
+  }
+  .thread-header-factory {
+    @apply font-semibold text-text hover:underline;
+  }
+  .thread-header-title {
+    @apply min-w-0 grow basis-title text-thread-title text-text;
+    text-wrap: balance;
+  }
+  .status-needs-you {
+    @apply bg-attn-soft text-attn;
+  }
+  .status-paused {
+    @apply bg-bad-soft text-bad;
+  }
+  .status-stage {
+    @apply gap-1.5 bg-soft text-text;
+  }
+  .status-closed {
+    @apply bg-soft text-faint;
+  }
+  .thread-facts {
+    @apply flex flex-wrap items-center gap-x-4 gap-y-1 text-meta text-muted;
+  }
+  .thread-fact {
+    @apply inline-flex items-center gap-1.5;
+  }
+  .thread-fact a {
+    @apply text-muted underline-offset-2 hover:text-text hover:underline;
+  }
+  .thread-fact-stage {
+    display: none;
+  }
+  .thread-budget {
+    @apply inline-block h-meter w-budget-bar overflow-hidden rounded-full bg-line;
+  }
+  .thread-budget > span {
+    @apply block h-full rounded-full bg-accent;
+  }
+  .thread-budget[data-high] > span {
+    @apply bg-attn-dot;
+  }
+  .thread-steps {
+    @apply mt-1 grid gap-1.5;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .thread-step {
+    @apply grid min-w-0 gap-1;
+  }
+  .thread-step-bar {
+    @apply h-1 rounded-full bg-line;
+  }
+  .thread-step-label {
+    @apply truncate text-faint;
+    font-size: var(--text-label);
+  }
+  .thread-step[data-state="done"] .thread-step-bar {
+    @apply bg-muted;
+  }
+  .thread-step[data-state="done"] .thread-step-label {
+    @apply text-muted;
+  }
+  .thread-step[data-state="current"] .thread-step-bar {
+    @apply bg-accent;
+  }
+  .thread-step[data-state="current"] .thread-step-label {
+    @apply font-bold text-accent;
+  }
+  /* In the Threads panel: a smaller title, and only the current label. */
+  @container (max-width: 760px) {
+    .thread-header-title {
+      @apply text-heading;
+    }
+    .thread-step:not([data-state="current"]) .thread-step-label {
+      visibility: hidden;
+    }
+  }
+  /* On a phone: no steps, three facts, and the stage among them. */
+  @variant max-drawer {
+    .thread-header-title {
+      @apply text-heading;
+    }
+    .thread-steps,
+    .thread-fact:nth-child(n + 4) {
+      display: none;
+    }
+    .thread-fact.thread-fact-stage {
+      display: inline-flex;
+    }
   }
 }
