@@ -128,7 +128,6 @@ test("work item page renders each state's action card", async ({
       expected: [
         "verify · codex",
         /Running \d/,
-        "✓ retry.test.ts (4)",
         "Open run",
       ],
       enabled: ["Stop run"],

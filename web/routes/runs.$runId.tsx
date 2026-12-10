@@ -6,18 +6,12 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import {
-  type FormEvent,
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import type { RepoDiffDto, RunDetailDto } from "../../src/web/api.ts";
 import { loadPage, queueFollowUp, runDiffQuery, runQuery } from "../lib/api";
 import { type DiffLineKind, parseDiff } from "../features/run/diff";
-import type { LogEntry, LogState } from "../features/run/log";
+import type { LogState } from "../features/run/log";
+import { LogView } from "../features/run/log-view";
 import { useRunLog } from "../features/run/run-log";
 import { defaultFactory, serverUrl } from "../app/runtime";
 import { usePageCrumbs } from "../app/shell";
@@ -354,73 +348,6 @@ function Pre({ text }: { text: string }) {
     <pre className="max-h-log overflow-auto rounded-control border border-line bg-soft p-3 font-mono text-meta whitespace-pre-wrap">
       {text}
     </pre>
-  );
-}
-
-const ENTRY_TONE: Record<LogEntry["kind"], string> = {
-  text: "text-log-text",
-  tool: "text-log-hunk",
-  output: "text-log-faint",
-  error: "text-log-bad",
-  meta: "text-log-faint",
-  raw: "text-log-faint",
-};
-
-function LogView({
-  entries,
-  ended,
-  queued,
-}: {
-  entries: LogState["entries"];
-  ended: boolean;
-  queued: boolean;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Scroll whenever entries grow.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [entries.length]);
-  return (
-    <div
-      ref={ref}
-      role="log"
-      aria-label="Run log"
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: The scrollable log must be reachable by keyboard.
-      tabIndex={0}
-      onScroll={(event) => {
-        const el = event.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-      }}
-      className="flex max-h-log min-h-panel flex-col gap-1 overflow-auto rounded-control bg-log-bg p-4 font-mono text-meta text-log-text"
-    >
-      {entries.length === 0 && (
-        <p className="text-log-faint">
-          {ended
-            ? "No log was recorded."
-            : queued
-              ? "Waiting for the run to start…"
-              : "Waiting for output…"}
-        </p>
-      )}
-      {entries.map((entry) =>
-        entry.detail ? (
-          <details key={entry.id} className={ENTRY_TONE[entry.kind]}>
-            <summary className="cursor-pointer">{entry.text}</summary>
-            <pre className="whitespace-pre-wrap">{entry.detail}</pre>
-          </details>
-        ) : (
-          <p
-            key={entry.id}
-            className={`whitespace-pre-wrap ${ENTRY_TONE[entry.kind]}`}
-          >
-            {entry.text}
-          </p>
-        ),
-      )}
-      {!ended && entries.length > 0 && <p aria-hidden="true">▍</p>}
-    </div>
   );
 }
 

@@ -1,0 +1,145 @@
+/* A work item's conversation as a thread (#111): day separators, messages,
+   event lines and run cards. */
+@layer components {
+  .conversation {
+    @apply grid gap-1;
+  }
+  .day-separator {
+    @apply my-3 flex items-center gap-3 text-caption text-muted;
+  }
+  .day-separator::before,
+  .day-separator::after {
+    content: "";
+    @apply h-px flex-1 bg-line;
+  }
+  .day-separator > span {
+    @apply rounded-full border border-line bg-bg px-inset-tag py-0.5;
+  }
+  .message {
+    @apply flex gap-3 rounded-control px-2 py-2;
+  }
+  .message:hover {
+    @apply bg-panel;
+  }
+  .message-avatar {
+    @apply flex size-tile shrink-0 items-center justify-center rounded-tile font-bold text-caption text-on-accent;
+  }
+  .message-avatar-you {
+    @apply bg-me-bg text-me-fg;
+  }
+  .message-avatar-person {
+    @apply bg-human-bg text-human-fg;
+  }
+  .message-body {
+    @apply grid min-w-0 flex-1 content-start gap-1;
+  }
+  .message-meta {
+    @apply flex flex-wrap items-baseline gap-x-2 text-caption;
+  }
+  .message-name {
+    @apply font-bold text-meta text-text;
+  }
+  .message-tag {
+    @apply rounded-chip bg-soft px-inset-badge text-muted;
+  }
+  .message-time {
+    @apply text-faint;
+  }
+  .message-text {
+    max-width: var(--spacing-message);
+  }
+  .event-line {
+    @apply flex items-center gap-2 px-2 py-1 text-meta text-muted;
+  }
+  .event-icon {
+    @apply flex size-avatar-md shrink-0 items-center justify-center rounded-full bg-soft;
+  }
+  .run-card {
+    @apply mt-1 grid overflow-hidden rounded-frame border border-line bg-panel;
+    max-width: var(--spacing-run-card);
+  }
+  .run-head {
+    @apply flex w-full min-w-0 items-center gap-3 px-inset-card py-2.5 text-left text-meta;
+  }
+  .run-head:hover {
+    @apply bg-hover;
+  }
+  .run-title {
+    @apply min-w-0 flex-1 truncate font-semibold text-text;
+  }
+  .run-status {
+    @apply inline-flex shrink-0 items-center gap-1 font-semibold text-caption;
+  }
+  .run-status-handoff {
+    @apply text-ok;
+  }
+  .run-status-bad {
+    @apply text-bad;
+  }
+  .run-status-building {
+    @apply text-building;
+  }
+  .run-status-muted {
+    @apply text-muted;
+  }
+  .run-figure {
+    @apply shrink-0 text-caption text-muted tabular-nums;
+  }
+  /* Points right when closed and turns down as the card opens. */
+  .run-chevron {
+    @apply shrink-0 text-muted;
+    rotate: -90deg;
+    transition: rotate var(--duration-toggle) var(--ease-out-quart);
+  }
+  .run-head[aria-expanded="true"] .run-chevron {
+    rotate: 0deg;
+  }
+  .run-summary {
+    @apply px-inset-card pb-2 text-meta text-muted;
+  }
+  .run-open {
+    @apply px-3 pb-2;
+  }
+  .run-log {
+    @apply flex max-h-run-log flex-col overflow-auto rounded-control bg-log-bg px-inset-log py-3 font-mono text-log text-log-text;
+  }
+  .run-log-line {
+    @apply grid gap-3;
+    grid-template-columns: --spacing(6) minmax(0, 1fr);
+  }
+  .run-log-number {
+    @apply text-right text-log-faint tabular-nums select-none;
+  }
+  .run-link {
+    @apply justify-self-start px-inset-card pb-2.5 text-caption text-accent hover:underline;
+  }
+  .log-cursor {
+    animation: blink 1s steps(2, start) infinite;
+  }
+  /* Only rows that arrive while the page is open (D7: no bounce). */
+  .rise-in {
+    animation: rise-in var(--duration-enter) var(--ease-out-quart);
+  }
+  @variant max-drawer {
+    .message {
+      @apply px-0;
+    }
+    .run-head {
+      @apply flex-wrap gap-y-1;
+    }
+    .run-title {
+      flex-basis: 100%;
+    }
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@keyframes blink {
+  to {
+    visibility: hidden;
+  }
+}
