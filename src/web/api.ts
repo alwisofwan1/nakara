@@ -70,6 +70,7 @@ import {
   readInbox,
 } from "./inbox.ts";
 import { readSetup, repositoriesOf, verifyGithubToken } from "./setup.ts";
+import { withThreads } from "./thread.ts";
 import { readBlueprint } from "./blueprint.ts";
 import { readActivity } from "./items.ts";
 import {
@@ -676,7 +677,9 @@ function createFactoryApi(
             ),
       )
       .get("/items", (c) =>
-        c.json(readActivity(store, c.var.factory.record?.id)),
+        c.json(
+          withThreads(store, readActivity(store, c.var.factory.record?.id)),
+        ),
       )
       .get("/blueprint", (c) =>
         c.json(readBlueprint(store, c.var.factory.record?.id)),

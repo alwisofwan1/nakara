@@ -440,16 +440,24 @@ function runRows(runs: Run[]): ItemRunDto[] {
   return rows;
 }
 
-/** Pure detail view of one work item for its page: no clock, no I/O. */
-export function itemDetail(
+/**
+ * A work item's conversation in time order: the request first, then
+ * messages, ended agent runs and resolved approvals. The item page shows it;
+ * the Threads feed counts it. `card` is the item's action card, which holds
+ * the live run until it ends.
+ */
+export function itemConversation(
   item: WorkItem,
   runs: Run[],
   approvals: Approval[],
   messages: Message[],
-  factory = "",
-): ItemDetailDto {
-  const view = itemView(item, runs, approvals);
-  const card = actionCard(item, view, runs, approvals);
+  card: ActionCardDto = actionCard(
+    item,
+    itemView(item, runs, approvals),
+    runs,
+    approvals,
+  ),
+): ConversationEntryDto[] {
   // The live run is the action card; it joins the history once it ends.
   const live = card.kind === "live" ? card.run.id : null;
   const conversation: ConversationEntryDto[] = [
@@ -501,6 +509,20 @@ export function itemDetail(
   ];
   // Stable: same-instant entries keep messages, then runs, then approvals.
   conversation.sort((a, b) => a.at.localeCompare(b.at));
+  return conversation;
+}
+
+/** Pure detail view of one work item for its page: no clock, no I/O. */
+export function itemDetail(
+  item: WorkItem,
+  runs: Run[],
+  approvals: Approval[],
+  messages: Message[],
+  factory = "",
+): ItemDetailDto {
+  const view = itemView(item, runs, approvals);
+  const card = actionCard(item, view, runs, approvals);
+  const conversation = itemConversation(item, runs, approvals, messages, card);
 
   // A workflow run's item comes from GitHub too, but its source is no issue.
   const sourceIssue =
