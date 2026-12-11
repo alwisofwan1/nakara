@@ -100,9 +100,15 @@ test("the sidebar lists every factory, and Inbox and Runs filter by factory", as
     path: testInfo.outputPath("activity-harbor.png"),
     fullPage: true,
   });
-  // An item page names its own factory.
+  // An item page names its own factory. Click Activity's link to the item
+  // page: until Activity renders, the Threads feed still shows a post with
+  // the same title, which only opens the side panel.
   await page.getByRole("tab", { name: "Activity" }).click();
-  await page.getByText("Harbor tide table import").click();
+  await page
+    .getByRole("link", { name: "Harbor tide table import", exact: true })
+    .and(page.locator('a[href*="/items/"]'))
+    .click();
+  await expect(page).toHaveURL(/\/items\/\d+$/);
   await expect(
     page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", {
       name: "Harbor",
