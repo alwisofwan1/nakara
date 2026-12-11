@@ -37,7 +37,7 @@ const INTAKE: Record<ItemViewDto["source"], string> = {
   schedule: "Schedule",
   manual: "Manual",
 };
-const STAGE: Record<Stage, { label: string; tone: Tone }> = {
+export const STAGE: Record<Stage, { label: string; tone: Tone }> = {
   intake: { label: "Intake", tone: "muted" },
   triage: { label: "Triage", tone: "muted" },
   planning: { label: "Planning", tone: "accent" },
@@ -73,7 +73,7 @@ const titleOf = (text: string) =>
 const postId = (id: number) => `thread-${id}`;
 
 /** A request's first line without its Markdown marks, for the post. */
-const plainLine = (line: string) =>
+export const plainLine = (line: string) =>
   line
     .replace(/^\s*(?:#{1,6}|[-*+]|\d+[.)]|>)\s+/, "")
     .replace(/(\*\*|__|\*|_|`)(.+?)\1/g, "$2")

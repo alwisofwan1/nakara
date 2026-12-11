@@ -186,8 +186,14 @@ test("shell, live status, legacy navigation and mobile menu", async ({
   await expect(
     page.getByRole("heading", { name: "Inbox", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: /Smoke test work item/ }).click();
-  await page.getByRole("link", { name: "View work item →" }).click();
+  await page
+    .getByRole("list", { name: "Needs you" })
+    .getByRole("link", { name: /Smoke test work item/ })
+    .click();
+  await page
+    .getByRole("complementary", { name: /^Work item #/ })
+    .getByRole("link", { name: "Open as a page" })
+    .click();
   await expect(
     page.getByRole("heading", { name: /Smoke test work item/ }),
   ).toBeVisible();
