@@ -35,6 +35,8 @@ export function Composer({ item }: { item: Item }) {
     query: string;
   } | null>(null);
   const [active, setActive] = useState(0);
+  /** Where the caret goes once the text a mention changed is rendered. */
+  const caretAt = useRef<number | null>(null);
   const agents =
     useQuery({ ...agentsQuery(item.factory), enabled: Boolean(item.factory) })
       .data ?? [];
@@ -56,6 +58,14 @@ export function Composer({ item }: { item: Item }) {
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
+    // Place the caret with the text that moved it, before any further key
+    // lands: a frame later, fast typing would already be past it.
+    const at = caretAt.current;
+    if (at !== null) {
+      caretAt.current = null;
+      el.focus();
+      el.setSelectionRange(at, at);
+    }
   }, [message]);
 
   const track = (text: string, caret: number) => {
@@ -75,18 +85,14 @@ export function Composer({ item }: { item: Item }) {
   };
   const choose = (name: string) => {
     if (!mention) return;
-    const el = input.current;
-    const caret = el?.selectionStart ?? message.length;
+    // The mention ends where its typed query ends.
+    const caret = mention.start + 1 + mention.query.length;
     const inserted = `@${name} `;
     const next =
       message.slice(0, mention.start) + inserted + message.slice(caret);
+    caretAt.current = mention.start + inserted.length;
     setMessage(next);
     setMention(null);
-    const at = mention.start + inserted.length;
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(at, at);
-    });
   };
   /** The @ button: start a mention at the caret, after a space if needed. */
   const startMention = () => {
@@ -96,13 +102,10 @@ export function Composer({ item }: { item: Item }) {
     const lead = before === "" || /\s$/.test(before) ? "@" : " @";
     const next = before + lead + message.slice(caret);
     const at = caret + lead.length;
+    caretAt.current = at;
     setMessage(next);
     setActive(0);
     setMention({ start: at - 1, query: "" });
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(at, at);
-    });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
