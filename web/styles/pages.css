@@ -1,0 +1,214 @@
+/* Runs and Setup (#115): the page frame, the Runs list and the Setup checks. */
+@layer components {
+  /* A page owns its padding and width; the shell's main steps aside. */
+  main:has(> .page) {
+    @apply max-w-none px-inset-page pt-inset-page pb-14;
+  }
+  .page-in {
+    @apply mx-auto flex max-w-page flex-col gap-5;
+  }
+  .page-head {
+    @apply flex flex-wrap items-end justify-between gap-4;
+  }
+  .page-description {
+    @apply mt-1 max-w-message text-muted;
+  }
+  .filter-pill {
+    @apply inline-flex h-pill items-center rounded-full border border-line px-inset-row text-control text-muted;
+    transition:
+      border-color var(--duration-base),
+      color var(--duration-base);
+  }
+  .filter-pill:hover {
+    @apply border-line2 text-text;
+  }
+  .filter-pill[data-selected] {
+    @apply border-text bg-text text-bg;
+  }
+  .runs-filters {
+    @apply flex flex-wrap items-center justify-between gap-3;
+  }
+
+  /* The Runs list: a header row of labels, then one row per run. */
+  .runs-list {
+    @apply overflow-hidden rounded-frame border border-line;
+    container-type: inline-size;
+  }
+  .run-row {
+    @apply relative grid items-center gap-3.5 border-line border-t px-inset-card py-3;
+    grid-template-columns:
+      var(--spacing-icon-rail) minmax(0, 1.1fr) minmax(0, 1.6fr)
+      minmax(0, 120px) 96px 72px var(--spacing-icon-sm);
+    grid-template-areas: "status agent title factory started duration chevron";
+  }
+  .run-row:hover {
+    @apply bg-panel;
+  }
+  .run-head {
+    @apply border-t-0 bg-panel py-2 text-faint text-label uppercase;
+  }
+  .run-status {
+    @apply flex size-icon-rail items-center justify-center;
+    grid-area: status;
+  }
+  .run-cell-agent {
+    @apply flex min-w-0 items-center gap-2;
+    grid-area: agent;
+  }
+  .run-cell-title {
+    @apply min-w-0 truncate;
+    grid-area: title;
+  }
+  .run-cell-factory {
+    @apply flex min-w-0 items-center gap-1.5 text-meta text-muted;
+    grid-area: factory;
+  }
+  .run-cell-started {
+    @apply text-meta text-muted tabular-nums whitespace-nowrap;
+    grid-area: started;
+  }
+  .run-cell-duration {
+    @apply text-meta text-muted tabular-nums whitespace-nowrap;
+    grid-area: duration;
+  }
+  .run-head > span {
+    @apply text-faint;
+    font-size: inherit;
+    line-height: inherit;
+  }
+  .run-chevron {
+    @apply size-icon-sm -rotate-90 text-faint;
+    grid-area: chevron;
+  }
+  /* The run link covers its row; the item link sits above it. */
+  .run-row-link {
+    @apply min-w-0 truncate font-semibold text-text;
+  }
+  .run-row-link::after {
+    @apply absolute inset-0;
+    content: "";
+  }
+  .run-row-link:focus-visible {
+    outline: none;
+  }
+  .run-row-link:focus-visible::after {
+    outline: var(--stroke-indicator) solid var(--color-accent);
+    outline-offset: calc(var(--stroke-indicator) * -1);
+  }
+  .run-item-link {
+    @apply relative text-text hover:underline;
+    z-index: 1;
+  }
+  .run-item-id {
+    @apply font-mono text-faint;
+    font-size: 0.92em;
+  }
+  .run-list-note {
+    @apply border-line border-t px-inset-card py-3 text-meta text-muted;
+  }
+
+  /* Narrow (the list, or the window below the drawer breakpoint): status,
+     title, duration and chevron; the agent moves under the title. */
+  @container (width < 680px) {
+    .run-row {
+      @apply gap-x-3 gap-y-0.5;
+      grid-template-columns:
+        var(--spacing-icon-rail) minmax(0, 1fr) auto
+        var(--spacing-icon-sm);
+      grid-template-areas: none;
+    }
+    .run-status,
+    .run-cell-duration,
+    .run-chevron {
+      grid-row: 1 / span 2;
+    }
+    .run-status {
+      grid-column: 1;
+    }
+    .run-cell-title {
+      grid-area: 1 / 2;
+    }
+    .run-cell-agent {
+      @apply text-meta;
+      grid-area: 2 / 2;
+    }
+    .run-cell-duration {
+      grid-column: 3;
+    }
+    .run-chevron {
+      grid-column: 4;
+    }
+    .run-cell-factory,
+    .run-cell-started,
+    .run-head .run-cell-agent {
+      display: none;
+    }
+    .run-head > span {
+      grid-row: 1;
+    }
+  }
+  @variant max-drawer {
+    main:has(> .page) {
+      @apply px-4 pt-4 pb-12;
+    }
+    .run-row {
+      @apply gap-x-3 gap-y-0.5;
+      grid-template-columns:
+        var(--spacing-icon-rail) minmax(0, 1fr) auto
+        var(--spacing-icon-sm);
+      grid-template-areas: none;
+    }
+    .run-status,
+    .run-cell-duration,
+    .run-chevron {
+      grid-row: 1 / span 2;
+    }
+    .run-status {
+      grid-column: 1;
+    }
+    .run-cell-title {
+      grid-area: 1 / 2;
+    }
+    .run-cell-agent {
+      @apply text-meta;
+      grid-area: 2 / 2;
+    }
+    .run-cell-duration {
+      grid-column: 3;
+    }
+    .run-chevron {
+      grid-column: 4;
+    }
+    .run-cell-factory,
+    .run-cell-started,
+    .run-head .run-cell-agent {
+      display: none;
+    }
+    .run-head > span {
+      grid-row: 1;
+    }
+  }
+
+  /* Setup: each group a list of checks, each check led by its tile. */
+  .setup-group {
+    @apply grid gap-2;
+  }
+  .setup-group-title {
+    @apply text-faint text-label uppercase;
+  }
+  .setup-checks {
+    @apply rounded-frame border border-line bg-bg;
+  }
+  .check-row {
+    @apply flex items-start gap-3.5 border-line border-t px-inset-card py-3.5;
+  }
+  .check-row:first-child {
+    @apply border-t-0;
+  }
+  .check-tile {
+    @apply flex size-row shrink-0 items-center justify-center rounded-tile;
+  }
+  .check-state {
+    @apply inline-flex h-pill items-center rounded-full px-inset-tag font-semibold text-caption;
+  }
+}

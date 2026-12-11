@@ -509,17 +509,19 @@ test("runs page filters, live duration and row links", async ({
     .filter({ hasText: "implement run #" });
   await expect(liveRow).toHaveCount(1);
   await expect(liveRow).toContainText("foreman run #");
-  await expect(liveRow).toContainText("claude · sonnet");
+  await expect(liveRow.getByText("Running", { exact: true })).toBeAttached();
   await expect(reviewRow).toHaveCount(1);
-  await expect(reviewRow).toContainText("$0.42");
-  await expect(reviewRow).toContainText("1m 5s");
+  await expect(reviewRow.locator(".run-cell-duration")).toHaveText(
+    "Duration 1m 5s",
+  );
+  await expect(reviewRow.locator(".run-cell-factory")).not.toBeEmpty();
 
   // The running row's duration counts up in place, without a reload.
   const navigations: string[] = [];
   page.on("framenavigated", (frame) => {
     if (frame === page.mainFrame()) navigations.push(frame.url());
   });
-  const duration = liveRow.locator("dd time").first();
+  const duration = liveRow.locator(".run-cell-duration time");
   const before = await duration.getAttribute("datetime");
   await expect(duration).not.toHaveAttribute("datetime", before ?? "", {
     timeout: 5000,

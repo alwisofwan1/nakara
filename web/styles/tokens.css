@@ -196,6 +196,8 @@
   /* A message's text edge: its padding, the 36px avatar and the gap. */
   --spacing-message-gutter: 56px;
   --spacing-message: 680px;
+  /* Runs and Setup (#115): a page's content width. */
+  --spacing-page: 1080px;
   --spacing-run-log: 320px;
   --radius-avatar: 5px;
   --radius-control: 8px;
