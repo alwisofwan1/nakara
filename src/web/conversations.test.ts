@@ -1,0 +1,231 @@
+import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { HttpBindings } from "@hono/node-server";
+
+import { loadConfig } from "../config.ts";
+import { Store, stubFactorySeed } from "../db.ts";
+import { GithubPoller } from "../intake/github.ts";
+import { FactoryRegistry } from "../orchestrator/registry.ts";
+import type {
+  ConversationDetailDto,
+  ConversationMessageDto,
+  ConversationSummaryDto,
+} from "./conversations.ts";
+import { createApp } from "./test-support.ts";
+
+/** A response body as the tests read it; each assertion names the fields it expects. */
+// biome-ignore lint/suspicious/noExplicitAny: JSON read field by field in assertions.
+type Body = any;
+
+const bindings = () =>
+  ({ incoming: { socket: { remoteAddress: "127.0.0.1" } } }) as HttpBindings;
+
+/** An API over a registry whose scheduler never runs: turns stay queued for the test to read. */
+function fixture() {
+  const config = loadConfig({
+    NAKARA_BACKUP_DIR: join(tmpdir(), `nakara-conversations-${process.pid}`),
+  });
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  const registry = new FactoryRegistry(store, config);
+  registry.pump = async () => {};
+  const app = createApp(
+    registry,
+    new GithubPoller(registry.default),
+    config,
+    "token",
+  );
+  const call = async (path: string, init: RequestInit = {}) => {
+    const response = await app.request(
+      `/api${path}`,
+      {
+        ...init,
+        headers: { "content-type": "application/json", ...init.headers },
+      },
+      bindings(),
+    );
+    return { status: response.status, body: (await response.json()) as Body };
+  };
+  const post = (path: string, message: unknown) =>
+    call(path, { method: "POST", body: JSON.stringify({ message }) });
+  const slug = store.repos.factories.defaultFactory().slug;
+  return { store, registry, app, call, post, slug };
+}
+
+test("starting a Conversation stores the message and queues one turn for the factory's Foreman", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  const started = await f.post(`/f/${f.slug}/conversations`, "What is open?");
+  assert.equal(started.status, 201);
+  assert.equal(started.body.conversation.factory, f.slug);
+  assert.equal(started.body.conversation.title, "What is open?");
+  assert.equal(started.body.message.author, "operator");
+  assert.equal(started.body.turns.length, 1);
+  const turn = f.store.repos.runs.conversationTurn(started.body.turns[0]);
+  assert.equal(turn?.status, "queued");
+  assert.equal(turn?.conversation_id, started.body.conversation.id);
+
+  const feed = await f.call(`/f/${f.slug}/conversations`);
+  assert.equal(feed.status, 200);
+  const [summary] = feed.body.conversations as ConversationSummaryDto[];
+  assert.equal(summary?.id, started.body.conversation.id);
+  assert.equal(summary?.replyCount, 0);
+  assert.equal(summary?.lastMessage?.body, "What is open?");
+});
+
+test("a factory without a definition holds the turn, and the Conversation says so", async () => {
+  const f = fixture();
+  // The fixture loads no definition, so the factory cannot start work.
+  const started = await f.post(`/f/${f.slug}/conversations`, "Status?");
+  const detail = await f.call(`/conversations/${started.body.conversation.id}`);
+  const [question, notice] = (detail.body as ConversationDetailDto).messages;
+  assert.equal(question?.author, "operator");
+  assert.equal(notice?.author, "nakara");
+  assert.match(
+    notice?.body ?? "",
+    /no valid definition loaded\. The Foreman answers once it can start\.$/,
+  );
+  assert.deepEqual(notice?.meta, {
+    held: f.store.repos.factories.defaultFactory().id,
+  });
+});
+
+test("at its Daily Budget a factory holds the turn until the reset, with a notice", async () => {
+  const f = fixture();
+  const factory = f.store.repos.factories.defaultFactory();
+  f.registry.holdReason = (id) =>
+    id === factory.id
+      ? `${factory.name} has spent its Daily Budget ($5.00 of $5.00) until 2026-12-13T00:00:00.000Z`
+      : null;
+  const started = await f.post(`/f/${f.slug}/conversations`, "Status?");
+  const detail = await f.call(`/conversations/${started.body.conversation.id}`);
+  assert.match(
+    (detail.body as ConversationDetailDto).messages.at(-1)?.body ?? "",
+    /Daily Budget \(\$5\.00 of \$5\.00\) until 2026-12-13T00:00:00\.000Z/,
+  );
+  assert.equal(detail.body.turns[0].status, "queued");
+});
+
+test("a message while a turn waits adds no second turn: the waiting one reads both", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  const started = await f.post(`/f/${f.slug}/conversations`, "First");
+  const id = started.body.conversation.id;
+  const second = await f.post(`/conversations/${id}/messages`, "Second");
+  assert.equal(second.status, 201);
+  assert.equal(second.body.message.body, "Second");
+  assert.deepEqual(second.body.turns, []);
+  // Once the waiting turn has run, the next message asks again.
+  f.store.repos.runs.finishRun(started.body.turns[0], {
+    status: "succeeded",
+    result: "ok",
+    error: null,
+    cost_usd: 0,
+    num_turns: 1,
+    duration_ms: 1,
+    session_id: "s-1",
+    log_path: null,
+  });
+  const third = await f.post(`/conversations/${id}/messages`, "Third");
+  assert.equal(third.body.turns.length, 1);
+  const detail = (await f.call(`/conversations/${id}`))
+    .body as ConversationDetailDto;
+  assert.deepEqual(
+    detail.messages.map((m) => m.body),
+    ["First", "Second", "Third"],
+  );
+  assert.equal(detail.turns.length, 2);
+  assert.deepEqual(detail.answering, [f.slug]);
+});
+
+test("Home lists only its own Conversations and is answered by the factories taking part", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  const docs = f.store.repos.factories.createFactory({
+    ...stubFactorySeed(),
+    slug: "docs",
+    name: "Docs",
+    definition_dir: "/tmp/docs",
+  });
+  await f.post(`/f/${f.slug}/conversations`, "In the factory");
+  const home = await f.post("/conversations", "Across factories");
+  assert.equal(home.status, 201);
+  assert.equal(home.body.conversation.factory, null);
+  const feed = await f.call("/conversations?home=1");
+  assert.deepEqual(
+    (feed.body.conversations as ConversationSummaryDto[]).map((c) => c.title),
+    ["Across factories"],
+  );
+  assert.equal((await f.call("/conversations")).status, 400);
+  // The default factory answers until #147 lets a message name others.
+  const detail = (await f.call(`/conversations/${home.body.conversation.id}`))
+    .body as ConversationDetailDto;
+  assert.deepEqual(detail.answering, [f.slug]);
+  assert.ok(docs);
+});
+
+test("unknown factories and Conversations are 404, and an empty message is refused", async () => {
+  const f = fixture();
+  assert.equal((await f.call("/f/nope/conversations")).status, 404);
+  assert.equal((await f.post("/f/nope/conversations", "Hi")).status, 404);
+  assert.equal((await f.call("/conversations/999")).status, 404);
+  assert.equal((await f.post("/conversations/999/messages", "Hi")).status, 404);
+  assert.equal((await f.call("/conversations/abc")).status, 400);
+  assert.equal((await f.post(`/f/${f.slug}/conversations`, "  ")).status, 400);
+  assert.equal((await f.post(`/f/${f.slug}/conversations`, 42)).status, 400);
+});
+
+test("the message stream sends each new message once, resuming after Last-Event-ID", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  const started = await f.post(`/f/${f.slug}/conversations`, "Hi");
+  const id = started.body.conversation.id;
+  const read = async (headers: Record<string, string> = {}) => {
+    const response = await f.app.request(
+      `/api/conversations/${id}/events`,
+      { headers },
+      bindings(),
+    );
+    assert.match(response.headers.get("content-type") ?? "", /event-stream/);
+    const reader = response.body?.getReader();
+    assert.ok(reader);
+    return {
+      async until(text: string) {
+        let seen = "";
+        while (!seen.includes(text))
+          seen += new TextDecoder().decode((await reader.read()).value);
+        return seen;
+      },
+      close: () => reader.cancel(),
+    };
+  };
+  const stream = await read();
+  const first = await stream.until('"body":"Hi"');
+  assert.match(first, /event: conversation_message/);
+  assert.match(first, new RegExp(`id: ${started.body.message.id}`));
+  const reply = f.store.repos.conversations.addMessage(id, {
+    author: "foreman",
+    factoryId: f.store.repos.factories.defaultFactory().id,
+    runId: started.body.turns[0],
+    body: "All quiet.",
+  });
+  const next = await stream.until('"body":"All quiet."');
+  const message = JSON.parse(
+    next
+      .split("\n")
+      .find((l) => l.startsWith("data: ") && l.includes("All quiet"))
+      ?.slice(6) ?? "{}",
+  ) as ConversationMessageDto;
+  assert.equal(message.factory, f.slug);
+  assert.doesNotMatch(next, /"body":"Hi"/);
+  await stream.close();
+
+  const resumed = await read({
+    "last-event-id": String(started.body.message.id),
+  });
+  const again = await resumed.until('"body":"All quiet."');
+  assert.doesNotMatch(again, /"body":"Hi"/);
+  assert.match(again, new RegExp(`id: ${reply.id}`));
+  await resumed.close();
+});

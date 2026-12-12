@@ -61,6 +61,7 @@ import {
   readNewWorkOptions,
 } from "./newWork.ts";
 import { LiveDiffs, readRunDiff } from "./run-diff.ts";
+import { conversationRoutes } from "./conversations.ts";
 import { readRun, readRuns, runsQuery, systemPromptPath } from "./runs.ts";
 import { readItem } from "./item-detail.ts";
 import {
@@ -179,6 +180,12 @@ export type { FactoryDto, FactorySettingsDto } from "./factories.ts";
 export type { PullRequestDto } from "./pull-request.ts";
 export type { RepoDiffDto, RunDiffDto } from "./run-diff.ts";
 export type { RunDetailDto, RunRowDto, RunsDto } from "./runs.ts";
+export type {
+  ConversationDetailDto,
+  ConversationMessageDto,
+  ConversationSummaryDto,
+  ConversationTurnDto,
+} from "./conversations.ts";
 export type { TemplateAgent, TemplateInfo } from "../definition/scaffold.ts";
 export type {
   AgentTokenDto,
@@ -954,6 +961,7 @@ export function createApi(
   const settings = new FactorySettings(registry, creation);
   const liveDiffs = new LiveDiffs();
   const api = new Hono()
+    .route("/", conversationRoutes(registry))
     .route(
       "/f/:slug",
       createFactoryApi(registry, fetchIssue, settings, models, wizard, slack),

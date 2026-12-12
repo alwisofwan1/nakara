@@ -124,6 +124,16 @@ export class ConversationRepository extends Repository {
     );
   }
 
+  /** Messages by id, for the last message of each Conversation in a feed. */
+  messagesById(ids: readonly number[]): Map<number, ConversationMessage> {
+    if (!ids.length) return new Map();
+    const rows = this.all<ConversationMessage>(
+      "SELECT * FROM conversation_messages WHERE id IN (SELECT value FROM json_each(?))",
+      JSON.stringify(ids),
+    );
+    return new Map(rows.map((m) => [m.id, m]));
+  }
+
   /**
    * A feed: the Conversations of a Factory (null: Home), newest activity
    * first, `limit` at most, each with its reply count.

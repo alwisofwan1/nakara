@@ -61,6 +61,8 @@ export interface TurnRequest {
   onSession?: ((sessionId: string) => void) | undefined;
   /** Called for each external MCP tool call (mcp__<server>__<tool>); never for Nakara's own. */
   onTool?: ((tool: string) => void) | undefined;
+  /** Called once for every tool call, Nakara's own and built-in ones too (Bash, Read, …). */
+  onToolUse?: ((tool: string) => void) | undefined;
 }
 
 export interface TurnOutcome {
@@ -73,6 +75,8 @@ export interface TurnOutcome {
   costUsd: number;
   numTurns: number | null;
   durationMs: number;
+  /** The tools the CLI refused to run, by name, as its result reports them (claude only). */
+  denied?: string[] | undefined;
 }
 
 export interface Binaries {
@@ -291,6 +295,7 @@ async function turn(req: TurnRequest, bins: Binaries): Promise<TurnOutcome> {
   // What the stream's usage cost, for a claude run that ends without its total.
   const streamed = new StreamCost();
   const seenTools = new Set<string>();
+  const seenUses = new Set<string>();
   const lines = createInterface({ input: child.stdout });
   lines.on("line", (line) => {
     touch();
@@ -329,6 +334,8 @@ async function turn(req: TurnRequest, bins: Binaries): Promise<TurnOutcome> {
     }
     if (!knownSession && initSession) req.onSession?.(initSession);
     if (req.onTool) for (const t of toolCalls(line, seenTools)) req.onTool(t);
+    if (req.onToolUse)
+      for (const t of toolUses(line, seenUses)) req.onToolUse(t);
   });
 
   // A harness that exits before reading its prompt breaks the pipe (EPIPE); the exit code reports it.
@@ -414,11 +421,28 @@ async function turn(req: TurnRequest, bins: Binaries): Promise<TurnOutcome> {
     costUsd: req.harness === "qwen" ? 0 : Number(final.total_cost_usd ?? 0),
     numTurns: typeof final.num_turns === "number" ? final.num_turns : null,
     durationMs,
+    denied: deniedTools(final),
   };
+}
+
+/** The tool names a claude result lists under permission_denials. */
+function deniedTools(final: Record<string, unknown>): string[] {
+  const denials = final.permission_denials;
+  if (!Array.isArray(denials)) return [];
+  return denials.flatMap((d) =>
+    typeof d?.tool_name === "string" ? [d.tool_name as string] : [],
+  );
 }
 
 /** The external MCP tools a stream line calls, each call once (`seen` holds call ids). */
 export function toolCalls(line: string, seen: Set<string>): string[] {
+  return toolUses(line, seen).filter(
+    (name) => name.startsWith("mcp__") && !name.startsWith("mcp__nakara__"),
+  );
+}
+
+/** Every tool a stream line calls, each call once (`seen` holds call ids). */
+export function toolUses(line: string, seen: Set<string>): string[] {
   let event: {
     type?: string;
     message?: { content?: { type?: string; id?: string; name?: string }[] };
@@ -444,8 +468,7 @@ export function toolCalls(line: string, seen: Set<string>): string[] {
           ]
         : [];
   return calls.flatMap(({ id, name }) => {
-    if (!name?.startsWith("mcp__") || name.startsWith("mcp__nakara__"))
-      return [];
+    if (!name) return [];
     if (id) {
       if (seen.has(id)) return [];
       seen.add(id);
