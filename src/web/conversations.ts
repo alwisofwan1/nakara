@@ -15,6 +15,7 @@ import type {
   Store,
 } from "../db.ts";
 import { dailySpend } from "../orchestrator/daily-budget.ts";
+import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 
 /** How often an open stream writes a comment, so proxies keep it open. */
@@ -33,6 +34,9 @@ export interface ConversationMessageDto {
   meta: unknown;
   createdAt: string;
 }
+
+/** A `conversation_delta` event: what a turn has written so far, and the tools it started. */
+export type ConversationDeltaDto = Streaming;
 
 export interface ConversationSummaryDto {
   id: number;
@@ -254,8 +258,28 @@ export function conversationRoutes(registry: FactoryRegistry) {
           201,
         );
       })
+      // Stop the turn answering in this Conversation (#144), as Stop on its
+      // run page does: a running one keeps what it wrote.
+      .post("/conversations/:id/stop", idParam, (c) => {
+        const { id } = c.req.valid("param");
+        if (!store.repos.conversations.conversation(id))
+          return c.json(apiError("not_found", "Conversation not found"), 404);
+        const answering = store.repos.runs
+          .conversationTurns(id)
+          .filter((t) => t.status === "queued" || t.status === "running");
+        const stopped = answering.filter(
+          (t) => registry.byFactoryId(t.factory_id)?.stopRun(t.id).ok,
+        );
+        if (!stopped.length)
+          return c.json(
+            apiError("policy", "No Foreman is answering in this Conversation."),
+            409,
+          );
+        return c.json({ turns: stopped.map((t) => t.id) }, 202);
+      })
       // New messages as `conversation_message` events, each with its id, so a
-      // reconnect resumes after the last one it got.
+      // reconnect resumes after the last one it got; what the Foreman is
+      // writing as `conversation_delta`, the text so far, with no id.
       .get("/conversations/:id/events", idParam, (c) => {
         const { id } = c.req.valid("param");
         if (!store.repos.conversations.conversation(id))
@@ -273,6 +297,15 @@ export function conversationRoutes(registry: FactoryRegistry) {
             dirty = true;
             wake();
           };
+          // Only the latest text matters: a newer delta replaces a pending one.
+          const live = registry.conversationLive;
+          let delta: Streaming | undefined = live.streaming(id);
+          const onDelta = (event: Streaming) => {
+            if (event.conversationId !== id) return;
+            delta = event;
+            wake();
+          };
+          live.on("delta", onDelta);
           const heartbeat = setInterval(() => {
             void stream.write(": heartbeat\n\n").catch(() => stream.abort());
           }, HEARTBEAT_MS);
@@ -290,7 +323,15 @@ export function conversationRoutes(registry: FactoryRegistry) {
                 });
                 after = m.id;
               }
-              if (!dirty && !stream.aborted)
+              if (delta) {
+                const sending = delta;
+                delta = undefined;
+                await stream.writeSSE({
+                  event: "conversation_delta",
+                  data: JSON.stringify(sending),
+                });
+              }
+              if (!dirty && !delta && !stream.aborted)
                 await new Promise<void>((resolve) => {
                   wake = resolve;
                 });
@@ -298,6 +339,7 @@ export function conversationRoutes(registry: FactoryRegistry) {
           } finally {
             clearInterval(heartbeat);
             store.changes.off("change", onChange);
+            live.off("delta", onDelta);
           }
         });
       })

@@ -252,6 +252,23 @@
   .conversation-reply {
     @apply m-3 mt-0;
   }
+  /* The answer as it streams: its text, then a cursor where it writes. */
+  .message-streaming {
+    @apply flex flex-wrap items-end gap-x-1;
+  }
+  .stream-cursor {
+    @apply mb-1 inline-block h-4 w-0.5 bg-text;
+    /* D7: a steady blink, no motion; held still under reduced motion. */
+    animation: blink 1s steps(2, start) infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stream-cursor {
+      animation: none;
+    }
+  }
+  .thread-stop {
+    @apply bg-text text-bg;
+  }
   @variant max-panel {
     .threads[data-selected] {
       grid-template-columns: minmax(0, 1fr) min(

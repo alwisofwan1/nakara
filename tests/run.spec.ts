@@ -159,7 +159,10 @@ test("a Conversation Turn's run page names its Conversation and offers no follow
   const { runs } = (await (await page.request.get("./api/runs")).json()) as {
     runs: { id: number; conversation: { title: string } | null }[];
   };
-  const turn = runs.find((run) => run.conversation !== null);
+  // The seeded, answered turn (tests/server.ts); other specs add their own.
+  const turn = runs.find((run) =>
+    run.conversation?.title.startsWith("Which tide sources"),
+  );
   expect(turn).toBeTruthy();
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });

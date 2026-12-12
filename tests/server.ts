@@ -163,36 +163,57 @@ for (const f of registry.factories) f.pump = async () => {};
 // The scheduler starts nothing either; instead, in the default factory's
 // Conversations (#143), a fake Foreman answers each queued turn after a
 // pause, long enough to see it think.
+const answering = new Set<number>();
 registry.pump = async () => {
   const id = factory.record?.id ?? 0;
-  for (const turn of store.repos.runs.queuedConversationTurns())
-    if (turn.factory_id === id)
-      setTimeout(() => {
-        if (store.repos.runs.conversationTurn(turn.id)?.status !== "queued")
-          return;
-        store.transaction(() => {
-          store.repos.runs.finishRun(turn.id, {
-            status: "succeeded",
-            result: "Answered.",
-            error: null,
-            cost_usd: 0.04,
-            num_turns: 1,
-            duration_ms: 900,
-            session_id: null,
-            log_path: null,
-          });
-          store.repos.conversations.addMessage(turn.conversation_id, {
-            author: "foreman",
-            factoryId: id,
-            runId: turn.id,
-            body: "Two work items are open; **none** is blocked.",
-            meta: {
-              tools: { mcp__nakara__list_work_items: 1, Read: 3 },
-              costUsd: 0.04,
-            },
-          });
+  const live = registry.conversationLive;
+  const words = "Two work items are open; **none** is blocked.".split(" ");
+  for (const turn of store.repos.runs.queuedConversationTurns()) {
+    if (turn.factory_id !== id || answering.has(turn.id)) continue;
+    answering.add(turn.id);
+    // It thinks for a moment, then writes a word every 250 ms.
+    live.begin(turn.conversation_id, turn.id);
+    let written = 0;
+    const tick = () => {
+      if (store.repos.runs.conversationTurn(turn.id)?.status !== "queued") {
+        live.end(turn.id); // Stopped: it writes no more.
+        return;
+      }
+      if (written === 0) {
+        live.tool(turn.id, "mcp__nakara__list_work_items");
+        live.tool(turn.id, "Read");
+      }
+      if (written < words.length) {
+        live.text(turn.id, `${written ? " " : ""}${words[written++]}`);
+        setTimeout(tick, 250);
+        return;
+      }
+      live.end(turn.id);
+      store.transaction(() => {
+        store.repos.runs.finishRun(turn.id, {
+          status: "succeeded",
+          result: "Answered.",
+          error: null,
+          cost_usd: 0.04,
+          num_turns: 1,
+          duration_ms: 900,
+          session_id: null,
+          log_path: null,
         });
-      }, 2_500);
+        store.repos.conversations.addMessage(turn.conversation_id, {
+          author: "foreman",
+          factoryId: id,
+          runId: turn.id,
+          body: words.join(" "),
+          meta: {
+            tools: { mcp__nakara__list_work_items: 1, Read: 3 },
+            costUsd: 0.04,
+          },
+        });
+      });
+    };
+    setTimeout(tick, 2_000);
+  }
 };
 // The definition page may reload the definition from disk, so the fixture
 // overrides are applied again after every successful reload.
@@ -896,6 +917,18 @@ store.repos.conversations.addMessage(harborTalk.id, {
   factoryId: harbor.record?.id ?? 0,
   runId: harborTurn.id,
   body: "NOAA only.",
+});
+// A second question whose answer the Operator stopped part-way (#144).
+store.repos.conversations.addMessage(harborTalk.id, {
+  author: "operator",
+  body: "And the others?",
+});
+store.repos.conversations.addMessage(harborTalk.id, {
+  author: "foreman",
+  factoryId: harbor.record?.id ?? 0,
+  runId: harborTurn.id,
+  body: "Only NOAA so far",
+  meta: { tools: {}, costUsd: 0.01, stopped: true },
 });
 // Quarry's active item, which keeps it from being deleted until it is cancelled.
 store.createItem({

@@ -105,14 +105,22 @@ export const appendInternal = (path: string, data: string) =>
 export const openInternal = (path: string) =>
   open(path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW);
 
-/** A Conversation's work folder for one factory's Foreman: `root` it reads, `internal` only Nakara writes. */
+/**
+ * Where a factory's Foreman answers in a Conversation: `root`, the read-only
+ * checkouts it reads, is the factory's and cached across its Conversations
+ * (it answers one at a time); `internal`, which only Nakara writes (prompts,
+ * logs, its session home), is the Conversation's.
+ */
 export const conversationDirs = (
   workDir: string,
   conversationId: number,
   factoryId: number,
 ) => {
-  const base = join(workDir, "conversations", `${conversationId}-${factoryId}`);
-  return { root: join(base, "root"), internal: join(base, "internal") };
+  const dir = join(workDir, "conversations");
+  return {
+    root: join(dir, `factory-${factoryId}`, "root"),
+    internal: join(dir, `${conversationId}-${factoryId}`, "internal"),
+  };
 };
 
 /** `path` resolved, if it is a file inside `dir`; null otherwise. */

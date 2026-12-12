@@ -115,6 +115,11 @@ export class FactoryRegistry {
   }
 
   /** The orchestrator of the factory with this id. */
+  /** What this process's Conversation Turns are writing right now (#144). */
+  get conversationLive() {
+    return this.control.live;
+  }
+
   byFactoryId(id: number): Factory | undefined {
     return this.byId.get(id);
   }

@@ -1,5 +1,6 @@
 // What the Factory and its runners share about runs in flight: their abort
 // state, the harness binaries, and how a run that ends early is recorded.
+import { ConversationLive } from "./conversation-live.ts";
 import type { Config } from "../config.ts";
 import {
   policyState,
@@ -33,6 +34,8 @@ export class RunControl {
   readonly stopped = new Set<number>();
   /** Runs aborted now end interrupted, not cancelled, so the next start resumes them. */
   interrupting = false;
+  /** What Conversation Turns are writing right now (#144). */
+  readonly live = new ConversationLive();
 }
 
 /** Cancel an item's queued runs and abort its running ones (only those of one role, when given). */

@@ -277,6 +277,82 @@ test("the message stream sends each new message once, resuming after Last-Event-
   await resumed.close();
 });
 
+test("the stream sends what the Foreman is writing as conversation_delta, the text so far first", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  const started = await f.post(`/f/${f.slug}/conversations`, "Hi");
+  const id = started.body.conversation.id;
+  const turnId = started.body.turns[0] as number;
+  const live = f.registry.conversationLive;
+  live.begin(id, turnId);
+  live.text(turnId, "Two ");
+  const response = await f.app.request(
+    `/api/conversations/${id}/events`,
+    {},
+    bindings(),
+  );
+  const reader = response.body?.getReader();
+  assert.ok(reader);
+  let seen = "";
+  const until = async (text: string) => {
+    while (!seen.includes(text))
+      seen += new TextDecoder().decode((await reader.read()).value);
+  };
+  const deltas = () =>
+    seen
+      .split("\n\n")
+      .filter((e) => e.includes("event: conversation_delta"))
+      .map((e) =>
+        JSON.parse(
+          e
+            .split("\n")
+            .find((l) => l.startsWith("data: "))
+            ?.slice(6) ?? "{}",
+        ),
+      );
+  // Opened mid-answer: the text so far comes at once.
+  await until('"text":"Two "');
+  assert.deepEqual(deltas()[0], {
+    conversationId: id,
+    turnId,
+    text: "Two ",
+    tools: [],
+  });
+  live.tool(turnId, "Read");
+  live.text(turnId, "pull requests.");
+  await until('"text":"Two pull requests."');
+  assert.deepEqual(deltas().at(-1), {
+    conversationId: id,
+    turnId,
+    text: "Two pull requests.",
+    tools: ["Read"],
+  });
+  live.end(turnId);
+  await reader.cancel();
+});
+
+test("Stop in a Conversation ends its answering turn, and is refused when none answers", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  const started = await f.post(`/f/${f.slug}/conversations`, "Status?");
+  const id = started.body.conversation.id;
+  const turnId = started.body.turns[0] as number;
+  const stopped = await f.call(`/conversations/${id}/stop`, { method: "POST" });
+  assert.equal(stopped.status, 202);
+  assert.deepEqual(stopped.body, { turns: [turnId] });
+  assert.equal(
+    f.store.repos.runs.conversationTurn(turnId)?.status,
+    "cancelled",
+  );
+  const again = await f.call(`/conversations/${id}/stop`, { method: "POST" });
+  assert.equal(again.status, 409);
+  assert.equal(again.body.error.code, "policy");
+  assert.equal(
+    (await f.call("/conversations/999/stop", { method: "POST" })).status,
+    404,
+  );
+});
+
 test("a Conversation Turn opens on the run page, with its prompt and its log, from its own folder only", async (t) => {
   const dataDir = await mkdtemp(join(tmpdir(), "nakara-turn-page-"));
   t.after(() => rm(dataDir, { recursive: true, force: true }));

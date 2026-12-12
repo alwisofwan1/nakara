@@ -334,6 +334,9 @@ export class ConversationRunner {
     const controller = new AbortController();
     this.control.controllers.set(turn.id, controller);
     const tools: Record<string, number> = {};
+    const live = this.control.live;
+    live.begin(turn.conversation_id, turn.id);
+    let firstToken = false;
 
     const outcome = await runTurn(
       {
@@ -371,30 +374,52 @@ export class ConversationRunner {
         onToolUse: (tool) => {
           tools[tool] = (tools[tool] ?? 0) + 1;
           this.store.countRunTool(turn.id, tool);
+          live.tool(turn.id, tool);
+        },
+        onText: (text) => {
+          if (!firstToken) {
+            firstToken = true;
+            log.info("conversation.first_token", {
+              ms: Date.now() - startedAt,
+            });
+          }
+          live.text(turn.id, text);
         },
       },
       harnessBins(this.config),
-    );
+    ).catch((error: unknown) => {
+      // The scheduler fails the turn; nothing may stay streaming.
+      live.end(turn.id);
+      throw error;
+    });
     // dontAsk refuses every tool outside the read list: a write attempt.
     const refused = outcome.denied ?? [];
     for (const tool of refused)
       log.warn("conversation.write_refused", { tool });
     this.control.controllers.delete(turn.id);
-    const stopped = this.control.stopped.delete(turn.id) && !outcome.ok;
+    // The Operator's Stop wins, even over a CLI that finished its answer
+    // and reported success before it exited.
+    const stopped = this.control.stopped.delete(turn.id);
     const shutDown =
       this.control.interrupting && controller.signal.aborted && !outcome.ok;
-    const status = outcome.ok
-      ? "succeeded"
-      : shutDown && !stopped
-        ? "interrupted"
-        : controller.signal.aborted
-          ? "cancelled"
-          : "failed";
+    const status = stopped
+      ? "cancelled"
+      : outcome.ok
+        ? "succeeded"
+        : shutDown
+          ? "interrupted"
+          : controller.signal.aborted
+            ? "cancelled"
+            : "failed";
     const error = stopped
       ? STOPPED
       : status === "interrupted"
         ? SHUT_DOWN
         : outcome.error;
+    const written = live.written(turn.id).trim();
+    // What streamed ends before the stored answer replaces it, so no late
+    // delta follows the answer.
+    live.end(turn.id);
     this.store.transaction(() => {
       this.store.repos.runs.finishRun(turn.id, {
         status,
@@ -408,27 +433,36 @@ export class ConversationRunner {
       });
       this.store.repos.conversations.addMessage(
         turn.conversation_id,
-        outcome.ok && outcome.result
+        stopped && written
           ? {
+              // What it wrote before the Operator stopped it, kept and billed.
               author: "foreman",
               factoryId: turn.factory_id,
               runId: turn.id,
-              body: outcome.result,
-              meta: {
-                tools,
-                costUsd: outcome.costUsd,
-                ...(refused.length && { refused }),
-              },
+              body: written,
+              meta: { tools, costUsd: outcome.costUsd, stopped: true },
             }
-          : {
-              author: "nakara",
-              body: stopped
-                ? "Stopped before the Foreman answered."
-                : status === "interrupted"
-                  ? "Nakara shut down before the Foreman answered. Ask again."
-                  : `The Foreman could not answer: ${(outcome.error ?? "it gave no answer").slice(0, 1500)}`,
-              meta: { turn: turn.id },
-            },
+          : outcome.ok && outcome.result && !stopped
+            ? {
+                author: "foreman",
+                factoryId: turn.factory_id,
+                runId: turn.id,
+                body: outcome.result,
+                meta: {
+                  tools,
+                  costUsd: outcome.costUsd,
+                  ...(refused.length && { refused }),
+                },
+              }
+            : {
+                author: "nakara",
+                body: stopped
+                  ? "Stopped before the Foreman answered."
+                  : status === "interrupted"
+                    ? "Nakara shut down before the Foreman answered. Ask again."
+                    : `The Foreman could not answer: ${(outcome.error ?? "it gave no answer").slice(0, 1500)}`,
+                meta: { turn: turn.id },
+              },
       );
     });
     recordRunEnd(this.telemetry, log, turn, {
@@ -456,6 +490,7 @@ export function stopConversationTurn(
   const controller = control.controllers.get(turn.id);
   if (turn.status === "running" && controller) {
     control.stopped.add(turn.id);
+    control.live.stop(turn.id);
     controller.abort();
     return { ok: true, run: turn };
   }

@@ -63,6 +63,11 @@ export interface TurnRequest {
   onTool?: ((tool: string) => void) | undefined;
   /** Called once for every tool call, Nakara's own and built-in ones too (Bash, Read, …). */
   onToolUse?: ((tool: string) => void) | undefined;
+  /**
+   * Called with each piece of the answer's text as it is written (claude
+   * only): asks the CLI for partial messages, which stay out of the log.
+   */
+  onText?: ((delta: string) => void) | undefined;
 }
 
 export interface TurnOutcome {
@@ -108,6 +113,8 @@ async function claudeCommand(
   if (req.harness === "claude" && req.model) args.push("--model", req.model);
   if (req.harness === "claude" && req.effort) args.push("--effort", req.effort);
   if (req.resumeSession) args.push("--resume", req.resumeSession);
+  if (req.harness === "claude" && req.onText)
+    args.push("--include-partial-messages");
   if (req.mcpConfig && req.mcpConfigPath) {
     await writeInternal(
       req.mcpConfigPath,
@@ -299,8 +306,17 @@ async function turn(req: TurnRequest, bins: Binaries): Promise<TurnOutcome> {
   const lines = createInterface({ input: child.stdout });
   lines.on("line", (line) => {
     touch();
-    log.write(`${line}\n`);
     const knownSession = initSession;
+    // A partial message: a piece of text or a tool starting, never logged.
+    const partial = streamEvent(line);
+    if (partial) {
+      streamed.add(partial.event);
+      if (partial.text) req.onText?.(partial.text);
+      if (req.onToolUse)
+        for (const t of toolUses(line, seenUses)) req.onToolUse(t);
+      return;
+    }
+    log.write(`${line}\n`);
     try {
       const event = JSON.parse(line) as Record<string, unknown>;
       if (codex) {
@@ -441,11 +457,42 @@ export function toolCalls(line: string, seen: Set<string>): string[] {
   );
 }
 
+/** A claude partial-message line (`stream_event`): its text delta, if any; undefined for any other line. */
+export function streamEvent(
+  line: string,
+): { text: string; event: Record<string, unknown> } | undefined {
+  // Cheap test first: most lines are not partial messages.
+  if (!line.includes('"stream_event"')) return undefined;
+  try {
+    const event = JSON.parse(line) as {
+      type?: string;
+      event?: { type?: string; delta?: { type?: string; text?: unknown } };
+    };
+    if (event.type !== "stream_event") return undefined;
+    const delta = event.event?.delta;
+    return {
+      event,
+      text:
+        event.event?.type === "content_block_delta" &&
+        delta?.type === "text_delta" &&
+        typeof delta.text === "string"
+          ? delta.text
+          : "",
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 /** Every tool a stream line calls, each call once (`seen` holds call ids). */
 export function toolUses(line: string, seen: Set<string>): string[] {
   let event: {
     type?: string;
     message?: { content?: { type?: string; id?: string; name?: string }[] };
+    event?: {
+      type?: string;
+      content_block?: { type?: string; id?: string; name?: string };
+    };
     item?: { id?: string; type?: string; server?: string; tool?: string };
   };
   try {
@@ -453,20 +500,27 @@ export function toolUses(line: string, seen: Set<string>): string[] {
   } catch {
     return [];
   }
-  // codex reports a call as item.started and again as item.completed.
+  // codex reports a call as item.started and again as item.completed; claude,
+  // streaming, as a block that starts and again in its assistant message.
+  const block = event.event?.content_block;
   const calls =
-    event.type === "assistant"
-      ? (event.message?.content ?? [])
-          .filter((c) => c.type === "tool_use")
-          .map((c) => ({ id: c.id, name: c.name }))
-      : event.item?.type === "mcp_tool_call"
-        ? [
-            {
-              id: event.item.id,
-              name: `mcp__${event.item.server}__${event.item.tool}`,
-            },
-          ]
-        : [];
+    event.type === "stream_event"
+      ? event.event?.type === "content_block_start" &&
+        block?.type === "tool_use"
+        ? [{ id: block.id, name: block.name }]
+        : []
+      : event.type === "assistant"
+        ? (event.message?.content ?? [])
+            .filter((c) => c.type === "tool_use")
+            .map((c) => ({ id: c.id, name: c.name }))
+        : event.item?.type === "mcp_tool_call"
+          ? [
+              {
+                id: event.item.id,
+                name: `mcp__${event.item.server}__${event.item.tool}`,
+              },
+            ]
+          : [];
   return calls.flatMap(({ id, name }) => {
     if (!name) return [];
     if (id) {

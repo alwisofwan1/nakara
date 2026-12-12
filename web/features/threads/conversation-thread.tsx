@@ -6,16 +6,22 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useRef,
   useState,
 } from "react";
 import type {
+  ConversationDeltaDto,
   ConversationDetailDto,
   ConversationMessageDto,
   ConversationSummaryDto,
 } from "../../../src/web/api.ts";
 import { AGENT_TILE } from "../../app/sidebar";
 import { serverUrl } from "../../app/runtime";
-import { conversationQuery, replyInConversation } from "../../lib/api";
+import {
+  conversationQuery,
+  replyInConversation,
+  stopConversation,
+} from "../../lib/api";
 import { relativeTime, timeOfDay } from "../../lib/format";
 import { Icon } from "../../ui/icons";
 import { MarkdownText } from "../../ui/markdown";
@@ -144,15 +150,32 @@ export function toolsOf(meta: unknown): { label: string; count: number }[] {
  * cached detail as they land. EventSource reconnects on its own with
  * Last-Event-ID, so the server resumes after the last message it sent.
  */
-function useConversationStream(id: number, after: number | undefined) {
+function useConversationStream(
+  id: number,
+  after: number | undefined,
+  onDelta: (delta: ConversationDeltaDto | null) => void,
+) {
   const client = useQueryClient();
   const ready = after !== undefined;
+  const deltaTo = useRef(onDelta);
+  deltaTo.current = onDelta;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the stream starts once per Conversation, from the first loaded cursor; later messages arrive through it.
   useEffect(() => {
     if (!ready) return;
     const source = new EventSource(
       serverUrl(`/api/conversations/${id}/events?after=${after}`),
     );
+    // Turns whose answer (or notice) has arrived: a late delta of theirs is stale.
+    const ended = new Set<number>();
+    source.addEventListener("conversation_delta", (event) => {
+      let delta: ConversationDeltaDto;
+      try {
+        delta = JSON.parse((event as MessageEvent<string>).data);
+      } catch {
+        return;
+      }
+      if (!ended.has(delta.turnId)) deltaTo.current(delta);
+    });
     source.addEventListener("conversation_message", (event) => {
       let message: ConversationMessageDto;
       try {
@@ -167,9 +190,15 @@ function useConversationStream(id: number, after: number | undefined) {
             ? { ...detail, messages: [...detail.messages, message] }
             : detail,
       );
-      // The turn behind an answer has ended: its status and the spend move.
-      if (message.author !== "operator")
+      // The turn behind an answer has ended: what streamed gives way to it,
+      // and its status and the spend move.
+      if (message.author !== "operator") {
+        const turn =
+          message.runId ?? (message.meta as { turn?: number } | null)?.turn;
+        if (typeof turn === "number") ended.add(turn);
+        deltaTo.current(null);
         void client.invalidateQueries({ queryKey: ["conversation", id] });
+      }
       void client.invalidateQueries({ queryKey: ["conversations"] });
     });
     return () => source.close();
@@ -179,9 +208,11 @@ function useConversationStream(id: number, after: number | undefined) {
 /** A Conversation beside the feed: its messages, the Foreman's answers and a reply box. */
 export function ConversationPanel({ slug, id }: { slug: string; id: number }) {
   const { data, error } = useQuery(conversationQuery(id));
+  const [streaming, setStreaming] = useState<ConversationDeltaDto | null>(null);
   useConversationStream(
     id,
     data?.messages.at(-1)?.id ?? (data ? 0 : undefined),
+    setStreaming,
   );
   const navigate = useNavigate();
   const close = () =>
@@ -201,9 +232,11 @@ export function ConversationPanel({ slug, id }: { slug: string; id: number }) {
     )
       close();
   };
-  const thinking =
+  const waiting =
     data?.turns.some((t) => t.status === "queued" || t.status === "running") ??
     false;
+  // A turn answers from its start until its message arrives.
+  const answering = waiting || streaming !== null;
   const budget = data?.dailyBudget;
   return (
     <aside
@@ -268,7 +301,13 @@ export function ConversationPanel({ slug, id }: { slug: string; id: number }) {
                 </li>
               ))}
             </ol>
-            {thinking && (
+            {streaming && (
+              <StreamingRow
+                streaming={streaming}
+                factory={data.answering[0] ?? slug}
+              />
+            )}
+            {waiting && !streaming && (
               <p className="conversation-thinking" role="status">
                 <ForemanFace factory={data.answering[0] ?? slug} />
                 Foreman is thinking
@@ -282,7 +321,7 @@ export function ConversationPanel({ slug, id }: { slug: string; id: number }) {
           </>
         )}
       </div>
-      {data && <ReplyComposer id={id} slug={slug} />}
+      {data && <ReplyComposer id={id} slug={slug} answering={answering} />}
     </aside>
   );
 }
@@ -312,6 +351,9 @@ function MessageRow({ message }: { message: ConversationMessageDto }) {
           <span className="message-name">{foreman ? "Foreman" : "You"}</span>
           {foreman && message.factory && (
             <span className="message-tag">#{message.factory}</span>
+          )}
+          {(message.meta as { stopped?: boolean } | null)?.stopped && (
+            <span className="message-tag">Stopped by you</span>
           )}
           <Time at={message.createdAt} />
         </p>
@@ -343,7 +385,54 @@ const Time = ({ at }: { at: string }): ReactNode => (
   </time>
 );
 
-function ReplyComposer({ id, slug }: { id: number; slug: string }) {
+/** What the Foreman is writing now, growing as it streams, with a cursor. */
+function StreamingRow({
+  streaming,
+  factory,
+}: {
+  streaming: ConversationDeltaDto;
+  factory: string;
+}) {
+  return (
+    <article className="message" aria-label="Foreman is writing" aria-busy>
+      <span aria-hidden="true">
+        <span className={`message-avatar ${AGENT_TILE.FOREMAN}`}>F</span>
+      </span>
+      <div className="message-body">
+        <p className="message-meta">
+          <span className="message-name">Foreman</span>
+          <span className="message-tag">#{factory}</span>
+        </p>
+        <div className="message-streaming">
+          <div className="message-text">
+            {streaming.text ? <MarkdownText text={streaming.text} /> : null}
+          </div>
+          <span className="stream-cursor" aria-hidden="true" />
+        </div>
+        {streaming.tools.length > 0 && (
+          <ul className="tool-chips" aria-label="Tools used">
+            {streaming.tools.map((tool) => (
+              <li key={tool} className="tool-chip">
+                {toolLabel(tool)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function ReplyComposer({
+  id,
+  slug,
+  answering,
+}: {
+  id: number;
+  slug: string;
+  /** A turn is answering: the send button stops it. */
+  answering: boolean;
+}) {
   const field = useId();
   const [text, setText] = useState("");
   const client = useQueryClient();
@@ -353,6 +442,11 @@ function ReplyComposer({ id, slug }: { id: number; slug: string }) {
       setText("");
       void client.invalidateQueries({ queryKey: ["conversation", id] });
     },
+  });
+  const stop = useMutation({
+    mutationFn: () => stopConversation(id),
+    onSettled: () =>
+      void client.invalidateQueries({ queryKey: ["conversation", id] }),
   });
   const value = text.trim();
   const submit = (event?: FormEvent) => {
@@ -388,19 +482,32 @@ function ReplyComposer({ id, slug }: { id: number; slug: string }) {
       />
       <div className="thread-composer-bar">
         <span className="thread-composer-hint">Read-only · Enter to send</span>
-        <button
-          type="submit"
-          className="thread-send"
-          aria-label="Send reply"
-          title="Send reply"
-          disabled={!value || reply.isPending}
-        >
-          <Icon name="send" className="size-icon" />
-        </button>
+        {answering ? (
+          <button
+            type="button"
+            className="thread-send thread-stop"
+            aria-label="Stop the answer"
+            title="Stop the answer"
+            disabled={stop.isPending}
+            onClick={() => stop.mutate()}
+          >
+            <Icon name="square" className="size-icon-sm" />
+          </button>
+        ) : (
+          <button
+            type="submit"
+            className="thread-send"
+            aria-label="Send reply"
+            title="Send reply"
+            disabled={!value || reply.isPending}
+          >
+            <Icon name="send" className="size-icon" />
+          </button>
+        )}
       </div>
-      {reply.error && (
+      {(reply.error ?? stop.error) && (
         <p className="form-error" role="alert">
-          {reply.error.message}
+          {(reply.error ?? stop.error)?.message}
         </p>
       )}
     </form>

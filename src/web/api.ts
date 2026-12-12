@@ -189,6 +189,7 @@ export type { PullRequestDto } from "./pull-request.ts";
 export type { RepoDiffDto, RunDiffDto } from "./run-diff.ts";
 export type { RunDetailDto, RunRowDto, RunsDto } from "./runs.ts";
 export type {
+  ConversationDeltaDto,
   ConversationDetailDto,
   ConversationMessageDto,
   ConversationSummaryDto,
