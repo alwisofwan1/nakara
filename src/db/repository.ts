@@ -4,8 +4,27 @@ import type { Notifier } from "./notifier.ts";
 
 export const now = () => new Date().toISOString();
 
-/** Run `fn` in an immediate transaction on `db`, rolling back when it throws. */
+let savepoints = 0;
+
+/**
+ * Run `fn` in an immediate transaction on `db`, rolling back when it throws.
+ * Inside another transaction it runs in a savepoint of it: what `fn` wrote
+ * is undone when it throws, and kept or undone with the outer transaction.
+ */
 export function transaction<T>(db: DatabaseSync, fn: () => T): T {
+  if (db.isTransaction) {
+    const name = `nested_${++savepoints}`;
+    db.exec(`SAVEPOINT ${name}`);
+    try {
+      const value = fn();
+      db.exec(`RELEASE ${name}`);
+      return value;
+    } catch (error) {
+      db.exec(`ROLLBACK TO ${name}`);
+      db.exec(`RELEASE ${name}`);
+      throw error;
+    }
+  }
   db.exec("BEGIN IMMEDIATE");
   try {
     const value = fn();

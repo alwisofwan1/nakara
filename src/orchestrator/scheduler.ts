@@ -1,5 +1,5 @@
 import type { Config } from "../config.ts";
-import type { Run, ScheduledRun, Store } from "../db.ts";
+import type { Run, ScheduledRun, ScheduledTurn, Store } from "../db.ts";
 import { concurrencySetting } from "../db/instance-settings.ts";
 import { quietTelemetry, type Telemetry } from "../telemetry/metrics.ts";
 import { resumeDue, waitingItems } from "./limit-wait.ts";
@@ -18,6 +18,12 @@ export interface SchedulerHooks {
   pump(): Promise<void>;
   foremanTurn(itemId: number): Promise<void>;
   agentRun(run: ScheduledRun): Promise<void>;
+  /** Conversation Turns (ADR 0007); without them none start. */
+  conversations?: {
+    /** The factory may start a turn now: valid definition, not paused, under its Daily Budget. */
+    ready(factoryId: number): boolean;
+    turn(turn: ScheduledTurn): Promise<void>;
+  };
 }
 
 /**
@@ -30,6 +36,8 @@ export interface SchedulerHooks {
  */
 export class Scheduler {
   private readonly foremanInFlight = new Set<number>();
+  /** `conversation:factory` of each Conversation Turn in flight. */
+  private readonly turnsInFlight = new Set<string>();
   private timer: NodeJS.Timeout | undefined;
   private pumping = false;
   /** Shutting down: pump() starts nothing new. */
@@ -183,14 +191,78 @@ export class Scheduler {
   }
 
   /**
-   * Start whatever can start: foreman turns for items with pending events, then
-   * queued agent runs. An item that waits for a rate or usage limit to reset
-   * starts neither, until its wait is over (see limit-wait.ts).
+   * Start a Conversation Turn and track it until it settles. It never
+   * rejects: a throw is logged and the turn failed, with a word in its
+   * Conversation, unless it already ended.
+   */
+  private launchTurn(turn: ScheduledTurn, run: () => Promise<void>) {
+    const settled = (async () => run())().catch((error: unknown) => {
+      try {
+        this.log.error("scheduler.turn_failed", { run_id: turn.id, error });
+        const now = this.store.repos.runs.conversationTurn(turn.id);
+        if (now?.status !== "queued" && now?.status !== "running") return;
+        this.control.controllers.delete(turn.id);
+        const message = `Nakara error: ${String(error).slice(0, 1500)}`;
+        this.store.transaction(() => {
+          this.store.repos.runs.finishRun(turn.id, {
+            status: "failed",
+            result: null,
+            error: message,
+            cost_usd: now.cost_usd,
+            num_turns: now.num_turns,
+            duration_ms: null,
+            session_id: null,
+            log_path: now.log_path,
+          });
+          this.store.repos.conversations.addMessage(turn.conversation_id, {
+            author: "nakara",
+            body: `The Foreman could not answer: ${message}`,
+            meta: { turn: turn.id },
+          });
+        });
+      } catch (inner) {
+        this.log.error("scheduler.recover_failed", {
+          run_id: turn.id,
+          error: inner,
+        });
+      }
+    });
+    this.inFlight.add(settled);
+    return settled.finally(() => this.inFlight.delete(settled));
+  }
+
+  /**
+   * Conversation Turns first: the Operator is waiting on them (ADR 0007).
+   * They take no agent slot and have no cap of their own; one turn per
+   * Conversation and factory runs at a time, so a session is never resumed
+   * twice at once. A factory that cannot start work holds its turns queued.
+   */
+  private startTurns(): void {
+    const conversations = this.hooks.conversations;
+    if (!conversations) return;
+    for (const turn of this.store.repos.runs.queuedConversationTurns()) {
+      const key = `${turn.conversation_id}:${turn.factory_id}`;
+      if (this.turnsInFlight.has(key) || !conversations.ready(turn.factory_id))
+        continue;
+      this.turnsInFlight.add(key);
+      void this.launchTurn(turn, () => conversations.turn(turn)).finally(() => {
+        this.turnsInFlight.delete(key);
+        this.repump();
+      });
+    }
+  }
+
+  /**
+   * Start whatever can start: Conversation Turns, then foreman turns for items
+   * with pending events, then queued agent runs. An item that waits for a rate
+   * or usage limit to reset starts neither, until its wait is over (see
+   * limit-wait.ts).
    */
   async pump(): Promise<void> {
     if (this.pumping || this.draining) return;
     this.pumping = true;
     try {
+      this.startTurns();
       resumeDue(this.store, this.log);
       const waiting = waitingItems(this.store);
       for (const itemId of this.store.itemsWithPendingEvents()) {

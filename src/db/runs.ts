@@ -65,6 +65,14 @@ export interface ConversationTurn extends RunFields {
   role: "foreman";
 }
 
+/** The columns the scheduler reads of a Conversation Turn. */
+export type ScheduledTurn = Pick<
+  ConversationTurn,
+  "id" | "conversation_id" | "factory_id" | "session_id"
+>;
+
+const SCHEDULED_TURN = "id, conversation_id, factory_id, session_id";
+
 /** Keeps a query to the Runs of Work Items. */
 const ITEM_RUN = "item_id IS NOT NULL";
 
@@ -221,6 +229,28 @@ export class RunRepository extends Repository {
     return this.all<ConversationTurn>(
       "SELECT * FROM runs WHERE conversation_id = ? ORDER BY id",
       conversationId,
+    );
+  }
+
+  /** Conversation Turns waiting to start, oldest first. */
+  queuedConversationTurns(): ScheduledTurn[] {
+    return this.all<ScheduledTurn>(
+      `SELECT ${SCHEDULED_TURN} FROM runs WHERE conversation_id IS NOT NULL AND status = 'queued' ORDER BY id`,
+    );
+  }
+
+  /** Conversation Turns running now. */
+  runningConversationTurns(): ScheduledTurn[] {
+    return this.all<ScheduledTurn>(
+      `SELECT ${SCHEDULED_TURN} FROM runs WHERE conversation_id IS NOT NULL AND status = 'running' ORDER BY id`,
+    );
+  }
+
+  /** A Run of either kind, for what works on any Run (Stop, its log). */
+  anyRun(id: number): Run | ConversationTurn | undefined {
+    return this.get<Run | ConversationTurn>(
+      "SELECT * FROM runs WHERE id = ?",
+      id,
     );
   }
 

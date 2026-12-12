@@ -20,3 +20,31 @@ export interface RecordedAction {
   accepted: boolean;
   reason?: string;
 }
+
+/**
+ * What a Foreman may read in a Conversation (ADR 0007): its factory's Work
+ * Items and spend, taken when the turn starts. The conversation MCP server
+ * answers only from it, so it can change nothing.
+ */
+export interface ConversationSnapshot {
+  factory: { slug: string; name: string };
+  /** Today's spend against the Daily Budget (UTC day); cap null: none. */
+  dailyBudget: { capUsd: number | null; spentUsd: number };
+  /** The factory's open Work Items and its latest closed ones, newest first. */
+  items: {
+    id: number;
+    title: string;
+    stage: string;
+    status: string;
+    repo: string | null;
+    costUsd: number;
+    budgetUsd: number;
+    issueUrl: string | null;
+    prUrl: string | null;
+    createdAt: string;
+    updatedAt: string;
+    /** The first lines of the request. */
+    request: string;
+  }[];
+  agents: { name: string; type: AgentType; description: string }[];
+}
