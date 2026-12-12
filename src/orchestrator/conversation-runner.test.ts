@@ -79,7 +79,16 @@ test("a resumed session reads only what came after its own last reply", () => {
 async function fixture(
   t: TestContext,
   transcript: string,
-  { host = true, hang = false }: { host?: boolean; hang?: boolean } = {},
+  {
+    host = true,
+    hang = false,
+    then,
+  }: {
+    host?: boolean;
+    hang?: boolean;
+    /** Printed half a second after `transcript`, as a CLI that finishes anyway. */
+    then?: string;
+  } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -89,10 +98,11 @@ async function fixture(
   }
   const out = join(dir, "out.jsonl");
   writeFileSync(out, transcript);
+  if (then !== undefined) writeFileSync(join(dir, "then.jsonl"), then);
   const fake = join(dir, "claude");
   writeFileSync(
     fake,
-    `#!/bin/sh\nprintf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\ncat '${out}'\n${hang ? "exec sleep 30\n" : ""}`,
+    `#!/bin/sh\nprintf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\ncat '${out}'\n${then !== undefined ? `trap '' TERM\necho\nsleep 0.5\ncat '${dir}/then.jsonl'\n` : ""}${hang ? "exec sleep 30\n" : ""}`,
     { mode: 0o755 },
   );
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
@@ -331,6 +341,42 @@ test("a second message's turn resumes the session the first one left, unasked", 
   await f.factory.conversationTurn(f.turn());
   const argv = f.argv();
   assert.equal(argv[argv.indexOf("--resume") + 1], "s-1");
+});
+
+test("Stop wins over a CLI that finishes anyway: the text up to the Stop is kept, billed at the CLI's total", async (t) => {
+  // The real CLI may complete the answer and report success after SIGTERM.
+  const f = await fixture(
+    t,
+    [
+      '{"type":"system","subtype":"init","session_id":"s-1","tools":[]}',
+      delta("Two pull "),
+      delta("requests"),
+    ].join("\n"),
+    {
+      then: [
+        delta(" merged, and one more."),
+        '{"type":"result","subtype":"success","is_error":false,"duration_ms":900,"num_turns":1,"result":"Two pull requests merged, and one more.","session_id":"s-1","total_cost_usd":0.3}',
+      ].join("\n"),
+    },
+  );
+  const run = f.turn();
+  const writing = new Promise<void>((resolve) =>
+    f.factory.conversationLive.on("delta", (event) => {
+      if (event.text === "Two pull requests") resolve();
+    }),
+  );
+  const turn = f.factory.conversationTurn(run);
+  await writing;
+  assert.equal(f.factory.stopRun(run.id).ok, true);
+  await turn;
+
+  const ended = f.store.repos.runs.conversationTurn(run.id);
+  assert.equal(ended?.status, "cancelled");
+  assert.equal(ended?.cost_usd, 0.3);
+  const kept = f.thread().at(-1);
+  assert.equal(kept?.author, "foreman");
+  assert.equal(kept?.body, "Two pull requests");
+  assert.equal(JSON.parse(kept?.meta ?? "{}").stopped, true);
 });
 
 test("a turn the harness fails says so in the Conversation", async (t) => {

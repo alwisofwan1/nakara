@@ -397,16 +397,20 @@ export class ConversationRunner {
     for (const tool of refused)
       log.warn("conversation.write_refused", { tool });
     this.control.controllers.delete(turn.id);
-    const stopped = this.control.stopped.delete(turn.id) && !outcome.ok;
+    // The Operator's Stop wins, even over a CLI that finished its answer
+    // and reported success before it exited.
+    const stopped = this.control.stopped.delete(turn.id);
     const shutDown =
       this.control.interrupting && controller.signal.aborted && !outcome.ok;
-    const status = outcome.ok
-      ? "succeeded"
-      : shutDown && !stopped
-        ? "interrupted"
-        : controller.signal.aborted
-          ? "cancelled"
-          : "failed";
+    const status = stopped
+      ? "cancelled"
+      : outcome.ok
+        ? "succeeded"
+        : shutDown
+          ? "interrupted"
+          : controller.signal.aborted
+            ? "cancelled"
+            : "failed";
     const error = stopped
       ? STOPPED
       : status === "interrupted"
@@ -438,7 +442,7 @@ export class ConversationRunner {
               body: written,
               meta: { tools, costUsd: outcome.costUsd, stopped: true },
             }
-          : outcome.ok && outcome.result
+          : outcome.ok && outcome.result && !stopped
             ? {
                 author: "foreman",
                 factoryId: turn.factory_id,
@@ -486,6 +490,7 @@ export function stopConversationTurn(
   const controller = control.controllers.get(turn.id);
   if (turn.status === "running" && controller) {
     control.stopped.add(turn.id);
+    control.live.stop(turn.id);
     controller.abort();
     return { ok: true, run: turn };
   }

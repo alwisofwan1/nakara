@@ -24,6 +24,8 @@ interface Events {
 
 interface Live extends Streaming {
   throttle: Throttle;
+  /** Stopped by the Operator: what comes after is not the answer. */
+  frozen: boolean;
 }
 
 export class ConversationLive extends EventEmitter<Events> {
@@ -36,6 +38,7 @@ export class ConversationLive extends EventEmitter<Events> {
       turnId,
       text: "",
       tools: [],
+      frozen: false,
       throttle: new Throttle(
         () => this.emit("delta", snapshot(live)),
         DELTA_INTERVAL_MS,
@@ -46,16 +49,25 @@ export class ConversationLive extends EventEmitter<Events> {
 
   text(turnId: number, delta: string): void {
     const live = this.turns.get(turnId);
-    if (!live || !delta) return;
+    if (!live || live.frozen || !delta) return;
     live.text += delta;
     live.throttle.call();
   }
 
   tool(turnId: number, name: string): void {
     const live = this.turns.get(turnId);
-    if (!live || live.tools.includes(name)) return;
+    if (!live || live.frozen || live.tools.includes(name)) return;
     live.tools.push(name);
     live.throttle.call();
+  }
+
+  /**
+   * The Operator stopped the turn: its text stays as it is now, though the
+   * harness may write on (the CLI can finish its answer before it exits).
+   */
+  stop(turnId: number): void {
+    const live = this.turns.get(turnId);
+    if (live) live.frozen = true;
   }
 
   /** The text written so far, for a Stop that keeps it. */

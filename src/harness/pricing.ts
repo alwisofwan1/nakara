@@ -1,7 +1,7 @@
 // What a claude run cost when it never reported its own total: the usage its
 // assistant messages streamed, priced per model. Only an estimate (list
-// prices, 5-minute cache writes), so a stopped run still counts toward the
-// work item's budget instead of costing nothing.
+// prices), so a stopped run still counts toward the work item's budget
+// instead of costing nothing.
 
 /** USD per million tokens. */
 interface Price {
@@ -35,14 +35,20 @@ const PRICES: [string, Price][] = [
 ];
 /** An unknown model is priced like an Opus, so the estimate errs high. */
 const FALLBACK = price(5, 25);
-/** Cache writes (5-minute) cost 1.25 × input. */
+/** Cache writes cost 1.25 × input for 5 minutes, 2 × for an hour. */
 const CACHE_WRITE = 1.25;
+const CACHE_WRITE_1H = 2;
 
 export interface Usage {
   input_tokens?: number;
   output_tokens?: number;
   cache_creation_input_tokens?: number;
   cache_read_input_tokens?: number;
+  /** How the cache writes split by lifetime, when the CLI reports it. */
+  cache_creation?: {
+    ephemeral_5m_input_tokens?: number;
+    ephemeral_1h_input_tokens?: number;
+  };
 }
 
 /** The list price of one message's usage on `model`. */
@@ -51,9 +57,15 @@ export function usageCost(model: string | undefined, usage: Usage): number {
   const p = PRICES.find(([key]) => id.includes(key))?.[1] ?? FALLBACK;
   const n = (v: number | undefined) =>
     typeof v === "number" && Number.isFinite(v) ? v : 0;
+  // Writes the CLI does not split by lifetime are priced as 5-minute ones.
+  const hour = Math.min(
+    n(usage.cache_creation?.ephemeral_1h_input_tokens),
+    n(usage.cache_creation_input_tokens),
+  );
   return (
     (n(usage.input_tokens) * p.input +
-      n(usage.cache_creation_input_tokens) * p.input * CACHE_WRITE +
+      (n(usage.cache_creation_input_tokens) - hour) * p.input * CACHE_WRITE +
+      hour * p.input * CACHE_WRITE_1H +
       n(usage.cache_read_input_tokens) * p.cacheRead +
       n(usage.output_tokens) * p.output) /
     1_000_000
