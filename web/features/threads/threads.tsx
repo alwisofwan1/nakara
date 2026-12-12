@@ -170,6 +170,7 @@ export function Threads({
   const router = useRouter();
   const placed = useRef(false);
   const loaded = data !== undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: placed again whenever the posts change (data, talks), as well as on a new selection.
   useEffect(() => {
     if (!loaded) return;
     const place = () => {

@@ -175,18 +175,22 @@
     @apply inline-flex items-center gap-0.5 rounded-control border border-line bg-soft p-0.5;
   }
   .segmented-option {
-    @apply flex h-control-sm items-center gap-1.5 rounded-control-sm px-inset-control-sm font-semibold text-caption text-muted;
+    @apply relative flex h-control-sm items-center gap-1.5 rounded-control-sm px-inset-control-sm font-semibold text-caption text-muted;
     transition:
       background-color var(--duration-fast) var(--ease-out-quart),
       color var(--duration-fast) var(--ease-out-quart);
   }
+  /* The radio itself, unseen, covers its segment: the click lands on it. */
+  .segmented-input {
+    @apply absolute inset-0 m-0 cursor-pointer appearance-none rounded-control-sm opacity-0;
+  }
   .segmented-option:hover {
     @apply text-text;
   }
-  .segmented-option[aria-checked="true"] {
+  .segmented-option:has(:checked) {
     @apply bg-bg text-text shadow-seat;
   }
-  .segmented-option:focus-visible {
+  .segmented-option:has(:focus-visible) {
     outline: var(--stroke-indicator) solid var(--color-accent);
     outline-offset: 1px;
   }

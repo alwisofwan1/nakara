@@ -192,7 +192,7 @@ registry.pump = async () => {
             },
           });
         });
-      }, 900);
+      }, 2_500);
 };
 // The definition page may reload the definition from disk, so the fixture
 // overrides are applied again after every successful reload.

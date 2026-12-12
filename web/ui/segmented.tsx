@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useRef } from "react";
+import { type ReactNode, useId } from "react";
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -8,8 +8,9 @@ export interface SegmentedOption<T extends string> {
 }
 
 /**
- * A row of mutually exclusive options as a radio group (WAI-ARIA radio
- * pattern): one tab stop, the arrow keys move and select, Home and End jump.
+ * A row of mutually exclusive options: native radio buttons in a radio
+ * group, so the browser gives one tab stop and the arrow keys move and
+ * select. Each looks like a segment of one control.
  */
 export function Segmented<T extends string>({
   label,
@@ -25,54 +26,27 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
   className?: string;
 }) {
-  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-  const select = (index: number) => {
-    const option = options[(index + options.length) % options.length];
-    if (!option) return;
-    onChange(option.value);
-    buttons.current[options.indexOf(option)]?.focus();
-  };
-  const onKeyDown = (event: KeyboardEvent, index: number) => {
-    const move: Record<string, number> = {
-      ArrowRight: index + 1,
-      ArrowDown: index + 1,
-      ArrowLeft: index - 1,
-      ArrowUp: index - 1,
-      Home: 0,
-      End: options.length - 1,
-    };
-    const next = move[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    select(next);
-  };
+  const name = useId();
   return (
     <div
       role="radiogroup"
       aria-label={label}
       className={`segmented ${className}`}
     >
-      {options.map((option, index) => {
-        const checked = option.value === value;
-        return (
-          <button
-            key={option.value}
-            ref={(el) => {
-              buttons.current[index] = el;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={checked}
+      {options.map((option) => (
+        <label key={option.value} className="segmented-option">
+          <input
+            type="radio"
+            className="segmented-input"
+            name={name}
+            value={option.value}
+            checked={option.value === value}
             aria-label={option.name}
-            tabIndex={checked ? 0 : -1}
-            className="segmented-option"
-            onClick={() => onChange(option.value)}
-            onKeyDown={(event) => onKeyDown(event, index)}
-          >
-            {option.label}
-          </button>
-        );
-      })}
+            onChange={() => onChange(option.value)}
+          />
+          {option.label}
+        </label>
+      ))}
     </div>
   );
 }

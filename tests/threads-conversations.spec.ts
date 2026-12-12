@@ -18,7 +18,7 @@ test("Threads: Ask the Foreman by default, a Conversation post, its panel and a 
   const mode = page.getByRole("radiogroup", { name: "Composer" });
   await expect(
     mode.getByRole("radio", { name: "Ask the Foreman" }),
-  ).toHaveAttribute("aria-checked", "true");
+  ).toBeChecked();
   const composer = page.getByLabel("Ask the Foreman of #default");
   await expect(composer).toHaveAttribute(
     "placeholder",
@@ -62,7 +62,7 @@ test("Threads: Ask the Foreman by default, a Conversation post, its panel and a 
   const filter = page.getByRole("radiogroup", { name: "Show" });
   await expect(
     filter.getByRole("radio", { name: `All, ${items + talks}` }),
-  ).toHaveAttribute("aria-checked", "true");
+  ).toBeChecked();
   await filter.getByRole("radio", { name: `Conversations, ${talks}` }).click();
   await expect(page.locator(".thread-post")).toHaveCount(talks);
   await expect(page.locator(".thread-post-conversation")).toHaveCount(talks);
@@ -209,7 +209,7 @@ test("the filter starts over in another factory", async ({ page }) => {
     page
       .getByRole("radiogroup", { name: "Show" })
       .getByRole("radio", { name: /^All/ }),
-  ).toHaveAttribute("aria-checked", "true");
+  ).toBeChecked();
   const summaries = (
     await (await page.request.get("./api/f/harbor/conversations")).json()
   ).conversations as Summary[];
