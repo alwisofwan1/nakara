@@ -40,14 +40,21 @@ for (const theme of ["light", "dark"]) {
             exact: true,
           }),
         });
-        // Each row links to its run (the row's link) and to its work item.
+        // Each row links to its run (the row's link) and to its work item;
+        // a Conversation Turn names its Conversation, which has no page yet.
         await expect(
           row.getByRole("link", { name: `${run.agent} run #${run.id}` }),
         ).toHaveAttribute("href", new RegExp(`/runs/${run.id}$`));
-        await expect(
-          row.getByRole("link", { name: `#${run.itemId} ${run.itemTitle}` }),
-        ).toHaveAttribute("href", new RegExp(`/items/${run.itemId}$`));
+        if (run.itemId === null)
+          await expect(row.locator(".run-cell-title")).toHaveText(
+            `Conversation ${run.conversation?.title}`,
+          );
+        else
+          await expect(
+            row.getByRole("link", { name: `#${run.itemId} ${run.itemTitle}` }),
+          ).toHaveAttribute("href", new RegExp(`/items/${run.itemId}$`));
       }
+      expect(api.runs.some((run) => run.conversation !== null)).toBe(true);
       // The status is a glyph with its word for screen readers.
       const live = rows.filter({ hasText: "Live run item" }).first();
       await expect(live.getByText("Running", { exact: true })).toBeAttached();

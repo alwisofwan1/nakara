@@ -88,6 +88,7 @@ test("readRun projects metadata, attempts and the item's other runs", () => {
       status: "running",
       costUsd: 0,
       item: { id: item.id, title: "Retry button" },
+      conversation: null,
       factory: "default",
       agentType: "IMPLEMENT",
       attempt: 2,
@@ -263,4 +264,43 @@ test("the run page lists the external tools a run called, writes marked", () => 
     { name: "mcp__linear__create_issue", calls: 1, write: true },
     { name: "mcp__slack__chat-postMessage", calls: 1, write: true },
   ]);
+});
+
+test("a Conversation Turn's page names its Conversation, lists its other turns and offers no follow-up", () => {
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  const factoryId = store.repos.factories.defaultFactory().id;
+  const { conversation } = store.repos.conversations.start(factoryId, "What shipped?");
+  const turn = () =>
+    store.repos.runs.createConversationTurn({
+      conversation_id: conversation.id,
+      factory_id: factoryId,
+      agent: "foreman",
+      harness: "claude",
+      model: null,
+      input: "What shipped?",
+      session_id: null,
+    });
+  const first = turn();
+  store.repos.runs.countRunTool(first.id, "mcp__nakara__list_work_items");
+  const second = turn();
+  const dto = readRun(store, second.id, context);
+  assert.ok(dto);
+  assert.equal(dto.item, null);
+  assert.deepEqual(dto.conversation, {
+    id: conversation.id,
+    title: "What shipped?",
+  });
+  assert.equal(dto.factory, "default");
+  assert.equal(dto.attempt, 2);
+  assert.equal(dto.worktree, `/data/work/conversations/${conversation.id}-${factoryId}/root`);
+  assert.equal(dto.followUp.allowed, false);
+  assert.match(dto.followUp.reason ?? "", /reply in its Conversation/);
+  assert.deepEqual(
+    dto.otherRuns.map((r) => r.id),
+    [first.id],
+  );
+  assert.deepEqual(readRun(store, first.id, context)?.tools, [
+    { name: "mcp__nakara__list_work_items", calls: 1, write: false },
+  ]);
+  store.db.close();
 });

@@ -75,10 +75,13 @@ function RunPage() {
         label: "Activity",
         href: `/f/${run.factory || defaultFactory.slug}/activity`,
       },
-      {
-        label: `#${run.item.id} ${run.item.title}`,
-        href: `/items/${run.item.id}`,
-      },
+      // A Conversation has no page of its own yet (#143).
+      run.item
+        ? {
+            label: `#${run.item.id} ${run.item.title}`,
+            href: `/items/${run.item.id}`,
+          }
+        : { label: `Conversation: ${run.conversation?.title ?? ""}` },
       { label: `Run #${run.id}` },
     ],
     run.factory,
@@ -207,7 +210,13 @@ function RunDetailView({ run }: { run: RunDetail }) {
               </ul>
             </Box>
           )}
-          <Box title={`Other runs on #${run.item.id}`}>
+          <Box
+            title={
+              run.item
+                ? `Other runs on #${run.item.id}`
+                : "Other turns in this Conversation"
+            }
+          >
             {run.otherRuns.length === 0 ? (
               <p className="text-meta text-muted">No other runs yet.</p>
             ) : (

@@ -150,3 +150,42 @@ test("run Diff tab shows the git diff per repository, or the log's edits for run
   });
   expect(errors).toEqual([]);
 });
+
+test("a Conversation Turn's run page names its Conversation and offers no follow-up, at 390px too", async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const { runs } = (await (await page.request.get("./api/runs")).json()) as {
+    runs: { id: number; conversation: { title: string } | null }[];
+  };
+  const turn = runs.find((run) => run.conversation !== null);
+  expect(turn).toBeTruthy();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`./runs/${turn?.id}`);
+    await expect(
+      page.getByRole("heading", { name: "Foreman turn · claude" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("navigation", { name: "Breadcrumb" }),
+    ).toContainText(`Conversation: ${turn?.conversation?.title}`);
+    await expect(
+      page.getByRole("heading", { name: "Other turns in this Conversation" }),
+    ).toBeVisible();
+    await expect(page.getByText("Succeeded", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Send follow-up" }),
+    ).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath(`run-turn-${width}.png`),
+      fullPage: true,
+    });
+  }
+  expect(errors).toEqual([]);
+});

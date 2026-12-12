@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -8,6 +9,7 @@ import { loadConfig } from "../config.ts";
 import { Store, stubFactorySeed } from "../db.ts";
 import { GithubPoller } from "../intake/github.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
+import { conversationDirs } from "../runner/workspace.ts";
 import type {
   ConversationDetailDto,
   ConversationMessageDto,
@@ -23,8 +25,9 @@ const bindings = () =>
   ({ incoming: { socket: { remoteAddress: "127.0.0.1" } } }) as HttpBindings;
 
 /** An API over a registry whose scheduler never runs: turns stay queued for the test to read. */
-function fixture() {
+function fixture(dataDir?: string) {
   const config = loadConfig({
+    ...(dataDir ? { NAKARA_DATA_DIR: dataDir } : {}),
     NAKARA_BACKUP_DIR: join(tmpdir(), `nakara-conversations-${process.pid}`),
   });
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
@@ -50,7 +53,7 @@ function fixture() {
   const post = (path: string, message: unknown) =>
     call(path, { method: "POST", body: JSON.stringify({ message }) });
   const slug = store.repos.factories.defaultFactory().slug;
-  return { store, registry, app, call, post, slug };
+  return { config, store, registry, app, call, post, slug };
 }
 
 test("starting a Conversation stores the message and queues one turn for the factory's Foreman", async () => {
@@ -228,4 +231,69 @@ test("the message stream sends each new message once, resuming after Last-Event-
   assert.doesNotMatch(again, /"body":"Hi"/);
   assert.match(again, new RegExp(`id: ${reply.id}`));
   await resumed.close();
+});
+
+test("a Conversation Turn opens on the run page, with its prompt and its log, from its own folder only", async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), "nakara-turn-page-"));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const f = fixture(dataDir);
+  f.registry.holdReason = () => null;
+  const started = await f.post(`/f/${f.slug}/conversations`, "What shipped?");
+  const id = started.body.turns[0] as number;
+  const factoryId = f.store.repos.factories.defaultFactory().id;
+  const { internal } = conversationDirs(
+    f.config.workDir,
+    started.body.conversation.id,
+    factoryId,
+  );
+  await mkdir(join(internal, "logs"), { recursive: true });
+  const log = join(internal, "logs", `run-${id}.jsonl`);
+  await writeFile(log, '{"type":"system","subtype":"init","session_id":"s-1"}\n');
+  await writeFile(join(internal, `turn-${id}.system.md`), "# Contract");
+  f.store.repos.runs.markRunStarted(id, log);
+  f.store.repos.runs.finishRun(id, {
+    status: "succeeded",
+    result: "Two merged.",
+    error: null,
+    cost_usd: 0.2,
+    num_turns: 1,
+    duration_ms: 10,
+    session_id: "s-1",
+    log_path: log,
+  });
+
+  const page = await f.call(`/runs/${id}`);
+  assert.equal(page.status, 200);
+  assert.equal(page.body.item, null);
+  assert.equal(page.body.conversation.title, "What shipped?");
+  assert.equal(page.body.systemPrompt, "# Contract");
+  assert.equal(page.body.report, "Two merged.");
+
+  const stream = async () => {
+    const response = await f.app.request(`/api/runs/${id}/log`, {}, bindings());
+    return response.text();
+  };
+  const text = await stream();
+  assert.match(text, /session_id/);
+  assert.match(text, /event: end/);
+
+  // A log path outside the Conversation's folder is never served.
+  const outside = join(dataDir, "secret.jsonl");
+  await writeFile(outside, '{"secret":true}\n');
+  f.store.db.prepare("UPDATE runs SET log_path = ? WHERE id = ?").run(outside, id);
+  const refused = await stream();
+  assert.doesNotMatch(refused, /secret/);
+  assert.match(refused, /event: end/);
+});
+
+test("Stop on the run page cancels a waiting Conversation Turn", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  const started = await f.post(`/f/${f.slug}/conversations`, "Status?");
+  const id = started.body.turns[0] as number;
+  const stopped = await f.call(`/runs/${id}/stop`, { method: "POST" });
+  assert.equal(stopped.status, 202);
+  assert.equal(f.store.repos.runs.conversationTurn(id)?.status, "cancelled");
+  const again = await f.call(`/runs/${id}/stop`, { method: "POST" });
+  assert.equal(again.status, 409);
 });

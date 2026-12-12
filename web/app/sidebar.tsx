@@ -112,9 +112,17 @@ function AgentsAtWork({ onNavigate }: { onNavigate?: () => void }) {
           <li key={run.id}>
             <Link
               className="sidebar-row"
-              to="/items/$itemId"
-              params={{ itemId: String(run.itemId) }}
-              title={`${run.agent} on #${run.itemId} ${run.itemTitle}`}
+              {...(run.itemId !== null
+                ? {
+                    to: "/items/$itemId",
+                    params: { itemId: String(run.itemId) },
+                  }
+                : { to: "/runs/$runId", params: { runId: String(run.id) } })}
+              title={
+                run.itemId !== null
+                  ? `${run.agent} on #${run.itemId} ${run.itemTitle}`
+                  : `${run.agent} in the Conversation ${run.conversation?.title ?? ""}`
+              }
               onClick={onNavigate}
             >
               <span
@@ -124,7 +132,10 @@ function AgentsAtWork({ onNavigate }: { onNavigate?: () => void }) {
                 {run.agent[0]?.toUpperCase()}
               </span>
               <span className="min-w-0 flex-1 truncate">
-                {run.agent} <span className="text-faint">· #{run.itemId}</span>
+                {run.agent}{" "}
+                <span className="text-faint">
+                  · {run.itemId !== null ? `#${run.itemId}` : "Conversation"}
+                </span>
               </span>
               <span className="live-dot" aria-hidden="true" />
               <span className="sr-only">running</span>

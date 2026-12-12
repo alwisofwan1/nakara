@@ -105,6 +105,31 @@ export const appendInternal = (path: string, data: string) =>
 export const openInternal = (path: string) =>
   open(path, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW);
 
+/** A Conversation's work folder for one factory's Foreman: `root` it reads, `internal` only Nakara writes. */
+export const conversationDirs = (
+  workDir: string,
+  conversationId: number,
+  factoryId: number,
+) => {
+  const base = join(workDir, "conversations", `${conversationId}-${factoryId}`);
+  return { root: join(base, "root"), internal: join(base, "internal") };
+};
+
+/** `path` resolved, if it is a file inside `dir`; null otherwise. */
+export async function fileInside(
+  dir: string,
+  path: string,
+): Promise<string | null> {
+  try {
+    const real = await realpath(path);
+    const rel = relative(await realpath(dir), real);
+    const outside = rel === ".." || rel.startsWith(`..${sep}`);
+    return rel && !outside && !isAbsolute(rel) ? real : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * `path` resolved, if it is a file inside the item's internal directory;
  * null otherwise, so the UI never serves a file elsewhere on the host.
@@ -114,14 +139,7 @@ export async function internalFile(
   itemId: number,
   path: string,
 ): Promise<string | null> {
-  try {
-    const real = await realpath(path);
-    const rel = relative(await realpath(internalDir(workDir, itemId)), real);
-    const outside = rel === ".." || rel.startsWith(`..${sep}`);
-    return rel && !outside && !isAbsolute(rel) ? real : null;
-  } catch {
-    return null;
-  }
+  return fileInside(internalDir(workDir, itemId), path);
 }
 
 /** Read an internal file, or null when it is missing or not inside the item's internal directory. */

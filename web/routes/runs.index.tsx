@@ -112,13 +112,21 @@ function RunRow({
         </Link>
       </span>
       <span className="run-cell-title">
-        <Link
-          className="run-item-link"
-          to="/items/$itemId"
-          params={{ itemId: String(run.itemId) }}
-        >
-          <span className="run-item-id">#{run.itemId}</span> {run.itemTitle}
-        </Link>
+        {run.itemId !== null ? (
+          <Link
+            className="run-item-link"
+            to="/items/$itemId"
+            params={{ itemId: String(run.itemId) }}
+          >
+            <span className="run-item-id">#{run.itemId}</span> {run.itemTitle}
+          </Link>
+        ) : (
+          // A Conversation has no page of its own yet (#143); the row opens the turn.
+          <span className="run-item-link">
+            <span className="run-item-id">Conversation</span>{" "}
+            {run.conversation?.title}
+          </span>
+        )}
       </span>
       <span className="run-cell-factory">
         {factory ? (
