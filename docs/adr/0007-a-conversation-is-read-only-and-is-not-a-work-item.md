@@ -17,11 +17,10 @@ A **Conversation** is a new thing beside the **Work Item**, not a kind of one. I
 3. **Money.**
    - A **Conversation Turn** counts toward its **Foreman**'s **Factory**'s **Daily Budget**, stopped turns included, at what they used.
    - The scheduler holds it at the cap like any **Run**.
-   - Each turn has its own spending cap (`NAKARA_CONVERSATION_TURN_USD`, default $1). A runaway answer stops there instead of draining the day.
-   - A **Conversation** has no **Budget** of its own.
+   - There is no cap per turn and no **Budget** per **Conversation**: the **Daily Budget** is the only limit, and the Operator can **Stop** an answer at any time (Operator, 2026-12-12).
 4. **Interactive first.**
    - Concurrency: at most one turn per **Conversation** and **Factory** runs at a time. Messages that arrive meanwhile wait for the next turn, as **Events** do for a **Foreman Turn**.
-   - Slots: a turn takes an instance slot like any **Run**, but the scheduler starts it ahead of queued **Agent Runs**, because a person is waiting.
+   - Slots: a turn takes an instance slot like any **Run**, but the scheduler starts it ahead of queued **Agent Runs**, because a person is waiting. There is no limit on how many slots **Conversation Turns** take (Operator, 2026-12-12).
    - Sessions: the **Foreman** session is resumed per **Conversation** and **Factory**, so a reply needs no cold start. The checkout is refreshed when the default branch moves, not on every message.
 5. **Ask first, work on purpose.**
    - The factory composer starts in Ask mode.
@@ -54,8 +53,8 @@ A **Conversation** is a new thing beside the **Work Item**, not a kind of one. I
 
 - **`CONTEXT.md`** gains **Conversation**, **Conversation Turn**, **Home**, **Mention**, **Report** and **Linked Work Item**. **Run**, **Message** and **Intake** widen to include them.
 - **`runs`:**
-  - `item_id` becomes nullable, beside a new `conversation_id`, with a `CHECK` that exactly one is set;
-  - each read model that joins `runs` to `work_items` keeps its inner join or filters on `item_id IS NOT NULL`;
+  - `item_id` becomes nullable, beside a new `conversation_id`, with a `CHECK` that exactly one is set. One table, so the Runs page, logs, Stop and the **Daily Budget** work unchanged (Operator, 2026-12-12);
+  - each read model that counts **Runs** per **Work Item** keeps its inner join or filters on `item_id IS NOT NULL`, and the slice that adds the column lists and tests each of them;
   - the **Daily Budget** sum covers both.
 - **`foreman-runner`** gains a conversation mode with its own prompt, tool list and session key. The work-item mode does not change.
 - **The UI:**
