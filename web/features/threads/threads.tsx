@@ -45,6 +45,7 @@ const INTAKE: Record<ItemViewDto["source"], string> = {
   slack: "Slack",
   schedule: "Schedule",
   manual: "Manual",
+  conversation: "Conversation",
 };
 export const STAGE: Record<Stage, { label: string; tone: Tone }> = {
   intake: { label: "Intake", tone: "muted" },

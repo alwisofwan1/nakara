@@ -266,6 +266,37 @@
       animation: none;
     }
   }
+  /* An answer's menu, its offer and the Work Item drafted from it (#145). */
+  .message-more {
+    @apply ml-auto flex size-icon-button-sm items-center justify-center self-center rounded-control-sm text-muted;
+  }
+  .message-more:hover,
+  .message-more[data-state="open"] {
+    @apply bg-hover text-text;
+  }
+  .offer-button {
+    @apply mt-1 inline-flex items-center gap-1.5 justify-self-start font-semibold text-caption;
+  }
+  .draft-card {
+    @apply mx-2 my-3 grid gap-3 rounded-card border border-line bg-panel p-3 shadow-seat;
+    /* Clears the reply box that sticks to the panel's foot. */
+    scroll-margin-bottom: 9rem;
+  }
+  .draft-heading {
+    @apply font-semibold text-meta;
+  }
+  .draft-field {
+    @apply grid gap-1 text-caption text-muted;
+  }
+  .draft-field > .input {
+    @apply text-meta;
+  }
+  .draft-check {
+    @apply flex items-center gap-2 text-meta;
+  }
+  .draft-actions {
+    @apply flex justify-end gap-2;
+  }
   .thread-stop {
     @apply bg-text text-bg;
   }

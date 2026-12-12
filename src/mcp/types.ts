@@ -26,8 +26,19 @@ export interface RecordedAction {
  * Items and spend, taken when the turn starts. The conversation MCP server
  * answers only from it, so it can change nothing.
  */
+/** What the Foreman offers to make a Work Item of (#145); the Operator decides. */
+export interface WorkItemOffer {
+  title: string;
+  /** One of the factory's repositories, or null to leave it to triage. */
+  repository: string | null;
+  /** The Conversation summed up, as the Work Item's request. */
+  summary: string;
+}
+
 export interface ConversationSnapshot {
   factory: { slug: string; name: string };
+  /** The factory's repositories (owner/name), which an offer may name. */
+  repositories: string[];
   /** Today's spend against the Daily Budget (UTC day); cap null: none. */
   dailyBudget: { capUsd: number | null; spentUsd: number };
   /** The factory's open Work Items and its latest closed ones, newest first. */

@@ -141,6 +141,12 @@ export function ThreadHeader({
           <Icon name="user" className="size-icon" />
           {details.requester ?? "You"} · {details.source}
         </li>
+        {item.fromConversation && (
+          <li className="thread-fact">
+            <Icon name="message-square" className="size-icon" />
+            <ConversationLink from={item.fromConversation} />
+          </li>
+        )}
         {/* Below the drawer breakpoint the steps hide; the stage is a fact. */}
         <li className="thread-fact thread-fact-stage">
           Stage: {current?.label ?? item.stage}
@@ -168,5 +174,24 @@ export function ThreadHeader({
         ))}
       </ol>
     </header>
+  );
+}
+
+/** The Conversation a Work Item was made from (#145): its factory's Threads. */
+export function ConversationLink({
+  from,
+}: {
+  from: NonNullable<Item["fromConversation"]>;
+}) {
+  return from.factory ? (
+    <Link
+      to="/f/$slug/threads"
+      params={{ slug: from.factory }}
+      search={{ conversation: from.id }}
+    >
+      {from.title}
+    </Link>
+  ) : (
+    <span>{from.title}</span>
   );
 }

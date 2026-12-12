@@ -1,15 +1,18 @@
 // Stdio MCP server that Claude Code spawns for one Conversation Turn (ADR
-// 0007). It is read-only by reach: it answers from the turn's snapshot and
-// has no tool that records an action, so no write can be made through it.
-import { readFileSync } from "node:fs";
+// 0007). It is read-only by reach: it answers from the turn's snapshot, and
+// its one other tool, offer_work_item, only leaves an offer in a file for
+// the Operator to take up (#145), so no write can be made through it.
+import { readFileSync, writeFileSync } from "node:fs";
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
-import type { ConversationSnapshot } from "./types.ts";
+import type { ConversationSnapshot, WorkItemOffer } from "./types.ts";
 
 const statePath = process.env.NAKARA_STATE;
+/** Where an offer is left for the runner; set by it for each turn. */
+const offerPath = process.env.NAKARA_OFFER;
 if (!statePath) throw new Error("NAKARA_STATE is required");
 const snapshot = JSON.parse(
   readFileSync(statePath, "utf8"),
@@ -87,6 +90,45 @@ server.registerTool(
           ],
           isError: true,
         };
+  },
+);
+
+server.registerTool(
+  "offer_work_item",
+  {
+    description:
+      "Offer to make the Conversation a Work Item: the Operator sees a Make it a Work Item button on your answer and decides. It creates nothing. Give a short title, optionally one of the factory's repositories, and a summary of what was agreed, as the Work Item's request. A later offer in the same turn replaces this one.",
+    inputSchema: {
+      title: z.string().min(1).max(200),
+      repository: z.string().optional(),
+      summary: z.string().min(1).max(20_000),
+    },
+  },
+  async ({ title, repository, summary }) => {
+    if (repository && !snapshot.repositories.includes(repository))
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: `${repository} is not a repository of this factory. Name one of: ${snapshot.repositories.join(", ") || "(none)"}, or leave it out.`,
+          },
+        ],
+        isError: true,
+      };
+    const offer: WorkItemOffer = {
+      title,
+      repository: repository ?? null,
+      summary,
+    };
+    if (offerPath) writeFileSync(offerPath, JSON.stringify(offer));
+    return {
+      content: [
+        {
+          type: "text" as const,
+          text: "Offered: your answer shows Make it a Work Item. Nothing is created until the Operator does so.",
+        },
+      ],
+    };
   },
 );
 

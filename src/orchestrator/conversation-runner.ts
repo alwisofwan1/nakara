@@ -4,7 +4,7 @@
 // requests; it has no tool that records an action, no repository clone and
 // none of the factory's external MCP servers. Its cost counts toward the
 // factory's Daily Budget and toward no Work Item.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,7 @@ import type {
 } from "../db.ts";
 import type { Definition } from "../definition/load.ts";
 import { runTurn } from "../harness/claude.ts";
-import type { ConversationSnapshot } from "../mcp/types.ts";
+import type { ConversationSnapshot, WorkItemOffer } from "../mcp/types.ts";
 import { agentCredentials, runLabels } from "../runner/docker.ts";
 import {
   conversationDirs,
@@ -130,7 +130,7 @@ ${checkouts}
 
 ## What you cannot do here
 - You cannot change anything: no agent is dispatched, no Work Item is created or changed, nothing is written to GitHub.
-- When the Operator wants work done, say what the Work Item would ask for, and that they can make it a Work Item; it is never started from this chat.
+- When the Operator wants work done, offer it with \`offer_work_item\` (a short title, the repository if it is clear, and a summary of what was agreed, as its request). The Operator sees a Make it a Work Item button on your answer and decides; nothing is created or started from this chat.
 
 ## How to answer
 - Be brief and concrete; use Markdown. Name Work Items by \`#id\` and title.
@@ -171,6 +171,7 @@ export class ConversationRunner {
         slug: factory?.slug ?? "",
         name: factory?.name ?? def.factory.name,
       },
+      repositories: def.factory.repositories.map((r) => `${r.owner}/${r.name}`),
       dailyBudget: { capUsd: spend.capUsd, spentUsd: spend.spentUsd },
       items: this.store.repos.items
         .items({ factoryId })
@@ -295,6 +296,8 @@ export class ConversationRunner {
     }
 
     const statePath = join(turnDir, "state.json");
+    // Where offer_work_item leaves this turn's offer (#145).
+    const offerPath = join(turnDir, "offer.json");
     const systemPromptFile = join(internal, `turn-${turn.id}.system.md`);
     await writeInternal(
       statePath,
@@ -351,7 +354,7 @@ export class ConversationRunner {
           nakara: {
             command: sandbox ? "node" : process.execPath,
             args: [MCP_SERVER],
-            env: { NAKARA_STATE: statePath },
+            env: { NAKARA_STATE: statePath, NAKARA_OFFER: offerPath },
           },
         },
         mcpConfigPath: join(internal, `turn-${turn.id}.mcp.json`),
@@ -417,6 +420,7 @@ export class ConversationRunner {
         ? SHUT_DOWN
         : outcome.error;
     const written = live.written(turn.id).trim();
+    const offer = readOffer(offerPath);
     // What streamed ends before the stored answer replaces it, so no late
     // delta follows the answer.
     live.end(turn.id);
@@ -452,6 +456,7 @@ export class ConversationRunner {
                   tools,
                   costUsd: outcome.costUsd,
                   ...(refused.length && { refused }),
+                  ...(offer && { offer }),
                 },
               }
             : {
@@ -473,6 +478,22 @@ export class ConversationRunner {
       error,
     });
   }
+}
+
+/** The offer a turn's MCP server left, if it left a well-formed one. */
+function readOffer(path: string): WorkItemOffer | undefined {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return undefined;
+  }
+  const o = raw as Partial<WorkItemOffer> | null;
+  return typeof o?.title === "string" &&
+    typeof o.summary === "string" &&
+    (o.repository === null || typeof o.repository === "string")
+    ? { title: o.title, repository: o.repository, summary: o.summary }
+    : undefined;
 }
 
 /**

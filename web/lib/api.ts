@@ -252,6 +252,23 @@ export const startConversation = (slug: string, message: string) =>
     "Unable to ask the Foreman",
   );
 
+export interface WorkItemDraft {
+  title: string;
+  request: string;
+  repo: string | null;
+  spec: boolean;
+}
+
+/** Make a Work Item from a Conversation (#145); its request links back. */
+export const makeWorkItem = (id: number, json: WorkItemDraft) =>
+  body(
+    client.conversations[":id"]["work-items"].$post({
+      param: { id: String(id) },
+      json,
+    }),
+    "Unable to create the Work Item",
+  );
+
 /** Stop the turn answering in a Conversation; what it wrote is kept. */
 export const stopConversation = (id: number) =>
   body(

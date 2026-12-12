@@ -83,9 +83,12 @@ async function fixture(
     host = true,
     hang = false,
     afterStop,
+    offer,
   }: {
     host?: boolean;
     hang?: boolean;
+    /** Left where the turn's MCP server would leave an offer_work_item call. */
+    offer?: unknown;
     /** Printed half a second after `transcript`, as a CLI that finishes anyway. */
     afterStop?: string;
   } = {},
@@ -100,10 +103,17 @@ async function fixture(
   writeFileSync(out, transcript);
   if (afterStop !== undefined)
     writeFileSync(join(dir, "after-stop.jsonl"), afterStop);
+  if (offer !== undefined)
+    writeFileSync(join(dir, "offer.json"), JSON.stringify(offer));
+  // The offer's path, from the MCP config the runner wrote for the turn.
+  const leaveOffer =
+    offer === undefined
+      ? ""
+      : `cfg=$(awk 'p{print;exit} /^--mcp-config$/{p=1}' '${dir}/argv')\ncp '${dir}/offer.json' "$(sed -n 's/.*"NAKARA_OFFER": "\\([^"]*\\)".*/\\1/p' "$cfg")"\n`;
   const fake = join(dir, "claude");
   writeFileSync(
     fake,
-    `#!/bin/sh\nprintf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\ncat '${out}'\n${afterStop !== undefined ? `trap '' TERM\necho\nsleep 0.5\ncat '${dir}/after-stop.jsonl'\n` : ""}${hang ? "exec sleep 30\n" : ""}`,
+    `#!/bin/sh\nprintf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\n${leaveOffer}cat '${out}'\n${afterStop !== undefined ? `trap '' TERM\necho\nsleep 0.5\ncat '${dir}/after-stop.jsonl'\n` : ""}${hang ? "exec sleep 30\n" : ""}`,
     { mode: 0o755 },
   );
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
@@ -378,6 +388,36 @@ test("Stop wins over a CLI that finishes anyway: the text up to the Stop is kept
   assert.equal(kept?.author, "foreman");
   assert.equal(kept?.body, "Two pull requests");
   assert.equal(JSON.parse(kept?.meta ?? "{}").stopped, true);
+});
+
+test("an offer the Foreman makes in a turn goes on its answer, and the snapshot names the repositories", async (t) => {
+  const offer = {
+    title: "Retry failed imports",
+    repository: null,
+    summary: "Imports that fail are dropped; retry them twice.",
+  };
+  const f = await fixture(t, answered, { offer });
+  await f.factory.conversationTurn(f.turn());
+  const reply = f.thread().at(-1);
+  assert.equal(reply?.author, "foreman");
+  assert.deepEqual(JSON.parse(reply?.meta ?? "{}").offer, offer);
+  // The next turn starts with no offer of its own.
+  await f.factory.conversationTurn(f.turn());
+  const argv = f.argv();
+  const config = JSON.parse(
+    readFileSync(argv[argv.indexOf("--mcp-config") + 1] ?? "", "utf8"),
+  );
+  assert.match(config.mcpServers.nakara.env.NAKARA_OFFER, /offer\.json$/);
+  const state = JSON.parse(
+    readFileSync(config.mcpServers.nakara.env.NAKARA_STATE, "utf8"),
+  );
+  assert.deepEqual(state.repositories, []);
+});
+
+test("an answer without an offer carries none", async (t) => {
+  const f = await fixture(t, answered);
+  await f.factory.conversationTurn(f.turn());
+  assert.equal(JSON.parse(f.thread().at(-1)?.meta ?? "{}").offer, undefined);
 });
 
 test("a turn the harness fails says so in the Conversation", async (t) => {

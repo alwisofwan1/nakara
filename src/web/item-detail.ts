@@ -163,6 +163,12 @@ export interface LinkDto {
 export interface ItemDetailDto extends ItemViewDto {
   /** The slug of the item's factory. */
   factory: string;
+  /** The Conversation it was made from (#145); its factory's slug, null for Home. */
+  fromConversation: {
+    id: number;
+    title: string;
+    factory: string | null;
+  } | null;
   request: string;
   status: { label: string; tone: Tone };
   progress: ProgressStepDto[];
@@ -237,6 +243,7 @@ const SOURCE_LABEL: Record<WorkItem["source"], string> = {
   slack: "Slack",
   schedule: "Schedule",
   manual: "Manual",
+  conversation: "Conversation",
 };
 
 const modelLabel = (run: Run) =>
@@ -613,6 +620,8 @@ export function itemDetail(
   return {
     factory,
     ...view,
+    // readItem names the Conversation; itemDetail sees only the item's rows.
+    fromConversation: null,
     request: item.request,
     status: statusOf(item, view),
     progress: progress(item, view, approvals),
@@ -671,8 +680,23 @@ export function readItem(
     store.events(id),
   );
   const v = latestVerify(store, id);
+  const from =
+    item.conversation_id === null
+      ? undefined
+      : store.repos.conversations.conversation(item.conversation_id);
   return {
     ...detail,
+    fromConversation: from
+      ? {
+          id: from.id,
+          title: from.title,
+          factory:
+            from.factory_id === null
+              ? null
+              : (store.repos.factories.factoryById(from.factory_id)?.slug ??
+                null),
+        }
+      : null,
     verify:
       v && item.pr_url && !item.pr_merged
         ? {

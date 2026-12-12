@@ -144,6 +144,8 @@ export async function createNewWork(
   },
   input: NewWorkInput,
   fetchIssue: FetchIssue,
+  /** Made from a Conversation (#145): its intake, and the link kept on the item. */
+  from?: { conversationId: number },
 ): Promise<NewWorkResult> {
   const options = readNewWorkOptions(
     factory.store,
@@ -183,7 +185,8 @@ export async function createNewWork(
         ...common,
         title: input.title,
         request: input.request,
-        source: "manual",
+        source: from ? "conversation" : "manual",
+        conversationId: from?.conversationId ?? null,
         repo: input.repo,
       }),
     };

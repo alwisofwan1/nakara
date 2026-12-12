@@ -1,3 +1,4 @@
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -19,8 +20,11 @@ import { AGENT_TILE } from "../../app/sidebar";
 import { serverUrl } from "../../app/runtime";
 import {
   conversationQuery,
+  makeWorkItem,
+  newWorkQuery,
   replyInConversation,
   stopConversation,
+  type WorkItemDraft,
 } from "../../lib/api";
 import { relativeTime, timeOfDay } from "../../lib/format";
 import { Icon } from "../../ui/icons";
@@ -93,6 +97,11 @@ export function ConversationPost({
             <Icon name="message-square" className="size-icon-sm" />
             Conversation · read-only
           </li>
+          {conversation.workItems.map((itemId) => (
+            <li key={itemId} className="thread-tag tabular-nums">
+              → #{itemId}
+            </li>
+          ))}
         </ul>
         {conversation.replyCount > 0 && (
           <p className="thread-replies">
@@ -209,6 +218,8 @@ function useConversationStream(
 export function ConversationPanel({ slug, id }: { slug: string; id: number }) {
   const { data, error } = useQuery(conversationQuery(id));
   const [streaming, setStreaming] = useState<ConversationDeltaDto | null>(null);
+  // A Work Item drafted from an answer; nothing is stored until Create.
+  const [draft, setDraft] = useState<WorkItemDraft | null>(null);
   useConversationStream(
     id,
     data?.messages.at(-1)?.id ?? (data ? 0 : undefined),
@@ -297,10 +308,38 @@ export function ConversationPanel({ slug, id }: { slug: string; id: number }) {
             <ol className="conversation-messages" aria-label="Messages">
               {data.messages.map((message) => (
                 <li key={message.id}>
-                  <MessageRow message={message} />
+                  <MessageRow
+                    message={message}
+                    onDraft={(offer) =>
+                      setDraft(
+                        offer
+                          ? {
+                              title: offer.title,
+                              request: offer.summary,
+                              repo: offer.repository,
+                              spec: false,
+                            }
+                          : {
+                              title: data.conversation.title,
+                              request: message.body,
+                              repo: null,
+                              spec: false,
+                            },
+                      )
+                    }
+                  />
                 </li>
               ))}
             </ol>
+            {draft && (
+              <DraftCard
+                key={`${draft.title}\n${draft.request}`}
+                id={id}
+                slug={slug}
+                draft={draft}
+                onDone={() => setDraft(null)}
+              />
+            )}
             {streaming && (
               <StreamingRow
                 streaming={streaming}
@@ -326,17 +365,51 @@ export function ConversationPanel({ slug, id }: { slug: string; id: number }) {
   );
 }
 
-function MessageRow({ message }: { message: ConversationMessageDto }) {
-  if (message.author === "nakara")
+/** The Work Item a Foreman's answer offers (#145), if it offers one. */
+type Offer = { title: string; repository: string | null; summary: string };
+const offerOf = (meta: unknown): Offer | undefined => {
+  const offer = (meta as { offer?: Offer } | null)?.offer;
+  return offer && typeof offer.title === "string" ? offer : undefined;
+};
+
+function MessageRow({
+  message,
+  onDraft,
+}: {
+  message: ConversationMessageDto;
+  /** Draft a Work Item from this answer: from its offer, or from its text. */
+  onDraft: (offer: Offer | undefined) => void;
+}) {
+  if (message.author === "nakara") {
+    const made = (message.meta as { workItem?: number } | null)?.workItem;
     return (
       <p className="event-line">
-        <Icon name="info" className="size-icon-sm shrink-0" />
-        <span className="min-w-0">{message.body}</span>
+        <Icon
+          name={made ? "circle-check" : "info"}
+          className="size-icon-sm shrink-0"
+        />
+        <span className="min-w-0">
+          {message.body}
+          {made && (
+            <>
+              {" · "}
+              <Link
+                to="/items/$itemId"
+                params={{ itemId: String(made) }}
+                className="font-semibold text-accent hover:underline"
+              >
+                Open
+              </Link>
+            </>
+          )}
+        </span>
         <Time at={message.createdAt} />
       </p>
     );
+  }
   const foreman = message.author === "foreman";
   const tools = foreman ? toolsOf(message.meta) : [];
+  const offer = foreman ? offerOf(message.meta) : undefined;
   return (
     <article className="message">
       <span aria-hidden="true">
@@ -356,6 +429,27 @@ function MessageRow({ message }: { message: ConversationMessageDto }) {
             <span className="message-tag">Stopped by you</span>
           )}
           <Time at={message.createdAt} />
+          {foreman && (
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger
+                className="message-more"
+                aria-label="More for this answer"
+                title="More for this answer"
+              >
+                <Icon name="ellipsis" className="size-icon-sm" />
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content align="end" className="menu">
+                  <DropdownMenu.Item
+                    className="menu-item"
+                    onSelect={() => onDraft(offer)}
+                  >
+                    Make it a Work Item
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+          )}
         </p>
         <div className="message-text">
           {foreman ? (
@@ -374,8 +468,155 @@ function MessageRow({ message }: { message: ConversationMessageDto }) {
             ))}
           </ul>
         )}
+        {offer && (
+          <button
+            type="button"
+            className="ghost offer-button"
+            onClick={() => onDraft(offer)}
+          >
+            <Icon name="plus" className="size-icon-sm" />
+            Make it a Work Item
+          </button>
+        )}
       </div>
     </article>
+  );
+}
+
+/**
+ * A Work Item drafted from a Conversation: the Operator sets its title,
+ * repository, Spec and request, then creates it or discards the draft,
+ * which was never stored.
+ */
+function DraftCard({
+  id,
+  slug,
+  draft,
+  onDone,
+}: {
+  id: number;
+  slug: string;
+  draft: WorkItemDraft;
+  onDone: () => void;
+}) {
+  const heading = useId();
+  // Bring the new draft into view, above the sticky reply box.
+  const card = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    card.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, []);
+  const [value, setValue] = useState(draft);
+  const { data: options } = useQuery(newWorkQuery(slug));
+  const client = useQueryClient();
+  const create = useMutation({
+    mutationFn: () => makeWorkItem(id, value),
+    onSuccess: () => {
+      onDone();
+      void client.invalidateQueries({ queryKey: ["conversation", id] });
+      void client.invalidateQueries({ queryKey: ["conversations"] });
+      void client.invalidateQueries({ queryKey: ["items"] });
+    },
+  });
+  const set = (patch: Partial<WorkItemDraft>) => {
+    setValue((v) => ({ ...v, ...patch }));
+    if (create.error) create.reset();
+  };
+  // The offer's repository stays a choice even before the options load.
+  const repositories = [
+    ...new Set([
+      ...(options?.repositories ?? []),
+      ...(value.repo ? [value.repo] : []),
+    ]),
+  ];
+  return (
+    <form
+      ref={card}
+      className="draft-card"
+      aria-labelledby={heading}
+      onSubmit={(event: FormEvent) => {
+        event.preventDefault();
+        if (!create.isPending) create.mutate();
+      }}
+    >
+      <h2 id={heading} className="draft-heading">
+        Draft Work Item
+      </h2>
+      <label className="draft-field">
+        <span>Title</span>
+        <input
+          className="input"
+          value={value.title}
+          maxLength={200}
+          required
+          onChange={(event) => set({ title: event.target.value })}
+        />
+      </label>
+      <label className="draft-field">
+        <span>Repository</span>
+        <select
+          className="input"
+          value={value.repo ?? ""}
+          onChange={(event) => set({ repo: event.target.value || null })}
+        >
+          <option value="">Let triage decide</option>
+          {repositories.map((repo) => (
+            <option key={repo} value={repo}>
+              {repo}
+            </option>
+          ))}
+        </select>
+      </label>
+      {options?.specRule === "when_asked" ? (
+        <label className="draft-check">
+          <input
+            type="checkbox"
+            checked={value.spec}
+            onChange={(event) => set({ spec: event.target.checked })}
+          />
+          Write a Spec first
+        </label>
+      ) : (
+        options && (
+          <p className="text-caption text-muted">
+            {options.specRule === "always"
+              ? "This factory writes a Spec before code for every Work Item."
+              : "This factory never writes a Spec first."}
+          </p>
+        )
+      )}
+      <label className="draft-field">
+        <span>Request</span>
+        <textarea
+          className="input"
+          rows={5}
+          value={value.request}
+          required
+          onChange={(event) => set({ request: event.target.value })}
+        />
+      </label>
+      <p className="text-caption text-muted">
+        The request links back to this Conversation.
+      </p>
+      {create.error && (
+        <p className="form-error" role="alert">
+          {create.error.message}
+        </p>
+      )}
+      <div className="draft-actions">
+        <button type="button" className="ghost" onClick={onDone}>
+          Discard
+        </button>
+        <button
+          type="submit"
+          className="primary"
+          disabled={
+            create.isPending || !value.title.trim() || !value.request.trim()
+          }
+        >
+          Create Work Item
+        </button>
+      </div>
+    </form>
   );
 }
 
