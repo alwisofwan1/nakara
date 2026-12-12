@@ -455,6 +455,17 @@ export class RunRepository extends Repository {
     ).map((r) => r.agent);
   }
 
+  /** Runs running now, Conversation Turns included, of one factory or all. */
+  liveCount(factoryId?: number): number {
+    return (
+      this.get<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM runs WHERE status = 'running' AND (? IS NULL OR factory_id = ?)",
+        factoryId ?? null,
+        factoryId ?? null,
+      )?.n ?? 0
+    );
+  }
+
   runningRuns(): ScheduledRun[] {
     return this.all<ScheduledRun>(
       `SELECT ${SCHEDULED_RUN} FROM runs WHERE status = 'running' AND ${ITEM_RUN} ORDER BY id`,

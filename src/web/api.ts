@@ -196,6 +196,7 @@ export type {
   ConversationSummaryDto,
   ConversationTurnDto,
 } from "./conversations.ts";
+export type { ReportDto } from "./report.ts";
 export type { TemplateAgent, TemplateInfo } from "../definition/scaffold.ts";
 export type {
   AgentTokenDto,

@@ -149,6 +149,14 @@ test("the Conversation feeds and thread use indexes", () => {
     store.repos.conversations.messages(42, 100);
     store.repos.conversations.foremenOf([1, 2, 3]);
     store.repos.items.itemsOfConversations([1, 2, 3]);
+    store.repos.items.mergedSince("2026-12-16T00:00:00.000Z", 1);
+    store.repos.items.closedBetween(
+      "2026-12-07T00:00:00.000Z",
+      "2026-12-14T00:00:00.000Z",
+      1,
+    );
+    store.repos.runs.liveCount(1);
+    store.repos.conversations.reportsOf([1, 2, 3]);
     store.repos.conversations.messagesById([1, 2, 3]);
     store.repos.runs.conversationTurns(42);
     store.repos.runs.latestConversationSession(42, factory);

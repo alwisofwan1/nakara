@@ -226,6 +226,7 @@ for (const template of TEMPLATES)
       template.kind === "import"
         ? [
             "ci-red-default-branch",
+            "daily-digest",
             "dependency-audit",
             "flaky-test-hunt",
             "issue-labeled",

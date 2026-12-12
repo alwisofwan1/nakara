@@ -15,6 +15,7 @@ import type {
   ConversationDetailDto,
   ConversationMessageDto,
   ConversationSummaryDto,
+  ReportDto,
 } from "../../../src/web/api.ts";
 import { AGENT_TILE } from "../../app/sidebar";
 import { serverUrl } from "../../app/runtime";
@@ -30,6 +31,7 @@ import { relativeTime, timeOfDay } from "../../lib/format";
 import { Icon } from "../../ui/icons";
 import { MarkdownText } from "../../ui/markdown";
 import { money } from "../item/item-cards";
+import { ReportCard, reportOf } from "./report-card";
 
 export const conversationPostId = (id: number) => `conversation-${id}`;
 
@@ -61,6 +63,15 @@ export function ConversationPost({
   now: number;
 }) {
   const last = conversation.lastMessage;
+  if (conversation.report)
+    return (
+      <ReportPost
+        slug={slug}
+        conversation={conversation}
+        report={conversation.report}
+        selected={selected}
+      />
+    );
   return (
     <article
       id={conversationPostId(conversation.id)}
@@ -132,6 +143,55 @@ export function ConversationPost({
             )}
           </p>
         )}
+      </div>
+    </article>
+  );
+}
+
+/** A report posted with /report or by the daily digest: the card is the post (#146). */
+function ReportPost({
+  slug,
+  conversation,
+  report,
+  selected,
+}: {
+  slug: string;
+  conversation: ConversationSummaryDto;
+  report: ReportDto;
+  selected: boolean;
+}) {
+  return (
+    <article
+      id={conversationPostId(conversation.id)}
+      className="thread-post thread-post-conversation"
+      data-selected={selected || undefined}
+    >
+      <span className="thread-avatar thread-avatar-clock" aria-hidden="true">
+        <Icon name="chart" className="size-icon" />
+      </span>
+      <div className="thread-post-body">
+        <p className="thread-meta">
+          <span className="thread-poster">Nakara</span>
+          <span className="thread-via">report · no model run</span>
+          <time
+            dateTime={conversation.createdAt}
+            title={conversation.createdAt}
+          >
+            {timeOfDay(conversation.createdAt)}
+          </time>
+        </p>
+        <h3 className="thread-title">
+          <Link
+            to="/f/$slug/threads"
+            params={{ slug }}
+            search={{ conversation: conversation.id }}
+            resetScroll={false}
+            aria-current={selected ? "page" : undefined}
+          >
+            {conversation.title}
+          </Link>
+        </h3>
+        <ReportCard report={report} />
       </div>
     </article>
   );
@@ -381,6 +441,8 @@ function MessageRow({
   onDraft: (offer: Offer | undefined) => void;
 }) {
   if (message.author === "nakara") {
+    const report = reportOf(message.meta);
+    if (report) return <ReportCard report={report} />;
     const made = (message.meta as { workItem?: number } | null)?.workItem;
     return (
       <p className="event-line">
