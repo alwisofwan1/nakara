@@ -420,7 +420,7 @@ export class RunRepository extends Repository {
     );
   }
 
-  /** Runs across all items, newest first, with their item's title. */
+  /** Runs of every kind, newest first, with their Work Item's or Conversation's title. */
   recentRuns(
     filter: {
       status?: RunStatus;
@@ -428,10 +428,15 @@ export class RunRepository extends Repository {
       factoryId?: number;
       limit?: number;
     } = {},
-  ): (Run & { item_title: string; factory_id: number })[] {
+  ): (
+    | (Run & { item_title: string; conversation_title: null })
+    | (ConversationTurn & { item_title: null; conversation_title: string })
+  )[] {
     return this.all(
-      `SELECT r.*, w.title AS item_title, w.factory_id FROM runs r JOIN work_items w ON w.id = r.item_id
-       WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.agent = ?) AND (? IS NULL OR w.factory_id = ?)
+      `SELECT r.*, w.title AS item_title, c.title AS conversation_title FROM runs r
+       LEFT JOIN work_items w ON w.id = r.item_id
+       LEFT JOIN conversations c ON c.id = r.conversation_id
+       WHERE (? IS NULL OR r.status = ?) AND (? IS NULL OR r.agent = ?) AND (? IS NULL OR r.factory_id = ?)
        ORDER BY r.id DESC LIMIT ?`,
       filter.status ?? null,
       filter.status ?? null,

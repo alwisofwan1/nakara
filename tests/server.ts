@@ -802,6 +802,36 @@ store.finishRun(harborRun.id, {
   session_id: null,
   log_path: harborLog,
 });
+// A Conversation with one answered turn (#142): on the Runs page and its run page.
+const harborTalk = store.repos.conversations.start(
+  harbor.record?.id ?? null,
+  "Which tide sources are imported?",
+).conversation;
+const harborTurn = store.repos.runs.createConversationTurn({
+  conversation_id: harborTalk.id,
+  factory_id: harbor.record?.id ?? 0,
+  agent: "foreman",
+  harness: "claude",
+  model: null,
+  input: "Which tide sources are imported?",
+  session_id: null,
+});
+store.repos.runs.finishRun(harborTurn.id, {
+  status: "succeeded",
+  result: `NOAA only, since run #${harborRun.id}.`,
+  error: null,
+  cost_usd: 0.12,
+  num_turns: 2,
+  duration_ms: 4_000,
+  session_id: null,
+  log_path: null,
+});
+store.repos.conversations.addMessage(harborTalk.id, {
+  author: "foreman",
+  factoryId: harbor.record?.id ?? 0,
+  runId: harborTurn.id,
+  body: "NOAA only.",
+});
 // Quarry's active item, which keeps it from being deleted until it is cancelled.
 store.createItem({
   title: "Quarry gravel survey",

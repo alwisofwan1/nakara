@@ -1,4 +1,4 @@
-import { open } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 import { CodexLogin } from "../harness/codex-login.ts";
 import { markLoggedIn, readLogins } from "./logins.ts";
 import { Hono } from "hono";
@@ -62,7 +62,14 @@ import {
 } from "./newWork.ts";
 import { LiveDiffs, readRunDiff } from "./run-diff.ts";
 import { conversationRoutes } from "./conversations.ts";
-import { readRun, readRuns, runsQuery, systemPromptPath } from "./runs.ts";
+import {
+  readRun,
+  readRuns,
+  runInternalDir,
+  runsQuery,
+  systemPromptPath,
+  turnSystemPromptPath,
+} from "./runs.ts";
 import { readItem } from "./item-detail.ts";
 import {
   approvalDecision,
@@ -104,6 +111,7 @@ import { verifyLogPath } from "../orchestrator/verify.ts";
 import { agentTokenOf } from "../runner/agent-token.ts";
 import {
   ensureBareClone,
+  fileInside,
   internalFile,
   readInternal,
   run,
@@ -1485,8 +1493,25 @@ export function createApi(
     })
     .get("/runs/:id", runParam, async (c) => {
       const { id } = c.req.valid("param");
-      const run = store.runById(id);
-      if (!run) return c.json(apiError("not_found", "Run not found"), 404);
+      const found = store.repos.runs.anyRun(id);
+      if (!found) return c.json(apiError("not_found", "Run not found"), 404);
+      if (found.conversation_id !== null) {
+        const path = turnSystemPromptPath(found);
+        const real =
+          path &&
+          (await fileInside(runInternalDir(config.workDir, found), path));
+        const dto = readRun(store, id, {
+          workDir: config.workDir,
+          systemPrompt: real
+            ? await readFile(real, "utf8").catch(() => null)
+            : null,
+          verifyLog: false,
+          agent: () => undefined,
+        });
+        if (!dto) return c.json(apiError("not_found", "Run not found"), 404);
+        return c.json(dto, 200);
+      }
+      const run = found;
       const promptPath = systemPromptPath(run);
       const systemPrompt = promptPath
         ? await readInternal(config.workDir, run.item_id, promptPath)
@@ -1568,8 +1593,10 @@ export function createApi(
     })
     .get("/runs/:id/log", runParam, (c) => {
       const { id } = c.req.valid("param");
-      if (!store.runById(id))
-        return c.json(apiError("not_found", "Run not found"), 404);
+      const opened = store.repos.runs.anyRun(id);
+      if (!opened) return c.json(apiError("not_found", "Run not found"), 404);
+      // A Work Item's run or a Conversation Turn: logs are served from its own folder only.
+      const logDir = runInternalDir(config.workDir, opened);
       c.header("X-Accel-Buffering", "no");
       c.header("Cache-Control", "no-cache, no-transform");
       let position = logOffset(
@@ -1589,12 +1616,11 @@ export function createApi(
         try {
           while (!stream.aborted) {
             // Read the status first: a finished run has already closed its log file.
-            const run = store.runById(id);
+            const run = store.repos.runs.anyRun(id);
             const finished =
               run?.status !== "queued" && run?.status !== "running";
             const path =
-              run?.log_path &&
-              (await internalFile(config.workDir, run.item_id, run.log_path));
+              run?.log_path && (await fileInside(logDir, run.log_path));
             if (path)
               position = await sendLog(stream, path, position, finished);
             if (finished) {

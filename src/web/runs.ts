@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { z } from "zod";
-import type { Run, RunStatus, Store } from "../db.ts";
+import type { ConversationTurn, Run, RunStatus, Store } from "../db.ts";
+import { conversationDirs, internalDir } from "../runner/workspace.ts";
 import type { AgentType } from "../domain/policy.ts";
 import { mcpTool, writesLike } from "../domain/write-tools.ts";
 import { checkFollowUp } from "../orchestrator/follow-up.ts";
@@ -25,9 +26,12 @@ export type RunsQuery = z.infer<typeof runsQuery>;
 
 export interface RunRowDto {
   id: number;
-  itemId: number;
-  itemTitle: string;
-  /** The slug of the item's factory. */
+  /** The Work Item it ran for; null for a Conversation Turn. */
+  itemId: number | null;
+  itemTitle: string | null;
+  /** The Conversation a Conversation Turn answered; null for a Work Item's run. */
+  conversation: { id: number; title: string } | null;
+  /** The slug of the factory the run is billed to. */
   factory: string;
   role: "foreman" | "agent";
   agent: string;
@@ -72,6 +76,10 @@ export function readRuns(
       id: run.id,
       itemId: run.item_id,
       itemTitle: run.item_title,
+      conversation:
+        run.conversation_id === null
+          ? null
+          : { id: run.conversation_id, title: run.conversation_title ?? "" },
       factory: slugs.get(run.factory_id) ?? "",
       role: run.role,
       agent: run.agent,
@@ -104,8 +112,11 @@ export interface RunSummaryDto {
 }
 
 export interface RunDetailDto extends RunSummaryDto {
-  item: { id: number; title: string };
-  /** The slug of the item's factory. */
+  /** The Work Item it ran for; null for a Conversation Turn. */
+  item: { id: number; title: string } | null;
+  /** The Conversation a Conversation Turn answered; null for a Work Item's run. */
+  conversation: { id: number; title: string } | null;
+  /** The slug of the factory the run is billed to. */
   factory: string;
   agentType: AgentType;
   /** 1 for the first run of this agent on the item, 2 for its first follow-up, … */
@@ -157,7 +168,7 @@ export interface RunContext {
   verifyLog: boolean;
 }
 
-const summary = (run: Run): RunSummaryDto => ({
+const summary = (run: Run | ConversationTurn): RunSummaryDto => ({
   id: run.id,
   role: run.role,
   agent: run.agent,
@@ -173,8 +184,10 @@ export function readRun(
   id: number,
   context: RunContext,
 ): RunDetailDto | undefined {
-  const run = store.runById(id);
-  if (!run) return undefined;
+  const found = store.repos.runs.anyRun(id);
+  if (!found) return undefined;
+  if (found.conversation_id !== null) return readTurn(store, found, context);
+  const run = found;
   // biome-ignore lint/style/noNonNullAssertion: A run always belongs to an existing work item.
   const item = store.item(run.item_id)!;
   const runs = store.runs(item.id);
@@ -183,6 +196,7 @@ export function readRun(
   return {
     ...summary(run),
     item: { id: item.id, title: item.title },
+    conversation: null,
     factory: store.repos.factories.factoryById(item.factory_id)?.slug ?? "",
     agentType: run.agent_type,
     attempt: runs.filter(
@@ -203,13 +217,7 @@ export function readRun(
     report: run.result,
     error: run.error,
     fallback: fallbackOf(store, run.id),
-    tools: Object.entries(
-      JSON.parse(run.tools ?? "{}") as Record<string, number>,
-    ).map(([name, calls]) => ({
-      name,
-      calls,
-      write: writesLike(mcpTool(name)),
-    })),
+    tools: toolsOf(run),
     followUp: {
       allowed: verdict.ok,
       reason: verdict.ok ? null : verdict.reason,
@@ -223,6 +231,79 @@ export function readRun(
     otherRuns: runs.filter((r) => r.id !== run.id).map(summary),
   };
 }
+
+const toolsOf = (run: Run | ConversationTurn) =>
+  Object.entries(JSON.parse(run.tools ?? "{}") as Record<string, number>).map(
+    ([name, calls]) => ({ name, calls, write: writesLike(mcpTool(name)) }),
+  );
+
+/** A Conversation Turn's page: its Conversation in place of a Work Item, its sibling turns, no follow-up. */
+function readTurn(
+  store: Store,
+  turn: ConversationTurn,
+  context: RunContext,
+): RunDetailDto {
+  const conversation = store.repos.conversations.conversation(
+    turn.conversation_id,
+  );
+  const turns = store.repos.runs.conversationTurns(turn.conversation_id);
+  return {
+    ...summary(turn),
+    item: null,
+    conversation: {
+      id: turn.conversation_id,
+      title: conversation?.title ?? "",
+    },
+    factory: store.repos.factories.factoryById(turn.factory_id)?.slug ?? "",
+    agentType: turn.agent_type,
+    attempt: turns.filter(
+      (t) => t.factory_id === turn.factory_id && t.id <= turn.id,
+    ).length,
+    sessionId: turn.session_id,
+    startedAt: turn.started_at,
+    endedAt: turn.ended_at,
+    durationMs: turn.duration_ms,
+    numTurns: turn.num_turns,
+    runner: "local",
+    docker: false,
+    worktree: conversationDirs(
+      context.workDir,
+      turn.conversation_id,
+      turn.factory_id,
+    ).root,
+    logPath: turn.log_path,
+    input: turn.input,
+    systemPrompt: context.systemPrompt,
+    verifyLog: false,
+    report: turn.result,
+    error: turn.error,
+    fallback: null,
+    tools: toolsOf(turn),
+    followUp: {
+      allowed: false,
+      reason:
+        "A Conversation Turn takes no follow-up: reply in its Conversation.",
+      countsAsRevision: false,
+      revisions: { used: 0, max: 0 },
+    },
+    otherRuns: turns.filter((t) => t.id !== turn.id).map(summary),
+  };
+}
+
+/** The folder whose files the API may serve for a run: its item's or its Conversation's internal one. */
+export const runInternalDir = (
+  workDir: string,
+  run: Run | ConversationTurn,
+): string =>
+  run.conversation_id === null
+    ? internalDir(workDir, run.item_id)
+    : conversationDirs(workDir, run.conversation_id, run.factory_id).internal;
+
+/** Where a Conversation Turn's system prompt was written, beside its log folder. */
+export const turnSystemPromptPath = (turn: ConversationTurn) =>
+  turn.log_path
+    ? join(turn.log_path, "..", "..", `turn-${turn.id}.system.md`)
+    : null;
 
 /** Where an agent run's system prompt was written, next to its log. */
 export const systemPromptPath = (run: Run) =>

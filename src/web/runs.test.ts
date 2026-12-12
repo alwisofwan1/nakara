@@ -74,6 +74,7 @@ test("runs projection lists runs across items newest first with item titles", ()
       id: ids.implement,
       itemId: ids.first.id,
       itemTitle: "First item",
+      conversation: null,
       factory: "default",
       role: "agent",
       agent: "implement",
@@ -293,4 +294,48 @@ test("runs span factories and filter by one", async () => {
   } finally {
     store.close();
   }
+});
+
+test("the Runs page lists Conversation Turns with their Conversation, filtered by their factory", () => {
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  const ids = seed(store);
+  const docs = store.repos.factories.createFactory({
+    ...stubFactorySeed(),
+    slug: "docs",
+    name: "Docs",
+    definition_dir: "/tmp/docs",
+  });
+  const { conversation } = store.repos.conversations.start(
+    null,
+    "What shipped?",
+  );
+  const turn = store.repos.runs.createConversationTurn({
+    conversation_id: conversation.id,
+    factory_id: docs.id,
+    agent: "foreman",
+    harness: "claude",
+    model: null,
+    input: "What shipped?",
+    session_id: null,
+  });
+  const [row] = readRuns(store).runs;
+  assert.equal(row?.id, turn.id);
+  assert.equal(row?.itemId, null);
+  assert.equal(row?.itemTitle, null);
+  assert.deepEqual(row?.conversation, {
+    id: conversation.id,
+    title: "What shipped?",
+  });
+  assert.equal(row?.factory, "docs");
+  assert.deepEqual(
+    readRuns(store, { factoryId: docs.id }).runs.map((r) => r.id),
+    [turn.id],
+  );
+  assert.ok(
+    !readRuns(store, {
+      factoryId: store.repos.factories.defaultFactory().id,
+    }).runs.some((r) => r.id === turn.id),
+  );
+  assert.ok(ids);
+  store.db.close();
 });

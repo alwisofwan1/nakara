@@ -21,6 +21,7 @@ import { runTurn } from "../harness/claude.ts";
 import type { ConversationSnapshot } from "../mcp/types.ts";
 import { agentCredentials, runLabels } from "../runner/docker.ts";
 import {
+  conversationDirs,
   dockerSpec,
   readOnlyCheckouts,
   type Workspace,
@@ -229,14 +230,12 @@ export class ConversationRunner {
       conversation_id: turn.conversation_id,
       agent: def.foreman.name,
     });
-    const base = join(
-      this.config.workDir,
-      "conversations",
-      `${turn.conversation_id}-${turn.factory_id}`,
-    );
     // The container sees `root` only; `internal` holds prompts, state and logs.
-    const root = join(base, "root");
-    const internal = join(base, "internal");
+    const { root, internal } = conversationDirs(
+      this.config.workDir,
+      turn.conversation_id,
+      turn.factory_id,
+    );
     const turnDir = join(internal, `turn-${turn.id}`);
     await mkdir(root, { recursive: true });
     await mkdir(join(internal, "logs"), { recursive: true });
