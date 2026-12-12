@@ -888,6 +888,46 @@ store.repos.conversations.addMessage(defaultTalk.id, {
   body: "Nothing is blocked.",
   meta: { tools: { mcp__nakara__factory_status: 1 }, costUsd: 0.02 },
 });
+// A Conversation whose answer offers a Work Item (#145), and one that does not.
+const offerTalk = store.repos.conversations.start(
+  factory.record?.id ?? null,
+  "Imports keep failing overnight",
+).conversation;
+const offerTurn = store.repos.runs.createConversationTurn({
+  conversation_id: offerTalk.id,
+  factory_id: factory.record?.id ?? 0,
+  agent: "foreman",
+  harness: "claude",
+  model: null,
+  input: "Imports keep failing overnight",
+  session_id: null,
+});
+store.repos.runs.finishRun(offerTurn.id, {
+  status: "succeeded",
+  result: "Retry them.",
+  error: null,
+  cost_usd: 0.03,
+  num_turns: 1,
+  duration_ms: 1_000,
+  session_id: null,
+  log_path: null,
+});
+store.repos.conversations.addMessage(offerTalk.id, {
+  author: "foreman",
+  factoryId: factory.record?.id ?? 0,
+  runId: offerTurn.id,
+  body: "The tide import drops a file when NOAA times out. Retrying twice would fix it.",
+  meta: {
+    tools: { Read: 2 },
+    costUsd: 0.03,
+    offer: {
+      title: "Retry the tide import on timeouts",
+      repository: "acme/widgets",
+      summary:
+        "The tide import drops a file when NOAA times out. Retry it twice, with backoff, before giving up.",
+    },
+  },
+});
 // A Conversation with one answered turn (#142): on the Runs page and its run page.
 const harborTalk = store.repos.conversations.start(
   harbor.record?.id ?? null,
@@ -1033,6 +1073,9 @@ const server = serve({
   hostname: "127.0.0.1",
   port: config.port,
 });
+// Node closes an idle keep-alive socket after 5s, which races a test's
+// request reusing it (ECONNRESET); the test client closes its own first.
+if ("keepAliveTimeout" in server) server.keepAliveTimeout = 65_000;
 const stop = () => {
   poller.stop();
   server.close();

@@ -32,6 +32,7 @@ import { noRowIdReuse } from "./migrations/024-no-row-id-reuse.ts";
 import { dailyBudget } from "./migrations/025-daily-budget.ts";
 import { scores } from "./migrations/026-scores.ts";
 import { conversations } from "./migrations/027-conversations.ts";
+import { conversationWorkItems } from "./migrations/028-conversation-work-items.ts";
 
 export interface MigrationContext {
   /** The budget of items that predate per-item budgets. */
@@ -87,6 +88,7 @@ export const MIGRATIONS: readonly Migration[] = [
   dailyBudget,
   scores,
   conversations,
+  conversationWorkItems,
 ];
 
 export const schemaVersion = (db: DatabaseSync): number =>

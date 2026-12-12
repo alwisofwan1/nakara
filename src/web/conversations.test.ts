@@ -353,6 +353,90 @@ test("Stop in a Conversation ends its answering turn, and is refused when none a
   );
 });
 
+test("making a Work Item from a Conversation creates exactly one, linked both ways, and says so", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  assert.ok((await f.registry.default.reloadDefinition()).ok);
+  const started = await f.post(`/f/${f.slug}/conversations`, "Imports fail");
+  const id = started.body.conversation.id;
+  const before = f.store.repos.items.items().length;
+
+  const made = await f.call(`/conversations/${id}/work-items`, {
+    method: "POST",
+    body: JSON.stringify({
+      title: "Retry failed imports",
+      request: "Imports that fail are dropped; retry them twice.",
+      repo: null,
+      spec: false,
+    }),
+  });
+  assert.equal(made.status, 201);
+  const itemId = made.body.item.id as number;
+  assert.equal(f.store.repos.items.items().length, before + 1);
+  const item = f.store.repos.items.item(itemId);
+  assert.equal(item?.source, "conversation");
+  assert.equal(item?.title, "Retry failed imports");
+  // Its request says where it came from, with a link back.
+  assert.match(
+    item?.request ?? "",
+    /^Imports that fail are dropped; retry them twice\./,
+  );
+  assert.match(
+    item?.request ?? "",
+    new RegExp(`\\(/f/${f.slug}/threads\\?conversation=${id}\\)`),
+  );
+
+  // The Work Item names its Conversation; the Conversation lists its Work Items.
+  const page = await f.call(`/items/${itemId}`);
+  assert.deepEqual(page.body.fromConversation, {
+    id,
+    title: "Imports fail",
+    factory: f.slug,
+  });
+  const detail = (await f.call(`/conversations/${id}`))
+    .body as ConversationDetailDto;
+  assert.deepEqual(detail.workItems, [
+    { id: itemId, title: "Retry failed imports" },
+  ]);
+  const line = detail.messages.at(-1);
+  assert.equal(line?.author, "nakara");
+  assert.equal(line?.body, `Created #${itemId} Retry failed imports`);
+  assert.deepEqual(line?.meta, { workItem: itemId });
+  const feed = (await f.call(`/f/${f.slug}/conversations`)).body
+    .conversations as ConversationSummaryDto[];
+  assert.deepEqual(feed[0]?.workItems, [itemId]);
+});
+
+test("a Work Item the factory would refuse is not made, and nothing is left behind", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  assert.ok((await f.registry.default.reloadDefinition()).ok);
+  const started = await f.post(`/f/${f.slug}/conversations`, "Imports fail");
+  const id = started.body.conversation.id;
+  const messages = () => f.store.repos.conversations.messages(id).length;
+  const sent = messages();
+  const before = f.store.repos.items.items().length;
+  const make = (body: unknown, conversation = id) =>
+    f.call(`/conversations/${conversation}/work-items`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  const base = { title: "T", request: "R", repo: null, spec: false };
+  const elsewhere = await make({ ...base, repo: "other/repo" });
+  assert.equal(elsewhere.status, 409);
+  assert.match(
+    elsewhere.body.error.message,
+    /not a repository of this factory/,
+  );
+  assert.equal((await make({ ...base, title: "" })).status, 400);
+  assert.equal((await make(base, 999)).status, 404);
+  // Home has no one factory to make it in, until #147 names one.
+  const home = await f.post("/conversations", "Across factories");
+  assert.equal((await make(base, home.body.conversation.id)).status, 409);
+  assert.equal(f.store.repos.items.items().length, before);
+  assert.equal(messages(), sent);
+});
+
 test("a Conversation Turn opens on the run page, with its prompt and its log, from its own folder only", async (t) => {
   const dataDir = await mkdtemp(join(tmpdir(), "nakara-turn-page-"));
   t.after(() => rm(dataDir, { recursive: true, force: true }));

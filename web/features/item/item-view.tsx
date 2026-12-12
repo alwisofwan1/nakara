@@ -5,7 +5,7 @@ import { formatDuration, relativeTime, runDuration } from "../../lib/format";
 import { Icon } from "../../ui/icons";
 import { Composer } from "./composer";
 import { Conversation } from "./conversation";
-import { ThreadHeader } from "./thread-header";
+import { ConversationLink, ThreadHeader } from "./thread-header";
 import {
   ActionCard,
   VerifyCard,
@@ -116,6 +116,11 @@ function Properties({ item, now: page }: { item: Item; now: number }) {
             </span>
           </Prop>
           <Prop label="Source">{details.source}</Prop>
+          {item.fromConversation && (
+            <Prop label="Conversation">
+              <ConversationLink from={item.fromConversation} />
+            </Prop>
+          )}
           <Prop label="Repository">{details.repo ?? "—"}</Prop>
           <Prop label="Automation">{details.automation ?? "—"}</Prop>
           <Prop label="Requester">{details.requester ?? "—"}</Prop>

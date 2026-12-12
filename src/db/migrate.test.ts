@@ -565,9 +565,11 @@ test("migration 005 assigns every item to the first factory, once, and leaves or
       store.db
         .prepare("SELECT * FROM work_items ORDER BY id")
         .all()
-        // Migration 010, 012, 015, 019, 020 and 021's columns are checked by contents().
+        // Migration 010, 012, 015, 019, 020 and 021's columns are checked by
+        // contents(); 028's conversation_id is null for every older item.
         .map(
           ({
+            conversation_id,
             max_runs,
             run_count,
             request_edited,
@@ -579,7 +581,10 @@ test("migration 005 assigns every item to the first factory, once, and leaves or
             automation_display_name,
             gate_checks,
             ...row
-          }) => row,
+          }) => {
+            assert.equal(conversation_id, null);
+            return row;
+          },
         ),
       before.map((row) => ({ ...row, factory_id: factory?.id })),
     );
@@ -1503,6 +1508,44 @@ test("migration 027 down restores version 26 with every Work Item run, losing on
   assert.equal(sequences(db).runs, Math.max(seq, 4));
   migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 27) });
   assert.equal(schemaVersion(db), 27);
+});
+
+test("migration 028 links a Work Item to the Conversation it was made from, and its down only drops the link", () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db, {
+    defaultBudgetUsd: 15,
+    factory: stubFactorySeed,
+    migrations: MIGRATIONS.slice(0, 27),
+  });
+  const version27 = schema(db);
+  db.exec(`
+    INSERT INTO work_items (title, request, source, budget_usd, created_at, updated_at, factory_id)
+      VALUES ('a', 'r', 'manual', 5, 't', 't', 1);`);
+  const before = rows(db);
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 28) });
+  assert.equal(schemaVersion(db), 28);
+  db.exec(`
+    INSERT INTO conversations (factory_id, title, created_at, updated_at) VALUES (1, 'c', 't', 't');
+    INSERT INTO work_items (title, request, source, budget_usd, created_at, updated_at, factory_id, conversation_id)
+      VALUES ('b', 'r', 'conversation', 5, 't', 't', 1, 1);`);
+  assert.deepEqual(
+    db
+      .prepare("SELECT title, conversation_id FROM work_items ORDER BY id")
+      .all()
+      .map((r) => ({ ...r })),
+    [
+      { title: "a", conversation_id: null },
+      { title: "b", conversation_id: 1 },
+    ],
+  );
+  // Back to the rows before (its stage trigger logged the new item too).
+  db.exec(`
+    DELETE FROM stage_transitions WHERE item_id = (SELECT id FROM work_items WHERE title = 'b');
+    DELETE FROM work_items WHERE title = 'b';
+    DELETE FROM conversations;`);
+  assert.equal(migrateDown(db, 27), 27);
+  assert.deepEqual(schema(db), version27);
+  assert.deepEqual(rows(db), before);
 });
 
 /**

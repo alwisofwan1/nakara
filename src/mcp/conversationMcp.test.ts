@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,6 +42,7 @@ async function connect(t: TestContext) {
   const state = join(dir, "state.json");
   const snapshot: ConversationSnapshot = {
     factory: { slug: "nakara", name: "Nakara" },
+    repositories: ["acme/widgets", "acme/gadgets"],
     dailyBudget: { capUsd: 20, spentUsd: 3.5 },
     items: [item(3, "implement"), item(2, "review"), item(1, "complete")],
     agents: [{ name: "implement", type: "IMPLEMENT", description: "Builds" }],
@@ -46,7 +53,7 @@ async function connect(t: TestContext) {
     new StdioClientTransport({
       command: process.execPath,
       args: [SERVER],
-      env: { NAKARA_STATE: state },
+      env: { NAKARA_STATE: state, NAKARA_OFFER: join(dir, "offer.json") },
     }),
   );
   t.after(() => client.close());
@@ -55,17 +62,52 @@ async function connect(t: TestContext) {
     const [content] = result.content as { text: string }[];
     return { error: result.isError === true, text: content?.text ?? "" };
   };
-  return { client, call };
+  const offer = () => {
+    const path = join(dir, "offer.json");
+    return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+  };
+  return { client, call, offer };
 }
 
-test("the conversation server offers reads only", async (t) => {
+test("the conversation server offers reads, and an offer that creates nothing", async (t) => {
   const { client } = await connect(t);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(), [
     "factory_status",
     "get_work_item",
     "list_work_items",
+    "offer_work_item",
   ]);
+});
+
+test("offer_work_item records one offer for the turn, the last one made", async (t) => {
+  const { call, offer } = await connect(t);
+  assert.equal(offer(), null);
+  const first = await call("offer_work_item", {
+    title: "Retry failed imports",
+    repository: "acme/widgets",
+    summary: "Imports that fail are dropped; retry them twice.",
+  });
+  assert.equal(first.error, false);
+  assert.match(first.text, /Make it a Work Item/);
+  await call("offer_work_item", {
+    title: "Retry failed imports, with backoff",
+    summary: "Retry twice, with backoff.",
+  });
+  assert.deepEqual(offer(), {
+    title: "Retry failed imports, with backoff",
+    repository: null,
+    summary: "Retry twice, with backoff.",
+  });
+  // Only the factory's repositories; a refused offer leaves the last one.
+  const refused = await call("offer_work_item", {
+    title: "Elsewhere",
+    repository: "other/repo",
+    summary: "s",
+  });
+  assert.equal(refused.error, true);
+  assert.match(refused.text, /acme\/widgets, acme\/gadgets/);
+  assert.equal(offer().title, "Retry failed imports, with backoff");
 });
 
 test("it answers from the turn's snapshot", async (t) => {

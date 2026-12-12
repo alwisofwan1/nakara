@@ -17,6 +17,7 @@ import type {
 import { dailySpend } from "../orchestrator/daily-budget.ts";
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
+import { createNewWork, readNewWorkOptions } from "./newWork.ts";
 
 /** How often an open stream writes a comment, so proxies keep it open. */
 const HEARTBEAT_MS = 15_000;
@@ -49,6 +50,8 @@ export interface ConversationSummaryDto {
   lastMessage: ConversationMessageDto | null;
   /** The slugs of the factories whose Foreman answered, for the reply faces. */
   foremen: string[];
+  /** The Work Items made from it (#145), oldest first. */
+  workItems: number[];
 }
 
 export interface ConversationTurnDto {
@@ -63,15 +66,35 @@ export interface ConversationTurnDto {
 export interface ConversationDetailDto {
   conversation: Omit<
     ConversationSummaryDto,
-    "lastMessage" | "replyCount" | "foremen"
+    "lastMessage" | "replyCount" | "foremen" | "workItems"
   >;
   messages: ConversationMessageDto[];
   turns: ConversationTurnDto[];
   /** The slugs of the factories whose Foreman answers the next message. */
   answering: string[];
+  /** The Work Items made from it (#145), oldest first. */
+  workItems: { id: number; title: string }[];
   /** Today's spend (UTC day) of a factory's Conversation against its Daily Budget; null in Home. */
   dailyBudget: { capUsd: number | null; spentUsd: number } | null;
 }
+
+/** A Work Item drafted in a Conversation, as the Operator left it. */
+const draftBody = validator("json", (value, c) => {
+  const parsed = z
+    .object({
+      title: z.string().trim().min(1, "The title is required.").max(200),
+      request: z.string().trim().min(1, "The request is required."),
+      repo: z.string().nullable().default(null),
+      spec: z.boolean().default(false),
+    })
+    .safeParse(value);
+  if (!parsed.success)
+    return c.json(
+      apiError("invalid", parsed.error.issues[0]?.message ?? "Invalid input"),
+      400,
+    );
+  return parsed.data;
+});
 
 const slugsOf = (store: Store) =>
   new Map(store.repos.factories.factories().map((f) => [f.id, f.slug]));
@@ -117,6 +140,7 @@ export function readFeed(
     feed.map((c) => c.last_message_id),
   );
   const foremen = store.repos.conversations.foremenOf(feed.map((c) => c.id));
+  const made = store.repos.items.itemsOfConversations(feed.map((c) => c.id));
   return feed.map((c) => {
     const message = last.get(c.last_message_id);
     return {
@@ -124,6 +148,7 @@ export function readFeed(
       replyCount: c.reply_count,
       lastMessage: message ? messageDto(message, slugs) : null,
       foremen: (foremen.get(c.id) ?? []).map((f) => slugs.get(f) ?? ""),
+      workItems: (made.get(c.id) ?? []).map((i) => i.id),
     };
   });
 }
@@ -151,6 +176,10 @@ export function readConversation(
       endedAt: t.ended_at,
     })),
     answering: answering(conversation).map((f) => slugs.get(f) ?? ""),
+    workItems:
+      store.repos.items
+        .itemsOfConversations([conversation.id])
+        .get(conversation.id) ?? [],
     dailyBudget:
       conversation.factory_id === null
         ? null
@@ -255,6 +284,60 @@ export function conversationRoutes(registry: FactoryRegistry) {
             message: messageDto(asked.message, slugsOf(store)),
             turns: asked.turns.map((t) => t.id),
           },
+          201,
+        );
+      })
+      // Make a Work Item from this Conversation (#145), through the same
+      // checks as New work; its request links back, and the Conversation
+      // says what was made.
+      .post("/conversations/:id/work-items", idParam, draftBody, async (c) => {
+        const { id } = c.req.valid("param");
+        const conversation = store.repos.conversations.conversation(id);
+        if (!conversation)
+          return c.json(apiError("not_found", "Conversation not found"), 404);
+        if (conversation.factory_id === null)
+          return c.json(
+            apiError(
+              "policy",
+              "A Home Conversation has no one factory to make the Work Item in.",
+            ),
+            409,
+          );
+        const factory = registry.byFactoryId(conversation.factory_id);
+        if (!factory?.record)
+          return c.json(apiError("not_found", "Factory not found"), 404);
+        const draft = c.req.valid("json");
+        const options = readNewWorkOptions(
+          store,
+          factory.definition,
+          factory.record.id,
+        );
+        const link = `${registry.config.basePath}/f/${factory.record.slug}/threads?conversation=${id}`;
+        const result = await createNewWork(
+          factory,
+          {
+            title: draft.title,
+            request: `${draft.request}\n\nFrom the Conversation [${conversation.title.replace(/[[\]]/g, "")}](${link}).`,
+            issueUrl: "",
+            repo: draft.repo,
+            automation: options.defaults.automation,
+            budgetUsd: options.defaults.budgetUsd,
+            requester: options.defaults.requester,
+            spec: draft.spec,
+          },
+          async () => {
+            throw new Error("A Conversation's Work Item imports no issue.");
+          },
+          { conversationId: id },
+        );
+        if (!result.ok) return c.json({ error: result.error }, result.status);
+        store.repos.conversations.addMessage(id, {
+          author: "nakara",
+          body: `Created #${result.item.id} ${result.item.title}`,
+          meta: { workItem: result.item.id },
+        });
+        return c.json(
+          { item: { id: result.item.id, title: result.item.title } },
           201,
         );
       })

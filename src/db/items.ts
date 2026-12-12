@@ -18,7 +18,13 @@ export interface WorkItem {
   title: string;
   request: string;
   requester: string | null;
-  source: "manual" | "github" | "schedule" | "telegram" | "slack";
+  source:
+    | "manual"
+    | "github"
+    | "schedule"
+    | "telegram"
+    | "slack"
+    | "conversation";
   source_ref: string | null;
   source_url: string | null;
   repo: string | null;
@@ -58,6 +64,8 @@ export interface WorkItem {
   created_at: string;
   updated_at: string;
   factory_id: number;
+  /** The Conversation it was made from (#145), if any. */
+  conversation_id: number | null;
 }
 
 export function policyState(item: WorkItem): PolicyState {
@@ -125,6 +133,8 @@ export class ItemRepository extends Repository {
     budgetUsd?: number;
     /** The owning factory; the first factory when omitted. */
     factoryId?: number;
+    /** The Conversation it is made from. */
+    conversationId?: number | null;
   }): WorkItem {
     const t = now();
     const factoryId =
@@ -137,8 +147,8 @@ export class ItemRepository extends Repository {
     if (input.specRequested && limits.specRule !== "when_asked")
       throw new SpecRequestRefused(limits.specRule);
     const id = this.run(
-      `INSERT INTO work_items (title, request, requester, source, source_ref, source_url, repo, automation, automation_instructions, automation_display_name, issue_url, request_edited, budget_usd, max_runs, max_reviews, max_revisions, spec_rule, spec_requested, gate_checks, factory_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO work_items (title, request, requester, source, source_ref, source_url, repo, automation, automation_instructions, automation_display_name, issue_url, request_edited, budget_usd, max_runs, max_reviews, max_revisions, spec_rule, spec_requested, gate_checks, factory_id, conversation_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       input.title,
       input.request,
       input.requester ?? null,
@@ -159,12 +169,35 @@ export class ItemRepository extends Repository {
       input.specRequested ? 1 : 0,
       JSON.stringify(limits.gateChecks),
       factoryId,
+      input.conversationId ?? null,
       t,
       t,
     );
     this.changed(id);
     // biome-ignore lint/style/noNonNullAssertion: The synchronous insert or aggregate query guarantees a row; preserve the existing runtime behavior.
     return this.item(id)!;
+  }
+
+  /** The Work Items made from each of these Conversations, oldest first. */
+  itemsOfConversations(
+    ids: readonly number[],
+  ): Map<number, { id: number; title: string }[]> {
+    const made = new Map<number, { id: number; title: string }[]>();
+    if (!ids.length) return made;
+    for (const row of this.all<{
+      conversation_id: number;
+      id: number;
+      title: string;
+    }>(
+      `SELECT conversation_id, id, title FROM work_items
+       WHERE conversation_id IN (SELECT value FROM json_each(?)) ORDER BY id`,
+      JSON.stringify(ids),
+    ))
+      made.set(row.conversation_id, [
+        ...(made.get(row.conversation_id) ?? []),
+        { id: row.id, title: row.title },
+      ]);
+    return made;
   }
 
   item(id: number): WorkItem | undefined {
