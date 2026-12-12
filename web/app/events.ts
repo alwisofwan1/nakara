@@ -26,6 +26,9 @@ const QUERY_KEYS: Record<ChangeEvent["type"], string[]> = {
   creation: ["creation"],
   // The New work form starts from the factory's budget and Spec rule.
   factories: ["factories", "new-work"],
+  // A factory's Threads feed and Home list Conversations beside Work Items.
+  conversations: ["conversations"],
+  conversation: ["conversation"],
 };
 
 export function invalidateChange(client: QueryClient, data: string) {

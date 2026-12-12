@@ -1,0 +1,172 @@
+import { now, Repository, transaction } from "./repository.ts";
+
+/** A read-only talk between the Operator and one or more Foremen (ADR 0007). */
+export interface Conversation {
+  id: number;
+  /** The Factory it belongs to; null for Home. */
+  factory_id: number | null;
+  title: string;
+  created_at: string;
+  /** When its last Message arrived. */
+  updated_at: string;
+  /** Its newest Message; the feeds are ordered by it. */
+  last_message_id: number;
+}
+
+export type ConversationAuthor = "operator" | "foreman" | "nakara";
+
+export interface ConversationMessage {
+  id: number;
+  conversation_id: number;
+  author: ConversationAuthor;
+  /** The Factory whose Foreman wrote it; null unless `author` is foreman. */
+  factory_id: number | null;
+  /** The Conversation Turn that wrote it, if any. */
+  run_id: number | null;
+  body: string;
+  /** JSON of what the message carries beside its text; null when nothing. */
+  meta: string | null;
+  created_at: string;
+}
+
+/** A Conversation in a feed: its newest activity first, with how many replies it has. */
+export interface ConversationSummary extends Conversation {
+  /** Messages after the first one. */
+  reply_count: number;
+}
+
+/** What a new Message says and who wrote it. */
+export type NewConversationMessage =
+  | { author: "operator" | "nakara"; body: string; meta?: unknown }
+  | {
+      author: "foreman";
+      factoryId: number;
+      runId: number;
+      body: string;
+      meta?: unknown;
+    };
+
+/** The longest title kept; the first message is cut to it. */
+export const TITLE_LENGTH = 120;
+
+/** The first line of `body`, cut to TITLE_LENGTH with an ellipsis. */
+export function conversationTitle(body: string): string {
+  const line = body.trim().split("\n", 1)[0]?.trim() ?? "";
+  return line.length > TITLE_LENGTH
+    ? `${line.slice(0, TITLE_LENGTH - 1).trimEnd()}…`
+    : line;
+}
+
+/** Reads and writes Conversations and their Messages. */
+export class ConversationRepository extends Repository {
+  private changed(id: number): void {
+    this.notifier.notify({ type: "conversation", id: String(id) });
+    this.notifier.notify({ type: "conversations", id: "global" });
+  }
+
+  /** Start a Conversation in a Factory (null: Home) with the Operator's first Message. */
+  start(
+    factoryId: number | null,
+    body: string,
+  ): { conversation: Conversation; message: ConversationMessage } {
+    const text = body.trim();
+    if (!text) throw new Error("A Conversation starts with a message.");
+    const result = transaction(this.db, () => {
+      const at = now();
+      const id = this.run(
+        "INSERT INTO conversations (factory_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+        factoryId,
+        conversationTitle(text),
+        at,
+        at,
+      );
+      const message = this.insertMessage(
+        id,
+        { author: "operator", body: text },
+        at,
+      );
+      this.touch(id, message, at);
+      // biome-ignore lint/style/noNonNullAssertion: Inserted just above in this transaction.
+      return { conversation: this.conversation(id)!, message };
+    });
+    this.changed(result.conversation.id);
+    return result;
+  }
+
+  conversation(id: number): Conversation | undefined {
+    return this.get<Conversation>(
+      "SELECT * FROM conversations WHERE id = ?",
+      id,
+    );
+  }
+
+  /** Add a Message and move the Conversation to the top of its feed. */
+  addMessage(
+    conversationId: number,
+    message: NewConversationMessage,
+  ): ConversationMessage {
+    const added = transaction(this.db, () => {
+      const at = now();
+      const row = this.insertMessage(conversationId, message, at);
+      this.touch(conversationId, row, at);
+      return row;
+    });
+    this.changed(conversationId);
+    return added;
+  }
+
+  /** A Conversation's Messages in order, after a cursor when given. */
+  messages(conversationId: number, afterId = 0): ConversationMessage[] {
+    return this.all<ConversationMessage>(
+      "SELECT * FROM conversation_messages WHERE conversation_id = ? AND id > ? ORDER BY id",
+      conversationId,
+      afterId,
+    );
+  }
+
+  /**
+   * A feed: the Conversations of a Factory (null: Home), newest activity
+   * first, `limit` at most, each with its reply count.
+   */
+  feed(factoryId: number | null, limit = 100): ConversationSummary[] {
+    return this.all<ConversationSummary>(
+      `SELECT c.*, (SELECT COUNT(*) - 1 FROM conversation_messages m WHERE m.conversation_id = c.id) AS reply_count
+       FROM conversations c WHERE c.factory_id IS ? ORDER BY c.last_message_id DESC LIMIT ?`,
+      factoryId,
+      limit,
+    );
+  }
+
+  private touch(id: number, message: ConversationMessage, at: string): void {
+    this.run(
+      "UPDATE conversations SET updated_at = ?, last_message_id = ? WHERE id = ?",
+      at,
+      message.id,
+      id,
+    );
+  }
+
+  private insertMessage(
+    conversationId: number,
+    message: NewConversationMessage,
+    at: string,
+  ): ConversationMessage {
+    const foreman = message.author === "foreman" ? message : undefined;
+    const id = this.run(
+      `INSERT INTO conversation_messages (conversation_id, author, factory_id, run_id, body, meta, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      conversationId,
+      message.author,
+      foreman?.factoryId ?? null,
+      foreman?.runId ?? null,
+      message.body,
+      message.meta === undefined ? null : JSON.stringify(message.meta),
+      at,
+    );
+    // biome-ignore lint/style/noNonNullAssertion: Inserted just above.
+    return this.get<ConversationMessage>(
+      "SELECT * FROM conversation_messages WHERE id = ?",
+      id,
+    )!;
+  }
+}

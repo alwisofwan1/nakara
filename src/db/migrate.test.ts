@@ -348,6 +348,7 @@ const contents = (db: DatabaseSync) =>
           ({
             instance_id,
             factory_id,
+            conversation_id,
             snapshots,
             review_verdict,
             tools,
@@ -365,6 +366,8 @@ const contents = (db: DatabaseSync) =>
             ...row
           }) => {
             assert.equal(instance_id ?? null, null);
+            // Migration 027: every run before it belongs to a Work Item.
+            assert.equal(conversation_id ?? null, null);
             assert.equal(tools ?? null, null);
             assert.equal(snapshots ?? null, null);
             assert.equal(review_verdict ?? null, null);
@@ -426,12 +429,11 @@ test("a drifted pre-versioned database is rebuilt with its data and foreign keys
   // The item keeps the budget it had; the leaked DDL default is gone.
   assert.equal(store.item(1)?.budget_usd, 15);
   for (const child of ["events", "runs", "messages", "approvals"])
-    assert.deepEqual(
+    assert.ok(
       db
         .prepare(`SELECT "table" FROM pragma_foreign_key_list('${child}')`)
         .all()
-        .map((r) => r.table),
-      ["work_items"],
+        .some((r) => r.table === "work_items"),
       child,
     );
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
@@ -1376,6 +1378,133 @@ test("migration 026 adds the scores table, one judgment per run and scorer, and 
   assert.deepEqual(rows(db), before);
 });
 
+/** A database at version 26 with two factories, their items, and runs whose newest one was deleted. */
+function at26(db: DatabaseSync) {
+  migrate(db, {
+    defaultBudgetUsd: 15,
+    factory: stubFactorySeed,
+    migrations: MIGRATIONS.slice(0, 26),
+  });
+  db.exec(`
+    INSERT INTO factories (slug, name, avatar_color, foreman_handle, definition_dir, definition_mode, created_at)
+      VALUES ('two', 'two', '#000', 'two', '/f', 'managed', 't');
+    INSERT INTO work_items (title, request, source, budget_usd, created_at, updated_at, factory_id)
+      VALUES ('a', 'r', 'manual', 5, 't', 't', 1), ('b', 'r', 'manual', 5, 't', 't', 2);
+    INSERT INTO runs (item_id, role, agent, agent_type, harness, status, input, cost_usd, started_at, ended_at)
+      VALUES (1, 'agent', 'implement', 'IMPLEMENT', 'claude', 'succeeded', 'i', 1.5, 't', '2026-12-12T01:00:00Z'),
+             (2, 'foreman', 'foreman', 'FOREMAN', 'claude', 'succeeded', 'i', 0.25, 't', '2026-12-12T02:00:00Z'),
+             (2, 'agent', 'implement', 'IMPLEMENT', 'claude', 'failed', 'i', 0, 't', NULL);
+    INSERT INTO evidence (item_id, run_id, criterion, file, created_at) VALUES (1, 1, 'c', 'a.png', 't');
+    DELETE FROM runs WHERE id = 3;`);
+}
+
+test("migration 027 bills each run to its item's factory, keeps every row, id and index, and hands out no freed id", (t) => {
+  const db = new DatabaseSync(join(tempDir(t), "nakara.db"));
+  t.after(() => db.close());
+  at26(db);
+  const before = db
+    .prepare("SELECT * FROM runs ORDER BY id")
+    .all()
+    .map((r) => ({ ...r }));
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 27) });
+  assert.equal(schemaVersion(db), 27);
+  assert.deepEqual(
+    db
+      .prepare(
+        "SELECT id, item_id, conversation_id, factory_id FROM runs ORDER BY id",
+      )
+      .all()
+      .map((r) => ({ ...r })),
+    [
+      { id: 1, item_id: 1, conversation_id: null, factory_id: 1 },
+      { id: 2, item_id: 2, conversation_id: null, factory_id: 2 },
+    ],
+  );
+  // Every other column kept its value.
+  const kept = db
+    .prepare("SELECT * FROM runs ORDER BY id")
+    .all()
+    .map(({ conversation_id: _c, factory_id: _f, ...rest }) => rest);
+  assert.deepEqual(kept, before);
+  assert.deepEqual(
+    db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE tbl_name = 'runs' AND type = 'index' ORDER BY name",
+      )
+      .all()
+      .map((r) => r.name),
+    [
+      "runs_agent",
+      "runs_conversation",
+      "runs_ended",
+      "runs_factory_ended",
+      "runs_item",
+      "runs_status",
+    ],
+  );
+  // The evidence still points at its run, and run 3's id stays used.
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  db.exec(
+    "INSERT INTO runs (item_id, factory_id, role, agent, agent_type, harness, status, input, started_at) VALUES (1, 1, 'agent', 'a', 'IMPLEMENT', 'claude', 'queued', 'i', 't')",
+  );
+  assert.equal(db.prepare("SELECT max(id) AS id FROM runs").get()?.id, 4);
+});
+
+test("migration 027 lets a run belong to a Work Item or a Conversation, never both or neither", (t) => {
+  const db = new DatabaseSync(join(tempDir(t), "nakara.db"));
+  t.after(() => db.close());
+  at26(db);
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 27) });
+  db.exec(
+    "INSERT INTO conversations (factory_id, title, created_at, updated_at) VALUES (NULL, 'Home', 't', 't')",
+  );
+  const insert = (item: number | null, conversation: number | null) =>
+    db
+      .prepare(
+        "INSERT INTO runs (item_id, conversation_id, factory_id, role, agent, agent_type, harness, status, input, started_at) VALUES (?, ?, 1, 'foreman', 'foreman', 'FOREMAN', 'claude', 'queued', 'i', 't')",
+      )
+      .run(item, conversation);
+  insert(null, 1);
+  insert(1, null);
+  assert.throws(() => insert(1, 1), /CHECK/);
+  assert.throws(() => insert(null, null), /CHECK/);
+  // Only a Foreman's message names a factory.
+  const message = (author: string, factory: number | null) =>
+    db
+      .prepare(
+        "INSERT INTO conversation_messages (conversation_id, author, factory_id, body, created_at) VALUES (1, ?, ?, 'b', 't')",
+      )
+      .run(author, factory);
+  message("operator", null);
+  message("foreman", 2);
+  assert.throws(() => message("foreman", null), /CHECK/);
+  assert.throws(() => message("operator", 1), /CHECK/);
+  assert.throws(() => message("agent", null), /CHECK/);
+});
+
+test("migration 027 down restores version 26 with every Work Item run, losing only Conversations and their turns", (t) => {
+  const db = new DatabaseSync(join(tempDir(t), "nakara.db"));
+  t.after(() => db.close());
+  at26(db);
+  const version26 = schema(db);
+  const before = rows(db);
+  const seq = sequences(db).runs;
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 27) });
+  db.exec(`
+    INSERT INTO conversations (factory_id, title, created_at, updated_at) VALUES (2, 'Ask', 't', 't');
+    INSERT INTO runs (conversation_id, factory_id, role, agent, agent_type, harness, status, input, started_at)
+      VALUES (1, 2, 'foreman', 'foreman', 'FOREMAN', 'claude', 'succeeded', 'i', 't');
+    INSERT INTO conversation_messages (conversation_id, author, factory_id, run_id, body, created_at)
+      VALUES (1, 'operator', NULL, NULL, 'q', 't'), (1, 'foreman', 2, 4, 'a', 't');`);
+  assert.equal(migrateDown(db, 26), 26);
+  assert.deepEqual(schema(db), version26);
+  assert.deepEqual(rows(db), before);
+  // The turn's id stays handed out.
+  assert.equal(sequences(db).runs, Math.max(seq, 4));
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 27) });
+  assert.equal(schemaVersion(db), 27);
+});
+
 /**
  * A database at version 23 whose factory 2, with the newest messages,
  * approvals, events and runs, was deleted, and whose newest evidence was
@@ -1412,10 +1541,21 @@ function withFreedRows(path: string) {
   return db;
 }
 
+// The runs columns migration 027 adds are left out: it has its own tests.
 const freedRows = (db: DatabaseSync) =>
   Object.fromEntries(
     ["messages", "approvals", "evidence", "runs", "events", "learnings"].map(
-      (t) => [t, db.prepare(`SELECT * FROM ${t} ORDER BY 1`).all()],
+      (t) => [
+        t,
+        db
+          .prepare(`SELECT * FROM ${t} ORDER BY 1`)
+          .all()
+          .map((row) => {
+            if (t !== "runs") return row;
+            const { conversation_id: _c, factory_id: _f, ...kept } = row;
+            return kept;
+          }),
+      ],
     ),
   );
 

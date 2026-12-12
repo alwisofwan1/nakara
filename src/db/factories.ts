@@ -126,7 +126,9 @@ export class FactoryRepository extends Repository {
    * of its approvals, and the kv keys under `itemKeyPrefixes` that other
    * modules own), its saved limits, its repository status (`repo:<slug>`,
    * see runner/repos.ts), its approved and pending reach (`reach:<id>` and
-   * `reach:<id>:…`, see DefinitionService) and its unchecked corrections.
+   * `reach:<id>:…`, see DefinitionService), its unchecked corrections, and its
+   * Conversations with the Messages and Conversation Turns of its Foreman in
+   * Home ones (migration 027).
    * Ids are not reused (migrations 023 and 024), but nothing keyed by them
    * outlives them. The caller refuses a factory with active items; the
    * foreign keys refuse what is left behind.
@@ -179,15 +181,29 @@ export class FactoryRepository extends Repository {
         "evidence",
         "learnings",
         "scores",
-        "runs",
         "stage_transitions",
       ])
         this.run(`DELETE FROM ${table} WHERE item_id IN (${items})`, id);
+      // Its Conversations, and what its Foreman said in Home ones; then every
+      // Run billed to it: its items' runs and its Conversation Turns.
+      this.run(
+        `DELETE FROM conversation_messages WHERE factory_id = ?1
+         OR conversation_id IN (SELECT id FROM conversations WHERE factory_id = ?1)`,
+        id,
+      );
+      this.run("DELETE FROM runs WHERE factory_id = ?", id);
+      this.run("DELETE FROM conversations WHERE factory_id = ?", id);
       this.run("DELETE FROM work_items WHERE factory_id = ?", id);
       this.run("DELETE FROM factory_settings WHERE factory_id = ?", id);
       this.run("DELETE FROM factories WHERE id = ?", id);
     });
-    for (const type of ["factories", "items", "runs", "status"] as const)
+    for (const type of [
+      "factories",
+      "items",
+      "runs",
+      "status",
+      "conversations",
+    ] as const)
       this.notifier.notify({ type, id: "global" });
   }
 
