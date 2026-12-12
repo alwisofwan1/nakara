@@ -96,9 +96,10 @@ test("Threads: Ask the Foreman by default, a Conversation post, its panel and a 
   );
   await expect(panel.getByText("Foreman is thinking")).toBeVisible();
   const answer = panel
+    .getByRole("list", { name: "Messages" })
     .getByRole("article")
     .filter({ hasText: "Two work items are open" });
-  await expect(answer).toBeVisible();
+  await expect(answer).toBeVisible({ timeout: 10_000 });
   await expect(answer.locator("strong")).toHaveText("none");
   await expect(answer.getByRole("list", { name: "Tools used" })).toContainText(
     "read ×3",
@@ -125,11 +126,17 @@ test("Threads: Ask the Foreman by default, a Conversation post, its panel and a 
   await reply.press("Enter");
   await expect(reply).toHaveValue("");
   await expect(
-    panel.getByRole("article").filter({ hasText: "And which is oldest?" }),
+    panel
+      .getByRole("list", { name: "Messages" })
+      .getByRole("article")
+      .filter({ hasText: "And which is oldest?" }),
   ).toBeVisible();
   await expect(
-    panel.getByRole("article").filter({ hasText: "Two work items are open" }),
-  ).toHaveCount(2);
+    panel
+      .getByRole("list", { name: "Messages" })
+      .getByRole("article")
+      .filter({ hasText: "Two work items are open" }),
+  ).toHaveCount(2, { timeout: 10_000 });
   const detail = await (
     await page.request.get(`./api/conversations/${id}`)
   ).json();

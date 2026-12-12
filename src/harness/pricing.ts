@@ -65,13 +65,29 @@ export function usageCost(model: string | undefined, usage: Usage): number {
  * one `assistant` line per content block, each repeating its message's usage,
  * so a message counts once, with the last usage it reported.
  */
+type PartialEvent = {
+  type?: string;
+  message?: { id?: unknown; model?: unknown; usage?: Usage };
+  usage?: Usage;
+};
+
 export class StreamCost {
   private readonly messages = new Map<string, number>();
   private anonymous = 0;
   private count = 0;
+  /** The message a partial-message stream is writing, with its usage so far. */
+  private writing: { id: string; model?: string; usage: Usage } | undefined;
 
-  /** Record one stream event; anything but an assistant message is ignored. */
+  /**
+   * Record one stream event: an assistant message, or a partial message's
+   * start and usage updates (`stream_event`), so a turn stopped mid-answer
+   * is billed for what it wrote. Anything else is ignored.
+   */
   add(event: Record<string, unknown>): void {
+    if (event.type === "stream_event") {
+      this.partial(event.event as PartialEvent | undefined);
+      return;
+    }
     if (event.type !== "assistant") return;
     const message = event.message as
       | { id?: unknown; model?: unknown; usage?: Usage }
@@ -83,6 +99,23 @@ export class StreamCost {
     );
     if (typeof message.id === "string") this.messages.set(message.id, cost);
     else this.anonymous += cost;
+    this.count++;
+  }
+
+  private partial(event: PartialEvent | undefined): void {
+    if (event?.type === "message_start" && event.message?.usage) {
+      const { id, model, usage } = event.message;
+      this.writing = {
+        id: typeof id === "string" ? id : `partial-${this.count}`,
+        ...(typeof model === "string" && { model }),
+        usage: { ...usage },
+      };
+    } else if (event?.type === "message_delta" && event.usage && this.writing)
+      // A delta's usage counts the message's tokens so far, not new ones.
+      this.writing.usage = { ...this.writing.usage, ...event.usage };
+    else return;
+    const { id, model, usage } = this.writing;
+    this.messages.set(id, usageCost(model, usage));
     this.count++;
   }
 

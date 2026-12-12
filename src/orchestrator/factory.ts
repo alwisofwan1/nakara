@@ -511,6 +511,11 @@ export class Factory {
   }
 
   /** Stop a Run of either kind; a Work Item's goes through its own factory. */
+  /** What this process's Conversation Turns are writing right now. */
+  get conversationLive() {
+    return this.control.live;
+  }
+
   stopRun(runId: number) {
     const turn = this.store.repos.runs.conversationTurn(runId);
     if (turn) return stopConversationTurn(this.store, this.control, turn);

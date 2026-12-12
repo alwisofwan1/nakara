@@ -79,7 +79,7 @@ test("a resumed session reads only what came after its own last reply", () => {
 async function fixture(
   t: TestContext,
   transcript: string,
-  { host = true }: { host?: boolean } = {},
+  { host = true, hang = false }: { host?: boolean; hang?: boolean } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -92,7 +92,7 @@ async function fixture(
   const fake = join(dir, "claude");
   writeFileSync(
     fake,
-    `#!/bin/sh\nprintf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\ncat '${out}'\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\ncat '${out}'\n${hang ? "exec sleep 30\n" : ""}`,
     { mode: 0o755 },
   );
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
@@ -196,6 +196,141 @@ test("the next turn resumes the Conversation's session and reads only what is ne
   assert.equal(argv[argv.indexOf("--resume") + 1], "s-1");
   assert.doesNotMatch(f.stdin(), /What shipped/);
   assert.match(f.stdin(), /Which one was bigger\?/);
+});
+
+const delta = (text: string) =>
+  JSON.stringify({
+    type: "stream_event",
+    event: {
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "text_delta", text },
+    },
+    session_id: "s-1",
+  });
+const streamed = [
+  '{"type":"system","subtype":"init","session_id":"s-1","tools":[]}',
+  JSON.stringify({
+    type: "stream_event",
+    event: {
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "tool_use", id: "tu-1", name: "Read", input: {} },
+    },
+    session_id: "s-1",
+  }),
+  '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu-1","name":"Read","input":{}}]},"session_id":"s-1"}',
+  delta("Two pull "),
+  delta("requests "),
+  delta("merged."),
+  '{"type":"result","subtype":"success","is_error":false,"duration_ms":900,"num_turns":2,"result":"Two pull requests merged.","session_id":"s-1","total_cost_usd":0.3}',
+].join("\n");
+
+test("a turn streams its answer as it is written, tools as they start, and stores the answer once", async (t) => {
+  const f = await fixture(t, streamed);
+  const run = f.turn();
+  const seen: { text: string; tools: string[] }[] = [];
+  let ended = 0;
+  f.factory.conversationLive.on("delta", (event) => {
+    assert.equal(event.turnId, run.id);
+    assert.equal(event.conversationId, run.conversation_id);
+    seen.push({ text: event.text, tools: event.tools });
+  });
+  f.factory.conversationLive.on("end", () => ended++);
+  await f.factory.conversationTurn(run);
+
+  assert.ok(f.argv().includes("--include-partial-messages"));
+  // The text only grows, ends as the answer, and the tool shows once, from its start.
+  assert.ok(seen.length > 0);
+  for (const [i, event] of seen.entries())
+    assert.ok(event.text.startsWith(seen[i - 1]?.text ?? ""));
+  assert.equal(seen.at(-1)?.text, "Two pull requests merged.");
+  assert.deepEqual(seen.at(-1)?.tools, ["Read"]);
+  assert.equal(ended, 1);
+  // Nothing is left streaming once the answer is stored.
+  assert.equal(
+    f.factory.conversationLive.streaming(run.conversation_id),
+    undefined,
+  );
+  const answers = f.thread().filter((m) => m.author === "foreman");
+  assert.equal(answers.length, 1);
+  assert.equal(answers[0]?.body, "Two pull requests merged.");
+  assert.deepEqual(JSON.parse(answers[0]?.meta ?? "{}").tools, { Read: 1 });
+  // How long the first words took is in the log.
+  const first = f.logged().find((l) => l.event === "conversation.first_token");
+  assert.equal(typeof first?.ms, "number");
+});
+
+test("Stop while an answer streams keeps what was written, marked stopped, and bills it", async (t) => {
+  const f = await fixture(
+    t,
+    [
+      '{"type":"system","subtype":"init","session_id":"s-1","tools":[]}',
+      JSON.stringify({
+        type: "stream_event",
+        event: {
+          type: "message_start",
+          message: {
+            id: "msg_1",
+            model: "claude-opus-5-5",
+            usage: { input_tokens: 1000, output_tokens: 1 },
+          },
+        },
+      }),
+      delta("Two pull "),
+      delta("requests"),
+      JSON.stringify({
+        type: "stream_event",
+        event: { type: "message_delta", usage: { output_tokens: 2000 } },
+      }),
+    ].join("\n"),
+    { hang: true },
+  );
+  const run = f.turn();
+  const writing = new Promise<void>((resolve) =>
+    f.factory.conversationLive.on("delta", (event) => {
+      if (event.text === "Two pull requests") resolve();
+    }),
+  );
+  const turn = f.factory.conversationTurn(run);
+  await writing;
+  const stopAt = Date.now();
+  assert.deepEqual(f.factory.stopRun(run.id), {
+    ok: true,
+    run: f.store.repos.runs.conversationTurn(run.id),
+  });
+  await turn;
+  assert.ok(Date.now() - stopAt < 2_000, "the turn ends within 2 s");
+
+  const ended = f.store.repos.runs.conversationTurn(run.id);
+  assert.equal(ended?.status, "cancelled");
+  // 1000 input and 2000 output tokens at $4/$20 per million.
+  assert.ok(
+    Math.abs((ended?.cost_usd ?? 0) - 0.044) < 1e-9,
+    String(ended?.cost_usd),
+  );
+  const kept = f.thread().at(-1);
+  assert.equal(kept?.author, "foreman");
+  assert.equal(kept?.run_id, run.id);
+  assert.equal(kept?.body, "Two pull requests");
+  assert.deepEqual(JSON.parse(kept?.meta ?? "{}"), {
+    tools: {},
+    costUsd: ended?.cost_usd,
+    stopped: true,
+  });
+  assert.equal(
+    f.factory.conversationLive.streaming(run.conversation_id),
+    undefined,
+  );
+});
+
+test("a second message's turn resumes the session the first one left, unasked", async (t) => {
+  const f = await fixture(t, answered);
+  await f.factory.conversationTurn(f.turn());
+  // Turns are queued with no session (ConversationService); the runner finds it.
+  await f.factory.conversationTurn(f.turn());
+  const argv = f.argv();
+  assert.equal(argv[argv.indexOf("--resume") + 1], "s-1");
 });
 
 test("a turn the harness fails says so in the Conversation", async (t) => {

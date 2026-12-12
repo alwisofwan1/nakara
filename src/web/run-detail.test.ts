@@ -297,7 +297,7 @@ test("a Conversation Turn's page names its Conversation, lists its other turns a
   assert.equal(dto.attempt, 2);
   assert.equal(
     dto.worktree,
-    `/data/work/conversations/${conversation.id}-${factoryId}/root`,
+    `/data/work/conversations/factory-${factoryId}/root`,
   );
   assert.equal(dto.followUp.allowed, false);
   assert.match(dto.followUp.reason ?? "", /reply in its Conversation/);

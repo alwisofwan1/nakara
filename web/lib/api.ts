@@ -252,6 +252,13 @@ export const startConversation = (slug: string, message: string) =>
     "Unable to ask the Foreman",
   );
 
+/** Stop the turn answering in a Conversation; what it wrote is kept. */
+export const stopConversation = (id: number) =>
+  body(
+    client.conversations[":id"].stop.$post({ param: { id: String(id) } }),
+    "Unable to stop the answer",
+  );
+
 export const replyInConversation = (id: number, message: string) =>
   body(
     client.conversations[":id"].messages.$post({
