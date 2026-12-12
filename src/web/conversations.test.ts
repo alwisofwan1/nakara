@@ -248,7 +248,10 @@ test("a Conversation Turn opens on the run page, with its prompt and its log, fr
   );
   await mkdir(join(internal, "logs"), { recursive: true });
   const log = join(internal, "logs", `run-${id}.jsonl`);
-  await writeFile(log, '{"type":"system","subtype":"init","session_id":"s-1"}\n');
+  await writeFile(
+    log,
+    '{"type":"system","subtype":"init","session_id":"s-1"}\n',
+  );
   await writeFile(join(internal, `turn-${id}.system.md`), "# Contract");
   f.store.repos.runs.markRunStarted(id, log);
   f.store.repos.runs.finishRun(id, {
@@ -280,7 +283,9 @@ test("a Conversation Turn opens on the run page, with its prompt and its log, fr
   // A log path outside the Conversation's folder is never served.
   const outside = join(dataDir, "secret.jsonl");
   await writeFile(outside, '{"secret":true}\n');
-  f.store.db.prepare("UPDATE runs SET log_path = ? WHERE id = ?").run(outside, id);
+  f.store.db
+    .prepare("UPDATE runs SET log_path = ? WHERE id = ?")
+    .run(outside, id);
   const refused = await stream();
   assert.doesNotMatch(refused, /secret/);
   assert.match(refused, /event: end/);

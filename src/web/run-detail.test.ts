@@ -269,7 +269,10 @@ test("the run page lists the external tools a run called, writes marked", () => 
 test("a Conversation Turn's page names its Conversation, lists its other turns and offers no follow-up", () => {
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
   const factoryId = store.repos.factories.defaultFactory().id;
-  const { conversation } = store.repos.conversations.start(factoryId, "What shipped?");
+  const { conversation } = store.repos.conversations.start(
+    factoryId,
+    "What shipped?",
+  );
   const turn = () =>
     store.repos.runs.createConversationTurn({
       conversation_id: conversation.id,
@@ -292,7 +295,10 @@ test("a Conversation Turn's page names its Conversation, lists its other turns a
   });
   assert.equal(dto.factory, "default");
   assert.equal(dto.attempt, 2);
-  assert.equal(dto.worktree, `/data/work/conversations/${conversation.id}-${factoryId}/root`);
+  assert.equal(
+    dto.worktree,
+    `/data/work/conversations/${conversation.id}-${factoryId}/root`,
+  );
   assert.equal(dto.followUp.allowed, false);
   assert.match(dto.followUp.reason ?? "", /reply in its Conversation/);
   assert.deepEqual(
