@@ -1,0 +1,64 @@
+# A Conversation is read-only and is not a Work Item
+
+The Operator wants to talk to a **Foreman** the way they would talk to a chat bot: ask, brainstorm and ask for a **Report** without starting work (epic #140). Until now every Message belonged to a **Work Item**, so every question cost a **Work Item** with a **Budget**, a **Stage** and **Events**.
+
+A **Conversation** is a new thing beside the **Work Item**, not a kind of one. In a **Conversation**, the **Foreman** answers with read-only tools in a **Conversation Turn**. Work starts only when the Operator turns the **Conversation**, or a part of it, into a **Work Item**, which then follows **Policy** as any other does.
+
+## Rules
+
+1. **Read-only by reach, not by instruction (ADR 0003).**
+   - **Where it runs.** A **Conversation Turn** runs in the **Factory**'s **Runner** like any **Foreman Turn**. It reads a read-only checkout of each repository's default branch.
+   - **Its tools.** Its tool list is a separate constant in code. The `nakara` MCP server in conversation mode exposes only read tools and `offer_work_item`. That tool records an offer that the Operator must accept: it creates nothing.
+   - **Host checks.** The host applies only offers. Any other action file entry from a **Conversation Turn** is refused and logged.
+2. **Not a Work Item.**
+   - A **Conversation** has no **Stage**, **Status**, **Budget**, **Events** or **Approvals**. Its Messages and turns live in their own tables.
+   - A **Run** row belongs to exactly one **Work Item** or one **Conversation**. A database `CHECK` enforces this, so no read model can count one as the other.
+   - Outcome metrics (merge rate, cost per merged PR) stay about **Work Items** only.
+3. **Money.**
+   - A **Conversation Turn** counts toward its **Foreman**'s **Factory**'s **Daily Budget**, stopped turns included, at what they used.
+   - The scheduler holds it at the cap like any **Run**.
+   - Each turn has its own spending cap (`NAKARA_CONVERSATION_TURN_USD`, default $1). A runaway answer stops there instead of draining the day.
+   - A **Conversation** has no **Budget** of its own.
+4. **Interactive first.**
+   - Concurrency: at most one turn per **Conversation** and **Factory** runs at a time. Messages that arrive meanwhile wait for the next turn, as **Events** do for a **Foreman Turn**.
+   - Slots: a turn takes an instance slot like any **Run**, but the scheduler starts it ahead of queued **Agent Runs**, because a person is waiting.
+   - Sessions: the **Foreman** session is resumed per **Conversation** and **Factory**, so a reply needs no cold start. The checkout is refreshed when the default branch moves, not on every message.
+5. **Ask first, work on purpose.**
+   - The factory composer starts in Ask mode.
+   - An **Agent** is never dispatched from a **Conversation**.
+   - A **Work Item** made from a **Conversation** has the intake `conversation` and a link back. From then on it is an ordinary **Work Item**.
+6. **Mentions keep Policy in the loop.**
+   - In a **Conversation**, a **Mention** names a **Factory**, and that **Factory**'s **Foreman** answers. Each **Foreman** is billed to its own **Factory**.
+   - In a **Work Item**, a **Mention** names one of its own **Factory**'s **Agents** and becomes an Event. The **Foreman** turns it into a **Follow-up** or a dispatch, and **Policy** allows or refuses that like any action.
+   - **Agents** never mention each other.
+7. **Voices.**
+   - Inside Nakara, an **Agent**'s report shows under that **Agent**'s name.
+   - The Tracking Issue on GitHub keeps one voice, the factory's, as before.
+8. **Reports are data.** A **Report**, including the daily digest posted to **Home**, is built from read models with no **Run** and no model call, so asking for numbers is free.
+9. **Linked Work Items wait in Policy.**
+   - A **Work Item** that waits for another starts no **Run** until the other's **Pull Request** merges. The merge wakes it with an Event.
+   - If the other closes unmerged, the waiting item's **Foreman** asks the Operator.
+   - A wait that would close a cycle is refused.
+
+## Considered options
+
+- **A Conversation as a Work Item with a "chat" Stage.** One table and one flow. Rejected for three reasons:
+  - every question would carry a **Budget**, a **Stage** and a Tracking Issue path it never uses;
+  - it would distort the outcome metrics;
+  - the **Policy** state machine would grow a branch that takes no action.
+- **Answer with a plain model API call instead of a harness in the Runner.** Faster and cheaper per message. Rejected for factory Conversations, because the **Foreman** could no longer read the repositories, and the call would sit outside the sandbox and egress rules of ADR 0003. A data-only path stays for **Home** questions that name no **Factory** (rule 8).
+- **Free mentions between agents, as in Cookout** (`experiments/cookout`). The most fluid. Rejected because it starts **Runs** that no **Policy** check or **Budget** sees: Cookout itself has no budget and no stop.
+- **A separate "Foreman" channel per Factory.** Rejected by the Operator (2026-12-12). **Conversations** sit in the Threads feed beside **Work Items**, with a filter.
+
+## Consequences
+
+- **`CONTEXT.md`** gains **Conversation**, **Conversation Turn**, **Home**, **Mention**, **Report** and **Linked Work Item**. **Run**, **Message** and **Intake** widen to include them.
+- **`runs`:**
+  - `item_id` becomes nullable, beside a new `conversation_id`, with a `CHECK` that exactly one is set;
+  - each read model that joins `runs` to `work_items` keeps its inner join or filters on `item_id IS NOT NULL`;
+  - the **Daily Budget** sum covers both.
+- **`foreman-runner`** gains a conversation mode with its own prompt, tool list and session key. The work-item mode does not change.
+- **The UI:**
+  - a **Conversation**'s live line names what the **Foreman** is doing ("Reading run #212") and shows the tools it used, never a vague "AI is thinking" (`PRODUCT.md`, Exact);
+  - answers stream and can be stopped.
+- **`PRODUCT.md`** records the ask-first composer and the change from one voice to agents speaking as themselves inside Nakara.
