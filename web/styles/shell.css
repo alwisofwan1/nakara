@@ -166,6 +166,10 @@
     @apply flex h-badge min-w-badge items-center justify-center rounded-full bg-attn-dot px-inset-badge font-semibold text-on-attn tabular-nums;
     font-size: var(--text-label);
   }
+  /* An agent at work: the live dot and its presence, in words (#149). */
+  .sidebar-presence {
+    @apply flex shrink-0 items-center gap-1 text-caption text-muted;
+  }
   .sidebar-empty {
     @apply px-inset-row text-faint text-meta;
   }

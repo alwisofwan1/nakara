@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -7,9 +6,9 @@ import {
   useRef,
   useState,
 } from "react";
-import type { AgentType } from "../../../src/web/api.ts";
+import type { AgentPresenceDto } from "../../../src/web/api.ts";
 import { AGENT_TILE } from "../../app/sidebar";
-import { agentsQuery, sendItemMessage } from "../../lib/api";
+import { sendItemMessage } from "../../lib/api";
 import { Icon } from "../../ui/icons";
 import { FormError, type Item, useItemMutation } from "./item-cards";
 
@@ -23,7 +22,8 @@ function mentionAt(text: string, caret: number) {
 
 /**
  * The work item's composer: messages the factory, as the Foreman reads them.
- * Enter sends, Shift+Enter adds a line, and `@` offers the factory's agents.
+ * Enter sends, Shift+Enter adds a line, and `@` offers the factory's agents,
+ * each with its presence on this item.
  */
 export function Composer({ item }: { item: Item }) {
   const id = useId();
@@ -37,9 +37,9 @@ export function Composer({ item }: { item: Item }) {
   const [active, setActive] = useState(0);
   /** Where the caret goes once the text a mention changed is rendered. */
   const caretAt = useRef<number | null>(null);
-  const agents =
-    useQuery({ ...agentsQuery(item.factory), enabled: Boolean(item.factory) })
-      .data ?? [];
+  // The factory's agents, each working on this item or waking on mention;
+  // the item's live updates carry their presence.
+  const agents = item.agents;
   const mutation = useItemMutation((text: string) =>
     sendItemMessage(item.id, text),
   );
@@ -228,7 +228,7 @@ function MentionOption({
 }: {
   id: string;
   active: boolean;
-  agent: { name: string; type: string; harness: string };
+  agent: AgentPresenceDto;
   onPoint: () => void;
   onChoose: () => void;
 }) {
@@ -247,13 +247,19 @@ function MentionOption({
         onClick={onChoose}
       >
         <span
-          className={`mention-avatar ${AGENT_TILE[agent.type as AgentType] ?? AGENT_TILE.CUSTOM}`}
+          className={`mention-avatar ${AGENT_TILE[agent.type] ?? AGENT_TILE.CUSTOM}`}
           aria-hidden="true"
         >
           {agent.name[0]?.toUpperCase()}
         </span>
         <span className="mention-name">@{agent.name}</span>
         <span className="mention-harness">{agent.harness}</span>
+        <span className="mention-presence" data-presence={agent.presence}>
+          {agent.presence === "working" && (
+            <span className="live-dot" aria-hidden="true" />
+          )}
+          {agent.presence}
+        </span>
       </div>
     </>
   );

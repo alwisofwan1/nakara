@@ -9,6 +9,7 @@ import type {
 import { short } from "../domain/pushed.ts";
 import { latestVerify } from "../orchestrator/verify.ts";
 import {
+  type AgentType,
   GATE_CHECK_LABEL,
   type GateCheck,
   gateCheckMet,
@@ -48,11 +49,16 @@ export interface ProgressStepDto {
 export interface RunCardDto {
   id: number;
   agent: string;
+  /** The agent's type, which picks its avatar colour. */
+  agentType: AgentType;
+  /** "claude · opus", or the harness alone without a model. */
+  harness: string;
   /** "triage · qwen", "spec · claude opus". */
   title: string;
   icon: Icon;
   tone: Tone;
   status: Run["status"];
+  /** The card's own line: an error, or a report the agent did not say. */
   summary: string | null;
   costUsd: number;
   startedAt: string;
@@ -67,7 +73,12 @@ export type ConversationEntryDto =
       body: string;
       at: string;
     }
-  | ({ kind: "run"; at: string } & RunCardDto)
+  | ({
+      kind: "run";
+      at: string;
+      /** A succeeded run's report summary, said by its agent in its own voice. */
+      report: string | null;
+    } & RunCardDto)
   | {
       kind: "approval";
       id: number;
@@ -160,6 +171,26 @@ export interface LinkDto {
   url: string;
 }
 
+/** An agent of the item's factory, and whether it is at work on this item. */
+export interface AgentPresenceDto {
+  name: string;
+  type: AgentType;
+  /** "claude · opus", or the harness alone without a model. */
+  harness: string;
+  /** Working: a run of it is running on this item; else a mention wakes it. */
+  presence: "working" | "wakes on mention";
+  /** When its running run on this item started; null when it is not working. */
+  since: string | null;
+}
+
+/** An agent of the factory's definition, as the agents API lists it. */
+export interface PresenceAgent {
+  name: string;
+  type: string;
+  harness: string;
+  model: string | null;
+}
+
 export interface ItemDetailDto extends ItemViewDto {
   /** The slug of the item's factory. */
   factory: string;
@@ -191,6 +222,8 @@ export interface ItemDetailDto extends ItemViewDto {
     revisions: { used: number; max: number };
   };
   runs: ItemRunDto[];
+  /** The factory's agents with their presence on this item, for the mention list. */
+  agents: AgentPresenceDto[];
   closed: boolean;
   /** Nakara's latest verify of the PR head (#91); null when none counts now. */
   verify: ItemVerifyDto | null;
@@ -249,24 +282,38 @@ const SOURCE_LABEL: Record<WorkItem["source"], string> = {
 const modelLabel = (run: Run) =>
   run.model ? `${run.harness} ${run.model}` : run.harness;
 
-/** The first prose line of a report or error, without markdown markers. */
-function summaryOf(run: Run): string | null {
-  const text =
-    run.status === "failed" || run.status === "interrupted"
-      ? (run.error ?? run.result)
-      : run.result;
+/** The first prose line of a text, without markdown markers. */
+function firstLine(text: string | null, skipHeadings = false): string | null {
   const line = text
     ?.split("\n")
+    .filter((l) => !(skipHeadings && /^\s*#/.test(l)))
     .map((l) => l.replace(/^[\s#>*-]+/, "").trim())
     .find(Boolean);
   if (!line) return null;
   return line.length > 200 ? `${line.slice(0, 199)}…` : line;
 }
 
+/** The first prose line of a report or error. */
+function summaryOf(run: Run): string | null {
+  return firstLine(
+    run.status === "failed" || run.status === "interrupted"
+      ? (run.error ?? run.result)
+      : run.result,
+  );
+}
+
+/** What a succeeded run's agent says: its report's first sentence line, past any heading. */
+function reportOf(run: Run): string | null {
+  if (run.status !== "succeeded") return null;
+  return firstLine(run.result, true) ?? firstLine(run.result);
+}
+
 function runCard(run: Run): RunCardDto {
   return {
     id: run.id,
     agent: run.agent,
+    agentType: run.agent_type,
+    harness: run.model ? `${run.harness} · ${run.model}` : run.harness,
     title: `${run.agent} · ${modelLabel(run)}`,
     ...AGENT_LOOK[run.agent_type],
     status: run.status,
@@ -480,6 +527,37 @@ function handoffGate(item: WorkItem, runs: Run[]): GateCheckDto[] {
   }));
 }
 
+/** Each agent's presence on the item: working while a run of it runs here. */
+function presence(agents: PresenceAgent[], runs: Run[]): AgentPresenceDto[] {
+  const working = new Map<string, Run>();
+  for (const run of runs)
+    if (run.status === "running" && !working.has(run.agent))
+      working.set(run.agent, run);
+  const listed = new Set(agents.map((a) => a.name));
+  return [
+    ...agents.map((agent) => ({
+      name: agent.name,
+      type: agent.type as AgentType,
+      harness: agent.model
+        ? `${agent.harness} · ${agent.model}`
+        : agent.harness,
+    })),
+    // A run whose agent left the definition still shows at work.
+    ...[...working.values()]
+      .filter((run) => !listed.has(run.agent))
+      .map((run) => ({
+        name: run.agent,
+        type: run.agent_type,
+        harness: run.model ? `${run.harness} · ${run.model}` : run.harness,
+      })),
+  ].map((agent) => {
+    const run = working.get(agent.name);
+    return run
+      ? { ...agent, presence: "working", since: run.started_at }
+      : { ...agent, presence: "wakes on mention", since: null };
+  });
+}
+
 function runRows(runs: Run[]): ItemRunDto[] {
   const rows: ItemRunDto[] = [];
   const turns = runs.filter((r) => r.role === "foreman");
@@ -554,13 +632,18 @@ export function itemConversation(
     ),
     ...runs
       .filter((r) => r.role === "agent" && r.id !== live)
-      .map(
-        (r): ConversationEntryDto => ({
+      .map((r): ConversationEntryDto => {
+        // The agent says its report once; the card does not repeat it.
+        const report = reportOf(r);
+        const card = runCard(r);
+        return {
           kind: "run",
           at: r.started_at,
-          ...runCard(r),
-        }),
-      ),
+          report,
+          ...card,
+          summary: report ? null : card.summary,
+        };
+      }),
     // Pending approvals are the action card; resolved ones stay in the history.
     ...approvals.flatMap((a): ConversationEntryDto[] =>
       a.status === "pending"
@@ -598,6 +681,8 @@ export function itemDetail(
   messages: Message[],
   factory = "",
   events: ItemEvent[] = [],
+  /** The factory's agents; any agent running on the item joins them. */
+  agents: PresenceAgent[] = [],
 ): ItemDetailDto {
   const view = itemView(item, runs, approvals);
   const card = actionCard(item, view, runs, approvals);
@@ -657,6 +742,7 @@ export function itemDetail(
       revisions: { used: item.revision_count, max: item.max_revisions },
     },
     runs: runRows(runs),
+    agents: presence(agents, runs),
     closed: item.stage === "complete" || item.stage === "cancelled",
     // readItem fills it from the store.
     verify: null,
@@ -668,6 +754,8 @@ export function readItem(
   id: number,
   /** Whether the Operator's re-run of its verify is in progress. */
   rerunning = false,
+  /** The agents of the item's factory, for their presence. */
+  agents: PresenceAgent[] = [],
 ): ItemDetailDto | undefined {
   const item = store.item(id);
   if (!item) return undefined;
@@ -678,6 +766,7 @@ export function readItem(
     store.messages(id),
     store.repos.factories.factoryById(item.factory_id)?.slug,
     store.events(id),
+    agents,
   );
   const v = latestVerify(store, id);
   const from =

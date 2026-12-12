@@ -55,7 +55,12 @@ test("the composer sends on Enter, adds a line on Shift+Enter, and mentions an a
     // Typing @ opens the agents, filtered as you type; Escape closes them.
     await input.pressSequentially(" @");
     const list = page.getByRole("listbox", { name: "Agents" });
-    await expect(list.getByRole("option")).toHaveCount(agents.length);
+    // The factory's agents, and verify, whose live run on this item keeps it
+    // in the list though the definition has no verify agent.
+    await expect(list.getByRole("option")).toHaveCount(agents.length + 1);
+    await expect(
+      list.getByRole("option").filter({ hasText: "@verify" }),
+    ).toContainText("working");
     await expect(list).toContainText(`@${target.name}`);
     await expect(list).toContainText(target.harness);
     await page.screenshot({

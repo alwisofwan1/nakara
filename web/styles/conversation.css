@@ -57,6 +57,10 @@
   .event-line {
     @apply flex items-center gap-2 px-2 py-1 text-meta text-muted;
   }
+  /* "implement is working · 4m": a live run, in its agent's voice (#149). */
+  .working-line {
+    @apply flex w-fit items-center gap-2 rounded-full bg-soft px-inset-tag py-0.5 text-meta text-text;
+  }
   .event-icon {
     @apply flex size-avatar-md shrink-0 items-center justify-center rounded-full bg-soft;
   }

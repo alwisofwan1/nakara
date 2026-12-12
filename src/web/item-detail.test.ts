@@ -397,8 +397,20 @@ test("item detail: conversation interleaves messages, agent runs and resolved ap
   );
   assert.equal(factory?.kind === "message" && factory.name, "Foreman");
   assert.deepEqual(
-    run?.kind === "run" && [run.title, run.summary, run.icon, run.status],
-    ["triage · claude", "Findings", "scan-search", "succeeded"],
+    run?.kind === "run" && [
+      run.title,
+      run.report,
+      run.summary,
+      run.icon,
+      run.status,
+    ],
+    [
+      "triage · claude",
+      "Names are not supported today.",
+      null,
+      "scan-search",
+      "succeeded",
+    ],
   );
   assert.deepEqual(
     approval?.kind === "approval" && [approval.status, approval.refLabel],
@@ -519,6 +531,90 @@ test("item detail: the Handoff Gate lists the checks the item copied, met or not
     dto.card.kind === "pr" ? dto.card.gateChecks : null,
     expected,
   );
+});
+
+test("item detail: a finished Agent Run speaks once, as its agent, with its run card attached", () => {
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  const item = store.createItem({
+    title: "Rate limit login",
+    request: "Add a rate limit to POST /api/login",
+    source: "manual",
+  });
+  store.addMessage(item.id, "factory", "Spec approved. Sent to implement.");
+  const run = store.createRun({
+    item_id: item.id,
+    role: "agent",
+    agent: "implement",
+    agent_type: "IMPLEMENT",
+    harness: "claude",
+    model: "opus",
+    session_id: null,
+    input: "",
+    status: "running",
+  });
+  store.finishRun(run.id, {
+    status: "succeeded",
+    result:
+      "## Report\n\nPushed 3 commits to PR #57: a token bucket, wired into login.\n\nVerified with npm test.",
+    error: null,
+    cost_usd: 0.8,
+    num_turns: 4,
+    duration_ms: 240_000,
+    session_id: null,
+    log_path: null,
+  });
+  const failed = addRun(store, item, "review", "REVIEW", "failed", {
+    error: "The CLI exited with code 1",
+  });
+  // biome-ignore lint/style/noNonNullAssertion: The item was just created.
+  const dto = readItem(store, item.id)!;
+  const said = "Pushed 3 commits to PR #57: a token bucket, wired into login.";
+  const entry = dto.conversation.find(
+    (e) => e.kind === "run" && e.id === run.id,
+  );
+  // The agent's message: its name, its type's colour and "harness · model".
+  assert.deepEqual(
+    entry?.kind === "run" && [
+      entry.agent,
+      entry.agentType,
+      entry.harness,
+      entry.report,
+    ],
+    ["implement", "IMPLEMENT", "claude · opus", said],
+  );
+  // The run card stays attached, and does not repeat what the agent said.
+  assert.deepEqual(
+    entry?.kind === "run" && [entry.title, entry.status, entry.summary],
+    ["implement · claude opus", "succeeded", null],
+  );
+  assert.equal(
+    JSON.stringify(dto.conversation).split(said).length - 1,
+    1,
+    "the summary appears once",
+  );
+  // A run that ended without a report says nothing; its card keeps the error.
+  const broken = dto.conversation.find(
+    (e) => e.kind === "run" && e.id === failed.id,
+  );
+  assert.deepEqual(
+    broken?.kind === "run" && [broken.report, broken.summary, broken.harness],
+    [null, "The CLI exited with code 1", "claude"],
+  );
+  // The Foreman's own post_update stays the Foreman's voice.
+  const foreman = dto.conversation.filter(
+    (e) => e.kind === "message" && e.author === "factory",
+  );
+  assert.deepEqual(
+    foreman.map((e) => e.kind === "message" && [e.name, e.body]),
+    [["Foreman", "Spec approved. Sent to implement."]],
+  );
+  // The voice is read from the run, never stored as a Message: the GitHub
+  // mirror, which posts only the Foreman's messages, keeps one voice.
+  assert.deepEqual(
+    store.messages(item.id).map((m) => [m.author, m.body]),
+    [["factory", "Spec approved. Sent to implement."]],
+  );
+  store.db.close();
 });
 
 test("item detail: an unknown item has no detail", () => {
