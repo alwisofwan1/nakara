@@ -61,6 +61,17 @@ export class FactoryRegistry {
         pump: () => this.pump(),
         foremanTurn: (itemId) => this.dispatch(itemId).foremanTurn(itemId),
         agentRun: (run) => this.dispatch(run.item_id).agentRun(run),
+        conversations: {
+          ready: (factoryId) => this.byId.get(factoryId)?.canStart ?? false,
+          turn: (turn) => {
+            const factory = this.byId.get(turn.factory_id);
+            if (!factory)
+              throw new Error(
+                `No orchestrator for factory ${turn.factory_id}.`,
+              );
+            return factory.conversationTurn(turn);
+          },
+        },
       },
       telemetry.log,
     );

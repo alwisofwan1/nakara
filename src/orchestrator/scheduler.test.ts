@@ -3,6 +3,7 @@ import { type TestContext, test } from "node:test";
 
 import { loadConfig } from "../config.ts";
 import { Store } from "../db.ts";
+import { CONCURRENCY_KEY } from "../db/instance-settings.ts";
 import { quietTelemetry } from "../telemetry/metrics.ts";
 import { RunControl } from "./run-support.ts";
 import { Scheduler, type SchedulerHooks } from "./scheduler.ts";
@@ -185,4 +186,135 @@ test("when failing the run throws, nothing is unhandled and the run is left for 
   await settle();
   assert.equal(unhandled.length, 0);
   assert.ok(logged.some(([e]) => e === "scheduler.recover_failed"));
+});
+
+/** A Conversation in the default factory with `n` queued turns, each its own Conversation unless `same`. */
+function turns(
+  store: Store,
+  n: number,
+  same = false,
+): ReturnType<Store["repos"]["runs"]["createConversationTurn"]>[] {
+  const factoryId = store.repos.factories.defaultFactory().id;
+  const shared = store.repos.conversations.start(factoryId, "Hi").conversation;
+  return Array.from({ length: n }, () =>
+    store.repos.runs.createConversationTurn({
+      conversation_id: same
+        ? shared.id
+        : store.repos.conversations.start(factoryId, "Hi").conversation.id,
+      factory_id: factoryId,
+      agent: "foreman",
+      harness: "claude",
+      model: null,
+      input: "",
+      session_id: null,
+    }),
+  );
+}
+
+test("Conversation Turns start first, take no agent slot and have no cap; one per Conversation and factory", async (t) => {
+  const started: string[] = [];
+  const release: (() => void)[] = [];
+  const { store, scheduler, settle } = fixture(t, {
+    agentRun: async (run) => {
+      started.push(`run ${run.id}`);
+    },
+    conversations: {
+      ready: () => true,
+      // As the runner does: running until released, then ended.
+      turn: (turn) => {
+        started.push(`turn ${turn.id}`);
+        store.markRunStarted(turn.id, "/tmp/log");
+        return new Promise<void>((r) =>
+          release.push(() => {
+            store.repos.runs.finishRun(turn.id, {
+              status: "succeeded",
+              result: "ok",
+              error: null,
+              cost_usd: 0,
+              num_turns: 1,
+              duration_ms: 1,
+              session_id: null,
+              log_path: null,
+            });
+            r();
+          }),
+        );
+      },
+    },
+  });
+  // One agent slot: the turns must not take it.
+  store.setKv(CONCURRENCY_KEY, "1");
+  const work = store.createItem({ title: "W", request: "W", source: "manual" });
+  const agentRun = store.createRun({
+    item_id: work.id,
+    role: "agent",
+    agent: "implement",
+    agent_type: "IMPLEMENT",
+    harness: "claude",
+    model: null,
+    input: "go",
+    session_id: null,
+    status: "queued",
+  });
+  const separate = turns(store, 3);
+  const [first, second] = turns(store, 2, true);
+  await scheduler.pump();
+  await settle();
+  assert.deepEqual(started, [
+    ...[...separate, first].map((r) => `turn ${r?.id}`),
+    `run ${agentRun.id}`,
+  ]);
+  // The second turn of the same Conversation waits for the first to end.
+  await scheduler.pump();
+  await settle();
+  assert.ok(!started.includes(`turn ${second?.id}`));
+  for (const r of release.splice(0)) r();
+  await settle();
+  await scheduler.pump();
+  await settle();
+  assert.ok(started.includes(`turn ${second?.id}`));
+});
+
+test("a factory that cannot start work holds its turns queued", async (t) => {
+  const started: number[] = [];
+  const { store, scheduler, settle } = fixture(t, {
+    conversations: {
+      ready: () => false,
+      turn: async (turn) => {
+        started.push(turn.id);
+      },
+    },
+  });
+  const [held] = turns(store, 1);
+  await scheduler.pump();
+  await settle();
+  assert.deepEqual(started, []);
+  assert.equal(
+    store.repos.runs.conversationTurn(held?.id ?? 0)?.status,
+    "queued",
+  );
+});
+
+test("a turn that throws fails with a word in its Conversation and ends nothing else", async (t) => {
+  const { store, scheduler, logged, unhandled, settle } = fixture(t, {
+    conversations: {
+      ready: () => true,
+      turn: () => {
+        throw new Error("no orchestrator");
+      },
+    },
+  });
+  const [turn] = turns(store, 1);
+  await scheduler.pump();
+  await settle();
+  assert.equal(unhandled.length, 0);
+  const ended = store.repos.runs.conversationTurn(turn?.id ?? 0);
+  assert.equal(ended?.status, "failed");
+  assert.match(ended?.error ?? "", /no orchestrator/);
+  assert.match(
+    store.repos.conversations.messages(turn?.conversation_id ?? 0).at(-1)
+      ?.body ?? "",
+    /^The Foreman could not answer: Nakara error/,
+  );
+  assert.ok(logged.some(([e]) => e === "scheduler.turn_failed"));
 });

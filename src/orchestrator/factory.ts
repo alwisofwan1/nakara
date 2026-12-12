@@ -1,7 +1,13 @@
 import type { Config } from "../config.ts";
 import { dailyBudgetHeld } from "./daily-budget.ts";
 import type { DailyBudgetHold } from "../domain/policy.ts";
-import type { FactoryRecord, ScheduledRun, Store, WorkItem } from "../db.ts";
+import type {
+  FactoryRecord,
+  ScheduledRun,
+  ScheduledTurn,
+  Store,
+  WorkItem,
+} from "../db.ts";
 import type { Definition, LoadResult } from "../definition/load.ts";
 import type { Action } from "../domain/policy.ts";
 import { scheduledWork } from "../intake/schedule.ts";
@@ -15,6 +21,10 @@ import {
 } from "./definition-service.ts";
 import { ActionApplier, ghIO } from "./action-applier.ts";
 import { AgentRunner } from "./agent-runner.ts";
+import {
+  ConversationRunner,
+  stopConversationTurn,
+} from "./conversation-runner.ts";
 import { ForemanRunner } from "./foreman-runner.ts";
 import { appliedDir } from "./freed-ids.ts";
 import { HumanInput } from "./human-input.ts";
@@ -56,6 +66,7 @@ export class Factory {
   /** The aborts, operator stops and shutdown state of the runs in flight. */
   private readonly control: RunControl;
   private readonly foreman: ForemanRunner;
+  private readonly conversations: ConversationRunner;
   private readonly agents: AgentRunner;
   private readonly actions: ActionApplier;
   private readonly scheduler: Scheduler;
@@ -130,6 +141,13 @@ export class Factory {
       },
       telemetry,
     );
+    this.conversations = new ConversationRunner(
+      store,
+      config,
+      this.control,
+      { definition: () => this.def(), slug: options.record?.slug },
+      telemetry,
+    );
     this.agents = new AgentRunner(
       store,
       config,
@@ -153,6 +171,10 @@ export class Factory {
           pump: () => this.pump(),
           foremanTurn: (itemId) => this.foremanTurn(itemId),
           agentRun: (run) => this.agentRun(run),
+          conversations: {
+            ready: () => this.canStart,
+            turn: (turn) => this.conversationTurn(turn),
+          },
         },
         telemetry.log,
       );
@@ -488,7 +510,10 @@ export class Factory {
     );
   }
 
+  /** Stop a Run of either kind; a Work Item's goes through its own factory. */
   stopRun(runId: number) {
+    const turn = this.store.repos.runs.conversationTurn(runId);
+    if (turn) return stopConversationTurn(this.store, this.control, turn);
     return this.owner(this.store.runById(runId)?.item_id).human.stopRun(runId);
   }
 
@@ -597,6 +622,13 @@ export class Factory {
   /** Nothing in motion and nobody asked: surface the item; see ActionApplier. */
   private checkStalled(item: WorkItem, applied: Action[]): void {
     this.actions.checkStalled(item, applied);
+  }
+
+  // ---------- conversations ----------
+
+  /** Run one queued Conversation Turn of this factory; the scheduler starts it. */
+  conversationTurn(turn: ScheduledTurn): Promise<void> {
+    return this.conversations.run(turn);
   }
 
   // ---------- agents ----------

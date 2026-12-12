@@ -61,6 +61,7 @@ export {
   type ConversationTurn,
   RESUME_INPUT,
   type Run,
+  type ScheduledTurn,
   type RunStatus,
   type ScheduledRun,
 } from "./db/runs.ts";
