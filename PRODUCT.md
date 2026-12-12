@@ -37,6 +37,11 @@ a Work Item is a thread of agent reports, Questions, approvals and runs, and eac
 like a channel. The first layout (plain sidebar, breadcrumbs, tables) made the Operator hunt for
 what needed them.
 
+Conversations (epic #140, ADR 0007) extend that shape to talk that is not yet work. The Operator
+asks a Factory's Foreman a question, brainstorms or asks for a Report the way they would ask a chat
+bot. The answer streams in, names the tools behind it, and changes nothing until the Operator makes
+it a Work Item. The factory composer starts in this Ask mode; New work is one click away.
+
 Success looks like:
 
 - From any screen, the Operator can tell in under five seconds whether anything waits on them,
@@ -46,6 +51,8 @@ Success looks like:
 - The Operator trusts what happened because the thread shows it in time order: who ran, on which
   Harness, for how long, at what cost, and with which log.
 - The same work is possible on a 390px phone as on a laptop.
+- The Operator can ask any Foreman about its Factory and get a streamed answer that shows what it
+  read, without starting a Work Item or spending more than that answer cost.
 
 ## Brand Personality
 
@@ -56,7 +63,8 @@ Success looks like:
 - **Exact**: numbers, ids, costs and states are precise and visible (`#142`, `$3.40 of $15`,
   `opus`). Nothing is rounded into vagueness or hidden behind "AI is thinking".
 - **Accountable**: the UI never claims more than the system did. Agents are workers with names and
-  Harnesses, not magic. A run that failed says it failed.
+  Harnesses, not magic. A run that failed says it failed. Inside Nakara each Agent speaks under
+  its own name, so the thread shows who said what. On GitHub, the Factory keeps one voice.
 
 Voice and tone in UI copy:
 
@@ -102,7 +110,10 @@ Category references, for what they do well:
    where they read about it, as an ask card or the composer. No hunting for a settings page.
 4. **Familiar over clever.** Use the shapes people already know (Slack's channels and threads,
    GitHub's PR vocabulary, a ⌘K palette). Spend novelty only where Nakara is genuinely new.
-5. **One product on every screen.** The phone gets the same capabilities as the laptop, re-laid
+5. **Ask first, work on purpose.** A question never starts work. Talk happens in a read-only
+   Conversation; work starts only when the Operator makes a Work Item, and from then on Policy
+   gates every step. A Mention reaches an Agent only through the Foreman and Policy.
+6. **One product on every screen.** The phone gets the same capabilities as the laptop, re-laid
    out, never cut down. Links from Telegram, Slack and GitHub land on the same thing everywhere.
 
 ## Accessibility & Inclusion

@@ -74,7 +74,7 @@ The GitHub issue that records a **Work Item** for people outside Nakara.
 _Avoid_: calling the issue a "work item"
 
 **Intake**:
-The way a **Work Item** arrives: manual, GitHub label, schedule or Telegram.
+The way a **Work Item** arrives: manual, GitHub label, schedule, Telegram, or made from a **Conversation**.
 
 **Stage**:
 Where a **Work Item** is in the flow: intake, triage, planning, building, reviewing, handoff, complete or cancelled.
@@ -113,7 +113,7 @@ A fact recorded on a **Work Item** that wakes the **Foreman**.
 One wake-up of the **Foreman** that handles the pending **Events** of a **Work Item**.
 
 **Run**:
-One execution of an **Agent** for a **Work Item**: either a **Foreman Turn** or an **Agent Run**.
+One execution of an **Agent**: a **Foreman Turn** or an **Agent Run** for a **Work Item**, or a **Conversation Turn** for a **Conversation**.
 
 **Agent Run**:
 A **Run** of a non-foreman **Agent** dispatched by the **Foreman**.
@@ -189,7 +189,33 @@ A decision a **Work Item** waits on: a **Spec** to approve or a **Question** to 
 An **Approval** in which the **Foreman** asks a human for information.
 
 **Message**:
-A line in the conversation of a **Work Item**, written by the factory or a human.
+A line in the thread of a **Work Item** or in a **Conversation**, written by the factory, an **Agent** or a human.
+
+### Conversations
+
+**Conversation**:
+A talk between the **Operator** and one or more **Foremen** that is not a **Work Item**: read-only, in one **Factory** or in **Home**, and able to become **Work Items**.
+_Avoid_: Chat, DM, channel, session
+
+**Conversation Turn**:
+A **Run** in which a **Foreman** answers a **Conversation** with read-only tools; it handles no **Events**, takes no factory action and has no **Budget** of its own, but counts toward its **Factory**'s **Daily Budget**.
+_Avoid_: Chat turn, reply run
+
+**Home**:
+The place for **Conversations** across **Factories** and for the daily digest; it belongs to no **Factory**.
+_Avoid_: Workspace channel, general
+
+**Mention**:
+An `@name` in a **Message** that routes it: in a **Conversation** to the named **Factory**'s **Foreman**, in a **Work Item** to one of its own **Factory**'s **Agents** through the **Foreman** and **Policy**.
+_Avoid_: Ping, tag
+
+**Report**:
+A summary of what **Factories** did and what waits on the **Operator**, built from their data without a **Run**.
+_Avoid_: Digest (that is the scheduled **Report** posted to **Home**), summary
+
+**Linked Work Item**:
+A **Work Item** that waits for another **Work Item**, possibly in another **Factory**, and starts no **Run** until that one's **Pull Request** merges.
+_Avoid_: Dependency, sub-task, blocked item
 
 ## Relationships
 
@@ -198,6 +224,10 @@ A line in the conversation of a **Work Item**, written by the factory or a human
 - A **Work Item** has zero or one **Tracking Issue**
 - A **Work Item** targets exactly one repository and has at most one **Pull Request**; work across two repositories is two **Work Items**
 - A **Work Item** belongs to exactly one **Factory** and has many **Events**, **Runs**, **Messages** and **Approvals**
+- A **Conversation** belongs to one **Factory** or to **Home**, and has many **Messages** and **Conversation Turns**
+- A **Conversation** may become zero or more **Work Items**; each such **Work Item** links back to it
+- A **Conversation Turn** belongs to exactly one **Foreman**; a **Conversation** with **Mentions** of two **Factories** gets one turn from each **Foreman**, each billed to its own **Factory**
+- A **Work Item** waits for at most one other **Work Item**; the waits never form a cycle
 - An **Event** is handled by exactly one **Foreman Turn**; a **Foreman Turn** may dispatch **Agent Runs**
 - An **Agent Run**'s report is an **Event** that wakes the next **Foreman Turn**
 - A **Scorer** samples each succeeded **Agent Run** of its **Agents** at most once; a sampled one gets one **Score Run**
@@ -212,6 +242,8 @@ A line in the conversation of a **Work Item**, written by the factory or a human
 > **Domain expert:** "The **Work Item** is paused and shows up in the **Inbox**; nothing merges on its own."
 
 ## Flagged ambiguities
+
+- "conversation" named the time-ordered thread of a **Work Item** in the UI (`conversation.tsx`) before **Conversation** existed — resolved: that is the **Work Item**'s thread; **Conversation** is only the read-only talk with a **Foreman**.
 
 - "task" appears in the `complete_task` action but means **Work Item** — resolved: use **Work Item**.
 - "role" is used both for **Agent Type** and for foreman-vs-agent on a **Run** — resolved: **Agent Type** for the job; "role" only in code.
