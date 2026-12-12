@@ -14,6 +14,7 @@ import type {
   RunStatus,
   Store,
 } from "../db.ts";
+import { dailySpend } from "../orchestrator/daily-budget.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 
 /** How often an open stream writes a comment, so proxies keep it open. */
@@ -42,6 +43,8 @@ export interface ConversationSummaryDto {
   updatedAt: string;
   replyCount: number;
   lastMessage: ConversationMessageDto | null;
+  /** The slugs of the factories whose Foreman answered, for the reply faces. */
+  foremen: string[];
 }
 
 export interface ConversationTurnDto {
@@ -54,11 +57,16 @@ export interface ConversationTurnDto {
 }
 
 export interface ConversationDetailDto {
-  conversation: Omit<ConversationSummaryDto, "lastMessage" | "replyCount">;
+  conversation: Omit<
+    ConversationSummaryDto,
+    "lastMessage" | "replyCount" | "foremen"
+  >;
   messages: ConversationMessageDto[];
   turns: ConversationTurnDto[];
   /** The slugs of the factories whose Foreman answers the next message. */
   answering: string[];
+  /** Today's spend (UTC day) of a factory's Conversation against its Daily Budget; null in Home. */
+  dailyBudget: { capUsd: number | null; spentUsd: number } | null;
 }
 
 const slugsOf = (store: Store) =>
@@ -104,12 +112,14 @@ export function readFeed(
   const last = store.repos.conversations.messagesById(
     feed.map((c) => c.last_message_id),
   );
+  const foremen = store.repos.conversations.foremenOf(feed.map((c) => c.id));
   return feed.map((c) => {
     const message = last.get(c.last_message_id);
     return {
       ...conversationDto(c, slugs),
       replyCount: c.reply_count,
       lastMessage: message ? messageDto(message, slugs) : null,
+      foremen: (foremen.get(c.id) ?? []).map((f) => slugs.get(f) ?? ""),
     };
   });
 }
@@ -137,6 +147,12 @@ export function readConversation(
       endedAt: t.ended_at,
     })),
     answering: answering(conversation).map((f) => slugs.get(f) ?? ""),
+    dailyBudget:
+      conversation.factory_id === null
+        ? null
+        : (({ capUsd, spentUsd }) => ({ capUsd, spentUsd }))(
+            dailySpend(store, conversation.factory_id, new Date()),
+          ),
   };
 }
 

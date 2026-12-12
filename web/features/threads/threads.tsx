@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import type {
+  ConversationSummaryDto,
   ItemViewDto,
   Stage,
   ThreadItemDto,
@@ -17,18 +18,26 @@ import type {
 import { AGENT_TILE } from "../../app/sidebar";
 import {
   activityQuery,
+  conversationsQuery,
   createWork,
   itemQuery,
   type NewWork,
   newWorkQuery,
+  startConversation,
 } from "../../lib/api";
 import { dayLabel, relativeTime, timeOfDay } from "../../lib/format";
 import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icons";
+import { Segmented } from "../../ui/segmented";
 import { TONE, TONE_FILL } from "../../ui/tone";
 import { useNow } from "../item/item-cards";
 import { ItemView } from "../item/item-view";
 import { NewWorkDialog } from "../new-work/newWork";
+import {
+  ConversationPanel,
+  ConversationPost,
+  conversationPostId,
+} from "./conversation-thread";
 
 const INTAKE: Record<ItemViewDto["source"], string> = {
   github: "GitHub",
@@ -72,6 +81,45 @@ const titleOf = (text: string) =>
 
 const postId = (id: number) => `thread-${id}`;
 
+type Filter = "all" | "items" | "conversations";
+type Entry =
+  | { kind: "item"; at: string; key: string; item: ThreadItemDto }
+  | {
+      kind: "conversation";
+      at: string;
+      key: string;
+      conversation: ConversationSummaryDto;
+    };
+
+/** The feed's posts, oldest first: work items and Conversations by when they began. */
+export function feedEntries(
+  items: readonly ThreadItemDto[],
+  conversations: readonly ConversationSummaryDto[],
+  filter: Filter,
+): Entry[] {
+  const entries: Entry[] = [
+    ...(filter === "conversations" ? [] : items).map(
+      (item): Entry => ({
+        kind: "item",
+        at: item.thread.createdAt,
+        key: postId(item.id),
+        item,
+      }),
+    ),
+    ...(filter === "items" ? [] : conversations).map(
+      (conversation): Entry => ({
+        kind: "conversation",
+        at: conversation.createdAt,
+        key: conversationPostId(conversation.id),
+        conversation,
+      }),
+    ),
+  ];
+  return entries.sort(
+    (a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key),
+  );
+}
+
 /** A request's first line without its Markdown marks, for the post. */
 export const plainLine = (line: string) =>
   line
@@ -80,44 +128,54 @@ export const plainLine = (line: string) =>
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
 
 /**
- * A factory's Threads: one post per work item, oldest first by day, the
- * composer under them, and the selected item in a panel beside the feed.
+ * A factory's Threads: one post per work item or Conversation, oldest first
+ * by day, a filter above them, the composer under them, and the selected one
+ * in a panel beside the feed.
  */
 export function Threads({
   slug,
   selected,
+  selectedConversation,
 }: {
   slug: string;
   selected: number | undefined;
+  selectedConversation?: number | undefined;
 }) {
   const { data, error } = useQuery(activityQuery(slug));
+  const talks = useQuery(conversationsQuery(slug)).data?.conversations;
   // New work from this page is requested in the Operator's name.
   const operator = useQuery(newWorkQuery(slug)).data?.defaults.requester;
   const now = useNow(60_000);
-  const items = [...(data?.items ?? [])].sort(
-    (a, b) =>
-      a.thread.createdAt.localeCompare(b.thread.createdAt) || a.id - b.id,
-  );
-  const days: { label: string; items: ThreadItemDto[] }[] = [];
-  for (const item of items) {
-    const label = dayLabel(item.thread.createdAt, now);
+  const [filter, setFilter] = useState<Filter>("all");
+  const allItems = data?.items ?? [];
+  const allTalks = talks ?? [];
+  const entries = feedEntries(allItems, allTalks, filter);
+  const days: { label: string; entries: Entry[] }[] = [];
+  for (const entry of entries) {
+    const label = dayLabel(entry.at, now);
     const day = days.at(-1);
-    if (day?.label === label) day.items.push(item);
-    else days.push({ label, items: [item] });
+    if (day?.label === label) day.entries.push(entry);
+    else days.push({ label, entries: [entry] });
   }
+  const anchor =
+    selected !== undefined
+      ? postId(selected)
+      : selectedConversation !== undefined
+        ? conversationPostId(selectedConversation)
+        : undefined;
 
   // The newest post sits by the composer; a selected one is brought into
   // view. The router puts a newly rendered page at the top, a redirect
   // twice, so this runs again once it has.
   const router = useRouter();
   const placed = useRef(false);
+  const loaded = data !== undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: placed again whenever the posts change (data, talks), as well as on a new selection.
   useEffect(() => {
-    if (!data) return;
+    if (!loaded) return;
     const place = () => {
-      if (selected !== undefined)
-        document
-          .getElementById(postId(selected))
-          ?.scrollIntoView({ block: "nearest" });
+      if (anchor !== undefined)
+        document.getElementById(anchor)?.scrollIntoView({ block: "nearest" });
       else if (!placed.current || window.scrollY === 0)
         window.scrollTo({ top: document.documentElement.scrollHeight });
       placed.current = true;
@@ -130,33 +188,71 @@ export function Threads({
       cancelAnimationFrame(frame);
       stop();
     };
-  }, [data, selected, router]);
+  }, [loaded, data, talks, anchor, router]);
   // Closing the panel puts focus back on the post it showed.
-  const shown = useRef(selected);
+  const shown = useRef(anchor);
   useEffect(() => {
     const closed = shown.current;
-    shown.current = selected;
-    if (closed !== undefined && selected === undefined)
+    shown.current = anchor;
+    if (closed !== undefined && anchor === undefined)
       document
-        .querySelector<HTMLElement>(`#${postId(closed)} .thread-title a`)
+        .querySelector<HTMLElement>(`#${closed} .thread-title a`)
         ?.focus();
-  }, [selected]);
+  }, [anchor]);
+
+  const empty: Record<Filter, { title: string; text: string }> = {
+    all: {
+      title: "No threads yet",
+      text: "Ask the Foreman or describe new work below; it starts a thread.",
+    },
+    items: {
+      title: "No work items yet",
+      text: "Switch the composer to New work, and the factory starts it as a thread.",
+    },
+    conversations: {
+      title: "No conversations yet",
+      text: "Ask the Foreman below: it answers from the factory and its code, read-only.",
+    },
+  };
 
   return (
-    <div className="threads" data-selected={selected ? "" : undefined}>
+    <div className="threads" data-selected={anchor ? "" : undefined}>
       <section className="thread-column" aria-labelledby={`${slug}-threads`}>
         <h1 id={`${slug}-threads`} className="sr-only">
           Threads
         </h1>
+        {loaded && (allItems.length > 0 || allTalks.length > 0) && (
+          <div className="thread-filter">
+            <Segmented<Filter>
+              label="Show"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                ["all", "All", allItems.length + allTalks.length],
+                ["items", "Work Items", allItems.length],
+                ["conversations", "Conversations", allTalks.length],
+              ].map(([value, label, count]) => ({
+                value: value as Filter,
+                name: `${label}, ${count}`,
+                label: (
+                  <>
+                    {label}
+                    <span className="segmented-count">{count}</span>
+                  </>
+                ),
+              }))}
+            />
+          </div>
+        )}
         <div className="thread-feed">
           {!data && (
             <p className="text-meta text-muted" role="status">
               {error ? error.message : "Loading threads…"}
             </p>
           )}
-          {data && items.length === 0 && (
-            <EmptyState icon="message-square" title="No threads yet">
-              Describe new work below, and the factory starts it as a thread.
+          {data && entries.length === 0 && (
+            <EmptyState icon="message-square" title={empty[filter].title}>
+              {empty[filter].text}
             </EmptyState>
           )}
           {days.map((day) => (
@@ -168,22 +264,42 @@ export function Threads({
               <h2 className="thread-day-label">
                 <span>{day.label}</span>
               </h2>
-              {day.items.map((item) => (
-                <Post
-                  key={item.id}
-                  slug={slug}
-                  item={item}
-                  selected={item.id === selected}
-                  you={(poster) => poster === "You" || poster === operator}
-                  now={now}
-                />
-              ))}
+              {day.entries.map((entry) =>
+                entry.kind === "item" ? (
+                  <Post
+                    key={entry.key}
+                    slug={slug}
+                    item={entry.item}
+                    selected={entry.item.id === selected}
+                    you={(poster) => poster === "You" || poster === operator}
+                    now={now}
+                  />
+                ) : (
+                  <ConversationPost
+                    key={entry.key}
+                    slug={slug}
+                    conversation={entry.conversation}
+                    selected={entry.conversation.id === selectedConversation}
+                    now={now}
+                  />
+                ),
+              )}
             </section>
           ))}
         </div>
         <ThreadComposer slug={slug} />
       </section>
-      {selected !== undefined && <ThreadPanel slug={slug} id={selected} />}
+      {selected !== undefined ? (
+        <ThreadPanel slug={slug} id={selected} />
+      ) : (
+        selectedConversation !== undefined && (
+          <ConversationPanel
+            key={selectedConversation}
+            slug={slug}
+            id={selectedConversation}
+          />
+        )
+      )}
     </div>
   );
 }
@@ -403,35 +519,59 @@ function ThreadPanel({ slug, id }: { slug: string; id: number }) {
   );
 }
 
+type Mode = "ask" | "work";
+
 /**
- * New work in this factory from one line of text, through the same path as
- * the New work dialog; the dialog itself, carrying the text, for the rest.
+ * The composer under the feed. Ask (the default) starts a Conversation with
+ * the factory's Foreman, read-only; New work starts a work item through the
+ * same path as the New work dialog, and the dialog itself, carrying the
+ * text, sets the rest.
  */
 function ThreadComposer({ slug }: { slug: string }) {
   const id = useId();
+  const [mode, setMode] = useState<Mode>("ask");
   const [text, setText] = useState("");
   const [dialog, setDialog] = useState(false);
   const { data: options } = useQuery(newWorkQuery(slug));
   const client = useQueryClient();
   const navigate = useNavigate();
+  const open = (search: { item: number } | { conversation: number }) =>
+    void navigate({
+      to: "/f/$slug/threads",
+      params: { slug },
+      search,
+      resetScroll: false,
+    });
   const create = useMutation({
     mutationFn: (json: NewWork) => createWork(slug, json),
     onSuccess: ({ id: itemId }) => {
       setText("");
       void client.invalidateQueries({ queryKey: ["items"] });
-      void navigate({
-        to: "/f/$slug/threads",
-        params: { slug },
-        search: { item: itemId },
-        resetScroll: false,
-      });
+      open({ item: itemId });
     },
   });
+  const ask = useMutation({
+    mutationFn: (message: string) => startConversation(slug, message),
+    onSuccess: ({ conversation }) => {
+      setText("");
+      void client.invalidateQueries({ queryKey: ["conversations"] });
+      open({ conversation: conversation.id });
+    },
+  });
+  const pending = mode === "ask" ? ask : create;
   const value = text.trim();
   const ready = options?.ready ?? false;
+  // Asking needs no definition: a held factory answers once it can start.
+  const canSend =
+    value !== "" && !pending.isPending && (mode === "ask" || ready);
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (!value || !options || !ready || create.isPending) return;
+    if (!canSend) return;
+    if (mode === "ask") {
+      ask.mutate(value);
+      return;
+    }
+    if (!options) return;
     create.mutate({
       title: titleOf(value),
       request: value,
@@ -443,22 +583,62 @@ function ThreadComposer({ slug }: { slug: string }) {
       spec: false,
     });
   };
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    create.reset();
+    ask.reset();
+  };
   return (
     <div className="thread-composer-dock">
       <form
         className="thread-composer"
+        data-mode={mode}
         onSubmit={submit}
         // A refusal belongs to the submitted text; editing clears it.
-        onChange={() => create.error && create.reset()}
+        onChange={() => pending.error && pending.reset()}
       >
+        <Segmented<Mode>
+          label="Composer"
+          className="composer-mode"
+          value={mode}
+          onChange={switchMode}
+          options={[
+            {
+              value: "ask",
+              label: (
+                <>
+                  <Icon name="message-circle" className="size-icon-sm" />
+                  Ask the Foreman
+                </>
+              ),
+              name: "Ask the Foreman",
+            },
+            {
+              value: "work",
+              label: (
+                <>
+                  <Icon name="plus" className="size-icon-sm" />
+                  New work
+                </>
+              ),
+              name: "New work",
+            },
+          ]}
+        />
         <label htmlFor={id} className="sr-only">
-          New work for #{slug}
+          {mode === "ask"
+            ? `Ask the Foreman of #${slug}`
+            : `New work for #${slug}`}
         </label>
         <textarea
           id={id}
           rows={2}
           className="thread-composer-input"
-          placeholder={`Describe new work for #${slug}…`}
+          placeholder={
+            mode === "ask"
+              ? `Ask the Foreman of #${slug}, brainstorm, or /report…`
+              : `Describe new work for #${slug}…`
+          }
           value={text}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
@@ -473,35 +653,39 @@ function ThreadComposer({ slug }: { slug: string }) {
           }}
         />
         <div className="thread-composer-bar">
-          <button
-            type="button"
-            className="thread-composer-more"
-            onClick={() => setDialog(true)}
-          >
-            <Icon name="sliders" className="size-icon-sm" />
-            Repository, Budget, Spec…
-          </button>
+          {mode === "work" && (
+            <button
+              type="button"
+              className="thread-composer-more"
+              onClick={() => setDialog(true)}
+            >
+              <Icon name="sliders" className="size-icon-sm" />
+              Repository, Budget, Spec…
+            </button>
+          )}
           <span className="thread-composer-hint">
-            Enter to start · Shift+Enter for a new line
+            {mode === "ask"
+              ? "Starts a conversation · read-only · Enter to send"
+              : "Starts a Work Item · Enter to start"}
           </span>
           <button
             type="submit"
             className="thread-send"
-            aria-label="Start work item"
-            title="Start work item"
-            disabled={!value || !ready || create.isPending}
+            aria-label={mode === "ask" ? "Ask the Foreman" : "Start work item"}
+            title={mode === "ask" ? "Ask the Foreman" : "Start work item"}
+            disabled={!canSend}
           >
             <Icon name="send" className="size-icon" />
           </button>
         </div>
-        {options && !ready && (
+        {mode === "work" && options && !ready && (
           <p className="form-error" role="alert">
             No valid factory definition is loaded, so work can't be created.
           </p>
         )}
-        {create.error && (
+        {pending.error && (
           <p className="form-error" role="alert">
-            {create.error.message}
+            {pending.error.message}
           </p>
         )}
       </form>

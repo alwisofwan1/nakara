@@ -142,6 +142,50 @@ test("a message while a turn waits adds no second turn: the waiting one reads bo
   assert.deepEqual(detail.answering, [f.slug]);
 });
 
+test("the feed names the Foremen that answered, and a Conversation its factory's spend today", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  const factory = f.store.repos.factories.defaultFactory();
+  f.store.repos.factorySettings.saveLimits(factory.id, { dailyBudgetUsd: 5 });
+  const started = await f.post(`/f/${f.slug}/conversations`, "What is open?");
+  const id = started.body.conversation.id;
+  const before = (await f.call(`/f/${f.slug}/conversations`)).body
+    .conversations as ConversationSummaryDto[];
+  assert.deepEqual(before[0]?.foremen, []);
+  f.store.transaction(() => {
+    f.store.repos.runs.finishRun(started.body.turns[0], {
+      status: "succeeded",
+      result: "Two items.",
+      error: null,
+      cost_usd: 0.25,
+      num_turns: 1,
+      duration_ms: 1,
+      session_id: null,
+      log_path: null,
+    });
+    f.store.repos.conversations.addMessage(id, {
+      author: "foreman",
+      factoryId: factory.id,
+      runId: started.body.turns[0],
+      body: "Two items.",
+      meta: { tools: { mcp__nakara__list_work_items: 1 }, costUsd: 0.25 },
+    });
+  });
+  const feed = (await f.call(`/f/${f.slug}/conversations`)).body
+    .conversations as ConversationSummaryDto[];
+  assert.deepEqual(feed[0]?.foremen, [f.slug]);
+  assert.equal(feed[0]?.replyCount, 1);
+  const detail = (await f.call(`/conversations/${id}`))
+    .body as ConversationDetailDto;
+  assert.deepEqual(detail.dailyBudget, { capUsd: 5, spentUsd: 0.25 });
+  // Home spends no one factory's budget.
+  const home = await f.post("/conversations", "Across factories");
+  const homeDetail = (
+    await f.call(`/conversations/${home.body.conversation.id}`)
+  ).body as ConversationDetailDto;
+  assert.equal(homeDetail.dailyBudget, null);
+});
+
 test("Home lists only its own Conversations and is answered by the factories taking part", async () => {
   const f = fixture();
   f.registry.holdReason = () => null;

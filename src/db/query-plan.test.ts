@@ -147,6 +147,8 @@ test("the Conversation feeds and thread use indexes", () => {
     store.repos.conversations.feed(null);
     store.repos.conversations.messages(42);
     store.repos.conversations.messages(42, 100);
+    store.repos.conversations.foremenOf([1, 2, 3]);
+    store.repos.conversations.messagesById([1, 2, 3]);
     store.repos.runs.conversationTurns(42);
     store.repos.runs.latestConversationSession(42, factory);
   });

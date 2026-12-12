@@ -929,7 +929,9 @@ test("threads: feed, panel, composer and one at a time on a phone", async ({
   await expect(post).toContainText(replied.thread.poster);
   await expect(post).toContainText(`${replied.thread.replies} replies`);
   await expect(post).toContainText("Last reply");
-  await expect(page.locator(".thread-post")).toHaveCount(items.length);
+  await expect(
+    page.locator(".thread-post:not(.thread-post-conversation)"),
+  ).toHaveCount(items.length);
   await expect(page.locator(".thread-day-label").first()).toBeVisible();
   // Items waiting for the Operator are tinted and tagged "Needs you" (D4).
   const waiting = items.filter((item) => item.needsYou.kind !== "none");
@@ -982,7 +984,11 @@ test("threads: feed, panel, composer and one at a time on a phone", async ({
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
 
-  // The dialog button carries the composer's text over.
+  // The dialog button carries the composer's text over, in New work mode.
+  await page
+    .getByRole("radiogroup", { name: "Composer" })
+    .getByRole("radio", { name: "New work" })
+    .click();
   const composer = page.getByLabel("New work for #default");
   await expect(composer).toHaveAttribute(
     "placeholder",
