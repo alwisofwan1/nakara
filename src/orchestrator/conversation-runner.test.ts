@@ -82,12 +82,12 @@ async function fixture(
   {
     host = true,
     hang = false,
-    then,
+    afterStop,
   }: {
     host?: boolean;
     hang?: boolean;
     /** Printed half a second after `transcript`, as a CLI that finishes anyway. */
-    then?: string;
+    afterStop?: string;
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-"));
@@ -98,11 +98,12 @@ async function fixture(
   }
   const out = join(dir, "out.jsonl");
   writeFileSync(out, transcript);
-  if (then !== undefined) writeFileSync(join(dir, "then.jsonl"), then);
+  if (afterStop !== undefined)
+    writeFileSync(join(dir, "after-stop.jsonl"), afterStop);
   const fake = join(dir, "claude");
   writeFileSync(
     fake,
-    `#!/bin/sh\nprintf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\ncat '${out}'\n${then !== undefined ? `trap '' TERM\necho\nsleep 0.5\ncat '${dir}/then.jsonl'\n` : ""}${hang ? "exec sleep 30\n" : ""}`,
+    `#!/bin/sh\nprintf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\ncat '${out}'\n${afterStop !== undefined ? `trap '' TERM\necho\nsleep 0.5\ncat '${dir}/after-stop.jsonl'\n` : ""}${hang ? "exec sleep 30\n" : ""}`,
     { mode: 0o755 },
   );
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
@@ -353,7 +354,7 @@ test("Stop wins over a CLI that finishes anyway: the text up to the Stop is kept
       delta("requests"),
     ].join("\n"),
     {
-      then: [
+      afterStop: [
         delta(" merged, and one more."),
         '{"type":"result","subtype":"success","is_error":false,"duration_ms":900,"num_turns":1,"result":"Two pull requests merged, and one more.","session_id":"s-1","total_cost_usd":0.3}',
       ].join("\n"),
