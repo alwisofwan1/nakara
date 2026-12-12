@@ -328,10 +328,14 @@ test("automations table, details, work item links and mobile layout", async ({
   await expect(
     page.getByRole("heading", { name: "Automations", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("row")).toHaveCount(10);
+  await expect(page.getByRole("row")).toHaveCount(11);
   await expect(
     page.getByText("github · issue labeled", { exact: true }),
   ).toBeVisible();
+  // The daily digest (#146) ships disabled.
+  await expect(
+    page.getByRole("switch", { name: "Daily digest enabled" }),
+  ).not.toBeChecked();
   await expect(
     page.getByText("github · workflow run completed", { exact: true }),
   ).toBeVisible();
