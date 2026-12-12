@@ -1,0 +1,289 @@
+// Conversations over HTTP (ADR 0007): the feeds of a factory and of Home,
+// one Conversation with its messages and turns, starting one, posting to
+// one, and a stream of its new messages.
+import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+import { validator } from "hono/validator";
+import { z } from "zod";
+
+import type {
+  ChangeEvent,
+  Conversation,
+  ConversationMessage,
+  ConversationSummary,
+  RunStatus,
+  Store,
+} from "../db.ts";
+import type { FactoryRegistry } from "../orchestrator/registry.ts";
+
+/** How often an open stream writes a comment, so proxies keep it open. */
+const HEARTBEAT_MS = 15_000;
+/** The most Conversations a feed returns. */
+export const FEED_LIMIT = 100;
+
+export interface ConversationMessageDto {
+  id: number;
+  author: ConversationMessage["author"];
+  /** The slug of the factory whose Foreman wrote it; null unless a Foreman did. */
+  factory: string | null;
+  runId: number | null;
+  body: string;
+  /** What it carries beside its text: tools used and cost, or a held notice. */
+  meta: unknown;
+  createdAt: string;
+}
+
+export interface ConversationSummaryDto {
+  id: number;
+  /** The factory's slug; null for Home. */
+  factory: string | null;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  replyCount: number;
+  lastMessage: ConversationMessageDto | null;
+}
+
+export interface ConversationTurnDto {
+  id: number;
+  factory: string;
+  status: RunStatus;
+  costUsd: number;
+  startedAt: string;
+  endedAt: string | null;
+}
+
+export interface ConversationDetailDto {
+  conversation: Omit<ConversationSummaryDto, "lastMessage" | "replyCount">;
+  messages: ConversationMessageDto[];
+  turns: ConversationTurnDto[];
+  /** The slugs of the factories whose Foreman answers the next message. */
+  answering: string[];
+}
+
+const slugsOf = (store: Store) =>
+  new Map(store.repos.factories.factories().map((f) => [f.id, f.slug]));
+
+export function messageDto(
+  m: ConversationMessage,
+  slugs: ReadonlyMap<number, string>,
+): ConversationMessageDto {
+  return {
+    id: m.id,
+    author: m.author,
+    factory: m.factory_id === null ? null : (slugs.get(m.factory_id) ?? null),
+    runId: m.run_id,
+    body: m.body,
+    meta: m.meta === null ? null : JSON.parse(m.meta),
+    createdAt: m.created_at,
+  };
+}
+
+const conversationDto = (
+  c: Conversation,
+  slugs: ReadonlyMap<number, string>,
+) => ({
+  id: c.id,
+  factory: c.factory_id === null ? null : (slugs.get(c.factory_id) ?? null),
+  title: c.title,
+  createdAt: c.created_at,
+  updatedAt: c.updated_at,
+});
+
+/** A feed: a factory's Conversations (null: Home), newest activity first. */
+export function readFeed(
+  store: Store,
+  factoryId: number | null,
+  limit = FEED_LIMIT,
+): ConversationSummaryDto[] {
+  const slugs = slugsOf(store);
+  const feed: ConversationSummary[] = store.repos.conversations.feed(
+    factoryId,
+    limit,
+  );
+  const last = store.repos.conversations.messagesById(
+    feed.map((c) => c.last_message_id),
+  );
+  return feed.map((c) => {
+    const message = last.get(c.last_message_id);
+    return {
+      ...conversationDto(c, slugs),
+      replyCount: c.reply_count,
+      lastMessage: message ? messageDto(message, slugs) : null,
+    };
+  });
+}
+
+/** One Conversation with every message and turn; undefined when there is none. */
+export function readConversation(
+  store: Store,
+  id: number,
+  answering: (c: Conversation) => number[],
+): ConversationDetailDto | undefined {
+  const conversation = store.repos.conversations.conversation(id);
+  if (!conversation) return undefined;
+  const slugs = slugsOf(store);
+  return {
+    conversation: conversationDto(conversation, slugs),
+    messages: store.repos.conversations
+      .messages(id)
+      .map((m) => messageDto(m, slugs)),
+    turns: store.repos.runs.conversationTurns(id).map((t) => ({
+      id: t.id,
+      factory: slugs.get(t.factory_id) ?? "",
+      status: t.status,
+      costUsd: t.cost_usd,
+      startedAt: t.started_at,
+      endedAt: t.ended_at,
+    })),
+    answering: answering(conversation).map((f) => slugs.get(f) ?? ""),
+  };
+}
+
+const apiError = (code: string, message: string) => ({
+  error: { code, message },
+});
+
+const messageBody = validator("json", (value, c) => {
+  const parsed = z
+    .object({ message: z.string().trim().min(1).max(20_000) })
+    .safeParse(value);
+  if (!parsed.success)
+    return c.json(apiError("invalid", "Write a message"), 400);
+  return parsed.data;
+});
+
+const idParam = validator("param", (value, c) => {
+  const parsed = z.coerce.number().int().positive().safeParse(value.id);
+  if (!parsed.success)
+    return c.json(apiError("invalid", "Conversation id must be a number"), 400);
+  return { id: parsed.data };
+});
+
+const homeQuery = validator("query", (value, c) => {
+  const parsed = z
+    .object({ home: z.literal("1") })
+    .strict()
+    .safeParse(value);
+  if (!parsed.success)
+    return c.json(
+      apiError("invalid", "List Home's Conversations with ?home=1"),
+      400,
+    );
+  return parsed.data;
+});
+
+/** The cursor of a message stream: Last-Event-ID on a reconnect, else ?after, else 0. */
+const cursor = (header: string | undefined, after: string | undefined) => {
+  const value = Number(header ?? after ?? 0);
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+};
+
+export function conversationRoutes(registry: FactoryRegistry) {
+  const store = registry.store;
+  const service = registry.conversations;
+  const factoryId = (slug: string) => registry.get(slug)?.record?.id;
+  const started = (result: ReturnType<typeof service.start>) => {
+    const slugs = slugsOf(store);
+    return {
+      conversation: conversationDto(result.conversation, slugs),
+      message: messageDto(result.message, slugs),
+      turns: result.turns.map((t) => t.id),
+    };
+  };
+
+  return (
+    new Hono()
+      .get("/f/:slug/conversations", (c) => {
+        const id = factoryId(c.req.param("slug"));
+        if (id === undefined)
+          return c.json(apiError("not_found", "Factory not found"), 404);
+        return c.json({ conversations: readFeed(store, id) }, 200);
+      })
+      .post("/f/:slug/conversations", messageBody, (c) => {
+        const id = factoryId(c.req.param("slug"));
+        if (id === undefined)
+          return c.json(apiError("not_found", "Factory not found"), 404);
+        return c.json(
+          started(service.start(id, c.req.valid("json").message)),
+          201,
+        );
+      })
+      .get("/conversations", homeQuery, (c) =>
+        c.json({ conversations: readFeed(store, null) }, 200),
+      )
+      .post("/conversations", messageBody, (c) =>
+        c.json(started(service.start(null, c.req.valid("json").message)), 201),
+      )
+      .get("/conversations/:id", idParam, (c) => {
+        const dto = readConversation(store, c.req.valid("param").id, (conv) =>
+          service.answering(conv),
+        );
+        if (!dto)
+          return c.json(apiError("not_found", "Conversation not found"), 404);
+        return c.json(dto, 200);
+      })
+      .post("/conversations/:id/messages", idParam, messageBody, (c) => {
+        const asked = service.reply(
+          c.req.valid("param").id,
+          c.req.valid("json").message,
+        );
+        if (!asked)
+          return c.json(apiError("not_found", "Conversation not found"), 404);
+        return c.json(
+          {
+            message: messageDto(asked.message, slugsOf(store)),
+            turns: asked.turns.map((t) => t.id),
+          },
+          201,
+        );
+      })
+      // New messages as `conversation_message` events, each with its id, so a
+      // reconnect resumes after the last one it got.
+      .get("/conversations/:id/events", idParam, (c) => {
+        const { id } = c.req.valid("param");
+        if (!store.repos.conversations.conversation(id))
+          return c.json(apiError("not_found", "Conversation not found"), 404);
+        let after = cursor(c.req.header("last-event-id"), c.req.query("after"));
+        c.header("X-Accel-Buffering", "no");
+        c.header("Cache-Control", "no-cache, no-transform");
+        return streamSSE(c, async (stream) => {
+          let wake = () => {};
+          // Set by a change that lands while messages are being sent, so it is not missed.
+          let dirty = true;
+          const onChange = (event: ChangeEvent) => {
+            if (event.type !== "conversation" || event.id !== String(id))
+              return;
+            dirty = true;
+            wake();
+          };
+          const heartbeat = setInterval(() => {
+            void stream.write(": heartbeat\n\n").catch(() => stream.abort());
+          }, HEARTBEAT_MS);
+          store.changes.on("change", onChange);
+          stream.onAbort(() => wake());
+          try {
+            while (!stream.aborted) {
+              dirty = false;
+              const slugs = slugsOf(store);
+              for (const m of store.repos.conversations.messages(id, after)) {
+                await stream.writeSSE({
+                  event: "conversation_message",
+                  id: String(m.id),
+                  data: JSON.stringify(messageDto(m, slugs)),
+                });
+                after = m.id;
+              }
+              if (!dirty && !stream.aborted)
+                await new Promise<void>((resolve) => {
+                  wake = resolve;
+                });
+            }
+          } finally {
+            clearInterval(heartbeat);
+            store.changes.off("change", onChange);
+          }
+        });
+      })
+  );
+}

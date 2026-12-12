@@ -6,7 +6,10 @@ import { type TestContext, test } from "node:test";
 
 import { loadConfig } from "../config.ts";
 import { type ConversationMessage, Store } from "../db.ts";
+import { Logger } from "../telemetry/log.ts";
+import { Metrics } from "../telemetry/metrics.ts";
 import { Factory } from "./factory.ts";
+import { FactoryRegistry } from "./registry.ts";
 import {
   CONVERSATION_TOOLS,
   conversationPrompt,
@@ -94,6 +97,7 @@ async function fixture(
   );
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
   t.after(() => store.db.close());
+  const lines: string[] = [];
   const factory = new Factory(
     store,
     loadConfig({
@@ -101,9 +105,21 @@ async function fixture(
       NAKARA_DATA_DIR: dir,
       NAKARA_CLAUDE_BIN: fake,
     }),
+    {
+      log: new Logger({
+        level: "info",
+        write: (l) => lines.push(l),
+        secrets: [],
+      }),
+      metrics: new Metrics(),
+    },
   );
   factory.pump = async () => {};
   assert.ok((await factory.reloadDefinition()).ok);
+  // No checkouts: they would clone from GitHub (readOnlyCheckouts has its own test).
+  const def = factory.definition;
+  assert.ok(def);
+  def.factory.repositories = [];
   const factoryId = store.repos.factories.defaultFactory().id;
   const { conversation } = store.repos.conversations.start(
     factoryId,
@@ -122,7 +138,9 @@ async function fixture(
   const argv = () => readFileSync(join(dir, "argv"), "utf8").split("\n");
   const stdin = () => readFileSync(join(dir, "stdin"), "utf8");
   const thread = () => store.repos.conversations.messages(conversation.id);
-  return { dir, store, factory, factoryId, turn, argv, stdin, thread };
+  const logged = () =>
+    lines.map((l) => JSON.parse(l) as Record<string, unknown>);
+  return { dir, store, factory, factoryId, turn, argv, stdin, thread, logged };
 }
 
 const answered = [
@@ -217,4 +235,88 @@ test("Stop cancels a queued turn with a word in its Conversation, and refuses an
   const again = f.factory.stopRun(queued.id);
   assert.equal(again.ok, false);
   assert.ok(!again.ok && again.code === "policy");
+});
+
+test("a write the Foreman tries is refused by the CLI, logged, and noted on its answer", async (t) => {
+  const f = await fixture(
+    t,
+    [
+      '{"type":"system","subtype":"init","session_id":"s-3","tools":[]}',
+      '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"u1","name":"mcp__nakara__list_work_items","input":{}}]}}',
+      '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"u2","name":"mcp__nakara__dispatch_agent","input":{"agent":"implement"}}]}}',
+      '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"u1","name":"mcp__nakara__list_work_items","input":{}}]}}',
+      '{"type":"result","subtype":"success","is_error":false,"duration_ms":50,"num_turns":3,"result":"I cannot start work from here.","session_id":"s-3","total_cost_usd":0.05,"permission_denials":[{"tool_name":"mcp__nakara__dispatch_agent","tool_use_id":"u2","tool_input":{}}]}',
+    ].join("\n"),
+  );
+  const run = f.turn();
+  await f.factory.conversationTurn(run);
+  const refusal = f
+    .logged()
+    .find((l) => l.event === "conversation.write_refused");
+  assert.equal(refusal?.tool, "mcp__nakara__dispatch_agent");
+  assert.equal(refusal?.run_id, run.id);
+  const reply = f.thread().at(-1);
+  assert.equal(reply?.author, "foreman");
+  assert.deepEqual(JSON.parse(reply?.meta ?? "{}"), {
+    tools: { mcp__nakara__list_work_items: 1, mcp__nakara__dispatch_agent: 1 },
+    costUsd: 0.05,
+    refused: ["mcp__nakara__dispatch_agent"],
+  });
+  assert.deepEqual(
+    JSON.parse(f.store.repos.runs.conversationTurn(run.id)?.tools ?? "{}"),
+    { mcp__nakara__list_work_items: 1, mcp__nakara__dispatch_agent: 1 },
+  );
+});
+
+test("posting in a Conversation runs one Foreman Turn through the scheduler and stores its answer", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-e2e-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  process.env.NAKARA_ALLOW_HOST_FOREMAN = "1";
+  t.after(() => delete process.env.NAKARA_ALLOW_HOST_FOREMAN);
+  const out = join(dir, "out.jsonl");
+  writeFileSync(out, answered);
+  const fake = join(dir, "claude");
+  writeFileSync(
+    fake,
+    `#!/bin/sh\necho x >> '${dir}/calls'\nprintf '%s\\n' "$@" > '${dir}/argv'\ncat > /dev/null\ncat '${out}'\n`,
+    { mode: 0o755 },
+  );
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  t.after(() => store.db.close());
+  const registry = new FactoryRegistry(
+    store,
+    loadConfig({
+      NAKARA_GITHUB_MIRROR: "false",
+      NAKARA_DATA_DIR: dir,
+      NAKARA_CLAUDE_BIN: fake,
+    }),
+  );
+  t.after(() => registry.drain(1000));
+  assert.ok((await registry.default.reloadDefinition()).ok);
+  const def = registry.default.definition;
+  assert.ok(def);
+  def.factory.repositories = [];
+  const factoryId = store.repos.factories.defaultFactory().id;
+
+  const { conversation } = registry.conversations.start(
+    factoryId,
+    "What shipped?",
+  );
+  const answers = () =>
+    store.repos.conversations
+      .messages(conversation.id)
+      .filter((m) => m.author === "foreman");
+  const until = async (done: () => boolean) => {
+    for (let i = 0; i < 200 && !done(); i++)
+      await new Promise((r) => setTimeout(r, 25));
+    assert.ok(done());
+  };
+  await until(() => answers().length === 1);
+  assert.equal(answers()[0]?.body, "Two pull requests merged.");
+  assert.equal(readFileSync(join(dir, "calls"), "utf8"), "x\n");
+
+  registry.conversations.reply(conversation.id, "Which was bigger?");
+  await until(() => answers().length === 2);
+  const argv = readFileSync(join(dir, "argv"), "utf8").split("\n");
+  assert.equal(argv[argv.indexOf("--resume") + 1], "s-1");
 });

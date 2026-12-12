@@ -20,7 +20,12 @@ import type { Definition } from "../definition/load.ts";
 import { runTurn } from "../harness/claude.ts";
 import type { ConversationSnapshot } from "../mcp/types.ts";
 import { agentCredentials, runLabels } from "../runner/docker.ts";
-import { dockerSpec, writeInternal } from "../runner/workspace.ts";
+import {
+  dockerSpec,
+  readOnlyCheckouts,
+  type Workspace,
+  writeInternal,
+} from "../runner/workspace.ts";
 import { quietTelemetry, type Telemetry } from "../telemetry/metrics.ts";
 import { dailySpend } from "./daily-budget.ts";
 import { hostForemanAllowed } from "./foreman-runner.ts";
@@ -45,6 +50,9 @@ const IDLE_MS = 10 * 60_000;
 /** What a Foreman may use in a Conversation: reads only (ADR 0007). */
 export const CONVERSATION_TOOLS = [
   "mcp__nakara",
+  "Read",
+  "Grep",
+  "Glob",
   "Bash(gh issue view:*)",
   "Bash(gh issue list:*)",
   "Bash(gh pr view:*)",
@@ -96,7 +104,18 @@ export function conversationPrompt(
 }
 
 /** The runtime contract of a Foreman in a Conversation. */
-export function conversationSystemPrompt(def: Definition): string {
+export function conversationSystemPrompt(
+  def: Definition,
+  repos: readonly Pick<
+    Workspace["repos"][number],
+    "slug" | "path" | "defaultBranch"
+  >[],
+): string {
+  const checkouts = repos.length
+    ? repos
+        .map((r) => `- \`${r.slug}\` at \`${r.path}\` (${r.defaultBranch})`)
+        .join("\n")
+    : "- None: answer without reading code.";
   return `# Nakara runtime contract (foreman, conversation)
 
 You are the foreman of the software factory "${def.factory.name}". The Operator is talking with you in a Conversation: a chat, not a Work Item.
@@ -105,6 +124,8 @@ You are the foreman of the software factory "${def.factory.name}". The Operator 
 - Answer questions, brainstorm, and report on the factory's work.
 - Read the factory through the \`nakara\` MCP tools: \`factory_status\`, \`list_work_items\`, \`get_work_item\`. They show the factory as it was when this turn started.
 - Read GitHub issues and pull requests with \`gh issue view|list\` and \`gh pr view|diff|checks|list\`.
+- Read the code with Read, Grep and Glob in these read-only checkouts of the default branch:
+${checkouts}
 
 ## What you cannot do here
 - You cannot change anything: no agent is dispatched, no Work Item is created or changed, nothing is written to GitHub.
@@ -223,6 +244,14 @@ export class ConversationRunner {
 
     // The foreman's secrets feed only its external MCP servers, which a
     // Conversation never gets, so none are read.
+    // Without the checkouts the Foreman still answers, from the snapshot and GitHub.
+    let repos: Workspace["repos"] = [];
+    try {
+      repos = await readOnlyCheckouts(def, this.config, root, internal);
+    } catch (error) {
+      log.warn("conversation.checkout_failed", { error });
+    }
+
     const home = join(internal, "foreman-home");
     const fresh = !existsSync(home);
     let sandbox:
@@ -235,7 +264,7 @@ export class ConversationRunner {
       const spec = await dockerSpec(def, def.foreman.runner, {
         root,
         internal,
-        repos: [],
+        repos,
       });
       if (spec) {
         await mkdir(home, { recursive: true });
@@ -272,10 +301,17 @@ export class ConversationRunner {
       statePath,
       JSON.stringify(this.snapshot(def, turn.factory_id)),
     );
-    await writeInternal(systemPromptFile, conversationSystemPrompt(def));
+    await writeInternal(systemPromptFile, conversationSystemPrompt(def, repos));
     // A fresh container home has none of the sessions an earlier turn left.
+    // The session the last turn of this factory left, now that it has ended.
     const resumeSession =
-      sandbox && fresh ? undefined : (turn.session_id ?? undefined);
+      sandbox && fresh
+        ? undefined
+        : (turn.session_id ??
+          this.store.repos.runs.latestConversationSession(
+            turn.conversation_id,
+            turn.factory_id,
+          ));
     const slugs = new Map(
       this.store.repos.factories.factories().map((f) => [f.id, f.slug]),
     );
@@ -298,6 +334,7 @@ export class ConversationRunner {
     log.info("run.started", { harness: turn.harness, conversation: true });
     const controller = new AbortController();
     this.control.controllers.set(turn.id, controller);
+    const tools: Record<string, number> = {};
 
     const outcome = await runTurn(
       {
@@ -332,9 +369,17 @@ export class ConversationRunner {
           },
         }),
         signal: controller.signal,
+        onToolUse: (tool) => {
+          tools[tool] = (tools[tool] ?? 0) + 1;
+          this.store.countRunTool(turn.id, tool);
+        },
       },
       harnessBins(this.config),
     );
+    // dontAsk refuses every tool outside the read list: a write attempt.
+    const refused = outcome.denied ?? [];
+    for (const tool of refused)
+      log.warn("conversation.write_refused", { tool });
     this.control.controllers.delete(turn.id);
     const stopped = this.control.stopped.delete(turn.id) && !outcome.ok;
     const shutDown =
@@ -370,6 +415,11 @@ export class ConversationRunner {
               factoryId: turn.factory_id,
               runId: turn.id,
               body: outcome.result,
+              meta: {
+                tools,
+                costUsd: outcome.costUsd,
+                ...(refused.length && { refused }),
+              },
             }
           : {
               author: "nakara",

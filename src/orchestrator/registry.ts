@@ -4,6 +4,7 @@ import type { Config } from "../config.ts";
 import type { FactoryRecord, Store } from "../db.ts";
 import { repoClaims } from "../definition/load.ts";
 import { quietTelemetry, type Telemetry } from "../telemetry/metrics.ts";
+import { ConversationService } from "./conversations.ts";
 import { Factory, type SharedRuntime } from "./factory.ts";
 import { sweepFreedIds } from "./freed-ids.ts";
 import { migrateOldLayout } from "./migrate-layout.ts";
@@ -30,6 +31,8 @@ export class FactoryRegistry {
   readonly config: Config;
   readonly telemetry: Telemetry;
   private readonly control = new RunControl();
+  /** Conversations: starting one and posting to it (ADR 0007). */
+  readonly conversations: ConversationService;
   private readonly scheduler: Scheduler;
   private readonly runtime: SharedRuntime;
   /** By slug, in registry order: the first is the default factory. */
@@ -82,6 +85,38 @@ export class FactoryRegistry {
       repoOwner: (repo, claimant) => this.repoOwner(repo, claimant),
     };
     for (const record of store.repos.factories.factories()) this.add(record);
+    this.conversations = new ConversationService(store, {
+      foreman: (factoryId) => {
+        const foreman = this.byId.get(factoryId)?.definition?.foreman;
+        return foreman
+          ? {
+              agent: foreman.name,
+              harness: foreman.harness.kind,
+              model: foreman.harness.model ?? null,
+            }
+          : undefined;
+      },
+      hold: (factoryId) => this.holdReason(factoryId),
+      defaultFactoryId: () => store.repos.factories.defaultFactory().id,
+      pump: () => void this.pump(),
+    });
+  }
+
+  /** Why the factory starts no new Run now, in words for the Operator; null when it may. */
+  holdReason(factoryId: number): string | null {
+    const factory = this.byId.get(factoryId);
+    const name = factory?.record?.name ?? `Factory ${factoryId}`;
+    if (!factory?.definition) return `${name} has no valid definition loaded`;
+    if (factory.pausedAt) return `${name} is paused`;
+    const hold = factory.dailyBudgetHold;
+    if (hold)
+      return `${name} has spent its Daily Budget ($${hold.spentUsd.toFixed(2)} of $${hold.capUsd.toFixed(2)}) until ${hold.resetsAt}`;
+    return null;
+  }
+
+  /** The orchestrator of the factory with this id. */
+  byFactoryId(id: number): Factory | undefined {
+    return this.byId.get(id);
   }
 
   /** Create the orchestrator of a registered factory; it loads its definition on start(). */

@@ -368,3 +368,64 @@ export async function removeWorkspace(
   // A verify's checkout (runner/verify.ts), when one was cut short.
   await rm(`${root}.verify`, { recursive: true, force: true });
 }
+
+/**
+ * Checkouts of the factory's repositories at their default branch under
+ * `root`, for a Conversation Turn (ADR 0007), refreshed from the cache on
+ * each call. Only Nakara writes them: the turn's container mounts `root`
+ * read-only, so host git never runs in files an agent could change.
+ */
+export async function readOnlyCheckouts(
+  def: Definition,
+  dirs: { repoCacheDir: string },
+  root: string,
+  internal: string,
+): Promise<Workspace["repos"]> {
+  const repos: Workspace["repos"] = [];
+  await mkdir(root, { recursive: true });
+  await mkdir(internal, { recursive: true });
+  for (const r of def.factory.repositories.filter((x) => !x.deferred)) {
+    const bare = await ensureBareClone(dirs.repoCacheDir, r.owner, r.name);
+    const path = join(root, r.name);
+    await withLock(path, async () => {
+      if (!(await exists(path))) {
+        await cloneFromCache(
+          bare.path,
+          bare.defaultBranch,
+          join(internal, `clone-${r.name}`),
+          path,
+        );
+        return;
+      }
+      await run(
+        "git",
+        [
+          "fetch",
+          "--quiet",
+          bare.path,
+          "+refs/remotes/origin/*:refs/remotes/origin/*",
+        ],
+        path,
+      );
+      await run(
+        "git",
+        [
+          "checkout",
+          "--quiet",
+          "--force",
+          "--detach",
+          `origin/${bare.defaultBranch}`,
+        ],
+        path,
+      );
+    });
+    repos.push({
+      slug: `${r.owner}/${r.name}`,
+      path,
+      bare: bare.path,
+      objects: join(path, ".git", "objects"),
+      defaultBranch: bare.defaultBranch,
+    });
+  }
+  return repos;
+}
