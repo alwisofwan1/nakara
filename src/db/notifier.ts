@@ -11,7 +11,11 @@ export type ChangeEvent =
   /** The factory registry: a factory was renamed, moved or deleted. */
   | { type: "factories"; id: "global" }
   /** A New factory wizard's creation job, by its id. */
-  | { type: "creation"; id: string };
+  | { type: "creation"; id: string }
+  /** The Conversation feeds: one started, or one moved up with a new Message. */
+  | { type: "conversations"; id: "global" }
+  /** One Conversation, by its id: a new Message or turn. */
+  | { type: "conversation"; id: string };
 export type ChangeType = ChangeEvent["type"];
 
 /**

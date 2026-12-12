@@ -9,6 +9,7 @@ import {
   type PolicyState,
 } from "./domain/policy.ts";
 import { ApprovalRepository } from "./db/approvals.ts";
+import { ConversationRepository } from "./db/conversations.ts";
 import { EventRepository } from "./db/events.ts";
 import { EvidenceRepository } from "./db/evidence.ts";
 import { FactoryRepository, type FactorySeed } from "./db/factories.ts";
@@ -31,6 +32,13 @@ import { transaction } from "./db/repository.ts";
 import { RunRepository } from "./db/runs.ts";
 
 export type { Approval } from "./db/approvals.ts";
+export type {
+  Conversation,
+  ConversationAuthor,
+  ConversationMessage,
+  ConversationSummary,
+  NewConversationMessage,
+} from "./db/conversations.ts";
 export type { Learning } from "./db/learnings.ts";
 export type { Score, ScorerTotals } from "./db/scores.ts";
 export type { EventKind, ItemEvent } from "./db/events.ts";
@@ -50,6 +58,7 @@ export { policyState, type WorkItem } from "./db/items.ts";
 export type { Message } from "./db/messages.ts";
 export type { ChangeEvent, ChangeType, NeedsYou } from "./db/notifier.ts";
 export {
+  type ConversationTurn,
   RESUME_INPUT,
   type Run,
   type RunStatus,
@@ -64,6 +73,7 @@ export interface Repositories {
   events: EventRepository;
   runs: RunRepository;
   messages: MessageRepository;
+  conversations: ConversationRepository;
   approvals: ApprovalRepository;
   evidence: EvidenceRepository;
   learnings: LearningRepository;
@@ -204,6 +214,7 @@ export class Store {
       events: new EventRepository(db, this.notifier),
       runs: new RunRepository(db, this.notifier, this.instance.id, items),
       messages: new MessageRepository(db, this.notifier),
+      conversations: new ConversationRepository(db, this.notifier),
       approvals: new ApprovalRepository(db, this.notifier),
       evidence: new EvidenceRepository(db, this.notifier),
       learnings: new LearningRepository(db, this.notifier),

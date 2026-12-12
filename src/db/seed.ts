@@ -4,10 +4,15 @@ import type { DatabaseSync } from "node:sqlite";
 export interface SeedCounts {
   items: number;
   runs: number;
+  /** Conversations, each with four messages; half in Home. */
+  conversations?: number;
 }
 
 /** Fill a migrated, empty database: per item a few messages, approvals and events; runs spread over the items, almost all finished. */
-export function seed(db: DatabaseSync, { items, runs }: SeedCounts): void {
+export function seed(
+  db: DatabaseSync,
+  { items, runs, conversations = 0 }: SeedCounts,
+): void {
   const at = "2026-01-01T00:00:00.000Z";
   const text = "x".repeat(2000);
   const item = db.prepare(
@@ -24,8 +29,8 @@ export function seed(db: DatabaseSync, { items, runs }: SeedCounts): void {
     "INSERT INTO events (item_id, kind, payload, created_at, processed_at) VALUES (?, 'agent_report', '{}', ?, ?)",
   );
   const run = db.prepare(
-    `INSERT INTO runs (item_id, role, agent, agent_type, harness, status, input, result, started_at)
-     VALUES (?, ?, ?, ?, 'claude', ?, ?, ?, ?)`,
+    `INSERT INTO runs (item_id, factory_id, role, agent, agent_type, harness, status, input, result, started_at)
+     VALUES (?1, (SELECT factory_id FROM work_items WHERE id = ?1), ?2, ?3, ?4, 'claude', ?5, ?6, ?7, ?8)`,
   );
   db.exec("BEGIN");
   try {
@@ -60,6 +65,25 @@ export function seed(db: DatabaseSync, { items, runs }: SeedCounts): void {
         status === "succeeded" ? text : null,
         at,
       );
+    }
+    const conversation = db.prepare(
+      "INSERT INTO conversations (factory_id, title, created_at, updated_at) VALUES ((SELECT MIN(id) FROM factories WHERE ?), 'Ask', ?, ?)",
+    );
+    const said = db.prepare(
+      `INSERT INTO conversation_messages (conversation_id, author, factory_id, body, created_at)
+       VALUES (?1, ?2, CASE ?2 WHEN 'foreman' THEN (SELECT MIN(id) FROM factories) END, ?3, ?4)`,
+    );
+    const last = db.prepare(
+      "UPDATE conversations SET last_message_id = ? WHERE id = ?",
+    );
+    for (let c = 1; c <= conversations; c++) {
+      const id = Number(
+        conversation.run(c % 2 === 0 ? 1 : 0, at, at).lastInsertRowid,
+      );
+      let message = 0;
+      for (const author of ["operator", "foreman", "operator", "foreman"])
+        message = Number(said.run(id, author, text, at).lastInsertRowid);
+      last.run(message, id);
     }
     db.exec("COMMIT");
   } catch (error) {

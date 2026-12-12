@@ -15,9 +15,11 @@ export type RunStatus =
   | "cancelled"
   /** Cut short by a restart; a queued run continues it in its session. */
   | "interrupted";
-export interface Run {
+/** The columns every Run has, whoever owns it. */
+interface RunFields {
   id: number;
-  item_id: number;
+  /** The Factory the Run is billed to (its Daily Budget). */
+  factory_id: number;
   role: "foreman" | "agent";
   agent: string;
   agent_type: AgentType;
@@ -45,6 +47,26 @@ export interface Run {
   /** 1 for a dispatched review run, which used up one of its item's reviews; it gives it back when it ends without a verdict. */
   counts_review: number;
 }
+
+/**
+ * A Run of a Work Item: a Foreman Turn or an Agent Run. Every query of this
+ * repository that returns `Run` reads only these; Conversation Turns share
+ * the table (migration 027) and have their own reads below.
+ */
+export interface Run extends RunFields {
+  item_id: number;
+  conversation_id: null;
+}
+
+/** A Run in which a Foreman answers a Conversation (ADR 0007). */
+export interface ConversationTurn extends RunFields {
+  item_id: null;
+  conversation_id: number;
+  role: "foreman";
+}
+
+/** Keeps a query to the Runs of Work Items. */
+const ITEM_RUN = "item_id IS NOT NULL";
 
 /** The columns the scheduler reads; not the large input and result. */
 export type ScheduledRun = Pick<
@@ -94,16 +116,16 @@ export class RunRepository extends Repository {
     this.notifier.notify({ type: "run", id: String(id) });
   }
 
-  /** What the factory's Runs that ended at or after `since` (ISO time) cost, failed ones included. */
+  /**
+   * What the factory's Runs that ended at or after `since` (ISO time) cost,
+   * failed ones and Conversation Turns included (the Daily Budget).
+   */
   spentSince(factoryId: number, since: string): number {
-    // CROSS JOIN keeps runs the outer loop, so runs_ended reads only today's
-    // runs; a plain JOIN walks every run the factory ever had.
     return (
       this.get<{ spent: number | null }>(
-        `SELECT SUM(r.cost_usd) AS spent FROM runs r CROSS JOIN work_items w ON w.id = r.item_id
-         WHERE r.ended_at >= ? AND w.factory_id = ?`,
-        since,
+        "SELECT SUM(cost_usd) AS spent FROM runs WHERE factory_id = ? AND ended_at >= ?",
         factoryId,
+        since,
       )?.spent ?? 0
     );
   }
@@ -124,9 +146,11 @@ export class RunRepository extends Repository {
     > &
       Partial<Pick<Run, "counts_review">>,
   ): Run {
+    // A Work Item's Runs are billed to its Factory; items never move.
     const id = this.run(
-      `INSERT INTO runs (item_id, role, agent, agent_type, harness, model, session_id, status, input, started_at, instance_id, counts_review)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO runs (item_id, factory_id, role, agent, agent_type, harness, model, session_id, status, input, started_at, instance_id, counts_review)
+       VALUES (?, (SELECT factory_id FROM work_items WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      input.item_id,
       input.item_id,
       input.role,
       input.agent,
@@ -148,6 +172,68 @@ export class RunRepository extends Repository {
     this.runChanged(id);
     // biome-ignore lint/style/noNonNullAssertion: The synchronous insert or aggregate query guarantees a row; preserve the existing runtime behavior.
     return this.runById(id)!;
+  }
+
+  /**
+   * A Conversation Turn: a Foreman Turn without a Work Item, billed to the
+   * Foreman's Factory. It counts toward no item's run limit; it is created
+   * queued and started like any Run.
+   */
+  createConversationTurn(
+    input: Pick<
+      ConversationTurn,
+      | "conversation_id"
+      | "factory_id"
+      | "agent"
+      | "harness"
+      | "model"
+      | "input"
+      | "session_id"
+    >,
+  ): ConversationTurn {
+    const id = this.run(
+      `INSERT INTO runs (conversation_id, factory_id, role, agent, agent_type, harness, model, session_id, status, input, started_at)
+       VALUES (?, ?, 'foreman', ?, 'FOREMAN', ?, ?, ?, 'queued', ?, ?)`,
+      input.conversation_id,
+      input.factory_id,
+      input.agent,
+      input.harness,
+      input.model,
+      input.session_id,
+      input.input,
+      now(),
+    );
+    this.changed();
+    this.runChanged(id);
+    // biome-ignore lint/style/noNonNullAssertion: Inserted just above.
+    return this.conversationTurn(id)!;
+  }
+
+  conversationTurn(id: number): ConversationTurn | undefined {
+    return this.get<ConversationTurn>(
+      "SELECT * FROM runs WHERE id = ? AND conversation_id IS NOT NULL",
+      id,
+    );
+  }
+
+  /** A Conversation's turns in order. */
+  conversationTurns(conversationId: number): ConversationTurn[] {
+    return this.all<ConversationTurn>(
+      "SELECT * FROM runs WHERE conversation_id = ? ORDER BY id",
+      conversationId,
+    );
+  }
+
+  /** The latest session of a Factory's Foreman in a Conversation, to resume it. */
+  latestConversationSession(
+    conversationId: number,
+    factoryId: number,
+  ): string | undefined {
+    return this.get<{ session_id: string }>(
+      "SELECT session_id FROM runs WHERE conversation_id = ? AND factory_id = ? AND session_id IS NOT NULL ORDER BY id DESC LIMIT 1",
+      conversationId,
+      factoryId,
+    )?.session_id;
   }
 
   /** Point an item's run logs under `from` at the same files under `to`, once its internal files moved. */
@@ -205,7 +291,7 @@ export class RunRepository extends Repository {
 
   queuedRuns(): ScheduledRun[] {
     return this.all<ScheduledRun>(
-      `SELECT ${SCHEDULED_RUN} FROM runs WHERE status = 'queued' ORDER BY id`,
+      `SELECT ${SCHEDULED_RUN} FROM runs WHERE status = 'queued' AND ${ITEM_RUN} ORDER BY id`,
     );
   }
 
@@ -278,20 +364,20 @@ export class RunRepository extends Repository {
   }
 
   runById(id: number): Run | undefined {
-    return this.get<Run>("SELECT * FROM runs WHERE id = ?", id);
+    return this.get<Run>(`SELECT * FROM runs WHERE id = ? AND ${ITEM_RUN}`, id);
   }
 
   /** The run of `harness` that ended last, whatever its status (#88). */
   lastEndedRun(harness: string): Run | undefined {
     return this.get<Run>(
-      "SELECT * FROM runs WHERE harness = ? AND ended_at IS NOT NULL ORDER BY ended_at DESC, id DESC LIMIT 1",
+      `SELECT * FROM runs WHERE harness = ? AND ended_at IS NOT NULL AND ${ITEM_RUN} ORDER BY ended_at DESC, id DESC LIMIT 1`,
       harness,
     );
   }
 
   runsForAgent(name: string, limit = 50): Run[] {
     return this.all<Run>(
-      "SELECT * FROM runs WHERE agent = ? ORDER BY id DESC LIMIT ?",
+      `SELECT * FROM runs WHERE agent = ? AND ${ITEM_RUN} ORDER BY id DESC LIMIT ?`,
       name,
       limit,
     );
@@ -330,13 +416,13 @@ export class RunRepository extends Repository {
   /** Distinct agent names that have runs, for filtering. */
   runAgents(): string[] {
     return this.all<{ agent: string }>(
-      "SELECT DISTINCT agent FROM runs ORDER BY agent",
+      `SELECT DISTINCT agent FROM runs WHERE ${ITEM_RUN} ORDER BY agent`,
     ).map((r) => r.agent);
   }
 
   runningRuns(): ScheduledRun[] {
     return this.all<ScheduledRun>(
-      `SELECT ${SCHEDULED_RUN} FROM runs WHERE status = 'running' ORDER BY id`,
+      `SELECT ${SCHEDULED_RUN} FROM runs WHERE status = 'running' AND ${ITEM_RUN} ORDER BY id`,
     );
   }
 
@@ -445,9 +531,22 @@ export class RunRepository extends Repository {
    */
   recoverOrphanedRuns(): (ScheduledRun &
     Pick<ReturnType<RunRepository["interruptRun"]>, "status" | "error">)[] {
-    return transaction(this.db, () =>
-      this.all<ScheduledRun>(
-        `SELECT ${SCHEDULED_RUN} FROM runs WHERE status = 'running' AND instance_id IS NOT ? ORDER BY id`,
+    return transaction(this.db, () => {
+      // A Conversation Turn is not resumed: the Operator asks again, and the
+      // next turn resumes the Conversation's session. What it cost so far stays.
+      const { changes } = this.db
+        .prepare(
+          `UPDATE runs SET status = 'interrupted', error = ?, ended_at = ?
+           WHERE status = 'running' AND instance_id IS NOT ? AND conversation_id IS NOT NULL`,
+        )
+        .run(
+          "Nakara restarted while this turn was in progress.",
+          now(),
+          this.instanceId,
+        );
+      if (changes) this.changed();
+      return this.all<ScheduledRun>(
+        `SELECT ${SCHEDULED_RUN} FROM runs WHERE status = 'running' AND instance_id IS NOT ? AND ${ITEM_RUN} ORDER BY id`,
         this.instanceId,
       ).map((r) => {
         const { status, error } = this.interruptRun(
@@ -462,7 +561,7 @@ export class RunRepository extends Repository {
           "Nakara restarted while this run was in progress.",
         );
         return { ...r, status, error };
-      }),
-    );
+      });
+    });
   }
 }

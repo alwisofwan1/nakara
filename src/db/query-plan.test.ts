@@ -11,7 +11,7 @@ import { readStatus } from "../web/status.ts";
 import { seed } from "./seed.ts";
 
 const store = new Store(":memory:", { defaultBudgetUsd: 15 });
-seed(store.db, { items: 5000, runs: 50000 });
+seed(store.db, { items: 5000, runs: 50000, conversations: 5000 });
 
 /** The statements `read` runs, with the parameters of each. */
 function statements(read: () => void) {
@@ -42,7 +42,15 @@ function statements(read: () => void) {
 }
 
 // Every work item is listed on the Inbox and Activity pages, so work_items may be scanned.
-const LARGE = ["runs", "messages", "approvals", "events", "evidence"];
+const LARGE = [
+  "runs",
+  "messages",
+  "approvals",
+  "events",
+  "evidence",
+  "conversations",
+  "conversation_messages",
+];
 // A partial index holds only the rows it is for, so scanning one is cheap.
 const PARTIAL = (
   store.db
@@ -129,5 +137,17 @@ test("the Daily Budget's spend query uses an index", () => {
       store.repos.factories.defaultFactory().id,
       new Date().toISOString().slice(0, 10),
     );
+  });
+});
+
+test("the Conversation feeds and thread use indexes", () => {
+  const factory = store.repos.factories.defaultFactory().id;
+  assertIndexed(() => {
+    store.repos.conversations.feed(factory);
+    store.repos.conversations.feed(null);
+    store.repos.conversations.messages(42);
+    store.repos.conversations.messages(42, 100);
+    store.repos.runs.conversationTurns(42);
+    store.repos.runs.latestConversationSession(42, factory);
   });
 });
