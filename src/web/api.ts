@@ -155,6 +155,7 @@ export type {
 } from "./items.ts";
 export type {
   ActionCardDto,
+  AgentPresenceDto,
   ConversationEntryDto,
   ItemDetailDto,
 } from "./item-detail.ts";
@@ -1218,7 +1219,13 @@ export function createApi(
     })
     .get("/items/:id", itemParam, (c) => {
       const { id } = c.req.valid("param");
-      const dto = readItem(store, id, orchestrator(id).isReverifying(id));
+      const factory = orchestrator(id);
+      const dto = readItem(
+        store,
+        id,
+        factory.isReverifying(id),
+        readAgents(store, factory.definition),
+      );
       if (!dto)
         return c.json(apiError("not_found", "Work item not found"), 404);
       return c.json(dto, 200);

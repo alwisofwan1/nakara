@@ -1,11 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import type {
-  AgentType,
-  ConversationEntryDto,
-  Tone,
-} from "../../../src/web/api.ts";
+import type { ConversationEntryDto } from "../../../src/web/api.ts";
 import { AGENT_TILE } from "../../app/sidebar";
 import { newWorkQuery } from "../../lib/api";
 import {
@@ -22,10 +18,11 @@ import { useRunLog } from "../run/run-log";
 import { type Item, Linkified, money, RUN_STATUS } from "./item-cards";
 
 type Run = Extract<ConversationEntryDto, { kind: "run" }>;
+type LiveRun = Omit<Run, "kind" | "at" | "report">;
 type Row =
   | { key: string; at: string; kind: "created" }
   | { key: string; at: string; kind: "entry"; entry: ConversationEntryDto }
-  | { key: string; at: string; kind: "live"; run: Omit<Run, "kind" | "at"> };
+  | { key: string; at: string; kind: "live"; run: LiveRun };
 
 const initials = (name: string) =>
   name
@@ -34,30 +31,6 @@ const initials = (name: string) =>
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase())
     .join("") || "?";
-
-/** An agent's type from its run's look (see AGENT_LOOK on the server). */
-function agentType(icon: IconName, tone: Tone): AgentType {
-  switch (icon) {
-    case "scan-search":
-      return "TRIAGE";
-    case "file-text":
-      return "SPEC";
-    case "code-xml":
-      return "IMPLEMENT";
-    case "git-pull-request":
-      return "REVIEW";
-    case "check":
-      return tone === "handoff" ? "VERIFY" : "SCORE";
-    case "sparkles":
-      return tone === "accent" ? "FOREMAN" : "REFLECT";
-    default:
-      return "CUSTOM";
-  }
-}
-
-/** "spec · claude opus" runs on claude. */
-const harnessOf = (title: string) =>
-  title.split(" · ")[1]?.split(" ")[0] ?? null;
 
 const STATUS_ICON: Partial<Record<Run["status"], IconName>> = {
   succeeded: "check",
@@ -170,7 +143,7 @@ function RowView({
   if (row.kind === "live")
     return (
       <RunMessage
-        run={{ ...row.run, at: row.at }}
+        run={{ ...row.run, at: row.at, report: null }}
         durationMs={null}
         now={now}
       />
@@ -325,7 +298,19 @@ function EventLine({
   );
 }
 
-/** A run as its agent's message, with the run as a card inside it. */
+/** How long a run has been working: "40s", "4m", "1h 5m". */
+function workingFor(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+/**
+ * A run as its agent's message, in the agent's own voice: what its report
+ * says, or that it is working, with the run as a card inside it.
+ */
 function RunMessage({
   run,
   durationMs,
@@ -335,18 +320,31 @@ function RunMessage({
   durationMs: number | null;
   now: number;
 }) {
-  const type = agentType(run.icon, run.tone);
   return (
     <Message
       avatar={
-        <span className={`message-avatar ${AGENT_TILE[type]}`}>
+        <span
+          className={`message-avatar ${AGENT_TILE[run.agentType] ?? AGENT_TILE.CUSTOM}`}
+        >
           {run.agent[0]?.toUpperCase()}
         </span>
       }
       name={run.agent}
-      tag={harnessOf(run.title)}
+      tag={run.harness}
       at={run.startedAt}
     >
+      {run.status === "running" ? (
+        <p className="working-line">
+          <span className="live-dot" aria-hidden="true" />
+          {run.agent} is working · {workingFor(now - Date.parse(run.startedAt))}
+        </p>
+      ) : (
+        run.report && (
+          <p className="message-text whitespace-pre-wrap">
+            <Linkified text={run.report} />
+          </p>
+        )
+      )}
       <RunCard run={run} durationMs={durationMs} now={now} />
     </Message>
   );
@@ -357,7 +355,7 @@ function RunCard({
   durationMs,
   now,
 }: {
-  run: Omit<Run, "kind">;
+  run: Omit<Run, "kind" | "report">;
   durationMs: number | null;
   now: number;
 }) {

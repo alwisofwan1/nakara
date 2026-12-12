@@ -45,11 +45,20 @@
   .mention-avatar {
     @apply flex size-avatar-md shrink-0 items-center justify-center rounded-avatar font-bold text-caption text-on-accent;
   }
+  /* The name keeps its room; the harness gives way first. */
   .mention-name {
-    @apply min-w-0 flex-1 truncate font-semibold text-text;
+    @apply min-w-0 shrink-0 truncate font-semibold text-text;
+    max-width: 50%;
   }
   .mention-harness {
-    @apply shrink-0 text-caption text-muted;
+    @apply min-w-0 flex-1 truncate text-caption text-muted;
+  }
+  /* Working on this item, or waking on mention (#149). */
+  .mention-presence {
+    @apply flex shrink-0 items-center gap-1 text-caption text-muted;
+  }
+  .mention-presence[data-presence="working"] {
+    @apply font-semibold text-text;
   }
   .mention-empty {
     @apply px-2 py-1.5 text-meta text-muted;

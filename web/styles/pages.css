@@ -44,10 +44,10 @@
   .run-row:hover {
     @apply bg-panel;
   }
-  .run-head {
+  .runs-list .run-head {
     @apply border-t-0 bg-panel py-2 text-faint text-label uppercase;
   }
-  .run-status {
+  .runs-list .run-status {
     @apply flex size-icon-rail items-center justify-center;
     grid-area: status;
   }
@@ -71,12 +71,12 @@
     @apply text-meta text-muted tabular-nums whitespace-nowrap;
     grid-area: duration;
   }
-  .run-head > span {
+  .runs-list .run-head > span {
     @apply text-faint;
     font-size: inherit;
     line-height: inherit;
   }
-  .run-chevron {
+  .runs-list .run-chevron {
     @apply size-icon-sm -rotate-90 text-faint;
     grid-area: chevron;
   }
@@ -117,12 +117,12 @@
         var(--spacing-icon-sm);
       grid-template-areas: none;
     }
-    .run-status,
+    .runs-list .run-status,
     .run-cell-duration,
-    .run-chevron {
+    .runs-list .run-chevron {
       grid-row: 1 / span 2;
     }
-    .run-status {
+    .runs-list .run-status {
       grid-column: 1;
     }
     .run-cell-title {
@@ -135,15 +135,15 @@
     .run-cell-duration {
       grid-column: 3;
     }
-    .run-chevron {
+    .runs-list .run-chevron {
       grid-column: 4;
     }
     .run-cell-factory,
     .run-cell-started,
-    .run-head .run-cell-agent {
+    .runs-list .run-head .run-cell-agent {
       display: none;
     }
-    .run-head > span {
+    .runs-list .run-head > span {
       grid-row: 1;
     }
   }
@@ -158,12 +158,12 @@
         var(--spacing-icon-sm);
       grid-template-areas: none;
     }
-    .run-status,
+    .runs-list .run-status,
     .run-cell-duration,
-    .run-chevron {
+    .runs-list .run-chevron {
       grid-row: 1 / span 2;
     }
-    .run-status {
+    .runs-list .run-status {
       grid-column: 1;
     }
     .run-cell-title {
@@ -176,15 +176,15 @@
     .run-cell-duration {
       grid-column: 3;
     }
-    .run-chevron {
+    .runs-list .run-chevron {
       grid-column: 4;
     }
     .run-cell-factory,
     .run-cell-started,
-    .run-head .run-cell-agent {
+    .runs-list .run-head .run-cell-agent {
       display: none;
     }
-    .run-head > span {
+    .runs-list .run-head > span {
       grid-row: 1;
     }
   }

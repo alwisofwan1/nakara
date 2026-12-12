@@ -137,8 +137,10 @@ function AgentsAtWork({ onNavigate }: { onNavigate?: () => void }) {
                   · {run.itemId !== null ? `#${run.itemId}` : "Conversation"}
                 </span>
               </span>
-              <span className="live-dot" aria-hidden="true" />
-              <span className="sr-only">running</span>
+              <span className="sidebar-presence">
+                <span className="live-dot" aria-hidden="true" />
+                working
+              </span>
             </Link>
           </li>
         ))}

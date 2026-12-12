@@ -244,6 +244,103 @@ test("SSE sends invalidations from real poller writes and cleans up on disconnec
   store.db.close();
 });
 
+test("presence: an agent is working during a live run on the item, and wakes on mention otherwise, as SSE announces it", {
+  timeout: 5000,
+}, async () => {
+  const { app, store, factory } = fixture();
+  await factory.reloadDefinition();
+  const item = store.createItem({
+    title: "Presence",
+    request: "Rate limit login",
+    source: "manual",
+  });
+  // Another item's run is not work on this one.
+  const other = store.createItem({
+    title: "Elsewhere",
+    request: "Other work",
+    source: "manual",
+  });
+  const run = (itemId: number) =>
+    store.createRun({
+      item_id: itemId,
+      role: "agent",
+      agent: "implement",
+      agent_type: "IMPLEMENT",
+      harness: "claude",
+      model: "opus",
+      session_id: null,
+      input: "",
+      status: "running",
+    });
+  run(other.id);
+  const presence = async () => {
+    const response = await app.request(`/api/items/${item.id}`, {}, bindings());
+    const dto = (await response.json()) as {
+      agents: {
+        name: string;
+        type: string;
+        presence: string;
+        since: string | null;
+      }[];
+    };
+    return new Map(dto.agents.map((a) => [a.name, a]));
+  };
+  const idle = await presence();
+  // The mention list's agents: the factory's, each waking on mention.
+  assert.deepEqual([...idle.keys()].sort(), [
+    "foreman",
+    "implement",
+    "reflect",
+    "review",
+    "spec",
+    "triage",
+  ]);
+  for (const agent of idle.values())
+    assert.deepEqual([agent.presence, agent.since], ["wakes on mention", null]);
+  assert.equal(idle.get("implement")?.type, "IMPLEMENT");
+
+  const response = await app.request("/api/events", {}, bindings());
+  const reader = response.body?.getReader();
+  assert.ok(reader);
+  const decoder = new TextDecoder();
+  let initial = "";
+  while (!initial.includes('"type":"runs"'))
+    initial += decoder.decode((await reader.read()).value);
+  /** Waits for SSE to announce that the item lists changed. */
+  const announced = async () => {
+    let text = "";
+    while (!text.includes('"type":"items"'))
+      text += decoder.decode((await reader.read()).value);
+  };
+
+  const live = run(item.id);
+  await announced();
+  const working = await presence();
+  assert.deepEqual(
+    [working.get("implement")?.presence, working.get("implement")?.since],
+    ["working", live.started_at],
+  );
+  assert.equal(working.get("review")?.presence, "wakes on mention");
+
+  store.finishRun(live.id, {
+    status: "succeeded",
+    result: "Pushed.",
+    error: null,
+    cost_usd: 0,
+    num_turns: 1,
+    duration_ms: 1000,
+    session_id: null,
+    log_path: null,
+  });
+  await announced();
+  assert.equal(
+    (await presence()).get("implement")?.presence,
+    "wakes on mention",
+  );
+  await reader.cancel();
+  store.db.close();
+});
+
 test("SSE heartbeat arrives at 15 seconds and reconnect revalidates", async (t) => {
   const { app, store } = fixture();
   t.mock.timers.enable({ apis: ["setInterval"] });
