@@ -319,7 +319,13 @@
     @apply grid;
   }
   .report-need {
-    @apply grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 border-line border-t py-1.5 text-meta @md:grid-cols-[minmax(0,1fr)_auto_auto];
+    @apply grid items-baseline gap-x-3 border-line border-t py-1.5 text-meta;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  @container (min-width: 28rem) {
+    .report-need {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+    }
   }
   .report-need-label {
     @apply col-start-1 text-attn text-caption @md:col-start-auto;
