@@ -124,6 +124,23 @@ export class ConversationRepository extends Repository {
     );
   }
 
+  /** The factories whose Foreman answered in each Conversation, in order of first answer. */
+  foremenOf(ids: readonly number[]): Map<number, number[]> {
+    const foremen = new Map<number, number[]>();
+    if (!ids.length) return foremen;
+    for (const row of this.all<{ conversation_id: number; factory_id: number }>(
+      `SELECT conversation_id, factory_id FROM conversation_messages
+       WHERE author = 'foreman' AND conversation_id IN (SELECT value FROM json_each(?))
+       GROUP BY conversation_id, factory_id ORDER BY MIN(id)`,
+      JSON.stringify(ids),
+    ))
+      foremen.set(row.conversation_id, [
+        ...(foremen.get(row.conversation_id) ?? []),
+        row.factory_id,
+      ]);
+    return foremen;
+  }
+
   /** Messages by id, for the last message of each Conversation in a feed. */
   messagesById(ids: readonly number[]): Map<number, ConversationMessage> {
     if (!ids.length) return new Map();

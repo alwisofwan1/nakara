@@ -1,0 +1,217 @@
+import { expect, test } from "@playwright/test";
+
+const THEME_KEY = "nakara:theme";
+
+type Summary = { id: number; title: string; replyCount: number };
+
+test("Threads: Ask the Foreman by default, a Conversation post, its panel and a live answer", async ({
+  page,
+}, testInfo) => {
+  // It counts and adds Conversations, so it must not race its twin on the same server.
+  test.skip(testInfo.project.name === "dev", "Shares the root server");
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("./f/default/threads");
+
+  // The composer opens on Ask, with its own placeholder and hint.
+  const mode = page.getByRole("radiogroup", { name: "Composer" });
+  await expect(
+    mode.getByRole("radio", { name: "Ask the Foreman" }),
+  ).toHaveAttribute("aria-checked", "true");
+  const composer = page.getByLabel("Ask the Foreman of #default");
+  await expect(composer).toHaveAttribute(
+    "placeholder",
+    "Ask the Foreman of #default, brainstorm, or /report…",
+  );
+  await expect(page.locator(".thread-composer-hint")).toHaveText(
+    "Starts a conversation · read-only · Enter to send",
+  );
+  // The arrow keys move the choice, as in any radio group.
+  await mode.getByRole("radio", { name: "Ask the Foreman" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(mode.getByRole("radio", { name: "New work" })).toBeFocused();
+  await expect(page.locator(".thread-composer-hint")).toHaveText(
+    "Starts a Work Item · Enter to start",
+  );
+  await expect(page.getByLabel("New work for #default")).toHaveAttribute(
+    "placeholder",
+    "Describe new work for #default…",
+  );
+  await page.keyboard.press("ArrowLeft");
+
+  // The seeded Conversation is a post beside the work items.
+  const seeded = page.locator(".thread-post-conversation", {
+    hasText: "What is blocked right now?",
+  });
+  await expect(seeded).toContainText("Conversation · read-only");
+  await expect(seeded).toContainText("1 reply");
+  await expect(seeded).toContainText("Foreman of #default");
+
+  // The filter shows one kind at a time, each with its count.
+  const counts = async () => {
+    const items = (
+      await (await page.request.get("./api/f/default/items")).json()
+    ).items.length as number;
+    const talks = (
+      await (await page.request.get("./api/f/default/conversations")).json()
+    ).conversations.length as number;
+    return { items, talks };
+  };
+  const { items, talks } = await counts();
+  const filter = page.getByRole("radiogroup", { name: "Show" });
+  await expect(
+    filter.getByRole("radio", { name: `All, ${items + talks}` }),
+  ).toHaveAttribute("aria-checked", "true");
+  await filter.getByRole("radio", { name: `Conversations, ${talks}` }).click();
+  await expect(page.locator(".thread-post")).toHaveCount(talks);
+  await expect(page.locator(".thread-post-conversation")).toHaveCount(talks);
+  await filter.getByRole("radio", { name: `Work Items, ${items}` }).click();
+  await expect(page.locator(".thread-post")).toHaveCount(items);
+  await expect(page.locator(".thread-post-conversation")).toHaveCount(0);
+  await filter.getByRole("radio", { name: /^All/ }).click();
+  await expect(page.locator(".thread-post")).toHaveCount(items + talks);
+
+  // Asking starts a Conversation, opens it, and the answer arrives live.
+  let loads = 0;
+  page.on("load", () => {
+    loads++;
+  });
+  const question = `Which work is open? (${testInfo.project.name})`;
+  await composer.fill(question);
+  await composer.press("Enter");
+  await expect(page).toHaveURL(/\/f\/default\/threads\?conversation=\d+$/);
+  const id = Number(new URL(page.url()).searchParams.get("conversation"));
+  await expect(composer).toHaveValue("");
+  const panel = page.getByRole("complementary", {
+    name: `Conversation #${id}`,
+  });
+  await expect(panel).toContainText("#default · conversation with the Foreman");
+  await expect(panel.getByRole("heading", { level: 1 })).toHaveText(question);
+  await expect(panel.getByRole("list", { name: "About" })).toContainText(
+    "Read-only",
+  );
+  await expect(panel.getByRole("list", { name: "About" })).toContainText(
+    /\$\d+\.\d{2}.* today/,
+  );
+  await expect(panel.getByText("Foreman is thinking")).toBeVisible();
+  const answer = panel
+    .getByRole("article")
+    .filter({ hasText: "Two work items are open" });
+  await expect(answer).toBeVisible();
+  await expect(answer.locator("strong")).toHaveText("none");
+  await expect(answer.getByRole("list", { name: "Tools used" })).toContainText(
+    "read ×3",
+  );
+  await expect(answer.getByRole("list", { name: "Tools used" })).toContainText(
+    "list work items",
+  );
+  await expect(panel.getByText("Foreman is thinking")).toHaveCount(0);
+  expect(loads).toBe(0);
+  const post = page.locator(`#conversation-${id}`);
+  await expect(post).toContainText(question);
+  await expect(post).toContainText("1 reply");
+  await expect(post.getByRole("link", { name: question })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await page.screenshot({
+    path: testInfo.outputPath("threads-conversation.png"),
+  });
+
+  // A reply asks again, and its answer arrives too.
+  const reply = panel.getByLabel("Reply to the Foreman of #default");
+  await reply.fill("And which is oldest?");
+  await reply.press("Enter");
+  await expect(reply).toHaveValue("");
+  await expect(
+    panel.getByRole("article").filter({ hasText: "And which is oldest?" }),
+  ).toBeVisible();
+  await expect(
+    panel.getByRole("article").filter({ hasText: "Two work items are open" }),
+  ).toHaveCount(2);
+  const detail = await (
+    await page.request.get(`./api/conversations/${id}`)
+  ).json();
+  expect(detail.messages.map((m: { author: string }) => m.author)).toEqual([
+    "operator",
+    "foreman",
+    "operator",
+    "foreman",
+  ]);
+
+  // Dark theme.
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.screenshot({
+    path: testInfo.outputPath("threads-conversation-dark.png"),
+  });
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+
+  // Closing returns focus to the post.
+  await panel.getByRole("link", { name: "Close thread" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(post.getByRole("link", { name: question })).toBeFocused();
+
+  // On a phone: the feed, or the Conversation with a way back, nothing sideways.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`./f/default/threads?conversation=${id}`);
+  await expect(panel.getByRole("heading", { level: 1 })).toHaveText(question);
+  await expect(page.locator(".thread-column")).toBeHidden();
+  await expect(
+    panel.getByLabel("Reply to the Foreman of #default"),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: testInfo.outputPath("threads-conversation-390.png"),
+    fullPage: true,
+  });
+  // Dark, as the theme switch stores it.
+  await page.evaluate((key) => localStorage.setItem(key, "dark"), THEME_KEY);
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(panel.getByRole("heading", { level: 1 })).toHaveText(question);
+  await page.screenshot({
+    path: testInfo.outputPath("threads-conversation-390-dark.png"),
+    fullPage: true,
+  });
+  await page.evaluate((key) => localStorage.removeItem(key), THEME_KEY);
+  await panel.getByRole("link", { name: "Threads" }).click();
+  await expect(post).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Show" })).toBeVisible();
+  await expect(
+    page.getByRole("radiogroup", { name: "Composer" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("the filter starts over in another factory", async ({ page }) => {
+  await page.goto("./f/default/threads");
+  const filter = page.getByRole("radiogroup", { name: "Show" });
+  await filter.getByRole("radio", { name: /^Conversations/ }).click();
+  // A client-side move, so only the key on the factory starts it over.
+  await page
+    .locator(".desktop-sidebar")
+    .getByRole("navigation", { name: "Factories" })
+    .getByRole("link", { name: "harbor", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/f\/harbor\/threads$/);
+  await expect(
+    page
+      .getByRole("radiogroup", { name: "Show" })
+      .getByRole("radio", { name: /^All/ }),
+  ).toHaveAttribute("aria-checked", "true");
+  const summaries = (
+    await (await page.request.get("./api/f/harbor/conversations")).json()
+  ).conversations as Summary[];
+  expect(summaries.length).toBeGreaterThan(0);
+});

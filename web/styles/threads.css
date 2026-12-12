@@ -34,7 +34,7 @@
     @apply relative flex gap-3 rounded-control px-3 py-3;
     /* Clear of the sticky top bar and the docked composer. */
     scroll-margin-top: calc(var(--spacing-top-bar) + --spacing(2));
-    scroll-margin-bottom: --spacing(36);
+    scroll-margin-bottom: --spacing(48);
   }
   .thread-post:hover {
     @apply bg-soft;
@@ -170,6 +170,84 @@
     @apply flex-1 overflow-y-auto p-inset-thread;
     overscroll-behavior: contain;
   }
+  /* A choice of a few, as a radio group: the filter and the composer's mode. */
+  .segmented {
+    @apply inline-flex items-center gap-0.5 rounded-control border border-line bg-soft p-0.5;
+  }
+  .segmented-option {
+    @apply flex h-control-sm items-center gap-1.5 rounded-control-sm px-inset-control-sm font-semibold text-caption text-muted;
+    transition:
+      background-color var(--duration-fast) var(--ease-out-quart),
+      color var(--duration-fast) var(--ease-out-quart);
+  }
+  .segmented-option:hover {
+    @apply text-text;
+  }
+  .segmented-option[aria-checked="true"] {
+    @apply bg-bg text-text shadow-seat;
+  }
+  .segmented-option:focus-visible {
+    outline: var(--stroke-indicator) solid var(--color-accent);
+    outline-offset: 1px;
+  }
+  .segmented-count {
+    @apply font-normal text-muted tabular-nums;
+  }
+  .thread-filter {
+    @apply sticky flex bg-bg px-inset-page pt-3 pb-1;
+    top: var(--spacing-top-bar);
+    z-index: var(--z-sticky);
+  }
+  .composer-mode {
+    @apply justify-self-start;
+  }
+  /* A Conversation open beside the feed (#143). */
+  .conversation-head {
+    @apply mb-3 grid gap-2;
+  }
+  .conversation-title {
+    @apply text-title text-text;
+  }
+  .conversation-pills {
+    @apply flex flex-wrap gap-1.5;
+  }
+  .conversation-pill {
+    @apply inline-flex items-center gap-1 rounded-chip border border-line px-inset-tag text-caption text-muted;
+  }
+  .conversation-messages {
+    @apply grid gap-1;
+  }
+  .tool-chips {
+    @apply mt-1 flex flex-wrap gap-1;
+  }
+  .tool-chip {
+    @apply rounded-chip bg-soft px-inset-badge font-mono text-caption text-muted;
+  }
+  .conversation-thinking {
+    @apply flex items-center gap-2 px-2 py-2 text-meta text-muted;
+  }
+  /* D7: the dots fade in turn, opacity only, never bounce. */
+  .thinking-dots {
+    @apply inline-flex gap-1;
+  }
+  .thinking-dots > span {
+    @apply size-1 rounded-full bg-muted;
+    animation: thinking 1.2s var(--ease-out-quart) infinite;
+  }
+  .thinking-dots > span:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+  .thinking-dots > span:nth-child(3) {
+    animation-delay: 0.4s;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .thinking-dots > span {
+      animation: none;
+    }
+  }
+  .conversation-reply {
+    @apply m-3 mt-0;
+  }
   @variant max-panel {
     .threads[data-selected] {
       grid-template-columns: minmax(0, 1fr) min(
@@ -208,5 +286,20 @@
     .thread-composer-hint {
       display: none;
     }
+    .thread-filter {
+      @apply px-3;
+    }
+    .conversation-reply {
+      @apply sticky bottom-0 mx-3 mb-3;
+    }
+  }
+}
+@keyframes thinking {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
   }
 }

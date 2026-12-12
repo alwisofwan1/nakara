@@ -54,6 +54,8 @@ export function revalidateLive(client: QueryClient) {
     ["blueprint"],
     ["creation"],
     ["factories"],
+    ["conversations"],
+    ["conversation"],
   ])
     void client.invalidateQueries({ queryKey });
 }

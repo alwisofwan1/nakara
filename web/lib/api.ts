@@ -224,6 +224,43 @@ export const newWorkQuery = (slug: string) =>
 
 export type NewWork = InferRequestType<typeof factoryApi.items.$post>["json"];
 /** Creates a work item in the factory with this slug. */
+/** A factory's Conversations, newest activity first (ADR 0007). */
+export const conversationsQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["conversations", { factory: slug }],
+    queryFn: () =>
+      body(
+        factoryApi.conversations.$get({ param: { slug } }),
+        "Unable to load conversations",
+      ),
+  });
+
+export const conversationQuery = (id: number) =>
+  queryOptions({
+    queryKey: ["conversation", id],
+    queryFn: () =>
+      body(
+        client.conversations[":id"].$get({ param: { id: String(id) } }),
+        "Unable to load the conversation",
+      ),
+  });
+
+/** Ask the factory's Foreman: starts a Conversation with the first message. */
+export const startConversation = (slug: string, message: string) =>
+  body(
+    factoryApi.conversations.$post({ param: { slug }, json: { message } }),
+    "Unable to ask the Foreman",
+  );
+
+export const replyInConversation = (id: number, message: string) =>
+  body(
+    client.conversations[":id"].messages.$post({
+      param: { id: String(id) },
+      json: { message },
+    }),
+    "Unable to send the message",
+  );
+
 export const createWork = (slug: string, json: NewWork) =>
   body(
     factoryApi.items.$post({ param: { slug }, json }),
