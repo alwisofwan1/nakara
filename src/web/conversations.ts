@@ -18,6 +18,7 @@ import { dailySpend } from "../orchestrator/daily-budget.ts";
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { createNewWork, readNewWorkOptions } from "./newWork.ts";
+import { isReportCommand, postReport, type ReportDto } from "./report.ts";
 
 /** How often an open stream writes a comment, so proxies keep it open. */
 const HEARTBEAT_MS = 15_000;
@@ -52,6 +53,8 @@ export interface ConversationSummaryDto {
   foremen: string[];
   /** The Work Items made from it (#145), oldest first. */
   workItems: number[];
+  /** Its report card, when it began with `/report` (#146): the feed shows it as the post. */
+  report: ReportDto | null;
 }
 
 export interface ConversationTurnDto {
@@ -66,7 +69,7 @@ export interface ConversationTurnDto {
 export interface ConversationDetailDto {
   conversation: Omit<
     ConversationSummaryDto,
-    "lastMessage" | "replyCount" | "foremen" | "workItems"
+    "lastMessage" | "replyCount" | "foremen" | "workItems" | "report"
   >;
   messages: ConversationMessageDto[];
   turns: ConversationTurnDto[];
@@ -141,6 +144,7 @@ export function readFeed(
   );
   const foremen = store.repos.conversations.foremenOf(feed.map((c) => c.id));
   const made = store.repos.items.itemsOfConversations(feed.map((c) => c.id));
+  const reports = store.repos.conversations.reportsOf(feed.map((c) => c.id));
   return feed.map((c) => {
     const message = last.get(c.last_message_id);
     return {
@@ -149,6 +153,7 @@ export function readFeed(
       lastMessage: message ? messageDto(message, slugs) : null,
       foremen: (foremen.get(c.id) ?? []).map((f) => slugs.get(f) ?? ""),
       workItems: (made.get(c.id) ?? []).map((i) => i.id),
+      report: (reports.get(c.id) as ReportDto | undefined) ?? null,
     };
   });
 }
@@ -241,6 +246,24 @@ export function conversationRoutes(registry: FactoryRegistry) {
     };
   };
 
+  /** Start a Conversation; one that begins with /report is a report post, with no turn. */
+  const start = (factory: number | null, message: string) => {
+    if (!isReportCommand(message))
+      return started(service.start(factory, message));
+    const { conversation, message: asked } = store.repos.conversations.start(
+      factory,
+      "/report",
+      "Report",
+    );
+    postReport(store, conversation);
+    const slugs = slugsOf(store);
+    return {
+      conversation: conversationDto(conversation, slugs),
+      message: messageDto(asked, slugs),
+      turns: [] as number[],
+    };
+  };
+
   return (
     new Hono()
       .get("/f/:slug/conversations", (c) => {
@@ -253,16 +276,13 @@ export function conversationRoutes(registry: FactoryRegistry) {
         const id = factoryId(c.req.param("slug"));
         if (id === undefined)
           return c.json(apiError("not_found", "Factory not found"), 404);
-        return c.json(
-          started(service.start(id, c.req.valid("json").message)),
-          201,
-        );
+        return c.json(start(id, c.req.valid("json").message), 201);
       })
       .get("/conversations", homeQuery, (c) =>
         c.json({ conversations: readFeed(store, null) }, 200),
       )
       .post("/conversations", messageBody, (c) =>
-        c.json(started(service.start(null, c.req.valid("json").message)), 201),
+        c.json(start(null, c.req.valid("json").message), 201),
       )
       .get("/conversations/:id", idParam, (c) => {
         const dto = readConversation(store, c.req.valid("param").id, (conv) =>
@@ -273,10 +293,22 @@ export function conversationRoutes(registry: FactoryRegistry) {
         return c.json(dto, 200);
       })
       .post("/conversations/:id/messages", idParam, messageBody, (c) => {
-        const asked = service.reply(
-          c.req.valid("param").id,
-          c.req.valid("json").message,
-        );
+        const { id } = c.req.valid("param");
+        const { message } = c.req.valid("json");
+        const conversation = store.repos.conversations.conversation(id);
+        // /report answers from the factories' data: no Foreman is asked.
+        if (conversation && isReportCommand(message)) {
+          const asked = store.repos.conversations.addMessage(id, {
+            author: "operator",
+            body: "/report",
+          });
+          postReport(store, conversation);
+          return c.json(
+            { message: messageDto(asked, slugsOf(store)), turns: [] },
+            201,
+          );
+        }
+        const asked = service.reply(id, message);
         if (!asked)
           return c.json(apiError("not_found", "Conversation not found"), 404);
         return c.json(

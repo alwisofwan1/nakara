@@ -14,6 +14,7 @@ import { FactoryRegistry } from "./orchestrator/registry.ts";
 import { readSecrets } from "./secrets.ts";
 import { Logger } from "./telemetry/log.ts";
 import { Metrics } from "./telemetry/metrics.ts";
+import { readReport } from "./web/report.ts";
 import { createApp, loadToken } from "./web/server.ts";
 
 const REPO_CHECK_MS = 10 * 60_000;
@@ -86,12 +87,16 @@ const repoTimer = setInterval(
 // Both pass operator actions on items to the item's own factory.
 const poller = new GithubPoller(registry.factories);
 poller.start(config.pollSeconds);
-const schedulers = registry.factories.map((factory) => new Scheduler(factory));
+// The daily digest and other report Automations read every factory.
+const report = (now: Date) => readReport(registry.store, {}, now);
+const schedulers = registry.factories.map(
+  (factory) => new Scheduler(factory, { report }),
+);
 for (const scheduler of schedulers) scheduler.start();
 // A factory the New factory wizard creates joins the intake right away.
 registry.onAdded((factory) => {
   poller.add(factory);
-  const scheduler = new Scheduler(factory);
+  const scheduler = new Scheduler(factory, { report });
   scheduler.start();
   schedulers.push(scheduler);
   void factory.checkRepositories();

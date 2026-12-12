@@ -266,6 +266,80 @@
       animation: none;
     }
   }
+  /* A report card (#146): numbers first, then what needs the Operator. */
+  .report-card {
+    @apply @container mt-1 grid gap-3 rounded-card border border-line bg-bg p-3 shadow-seat;
+    max-width: var(--spacing-message);
+  }
+  .event-line + .report-card,
+  .conversation-messages > li > .report-card {
+    @apply mx-2;
+  }
+  .report-head {
+    @apply flex items-center gap-2;
+  }
+  .report-title {
+    @apply font-semibold text-meta;
+  }
+  .report-time {
+    @apply ml-auto text-caption text-faint;
+  }
+  .report-stats {
+    @apply grid grid-cols-2 gap-2 @lg:grid-cols-4;
+  }
+  .report-stat {
+    @apply grid gap-0.5 rounded-control bg-soft px-3 py-2;
+  }
+  .report-stat-value {
+    @apply font-semibold text-body tabular-nums;
+  }
+  .report-stat-of {
+    @apply font-normal text-caption text-muted;
+  }
+  .report-stat-label {
+    @apply text-caption text-muted;
+  }
+  .report-factories {
+    @apply w-full text-caption;
+  }
+  .report-factories th,
+  .report-factories td {
+    @apply border-line border-t py-1.5 pr-2 text-left align-baseline font-normal;
+  }
+  .report-factories thead th {
+    @apply border-t-0 text-faint;
+  }
+  .report-factories tbody th {
+    @apply font-semibold text-meta;
+  }
+  .report-subhead {
+    @apply font-semibold text-caption text-muted;
+  }
+  .report-needs {
+    @apply grid;
+  }
+  .report-need {
+    @apply grid items-baseline gap-x-3 border-line border-t py-1.5 text-meta;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  @container (min-width: 28rem) {
+    .report-need {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+    }
+  }
+  .report-need-label {
+    @apply col-start-1 text-attn text-caption @md:col-start-auto;
+  }
+  .report-open {
+    @apply col-start-2 row-span-2 row-start-1 self-center font-semibold text-accent text-caption hover:underline @md:col-start-3 @md:row-span-1;
+  }
+  .report-more {
+    @apply justify-self-start pt-1 font-semibold text-accent text-caption hover:underline;
+  }
+  .report-foot {
+    @apply border-line border-t pt-2 text-caption text-faint;
+  }
+
   /* An answer's menu, its offer and the Work Item drafted from it (#145). */
   .message-more {
     @apply ml-auto flex size-icon-button-sm items-center justify-center self-center rounded-control-sm text-muted;

@@ -9,6 +9,7 @@ import { loadConfig } from "../config.ts";
 import { Store, stubFactorySeed } from "../db.ts";
 import { GithubPoller } from "../intake/github.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
+import { type ReportDto, readReport } from "./report.ts";
 import { conversationDirs } from "../runner/workspace.ts";
 import type {
   ConversationDetailDto,
@@ -351,6 +352,85 @@ test("Stop in a Conversation ends its answering turn, and is refused when none a
     (await f.call("/conversations/999/stop", { method: "POST" })).status,
     404,
   );
+});
+
+test("/report posts a report card and never starts a Run, in a factory, in a reply and at Home", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  assert.ok((await f.registry.default.reloadDefinition()).ok);
+  const runs = () =>
+    (
+      f.store.db.prepare("SELECT COUNT(*) AS n FROM runs").get() as {
+        n: number;
+      }
+    ).n;
+  const before = runs();
+
+  // In a factory's composer, /report is a post of its own.
+  const started = await f.post(`/f/${f.slug}/conversations`, " /report ");
+  assert.equal(started.status, 201);
+  assert.deepEqual(started.body.turns, []);
+  const id = started.body.conversation.id;
+  const detail = (await f.call(`/conversations/${id}`))
+    .body as ConversationDetailDto;
+  assert.equal(detail.conversation.title, "Report");
+  assert.deepEqual(
+    detail.messages.map((m) => [m.author, m.body]),
+    [
+      ["operator", "/report"],
+      ["nakara", "Report"],
+    ],
+  );
+  const card = (detail.messages[1]?.meta as { report: ReportDto } | undefined)
+    ?.report as ReportDto;
+  assert.equal(card.scope, "factory");
+  assert.equal(card.factory, f.slug);
+  assert.deepEqual(
+    card.stats,
+    readReport(
+      f.store,
+      { factoryId: f.registry.default.record?.id },
+      new Date(card.at),
+    ).stats,
+  );
+  const feed = (await f.call(`/f/${f.slug}/conversations`)).body
+    .conversations as ConversationSummaryDto[];
+  assert.deepEqual(feed.find((c) => c.id === id)?.report, card);
+
+  // In a reply, it adds a card to that Conversation and asks no Foreman.
+  const talk = await f.post(`/f/${f.slug}/conversations`, "What is open?");
+  const asked = runs();
+  const reply = await f.call(
+    `/conversations/${talk.body.conversation.id}/messages`,
+    { method: "POST", body: JSON.stringify({ message: "/report" }) },
+  );
+  assert.equal(reply.status, 201);
+  assert.deepEqual(reply.body.turns, []);
+  assert.equal(runs(), asked);
+  const replied = (await f.call(`/conversations/${talk.body.conversation.id}`))
+    .body as ConversationDetailDto;
+  assert.equal(
+    (replied.messages.at(-1)?.meta as { report?: ReportDto } | undefined)
+      ?.report?.scope,
+    "factory",
+  );
+  // A Conversation that did not start with /report is no report post.
+  assert.equal(
+    (
+      (await f.call(`/f/${f.slug}/conversations`)).body
+        .conversations as ConversationSummaryDto[]
+    ).find((c) => c.id === talk.body.conversation.id)?.report,
+    null,
+  );
+
+  // At Home, it reports every factory.
+  const home = await f.post("/conversations", "/report");
+  const homeCard = (
+    (await f.call(`/conversations/${home.body.conversation.id}`)).body
+      .messages[1].meta as { report: ReportDto }
+  ).report;
+  assert.equal(homeCard.scope, "all");
+  assert.equal(runs(), before + 1);
 });
 
 test("making a Work Item from a Conversation creates exactly one, linked both ways, and says so", async () => {

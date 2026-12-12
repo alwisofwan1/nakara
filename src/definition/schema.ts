@@ -161,6 +161,8 @@ const trigger = z.looseObject({
 
 export const automationFrontmatterSchema = z.looseObject({
   enabled: z.boolean().default(true),
+  /** Nakara extension: `report` posts the all-factories report to Home instead of creating a Work Item (#146). */
+  action: z.enum(["report"]).optional(),
   agent: z.string().optional(),
   displayName: z.string().nullable().optional(),
   triggers: z.array(trigger).min(1),

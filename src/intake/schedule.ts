@@ -4,6 +4,7 @@
 // ponytail: minutes missed while Nakara is down are skipped, not caught up.
 import type { AutomationDef } from "../definition/load.ts";
 import type { Factory } from "../orchestrator/factory.ts";
+import type { ReportDto } from "../web/report.ts";
 
 const RANGES = [
   [0, 59],
@@ -90,11 +91,37 @@ export function scheduledWork(
   };
 }
 
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+/** "Wed 16 Dec", in UTC. */
+const dayLabel = (d: Date) =>
+  `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+
 export class Scheduler {
   private timer: NodeJS.Timeout | undefined;
   readonly factory: Factory;
-  constructor(factory: Factory) {
+  /** Reads the all-factories report for a report Automation; without it, none posts. */
+  private readonly report: ((now: Date) => ReportDto) | undefined;
+  constructor(
+    factory: Factory,
+    options: { report?: (now: Date) => ReportDto } = {},
+  ) {
     this.factory = factory;
+    // Passed in: the read model imports what imports this module.
+    this.report = options.report;
   }
 
   start(): void {
@@ -104,6 +131,23 @@ export class Scheduler {
 
   stop(): void {
     clearInterval(this.timer);
+  }
+
+  /**
+   * A report Automation (#146): post the all-factories report to Home, once
+   * a minute across every factory that enables it, as no Work Item and no Run.
+   */
+  private postDigest(automation: AutomationDef, now: Date, minute: string) {
+    const store = this.factory.store;
+    if (!this.report) return;
+    const key = `report:${automation.name}:${minute}`;
+    if (store.getKv(key)) return;
+    store.setKv(key, now.toISOString());
+    const name = automation.frontmatter.displayName ?? automation.name;
+    store.repos.conversations.post(null, `${name} · ${dayLabel(now)}`, {
+      body: name,
+      meta: { report: this.report(now) },
+    });
   }
 
   tick(now: Date): void {
@@ -128,6 +172,10 @@ export class Scheduler {
         )
           continue;
         if (!cronMatches(parseCron(trigger.schedule.cron), now)) continue;
+        if (automation.frontmatter.action === "report") {
+          this.postDigest(automation, now, minute);
+          continue;
+        }
         const ref = `schedule:${scope}${automation.name}:${minute}`;
         if (this.factory.store.itemBySourceRef(ref)) continue;
         this.factory.createWorkItem({

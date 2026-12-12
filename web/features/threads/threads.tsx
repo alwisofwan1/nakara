@@ -559,16 +559,18 @@ function ThreadComposer({ slug }: { slug: string }) {
       open({ conversation: conversation.id });
     },
   });
-  const pending = mode === "ask" ? ask : create;
   const value = text.trim();
+  // /report posts a report in either mode: it is never a Work Item (#146).
+  const report = value.toLowerCase() === "/report";
+  const asking = mode === "ask" || report;
+  const pending = asking ? ask : create;
   const ready = options?.ready ?? false;
   // Asking needs no definition: a held factory answers once it can start.
-  const canSend =
-    value !== "" && !pending.isPending && (mode === "ask" || ready);
+  const canSend = value !== "" && !pending.isPending && (asking || ready);
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     if (!canSend) return;
-    if (mode === "ask") {
+    if (asking) {
       ask.mutate(value);
       return;
     }
