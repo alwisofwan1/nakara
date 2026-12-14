@@ -125,6 +125,8 @@ export interface AgentDef {
   frontmatter?: AgentFrontmatter;
   /** fileRevision of the agent.md bytes this definition was loaded from. */
   revision?: string;
+  /** A Foreman's Conversation Turns (#168): their model and effort, over `harness`. */
+  conversation?: { model?: string; effort?: string };
 }
 
 export interface AutomationDef {
@@ -828,6 +830,25 @@ export async function loadDefinition(
       errors.push(
         problem(path, `runner "${fm.runner}" is not defined`, line(["runner"])),
       );
+    if (fm.conversation && fm.agentType !== "FOREMAN")
+      errors.push(
+        problem(
+          path,
+          "only the FOREMAN answers Conversations: remove conversation",
+          line(["conversation"]),
+        ),
+      );
+    const conversation = fm.conversation && {
+      ...(fm.conversation.model !== undefined && {
+        model:
+          resolved.harness.kind === "claude"
+            ? (claudeModel(fm.conversation.model) ?? fm.conversation.model)
+            : fm.conversation.model,
+      }),
+      ...(fm.conversation.reasoningLevel !== undefined && {
+        effort: fm.conversation.reasoningLevel,
+      }),
+    };
     const localSkills = await skillsIn(join(root, "agents", name, "skills"));
     agents.set(name, {
       explicitSettings: [
@@ -859,6 +880,7 @@ export async function loadDefinition(
       idleTimeoutMinutes:
         fm.idleTimeoutMinutes ?? factory.agentDefaults.idleTimeoutMinutes ?? 60,
       skills: [...sharedSkills, ...localSkills],
+      ...(conversation && { conversation }),
     });
   }
 

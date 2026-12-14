@@ -144,6 +144,16 @@ export const agentFrontmatterSchema = z
       .default("CUSTOM"),
     spawnableBy: z.array(z.string()).optional(),
     required_repos: z.array(repoRef).optional(),
+    /**
+     * Nakara extension (#168), FOREMAN only: the model and effort of its
+     * Conversation Turns, which are chat; its Work Item turns keep `harness`.
+     */
+    conversation: z
+      .strictObject({
+        model: z.string().optional(),
+        reasoningLevel: z.string().optional(),
+      })
+      .optional(),
     ...execution,
   })
   .refine((a) => a.model === undefined || a.harness === undefined, {

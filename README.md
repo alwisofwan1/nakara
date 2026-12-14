@@ -317,6 +317,7 @@ existing shell; the default Tailwind palette and dimension scales are reset.
 | `NAKARA_CONCURRENCY` | `2` | Default number of concurrent agent runs, across all factories. Settings (in the sidebar) can override it with a value from 1 to 10, saved in the database and applied on the next scheduler pass without a restart; clearing the field returns to this default. Lowering it stops no run: nothing new starts until fewer runs than the limit are running |
 | `NAKARA_POLL_SECONDS` | `60` | GitHub polling interval |
 | `NAKARA_PUMP_SECONDS` | `15` | Safety-net scheduler interval; the scheduler also runs after every state change |
+| `NAKARA_CONVERSATION_FETCH_SECONDS` | `300` | A Conversation Turn reads the repositories as last fetched when that was this recently, instead of fetching from GitHub first. `0` fetches every turn |
 | `NAKARA_DRAIN_SECONDS` | `600` | On SIGTERM, how long runs in flight get to finish before they are interrupted and resumed after the restart. Keep `TimeoutStopSec` in the systemd unit above it |
 | `NAKARA_GITHUB_MIRROR` | `true` | Mirror foreman updates to the source issue |
 | `NAKARA_SLACK_ENABLED` | `true` | Kill switch for the [Slack](#slack) bridge; its tokens live in the secret store |

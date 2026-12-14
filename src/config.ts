@@ -75,6 +75,7 @@ const env = z.object({
    * above it. 0 interrupts at once.
    */
   NAKARA_DRAIN_SECONDS: z.coerce.number().min(0).default(600),
+  NAKARA_CONVERSATION_FETCH_SECONDS: z.coerce.number().min(0).default(300),
   /** Snapshots of nakara.db; default `<data dir>/backups`. */
   NAKARA_BACKUP_DIR: z.string().default(""),
   /** At least one minute, so a typo cannot snapshot in a tight loop. */
@@ -167,6 +168,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env) {
     pollSeconds: e.NAKARA_POLL_SECONDS,
     pumpSeconds: e.NAKARA_PUMP_SECONDS,
     drainSeconds: e.NAKARA_DRAIN_SECONDS,
+    /** A Conversation Turn reuses repositories fetched this recently (#168). */
+    conversationFetchSeconds: e.NAKARA_CONVERSATION_FETCH_SECONDS,
     githubMirror: e.NAKARA_GITHUB_MIRROR,
     backup: {
       dir: e.NAKARA_BACKUP_DIR
