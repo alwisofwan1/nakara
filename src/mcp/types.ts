@@ -72,12 +72,12 @@ export interface ConversationSnapshot {
   }[];
   agents: { name: string; type: AgentType; description: string }[];
   /**
-   * GitHub as the host read it for this turn (#178): the open pull requests
+   * GitHub as the GitHub poll last read it (#178): the open pull requests
    * of the factory's repositories, the ones it could not read, and the last
-   * GitHub poll. Absent when it was not read.
+   * poll. readAt is the oldest read, null before any.
    */
   github?: {
-    readAt: string;
+    readAt: string | null;
     pullRequests: (OpenPullRequest & {
       /** The factory's Work Item whose Pull Request this is. */
       workItem: { id: number; title: string } | null;

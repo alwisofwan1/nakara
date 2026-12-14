@@ -25,7 +25,6 @@ import {
   ConversationRunner,
   stopConversationTurn,
 } from "./conversation-runner.ts";
-import type { ReadPullRequests } from "./open-pull-requests.ts";
 import { ConversationService } from "./conversations.ts";
 import { ForemanRunner } from "./foreman-runner.ts";
 import { appliedDir } from "./freed-ids.ts";
@@ -89,12 +88,7 @@ export class Factory {
     store: Store,
     config: Config,
     telemetry: Telemetry = quietTelemetry(),
-    options: {
-      record?: FactoryRecord;
-      runtime?: SharedRuntime;
-      /** What a Conversation Turn reads of GitHub's open pull requests; tests give a fake (#178). */
-      readPullRequests?: ReadPullRequests;
-    } = {},
+    options: { record?: FactoryRecord; runtime?: SharedRuntime } = {},
   ) {
     this.store = store;
     this.config = config;
@@ -158,7 +152,6 @@ export class Factory {
         definition: () => this.def(),
         slug: options.record?.slug,
         factories: () => this.runtime?.factories() ?? [],
-        readPullRequests: options.readPullRequests,
       },
       telemetry,
     );

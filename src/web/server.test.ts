@@ -525,3 +525,36 @@ test("Retry polls GitHub now and answers with the new poll (#178)", async () => 
     error: null,
   });
 });
+
+test("status gives the GitHub API quota the last poll read (#178)", async () => {
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  const config = loadConfig({ NAKARA_GITHUB_MIRROR: "false" });
+  const registry = new FactoryRegistry(store, config);
+  const app = createApp(
+    registry,
+    new GithubPoller(registry.default),
+    config,
+    "test",
+  );
+  const read = async () =>
+    (
+      (await (
+        await app.request(
+          "/api/status",
+          { headers: operator("test") },
+          bindings,
+        )
+      ).json()) as { githubQuota: unknown }
+    ).githubQuota;
+  assert.equal(await read(), null);
+  const quota = {
+    core: { limit: 5000, remaining: 4812, reset: "2026-12-14T10:00:00.000Z" },
+    graphql: {
+      limit: 5000,
+      remaining: 4990,
+      reset: "2026-12-14T10:00:00.000Z",
+    },
+  };
+  store.setKv("github:quota", JSON.stringify(quota));
+  assert.deepEqual(await read(), quota);
+});

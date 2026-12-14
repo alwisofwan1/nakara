@@ -19,10 +19,7 @@ import type {
 import type { Definition } from "../definition/load.ts";
 import { runTurn } from "../harness/claude.ts";
 import type { ConversationSnapshot, WorkItemOffer } from "../mcp/types.ts";
-import {
-  type ReadPullRequests,
-  readOpenPullRequests,
-} from "./open-pull-requests.ts";
+import { openPrsModel } from "../intake/pull-request-sweep.ts";
 import { agentCredentials, runLabels } from "../runner/docker.ts";
 import {
   conversationDirs,
@@ -138,7 +135,7 @@ You are the foreman of the software factory "${def.factory.name}". The Operator 
 ## What you can do here
 - Answer questions, brainstorm, and report on the factory's work.
 - Read the factory through the \`nakara\` MCP tools: \`factory_status\`, \`list_work_items\`, \`get_work_item\`. They show the factory as it was when this turn started.
-- For open pull requests use \`list_pull_requests\` first: it lists every open PR of the factory's repositories, with its checks, review state and Work Item. \`github_status\` says when GitHub was last polled and what failed.
+- For open pull requests use \`list_pull_requests\` first: it lists every open PR of the factory's repositories, with its checks, review state and Work Item, from Nakara's GitHub poll at no cost. When it names a repository as unreadable, or its \`readMinutesAgo\` is over 5, read that repository with \`gh pr list\` too. \`github_status\` says when GitHub was last polled, what failed, and why.
 - For more on one issue or pull request, use \`gh issue view|list\` and \`gh pr view|diff|checks|list\`: one \`gh\` command per Bash call, with no \`;\`, \`&&\`, pipes or redirects, or it is refused.
 - Read the code with Read, Grep and Glob in these read-only checkouts of the default branch:
 ${checkouts}
@@ -163,7 +160,6 @@ export class ConversationRunner {
   private readonly factories:
     | (() => { slug: string; repositories: string[] }[])
     | undefined;
-  private readonly readPullRequests: ReadPullRequests;
   private readonly telemetry: Telemetry;
 
   constructor(
@@ -175,8 +171,6 @@ export class ConversationRunner {
       slug?: string | undefined;
       /** Every factory a linked offer may name (#148); only this one without. */
       factories?: () => { slug: string; repositories: string[] }[];
-      /** The open pull requests the host reads for a turn (#178). */
-      readPullRequests?: ReadPullRequests | undefined;
     },
     telemetry: Telemetry = quietTelemetry(),
   ) {
@@ -186,7 +180,6 @@ export class ConversationRunner {
     this.definition = hooks.definition;
     this.slug = hooks.slug;
     this.factories = hooks.factories;
-    this.readPullRequests = hooks.readPullRequests ?? readOpenPullRequests;
     this.telemetry = telemetry;
   }
 
@@ -235,18 +228,19 @@ export class ConversationRunner {
   }
 
   /**
-   * GitHub as the host reads it for a turn (#178): the open pull requests
-   * of the factory's repositories, each with the Work Item whose Pull
-   * Request it is, and the last GitHub poll.
+   * GitHub as the GitHub poll last read it (#178): the open pull requests of
+   * the factory's repositories, each with the Work Item whose Pull Request it
+   * is, the repositories whose last read failed, and the last poll. Read
+   * from the database, so a turn asks GitHub nothing.
    */
-  private async github(
+  private github(
     def: Definition,
     factoryId: number,
-  ): Promise<ConversationSnapshot["github"]> {
-    const readAt = new Date().toISOString();
-    const read = await this.readPullRequests(
-      def.factory.repositories.map((r) => `${r.owner}/${r.name}`),
-    );
+  ): ConversationSnapshot["github"] {
+    const models = def.factory.repositories.map((r) => {
+      const repo = `${r.owner}/${r.name}`;
+      return { repo, ...openPrsModel(this.store, repo) };
+    });
     const byPr = new Map(
       this.store.repos.items
         .items({ factoryId })
@@ -254,13 +248,25 @@ export class ConversationRunner {
         .map((i) => [i.pr_url, { id: i.id, title: i.title }]),
     );
     const poll = this.store.getKv("github:lastPoll");
+    const read = models
+      .map((m) => m.at)
+      .filter((at): at is string => at !== null)
+      .sort();
     return {
-      readAt,
-      pullRequests: read.pullRequests.map((pr) => ({
-        ...pr,
-        workItem: byPr.get(pr.url) ?? null,
-      })),
-      unreadable: read.errors,
+      readAt: read[0] ?? null,
+      pullRequests: models.flatMap((m) =>
+        m.pullRequests.map((pr) => ({
+          ...pr,
+          workItem: byPr.get(pr.url) ?? null,
+        })),
+      ),
+      unreadable: models.flatMap((m) =>
+        m.error
+          ? [{ repo: m.repo, error: m.error }]
+          : m.at === null
+            ? [{ repo: m.repo, error: "Not read yet by the GitHub poll." }]
+            : [],
+      ),
       lastPoll: poll ? JSON.parse(poll) : null,
     };
   }
@@ -313,11 +319,6 @@ export class ConversationRunner {
     // How long each stage takes (#168), logged once per turn.
     const queuedMs = Math.max(0, Date.now() - Date.parse(turn.started_at));
     const checkoutAt = Date.now();
-    // Read beside the checkouts; a failed read leaves GitHub out, never the turn.
-    const github = this.github(def, turn.factory_id).catch((error: unknown) => {
-      log.warn("conversation.github_read_failed", { error });
-      return undefined;
-    });
     let repos: Workspace["repos"] = [];
     let fetched = false;
     try {
@@ -385,7 +386,9 @@ export class ConversationRunner {
     const systemPromptFile = join(internal, `turn-${turn.id}.system.md`);
     await writeInternal(
       statePath,
-      JSON.stringify(this.snapshot(def, turn.factory_id, await github)),
+      JSON.stringify(
+        this.snapshot(def, turn.factory_id, this.github(def, turn.factory_id)),
+      ),
     );
     await writeInternal(systemPromptFile, conversationSystemPrompt(def, repos));
     // A fresh container home has none of the sessions an earlier turn left.

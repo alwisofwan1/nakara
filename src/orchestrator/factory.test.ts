@@ -157,6 +157,8 @@ if (process.argv[2] === "api") {
   }
   process.exit(0);
 }
+// No open-PR list (#178): the PR is read on its own.
+if (process.argv[3] === "list") { console.log("[]"); process.exit(0); }
 if (process.argv[3] === "view") { console.log('{"state":"OPEN"}'); process.exit(0); }
 if (process.argv[3] === "checks") {
   if (bucket === "legacy") { if (process.argv.includes("--json")) { console.error("unknown flag: --json"); process.exit(1); } console.log("Quality checks\\tpass\\t1s\\thttps://example.com"); process.exit(0); }

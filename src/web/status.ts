@@ -1,5 +1,6 @@
 import { type BackupConfig, latestSnapshot } from "../backup.ts";
 import type { Store } from "../db.ts";
+import { type GithubQuota, QUOTA } from "../intake/github-quota.ts";
 import { inboxCount } from "./inbox.ts";
 
 export interface FactoryStatusDto {
@@ -16,6 +17,8 @@ export interface StatusDto {
   /** Each factory's definition, in registry order. */
   factories: FactoryStatusDto[];
   github: { at: string; error: string | null } | null;
+  /** The GitHub API quota the last poll read (#178); null before any. */
+  githubQuota: GithubQuota | null;
   telegram: { configured: boolean };
   slots: { busy: number; total: number };
   /** Open items that need you, as listed in the Inbox. */
@@ -35,9 +38,11 @@ export function readStatus(
   },
 ): StatusDto {
   const poll = store.getKv("github:lastPoll");
+  const quota = store.getKv(QUOTA);
   return {
     factories: options.factories,
     github: poll ? JSON.parse(poll) : null,
+    githubQuota: quota ? JSON.parse(quota) : null,
     telegram: { configured: options.telegramConfigured },
     slots: {
       busy: store.runningRuns().filter((run) => run.role === "agent").length,

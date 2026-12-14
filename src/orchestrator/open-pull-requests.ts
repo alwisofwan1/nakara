@@ -1,6 +1,6 @@
-// The open pull requests of a factory's repositories, read on the host with
-// its own `gh` for a Conversation Turn's snapshot (#178), so the Foreman can
-// answer "which PRs are open?" from a read tool, without Bash.
+// The open pull requests of a repository, as one `gh pr list` gives them
+// (#178). The GitHub poll reads each repository once per poll and keeps the
+// result as a read model; the Foreman's list_pull_requests reads that.
 import { run } from "../runner/workspace.ts";
 
 /** Check runs carry status and conclusion; commit statuses carry state. */
@@ -65,12 +65,6 @@ export interface OpenPullRequest {
   updatedAt: string;
 }
 
-export interface OpenPullRequestsRead {
-  pullRequests: OpenPullRequest[];
-  /** Repositories that could not be read, and why. */
-  errors: { repo: string; error: string }[];
-}
-
 /** Lists a repository's open pull requests as `gh pr list --json` gives them. */
 export type ListPullRequests = (repo: string) => Promise<unknown[]>;
 
@@ -89,7 +83,7 @@ export const ghListPullRequests: ListPullRequests = async (repo) =>
         "--state",
         "open",
         "--limit",
-        "50",
+        "100",
         "--json",
         FIELDS,
       ],
@@ -98,75 +92,19 @@ export const ghListPullRequests: ListPullRequests = async (repo) =>
     ),
   );
 
-const summary = (repo: string, pr: GhListedPullRequest): OpenPullRequest => ({
-  repo,
-  number: pr.number,
-  title: pr.title,
-  url: pr.url,
-  author: pr.author?.login ?? null,
-  draft: pr.isDraft,
-  checks: checksState(pr.statusCheckRollup ?? []),
-  reviewDecision: pr.reviewDecision || null,
-  reviewRequested: pr.reviewRequests
-    .map((r) => r.login ?? r.name ?? r.slug ?? "")
-    .filter(Boolean),
-  updatedAt: pr.updatedAt,
-});
-
-/** How long a repository's read answers the next turns (#168: no fetch per message). */
-const FRESH_MS = 60_000;
-
-export class OpenPullRequests {
-  private readonly list: ListPullRequests;
-  private readonly now: () => number;
-  /** Each repository's last good read; a failed read is never kept. */
-  private readonly cache = new Map<
-    string,
-    { at: number; pullRequests: OpenPullRequest[] }
-  >();
-  constructor(
-    list: ListPullRequests = ghListPullRequests,
-    now: () => number = Date.now,
-  ) {
-    this.list = list;
-    this.now = now;
-  }
-
-  /** Each repository's open pull requests, read in parallel. */
-  async read(repos: string[]): Promise<OpenPullRequestsRead> {
-    const errors: OpenPullRequestsRead["errors"] = [];
-    // One repository that cannot be read must not hide the others.
-    const read = await Promise.all(
-      repos.map(async (repo) => {
-        const cached = this.cache.get(repo);
-        if (cached && this.now() - cached.at < FRESH_MS)
-          return cached.pullRequests;
-        try {
-          const listed = (await this.list(repo)) as GhListedPullRequest[];
-          const pullRequests = listed.map((pr) => summary(repo, pr));
-          this.cache.set(repo, { at: this.now(), pullRequests });
-          return pullRequests;
-        } catch (error) {
-          errors.push({
-            repo,
-            error: (error instanceof Error ? error.message : String(error))
-              .trim()
-              .slice(0, 500),
-          });
-          return [];
-        }
-      }),
-    );
-    return { pullRequests: read.flat(), errors };
-  }
-}
-
-/** What a Conversation Turn reads of GitHub; tests give a fake. */
-export type ReadPullRequests = (
-  repos: string[],
-) => Promise<OpenPullRequestsRead>;
-
-/** One reader for every factory, so its short cache serves them all. */
-const shared = new OpenPullRequests();
-export const readOpenPullRequests: ReadPullRequests = (repos) =>
-  shared.read(repos);
+/** The open pull requests of one repository from its `gh pr list --json` answer. */
+export const summarize = (repo: string, listed: unknown[]): OpenPullRequest[] =>
+  (listed as GhListedPullRequest[]).map((pr) => ({
+    repo,
+    number: pr.number,
+    title: pr.title,
+    url: pr.url,
+    author: pr.author?.login ?? null,
+    draft: pr.isDraft,
+    checks: checksState(pr.statusCheckRollup ?? []),
+    reviewDecision: pr.reviewDecision || null,
+    reviewRequested: (pr.reviewRequests ?? [])
+      .map((r) => r.login ?? r.name ?? r.slug ?? "")
+      .filter(Boolean),
+    updatedAt: pr.updatedAt,
+  }));

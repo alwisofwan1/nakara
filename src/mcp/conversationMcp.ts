@@ -98,7 +98,7 @@ const unread = {
   content: [
     {
       type: "text" as const,
-      text: "GitHub was not read for this turn. Say so; do not guess which pull requests are open.",
+      text: "Nakara has no GitHub read for this turn. Say so, and use `gh pr list` instead; never guess which pull requests are open.",
     },
   ],
   isError: true,
@@ -108,7 +108,7 @@ server.registerTool(
   "list_pull_requests",
   {
     description:
-      "The open pull requests of the factory's repositories, as the host read them when this turn started: author, draft, checks (passing, failing, pending, none), review decision, who is asked to review, and the factory's Work Item it belongs to, if any. `unreadable` names the repositories that could not be read: say you did not check those. Filter by one repository.",
+      "The open pull requests of the factory's repositories, as Nakara's GitHub poll last read them (`readAt`, the oldest read; it polls every minute): author, draft, checks (passing, failing, pending, none), review decision, who is asked to review, and the factory's Work Item it belongs to, if any. `unreadable` names the repositories whose last read failed: say so, and read those with `gh pr list` if you need them. Filter by one repository.",
     inputSchema: { repository: z.string().optional() },
   },
   async ({ repository }) => {
@@ -116,6 +116,14 @@ server.registerTool(
     if (!github) return unread;
     return json({
       readAt: github.readAt,
+      // The model does not know the time: say how old the read is.
+      readMinutesAgo:
+        github.readAt === null
+          ? null
+          : Math.max(
+              0,
+              Math.round((Date.now() - Date.parse(github.readAt)) / 60_000),
+            ),
       pullRequests: github.pullRequests.filter(
         (p) => !repository || p.repo === repository,
       ),

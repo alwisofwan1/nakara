@@ -222,6 +222,7 @@ test("list_pull_requests answers which pull requests are open, each with its Wor
   const { call } = await connect(t, { github: GITHUB });
   const all = JSON.parse((await call("list_pull_requests")).text);
   assert.equal(all.readAt, "2026-12-14T09:20:00Z");
+  assert.equal(typeof all.readMinutesAgo, "number");
   assert.deepEqual(
     all.pullRequests.map((p: { url: string; workItem: unknown }) => [
       p.url,
@@ -259,5 +260,5 @@ test("without GitHub in the snapshot, the GitHub tools say so instead of answeri
   const { call } = await connect(t);
   const listed = await call("list_pull_requests");
   assert.equal(listed.error, true);
-  assert.match(listed.text, /not read/);
+  assert.match(listed.text, /no GitHub read/);
 });

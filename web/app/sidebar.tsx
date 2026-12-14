@@ -184,12 +184,22 @@ function LiveLine() {
 }
 
 type GithubPoll = { at: string; error: string | null } | null;
+type Quota = {
+  core: { limit: number; remaining: number };
+  graphql: { limit: number; remaining: number };
+} | null;
+
+/** The API quota left, as a short line (#178). */
+const quotaText = (quota: Quota) =>
+  quota
+    ? `API quota left: core ${quota.core.remaining.toLocaleString()}/${quota.core.limit.toLocaleString()}, GraphQL ${quota.graphql.remaining.toLocaleString()}/${quota.graphql.limit.toLocaleString()}`
+    : undefined;
 
 /**
  * The last GitHub poll. A failed one opens to its error and a Retry (#178):
  * a red dot alone does not say what broke or what to do.
  */
-function GithubLine({ github }: { github: GithubPoll }) {
+function GithubLine({ github, quota }: { github: GithubPoll; quota: Quota }) {
   const client = useQueryClient();
   const retry = useMutation({
     mutationFn: pollGithub,
@@ -215,7 +225,11 @@ function GithubLine({ github }: { github: GithubPoll }) {
     </>
   );
   if (!github?.error)
-    return <StatusLine tone={github ? "ok" : "idle"}>{line}</StatusLine>;
+    return (
+      <div title={quotaText(quota)}>
+        <StatusLine tone={github ? "ok" : "idle"}>{line}</StatusLine>
+      </div>
+    );
   return (
     <details className="status-details">
       <summary className="status-line">
@@ -224,6 +238,7 @@ function GithubLine({ github }: { github: GithubPoll }) {
       </summary>
       <div className="status-details-body">
         <pre className="status-error">{github.error}</pre>
+        {quota && <p>{quotaText(quota)}</p>}
         <button
           type="button"
           className="ghost"
@@ -251,7 +266,7 @@ function StatusFooter() {
   const stale = backupStale(data.backup);
   return (
     <footer className="sidebar-footer">
-      <GithubLine github={data.github} />
+      <GithubLine github={data.github} quota={data.githubQuota} />
       <LiveLine />
       <StatusLine tone={data.telegram.configured ? "ok" : "idle"}>
         Telegram · {data.telegram.configured ? "Configured" : "Not configured"}
