@@ -21,6 +21,7 @@ import {
   type Problem,
 } from "../definition/load.ts";
 import type { Factory } from "../orchestrator/factory.ts";
+import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import {
   isGitTracked,
@@ -1495,6 +1496,9 @@ export function createApi(
         return c.json(readRuns(store, { ...query, factoryId }), 200);
       },
     )
+    // The tab's one stream (#167): every change, and what any Conversation's
+    // Foreman is writing as `conversation_delta`, so a tab needs no second
+    // connection (behind an HTTP/1.1 proxy a browser opens six per host).
     .get("/events", (c) => {
       c.header("X-Accel-Buffering", "no");
       c.header("Cache-Control", "no-cache, no-transform");
@@ -1506,20 +1510,34 @@ export function createApi(
         const send = (event: ChangeEvent) => {
           void stream.writeSSE({ data: JSON.stringify(event) }).catch(finish);
         };
+        const live = registry.conversationLive;
+        const delta = (event: Streaming) => {
+          void stream
+            .writeSSE({
+              event: "conversation_delta",
+              data: JSON.stringify(event),
+            })
+            .catch(finish);
+        };
+        // An event, not a comment: EventSource hides comments, and the tab
+        // tells a quiet stream from a dead one by it (#167).
         const heartbeat = setInterval(() => {
-          void stream.write(": heartbeat\n\n").catch(finish);
+          void stream.write("event: ping\ndata: {}\n\n").catch(finish);
         }, HEARTBEAT_MS);
         store.changes.on("change", send);
+        live.on("delta", delta);
         stream.onAbort(finish);
         try {
           // Revalidate on every connection, including reconnects after missed changes.
           send({ type: "status", id: "global" });
           send({ type: "items", id: "global" });
           send({ type: "runs", id: "global" });
+          for (const streaming of live.all()) delta(streaming);
           await closed;
         } finally {
           clearInterval(heartbeat);
           store.changes.off("change", send);
+          live.off("delta", delta);
         }
       });
     })

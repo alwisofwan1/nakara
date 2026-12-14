@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useLiveState } from "./live-events";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import type { AgentType } from "../../src/web/api.ts";
@@ -165,6 +166,23 @@ function StatusLine({
   );
 }
 
+/** Whether live updates arrive (#167); while lost, pages refetch by polling. */
+function LiveLine() {
+  const state = useLiveState();
+  return (
+    <StatusLine
+      tone={state === "live" ? "ok" : state === "lost" ? "bad" : "idle"}
+    >
+      Live ·{" "}
+      {state === "live"
+        ? "Connected"
+        : state === "lost"
+          ? "Reconnecting, polling meanwhile"
+          : "Connecting"}
+    </StatusLine>
+  );
+}
+
 function StatusFooter() {
   const { data, isError } = useQuery(statusQuery);
   if (!data)
@@ -193,6 +211,7 @@ function StatusFooter() {
           "Not yet polled"
         )}
       </StatusLine>
+      <LiveLine />
       <StatusLine tone={data.telegram.configured ? "ok" : "idle"}>
         Telegram · {data.telegram.configured ? "Configured" : "Not configured"}
       </StatusLine>
