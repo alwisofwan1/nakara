@@ -98,7 +98,11 @@
   }
   .frame {
     @apply mr-2 mb-2 grid rounded-frame border border-line bg-bg;
-    grid-template-columns: var(--spacing-sidebar) minmax(0, 1fr);
+    /* --sidebar-width: set by dragging the sidebar's edge (#170). */
+    grid-template-columns: var(--sidebar-width, var(--spacing-sidebar)) minmax(
+        0,
+        1fr
+      );
     min-height: calc(100dvh - var(--spacing-top-bar) - --spacing(2));
     /* Rounds the sidebar and page corners without breaking sticky. */
     overflow: clip;
@@ -108,8 +112,36 @@
     overflow-y: auto;
   }
   .sidebar-column {
-    @apply bg-bg;
+    @apply relative min-w-0 bg-bg;
     box-shadow: inset calc(-1 * var(--stroke-hairline)) 0 var(--color-line);
+  }
+  /* A panel's drag handle (#170): a hairline that shows on hover and focus. */
+  .resize-rail {
+    @apply pointer-events-none absolute top-0 bottom-0 z-10 w-2;
+  }
+  .resize-rail[data-edge="right"] {
+    right: --spacing(-1);
+  }
+  .resize-rail[data-edge="left"] {
+    left: --spacing(-1);
+  }
+  .resize-handle {
+    @apply pointer-events-auto sticky relative w-full cursor-col-resize touch-none outline-none;
+    top: var(--spacing-top-bar);
+    height: min(100%, calc(100dvh - var(--spacing-top-bar)));
+  }
+  .resize-handle::after {
+    @apply absolute top-0 bottom-0 left-1/2 w-0.5 -translate-x-1/2 bg-accent opacity-0;
+    content: "";
+    transition: opacity var(--duration-fast);
+  }
+  .resize-handle:hover::after,
+  .resize-handle:focus-visible::after,
+  .resize-handle[data-dragging]::after {
+    @apply opacity-100;
+  }
+  body.resizing {
+    @apply cursor-col-resize select-none;
   }
   .desktop-sidebar {
     @apply sticky;

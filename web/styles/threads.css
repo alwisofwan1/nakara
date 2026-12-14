@@ -8,8 +8,12 @@
     @apply grid items-start;
     grid-template-columns: minmax(0, 1fr);
   }
+  /* --thread-panel-width: set by dragging the panel's edge (#170). */
   .threads[data-selected] {
-    grid-template-columns: minmax(0, 1fr) min(var(--spacing-thread-panel), 52%);
+    grid-template-columns: minmax(0, 1fr) min(
+        var(--thread-panel-width, var(--spacing-thread-panel)),
+        70%
+      );
   }
   .thread-column {
     @apply flex min-w-0 flex-col;
@@ -414,8 +418,8 @@
   @variant max-panel {
     .threads[data-selected] {
       grid-template-columns: minmax(0, 1fr) min(
-          var(--spacing-thread-panel-sm),
-          52%
+          var(--thread-panel-width, var(--spacing-thread-panel-sm)),
+          70%
         );
     }
   }
@@ -429,6 +433,9 @@
     }
     .thread-panel {
       @apply static h-auto border-l-0;
+    }
+    .thread-panel .resize-rail {
+      display: none;
     }
     .thread-panel-body {
       @apply overflow-visible px-4;
