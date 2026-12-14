@@ -117,13 +117,8 @@ export class FactoryRegistry {
   /** Why the factory starts no new Run now, in words for the Operator; null when it may. */
   holdReason(factoryId: number): string | null {
     const factory = this.byId.get(factoryId);
-    const name = factory?.record?.name ?? `Factory ${factoryId}`;
-    if (!factory?.definition) return `${name} has no valid definition loaded`;
-    if (factory.pausedAt) return `${name} is paused`;
-    const hold = factory.dailyBudgetHold;
-    if (hold)
-      return `${name} has spent its Daily Budget ($${hold.spentUsd.toFixed(2)} of $${hold.capUsd.toFixed(2)}) until ${hold.resetsAt}`;
-    return null;
+    if (!factory) return `Factory ${factoryId} has no valid definition loaded`;
+    return factory.holdReason;
   }
 
   /** The orchestrator of the factory with this id. */

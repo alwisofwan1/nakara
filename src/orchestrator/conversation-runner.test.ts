@@ -633,3 +633,43 @@ echo '{"type":"result","subtype":"success","is_error":false,"duration_ms":9,"num
   });
   assert.deepEqual(resumed, ["s-1", "s-2"]);
 });
+
+test("in a Conversation an Automation started, the Foreman reads what fired and its instructions, posts first read-only, and may offer a Work Item (#151)", async (t) => {
+  const offer = {
+    title: "Bump lodash to 4.17.21",
+    repository: null,
+    summary: "npm audit: one high advisory, fixed by a patch bump.",
+  };
+  const f = await fixture(t, answered, { offer });
+  const conversation = f.factory.startConversation(
+    "Dependency audit · Mon 14 Dec",
+    "Dependency audit fired. Its schedule fired.\n\nThe Automation's instructions:\n\nAudit the dependencies.",
+  );
+  const [queued] = f.store.repos.runs.conversationTurns(conversation.id);
+  assert.ok(queued);
+  await f.factory.conversationTurn(queued);
+
+  const stdin = f.stdin();
+  assert.match(stdin, /^Nakara:\nDependency audit fired\./);
+  assert.match(stdin, /Audit the dependencies\./);
+  assert.doesNotMatch(stdin, /Answer the Operator's last message/);
+  assert.match(
+    stdin,
+    /An Automation started this Conversation\. Post first: do what its instructions ask, read-only, and say what you found\. If work is needed, offer it with offer_work_item\.$/,
+  );
+  // Read-only, as every Conversation Turn.
+  const argv = f.argv();
+  assert.deepEqual(
+    argv.slice(
+      argv.indexOf("--allowedTools") + 1,
+      argv.indexOf("--disallowedTools"),
+    ),
+    CONVERSATION_TOOLS,
+  );
+  const thread = f.store.repos.conversations.messages(conversation.id);
+  assert.deepEqual(
+    thread.map((m) => m.author),
+    ["nakara", "foreman"],
+  );
+  assert.deepEqual(JSON.parse(thread[1]?.meta ?? "{}").offer, offer);
+});

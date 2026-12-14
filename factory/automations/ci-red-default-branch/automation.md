@@ -1,4 +1,7 @@
 ---
+# Talks first (#151): the Foreman posts in a Conversation and offers a
+# Work Item if one is needed. Set work_item to start one at once.
+action: conversation
 displayName: CI red on the default branch
 enabled: false
 triggers:

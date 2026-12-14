@@ -616,3 +616,46 @@ test("fallback refuses unknown kinds, and the foreman and mcpServers rules of co
     ],
   ]);
 });
+
+test("an automation's action is work_item (the default), conversation or report; anything else is refused (#151)", async () => {
+  const automation = (action: string) => `---
+${action}triggers:
+  - provider: schedule
+    event: cron_fired
+    schedule: { cron: "0 3 * * 1" }
+---
+Audit.`;
+  const files = {
+    "factory.yaml": `${FACTORY.replace("runner: std", "runner: local")}`,
+    "runners/local.yaml": "description: host\n",
+    "agents/f/agent.md": "---\nagentType: FOREMAN\n---\nF.",
+    "automations/plain/automation.md": automation(""),
+    "automations/work/automation.md": automation("action: work_item\n"),
+    "automations/talk/automation.md": automation("action: conversation\n"),
+    "automations/digest/automation.md": automation("action: report\n"),
+  };
+  const ok = await loadDefinition(await tree(files), defaults);
+  assert.ok(ok.ok, JSON.stringify(!ok.ok && ok.errors));
+  assert.deepEqual(
+    ok.definition.automations
+      .map((a) => [a.name, a.frontmatter.action ?? "work_item"])
+      .sort(),
+    [
+      ["digest", "report"],
+      ["plain", "work_item"],
+      ["talk", "conversation"],
+      ["work", "work_item"],
+    ],
+  );
+  const bad = await loadDefinition(
+    await tree({
+      ...files,
+      "automations/chat/automation.md": automation("action: chat\n"),
+    }),
+    defaults,
+  );
+  assert.deepEqual(
+    !bad.ok && bad.errors.map((e) => [e.path, /action/.test(e.message)]),
+    [["automations/chat/automation.md", true]],
+  );
+});

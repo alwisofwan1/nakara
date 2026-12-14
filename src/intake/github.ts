@@ -12,6 +12,7 @@ import { filterList } from "../definition/load.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { PrFeedbackPoller } from "../orchestrator/pr-feedback.ts";
 import { PullRequestGate } from "../orchestrator/pull-request-gate.ts";
+import { automationFired } from "./schedule.ts";
 import { run } from "../runner/workspace.ts";
 import { hasWriteAccess } from "../runner/write-access.ts";
 import {
@@ -405,8 +406,28 @@ export class GithubPoller {
       cursor,
       new Date(),
     );
+    const def = factory.definition?.automations.find(
+      (a) => a.name === automation,
+    );
     for (const run of selected.matches) {
       const ref = runRef(repo, run);
+      // A conversation Automation (#151): one Conversation per red run.
+      if (def?.frontmatter.action === "conversation") {
+        const key = `conversation:${ref}`;
+        if (store.getKv(key)) continue;
+        const log = await this.workflowRuns.failedLog(repo, run.id);
+        const work = workflowRunWork(repo, run, log);
+        store.setKv(key, new Date().toISOString());
+        factory.startConversation(
+          work.title,
+          automationFired(
+            def.frontmatter.displayName ?? def.name,
+            work.request,
+            def.instructions,
+          ),
+        );
+        continue;
+      }
       const prefix = workflowPrefix(repo, run.workflow_id);
       const open = store
         .items({ open: true, factoryId: factory.record?.id })

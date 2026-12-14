@@ -151,7 +151,10 @@ test("the work item names the run and carries its log as data", () => {
 });
 
 /** The real poller on the bundled definition, its CI automation on, against fake GitHub runs. */
-async function poller(t: { after: (fn: () => unknown) => void }) {
+async function poller(
+  t: { after: (fn: () => unknown) => void },
+  action: "work_item" | "conversation" = "work_item",
+) {
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
   t.after(() => store.db.close());
   const factory = new Factory(
@@ -163,8 +166,10 @@ async function poller(t: { after: (fn: () => unknown) => void }) {
   const def = factory.definition;
   assert.ok(def);
   def.factory.repositories = [{ owner: "acme", name: "widgets" }];
-  for (const a of def.automations)
+  for (const a of def.automations) {
     a.frontmatter.enabled = a.name === "ci-red-default-branch";
+    if (a.name === "ci-red-default-branch") a.frontmatter.action = action;
+  }
   const github = { runs: [] as WorkflowRun[], calls: [] as string[] };
   const io: WorkflowRunIO = {
     defaultBranch: async (repo) => {
@@ -315,5 +320,39 @@ Fix it.
   );
   assert.ok(
     !loaded.warnings.some((w) => w.message.includes("not supported yet")),
+  );
+});
+
+test("as a conversation automation (the template's default), each red run starts one Conversation, its log as data, and no Work Item (#151)", async (t) => {
+  const { store, factory, github, poll, items, fails } = await poller(
+    t,
+    "conversation",
+  );
+  github.runs = [ran(1)];
+  await poll();
+  const key = `${runsKey(factory.record?.id ?? 0)}ci-red-default-branch:acme/widgets`;
+  const since = JSON.parse(store.getKv(key) ?? "{}").since as string;
+  github.runs = [ran(3, { created_at: since }), ran(1, { created_at: since })];
+  await poll();
+  await poll();
+  assert.deepEqual(fails, []);
+  assert.deepEqual(items(), []);
+  // Standalone, the factory is the first one.
+  const feed = store.repos.conversations.feed(
+    store.repos.factories.defaultFactory().id,
+  );
+  assert.equal(feed.length, 2);
+  const first = feed.find((c) => c.title.includes("(1aaaaaa)"));
+  assert.ok(first, JSON.stringify(feed.map((c) => c.title)));
+  const [fired, ...rest] = store.repos.conversations.messages(first.id);
+  assert.equal(rest.length, 0);
+  assert.equal(fired?.author, "nakara");
+  assert.match(fired?.body ?? "", /^CI red on the default branch fired\./);
+  assert.match(fired?.body ?? "", /npm test: 1 failing/);
+  assert.match(fired?.body ?? "", /actions\/runs\/1/);
+  assert.match(fired?.body ?? "", /The Automation's instructions:/);
+  assert.deepEqual(
+    store.repos.runs.conversationTurns(first.id).map((r) => r.status),
+    ["queued"],
   );
 });

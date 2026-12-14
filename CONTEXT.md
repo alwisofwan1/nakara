@@ -55,7 +55,7 @@ Where an **Agent**'s **Runs** execute: a throwaway sandbox container, or the hos
 _Avoid_: Executor, environment
 
 **Automation**:
-A **Definition** entry that creates **Work Items** from a **Trigger**.
+A **Definition** entry that acts when its **Trigger** fires. Its action says how: `work_item` (the default) creates a **Work Item**; `conversation` starts a **Conversation** where the **Foreman** posts first, read-only, and offers a **Work Item** if one is needed; `report` posts the all-factories report to Home.
 
 **Trigger**:
 The external event or schedule that fires an **Automation**.

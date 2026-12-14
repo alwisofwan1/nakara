@@ -91,6 +91,22 @@ export function scheduledWork(
   };
 }
 
+/**
+ * Nakara's first message in an Automation's Conversation (#151): what fired,
+ * its data, and the Automation's instructions for the Foreman.
+ */
+export function automationFired(
+  name: string,
+  what: string,
+  instructions: string,
+): string {
+  return `${name} fired. ${what}
+
+The Automation's instructions:
+
+${instructions.trim()}`;
+}
+
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = [
   "Jan",
@@ -150,6 +166,21 @@ export class Scheduler {
     });
   }
 
+  /**
+   * A conversation Automation (#151): one Conversation per firing, the
+   * Foreman asked to post first. No Work Item, until the Operator takes its offer.
+   */
+  private startConversation(automation: AutomationDef, now: Date, key: string) {
+    const store = this.factory.store;
+    if (store.getKv(key)) return;
+    store.setKv(key, now.toISOString());
+    const name = automation.frontmatter.displayName ?? automation.name;
+    this.factory.startConversation(
+      `${name} · ${dayLabel(now)}`,
+      automationFired(name, "Its schedule fired.", automation.instructions),
+    );
+  }
+
   tick(now: Date): void {
     const def = this.factory.definition;
     if (!def) return;
@@ -177,6 +208,10 @@ export class Scheduler {
           continue;
         }
         const ref = `schedule:${scope}${automation.name}:${minute}`;
+        if (automation.frontmatter.action === "conversation") {
+          this.startConversation(automation, now, `conversation:${ref}`);
+          continue;
+        }
         if (this.factory.store.itemBySourceRef(ref)) continue;
         this.factory.createWorkItem({
           ...scheduledWork(automation, trigger.schedule, now),
