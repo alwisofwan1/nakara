@@ -505,7 +505,7 @@ export class SlackBridge implements SlackChannels {
         );
       if (approval)
         factory.answerApproval(approval.id, { approved: false, answer: text });
-      else factory.sendMessage(itemId, text);
+      else factory.sendMessage(itemId, text, { via: "chat" });
       return this.post(
         { channel: e.channel, ts: e.thread_ts as string },
         `Sent to #${itemId}.`,

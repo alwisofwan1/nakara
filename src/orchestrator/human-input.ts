@@ -116,13 +116,20 @@ export class HumanInput {
    * An `@agent` of this factory wakes it with an operator_mention Event, to
    * route to that agent (#150), unless Policy would refuse the agent now:
    * then a note says why and nothing starts. A name that is no agent here,
-   * or another factory's, gets a note and starts nothing either.
+   * or another factory's, gets a note and starts nothing either; but not in
+   * a reply from Slack or Telegram, where people tag each other: there such a
+   * name is no mention, and the message reaches the Foreman.
    */
-  sendMessage(itemId: number, message: string): void {
+  sendMessage(
+    itemId: number,
+    message: string,
+    /** `chat`: a reply from Slack or Telegram. */
+    options: { via?: "nakara" | "chat" } = {},
+  ): void {
     const item = this.store.item(itemId);
     if (!item || item.stage === "complete" || item.stage === "cancelled")
       throw new Error("The work item is closed.");
-    const routed = this.mentions(item, message);
+    const routed = this.mentions(item, message, options.via === "chat");
     if (routed) {
       this.store.transaction(() => {
         this.store.addMessage(itemId, "human", message);
@@ -171,6 +178,8 @@ export class HumanInput {
   private mentions(
     item: WorkItem,
     message: string,
+    /** A chat app's reply: only this factory's agents are mentions. */
+    chat = false,
   ): { agents: string[]; notes: string[] } | undefined {
     const def = this.definition();
     // Without agents to name (no definition), a message is a message.
@@ -178,13 +187,14 @@ export class HumanInput {
     const agents = [...def.agents.values()];
     const slug =
       this.store.repos.factories.factoryById(item.factory_id)?.slug ?? "";
-    const found = parseMentions(message, {
+    const parsed = parseMentions(message, {
       factories: this.store.repos.factories
         .factories()
         .map((f) => f.slug)
         .filter((other) => other !== slug),
       agents: agents.map((a) => a.name),
     });
+    const found = chat ? { ...parsed, unknown: [], factories: [] } : parsed;
     const named = found.agents.filter(
       (name) => agents.find((a) => a.name === name)?.type !== "FOREMAN",
     );
