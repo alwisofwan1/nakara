@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ResizeHandle, THREAD_PANEL } from "../../ui/resize-handle";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   type FormEvent,
@@ -479,6 +480,11 @@ function ThreadPanel({ slug, id }: { slug: string; id: number }) {
       aria-label={`Work item #${id}`}
       onKeyDown={onKeyDown}
     >
+      <ResizeHandle
+        size={THREAD_PANEL}
+        edge="left"
+        label="Resize the thread panel"
+      />
       <div className="thread-panel-bar">
         <Link
           className="thread-back"

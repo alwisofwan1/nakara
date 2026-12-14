@@ -1,4 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import { ResizeHandle, SIDEBAR } from "../ui/resize-handle";
 import { useQuery } from "@tanstack/react-query";
 import {
   Link,
@@ -223,6 +224,11 @@ export function Shell({ children }: { children: ReactNode }) {
               <aside className="sidebar desktop-sidebar" aria-label="Sidebar">
                 <Sidebar current={slug} onNewWork={() => setNewWork(true)} />
               </aside>
+              <ResizeHandle
+                size={SIDEBAR}
+                edge="right"
+                label="Resize the sidebar"
+              />
             </div>
             <div className="workspace">
               {channel ? (

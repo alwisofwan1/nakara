@@ -6,6 +6,7 @@ import { NotFound, Pending, RouteError } from "./app/fallbacks";
 import { routeTree } from "./routeTree.gen";
 import { basePath } from "./app/runtime";
 import { applyStoredTheme } from "./app/theme";
+import { restorePanelSizes } from "./ui/resize-handle";
 import { ApiError } from "./lib/api";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
@@ -44,6 +45,7 @@ declare module "@tanstack/react-router" {
   }
 }
 applyStoredTheme();
+restorePanelSizes();
 // A tab open across a deploy asks for page chunks the new build removed; reload to get the new ones.
 addEventListener("vite:preloadError", () => location.reload());
 const root = document.getElementById("root");

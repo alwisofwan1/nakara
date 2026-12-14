@@ -1,4 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { ResizeHandle, THREAD_PANEL } from "../../ui/resize-handle";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -375,6 +376,11 @@ export function ConversationPanel({
       aria-label={`Conversation #${id}`}
       onKeyDown={onKeyDown}
     >
+      <ResizeHandle
+        size={THREAD_PANEL}
+        edge="left"
+        label="Resize the thread panel"
+      />
       <div className="thread-panel-bar">
         <FeedLink slug={slug} className="thread-back">
           <Icon name="arrow-left" className="size-icon" />
