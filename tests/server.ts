@@ -26,6 +26,7 @@ import {
   startSnapshots,
 } from "../src/runner/snapshot.ts";
 import { internalDir, repoPaths } from "../src/runner/workspace.ts";
+import { readReport } from "../src/web/report.ts";
 import { createApp } from "../src/web/server.ts";
 import type { Gh } from "../src/web/wizard.ts";
 import {
@@ -160,23 +161,34 @@ const factory = registry.default;
 const harbor = registry.get("harbor")!;
 // Work items and follow-ups are created, but no foreman turn or agent ever starts.
 for (const f of registry.factories) f.pump = async () => {};
-// The scheduler starts nothing either; instead, in the default factory's
-// Conversations (#143), a fake Foreman answers each queued turn after a
-// pause, long enough to see it think.
+// The scheduler starts nothing either; instead the default factory's and
+// harbor's fake Foremen answer each queued turn after a pause, long enough
+// to see it think: one turn per Conversation at a time, in order (#147).
 const answering = new Set<number>();
+/** Conversations with a turn being answered now. */
+const busy = new Set<number>();
+const said: Record<string, string> = {
+  default: "Two work items are open; **none** is blocked.",
+  harbor: "Harbor here: the tide import is green.",
+};
 registry.pump = async () => {
-  const id = factory.record?.id ?? 0;
   const live = registry.conversationLive;
-  const words = "Two work items are open; **none** is blocked.".split(" ");
   for (const turn of store.repos.runs.queuedConversationTurns()) {
-    if (turn.factory_id !== id || answering.has(turn.id)) continue;
+    const slug = registry.byFactoryId(turn.factory_id)?.record?.slug ?? "";
+    const id = turn.factory_id;
+    if (!said[slug] || answering.has(turn.id) || busy.has(turn.conversation_id))
+      continue;
+    const words = (said[slug] ?? "").split(" ");
     answering.add(turn.id);
+    busy.add(turn.conversation_id);
     // It thinks for a moment, then writes a word every 250 ms.
     live.begin(turn.conversation_id, turn.id);
     let written = 0;
     const tick = () => {
       if (store.repos.runs.conversationTurn(turn.id)?.status !== "queued") {
         live.end(turn.id); // Stopped: it writes no more.
+        busy.delete(turn.conversation_id);
+        void registry.pump();
         return;
       }
       if (written === 0) {
@@ -211,6 +223,9 @@ registry.pump = async () => {
           },
         });
       });
+      // The next Foreman named in this Conversation goes on.
+      busy.delete(turn.conversation_id);
+      void registry.pump();
     };
     setTimeout(tick, 2_000);
   }
@@ -887,6 +902,11 @@ store.repos.conversations.addMessage(defaultTalk.id, {
   runId: defaultTurn.id,
   body: "Nothing is blocked.",
   meta: { tools: { mcp__nakara__factory_status: 1 }, costUsd: 0.02 },
+});
+// A daily digest in Home (#146): the report of every factory, at seeding.
+store.repos.conversations.post(null, "Daily digest · Mon 14 Dec", {
+  body: "Daily digest",
+  meta: { report: readReport(store, {}, new Date()) },
 });
 // A Conversation whose answer offers a Work Item (#145), and one that does not.
 const offerTalk = store.repos.conversations.start(

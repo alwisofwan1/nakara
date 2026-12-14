@@ -13,7 +13,7 @@ import { Icon } from "../../ui/icons";
 import { FormError, type Item, useItemMutation } from "./item-cards";
 
 /** The `@name` being typed right before the caret, if any. */
-function mentionAt(text: string, caret: number) {
+export function mentionAt(text: string, caret: number) {
   const match = /(^|\s)@([\w.-]*)$/.exec(text.slice(0, caret));
   if (!match) return null;
   const query = match[2] ?? "";

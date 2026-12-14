@@ -97,7 +97,6 @@ export class FactoryRegistry {
           : undefined;
       },
       hold: (factoryId) => this.holdReason(factoryId),
-      defaultFactoryId: () => store.repos.factories.defaultFactory().id,
       pump: () => void this.pump(),
     });
   }

@@ -18,7 +18,13 @@ import { dailySpend } from "../orchestrator/daily-budget.ts";
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { createNewWork, readNewWorkOptions } from "./newWork.ts";
-import { isReportCommand, postReport, type ReportDto } from "./report.ts";
+import { parseMentions } from "../domain/mentions.ts";
+import {
+  isNumberQuestion,
+  isReportCommand,
+  postReport,
+  type ReportDto,
+} from "./report.ts";
 
 /** How often an open stream writes a comment, so proxies keep it open. */
 const HEARTBEAT_MS = 15_000;
@@ -89,6 +95,8 @@ const draftBody = validator("json", (value, c) => {
       request: z.string().trim().min(1, "The request is required."),
       repo: z.string().nullable().default(null),
       spec: z.boolean().default(false),
+      /** At Home: the factory of the Foreman whose answer it is made from (#147). */
+      factory: z.string().optional(),
     })
     .safeParse(value);
   if (!parsed.success)
@@ -247,9 +255,67 @@ export function conversationRoutes(registry: FactoryRegistry) {
   };
 
   /** Start a Conversation; one that begins with /report is a report post, with no turn. */
+  /**
+   * Who a message asks (#147): the Foremen of the factories it mentions, in
+   * order, else those answering() gives. At Home with no Foreman named or
+   * taking part, Nakara answers instead: the report for a number question,
+   * else a word on who could answer. An @agent mention gets a note.
+   */
+  const plan = (
+    factory: number | null,
+    conversation: Conversation | undefined,
+    message: string,
+  ) => {
+    const factories = store.repos.factories.factories();
+    const agents = registry.factories.flatMap((f) =>
+      [...(f.definition?.agents.values() ?? [])]
+        .filter((a) => a.type !== "FOREMAN")
+        .map((a) => a.name),
+    );
+    const mentioned = parseMentions(message, {
+      factories: factories.map((f) => f.slug),
+      agents,
+    });
+    const named = mentioned.factories.flatMap((slug) =>
+      factories.filter((f) => f.slug === slug).map((f) => f.id),
+    );
+    const notes: string[] = mentioned.agents.map(
+      (agent) =>
+        `Agents answer inside a Work Item, so @${agent} won't here. Mention a factory's Foreman, or make this a Work Item.`,
+    );
+    const nobody =
+      !named.length &&
+      factory === null &&
+      !(conversation && service.answering(conversation).length);
+    let report = false;
+    if (nobody && !mentioned.agents.length) {
+      const [a, b] = factories.map((f) => `@${f.slug}`);
+      if (isNumberQuestion(message)) report = true;
+      else
+        notes.push(
+          `Who should answer? Mention a factory's Foreman, like ${b ? `${a} or ${b}` : a}, or type /report.`,
+        );
+    }
+    return {
+      answering: named.length ? named : nobody ? [] : undefined,
+      after: (target: Conversation) => {
+        for (const note of notes)
+          store.repos.conversations.addMessage(target.id, {
+            author: "nakara",
+            body: note,
+          });
+        if (report) postReport(store, target);
+      },
+    };
+  };
+
   const start = (factory: number | null, message: string) => {
-    if (!isReportCommand(message))
-      return started(service.start(factory, message));
+    if (!isReportCommand(message)) {
+      const { answering, after } = plan(factory, undefined, message);
+      const result = service.start(factory, message, answering);
+      after(result.conversation);
+      return started(result);
+    }
     const { conversation, message: asked } = store.repos.conversations.start(
       factory,
       "/report",
@@ -308,7 +374,10 @@ export function conversationRoutes(registry: FactoryRegistry) {
             201,
           );
         }
-        const asked = service.reply(id, message);
+        const planned =
+          conversation && plan(conversation.factory_id, conversation, message);
+        const asked = service.reply(id, message, planned?.answering);
+        if (asked && conversation) planned?.after(conversation);
         if (!asked)
           return c.json(apiError("not_found", "Conversation not found"), 404);
         return c.json(
@@ -327,24 +396,35 @@ export function conversationRoutes(registry: FactoryRegistry) {
         const conversation = store.repos.conversations.conversation(id);
         if (!conversation)
           return c.json(apiError("not_found", "Conversation not found"), 404);
-        if (conversation.factory_id === null)
+        const draft = c.req.valid("json");
+        // At Home, the factory of a Foreman that answered there.
+        const answered = (slug: string | undefined) => {
+          const record = slug && store.repos.factories.factory(slug);
+          return record && service.answering(conversation).includes(record.id)
+            ? record.id
+            : undefined;
+        };
+        const factoryId = conversation.factory_id ?? answered(draft.factory);
+        if (factoryId === undefined)
           return c.json(
             apiError(
               "policy",
-              "A Home Conversation has no one factory to make the Work Item in.",
+              "At Home, a Work Item is made in the factory of a Foreman that answered there.",
             ),
             409,
           );
-        const factory = registry.byFactoryId(conversation.factory_id);
+        const factory = registry.byFactoryId(factoryId);
         if (!factory?.record)
           return c.json(apiError("not_found", "Factory not found"), 404);
-        const draft = c.req.valid("json");
         const options = readNewWorkOptions(
           store,
           factory.definition,
           factory.record.id,
         );
-        const link = `${registry.config.basePath}/f/${factory.record.slug}/threads?conversation=${id}`;
+        const link =
+          conversation.factory_id === null
+            ? `${registry.config.basePath}/home?conversation=${id}`
+            : `${registry.config.basePath}/f/${factory.record.slug}/threads?conversation=${id}`;
         const result = await createNewWork(
           factory,
           {

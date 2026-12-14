@@ -124,8 +124,9 @@
     @apply sticky bottom-0 bg-bg px-inset-page pb-4;
     z-index: var(--z-sticky);
   }
+  /* Relative: the mention list (#147) opens above it. */
   .thread-composer {
-    @apply grid gap-2 rounded-card border border-line bg-bg p-3 shadow-seat;
+    @apply relative grid gap-2 rounded-card border border-line bg-bg p-3 shadow-seat;
   }
   .thread-composer:focus-within {
     @apply border-accent;
@@ -266,6 +267,16 @@
       animation: none;
     }
   }
+  /* Home (#147): the feed across factories. */
+  .home-header {
+    @apply flex flex-wrap items-center gap-x-2 gap-y-1 border-line border-b px-3 pt-3 pb-2;
+  }
+  .home-title {
+    @apply font-semibold text-title;
+  }
+  .home-sub {
+    @apply w-full text-caption text-muted;
+  }
   /* A report card (#146): numbers first, then what needs the Operator. */
   .report-card {
     @apply @container mt-1 grid gap-3 rounded-card border border-line bg-bg p-3 shadow-seat;
@@ -311,6 +322,13 @@
   }
   .report-factories tbody th {
     @apply font-semibold text-meta;
+  }
+  /* A slug stays whole; the summary beside it wraps. */
+  .report-factories tbody th {
+    @apply whitespace-nowrap;
+  }
+  .report-factories .report-cost {
+    @apply whitespace-nowrap pr-0 text-right tabular-nums;
   }
   .report-subhead {
     @apply font-semibold text-caption text-muted;

@@ -17,7 +17,7 @@ function RailLink({
   mark,
   onNavigate,
 }: {
-  to: "/inbox" | "/runs" | "/setup";
+  to: "/home" | "/inbox" | "/runs" | "/setup";
   icon: IconName;
   label: string;
   /** What the mark says, read after the name ("3 waiting"). */
@@ -101,6 +101,7 @@ export function Rail({
       >
         <Icon name="logo" className="size-icon-rail" />
       </Link>
+      <RailLink to="/home" icon="home" label="Home" onNavigate={onNavigate} />
       <RailLink
         to="/inbox"
         icon="inbox"

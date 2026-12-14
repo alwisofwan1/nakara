@@ -252,11 +252,31 @@ export const startConversation = (slug: string, message: string) =>
     "Unable to ask the Foreman",
   );
 
+/** Home's Conversations and digest posts, newest activity first (#147). */
+export const homeConversationsQuery = () =>
+  queryOptions({
+    queryKey: ["conversations", { home: true }],
+    queryFn: () =>
+      body(
+        client.conversations.$get({ query: { home: "1" } }),
+        "Unable to load Home",
+      ),
+  });
+
+/** Start a Conversation in Home; its @mentions name the Foremen who answer. */
+export const startHomeConversation = (message: string) =>
+  body(
+    client.conversations.$post({ json: { message } }),
+    "Unable to ask in Home",
+  );
+
 export interface WorkItemDraft {
   title: string;
   request: string;
   repo: string | null;
   spec: boolean;
+  /** At Home: the factory of the Foreman whose answer it is made from. */
+  factory?: string;
 }
 
 /** Make a Work Item from a Conversation (#145); its request links back. */

@@ -54,8 +54,9 @@ export function ReportCard({ report }: { report: ReportDto }) {
             <tr>
               <th scope="col">Factory</th>
               <th scope="col">Today</th>
-              <th scope="col" className="text-right">
-                Cost per merged PR
+              <th scope="col" className="report-cost">
+                Per merged PR
+                <span className="block font-normal">this week / last</span>
               </th>
             </tr>
           </thead>
@@ -68,11 +69,11 @@ export function ReportCard({ report }: { report: ReportDto }) {
                   </Link>
                 </th>
                 <td className="text-muted">{f.summary}</td>
-                <td className="text-right tabular-nums">
+                <td className="report-cost">
                   {perMerge(f.costPerMergedPr.thisWeekUsd)}
                   <span className="text-faint">
-                    {" "}
-                    this week · {perMerge(f.costPerMergedPr.lastWeekUsd)} last
+                    {" / "}
+                    {perMerge(f.costPerMergedPr.lastWeekUsd)}
                   </span>
                 </td>
               </tr>

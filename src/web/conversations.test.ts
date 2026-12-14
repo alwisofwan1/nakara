@@ -206,11 +206,150 @@ test("Home lists only its own Conversations and is answered by the factories tak
     ["Across factories"],
   );
   assert.equal((await f.call("/conversations")).status, 400);
-  // The default factory answers until #147 lets a message name others.
-  const detail = (await f.call(`/conversations/${home.body.conversation.id}`))
-    .body as ConversationDetailDto;
-  assert.deepEqual(detail.answering, [f.slug]);
+  // No Foreman is named, so none answers (#147).
+  assert.deepEqual(home.body.turns, []);
   assert.ok(docs);
+});
+
+/** The fixture with a second factory, docs, and turns that never start. */
+function twoFactories() {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  const docs = f.store.repos.factories.createFactory({
+    ...stubFactorySeed(),
+    slug: "docs",
+    name: "Docs",
+    definition_dir: "/tmp/docs",
+  });
+  const turnsOf = (id: number) =>
+    f.store.repos.runs
+      .conversationTurns(id)
+      .map((t) => ({ id: t.id, factory: t.factory_id }));
+  const runs = () =>
+    (
+      f.store.db.prepare("SELECT COUNT(*) AS n FROM runs").get() as {
+        n: number;
+      }
+    ).n;
+  return { ...f, docs, turnsOf, runs };
+}
+
+test("a Home message's @factory mentions each ask that Foreman, in mention order, each turn its own factory's", async () => {
+  const f = twoFactories();
+  assert.ok((await f.registry.default.reloadDefinition()).ok);
+  const main = f.store.repos.factories.defaultFactory().id;
+  const home = await f.post(
+    "/conversations",
+    "@docs @default what is blocked?",
+  );
+  assert.equal(home.status, 201);
+  const id = home.body.conversation.id;
+  const turns = f.turnsOf(id);
+  assert.deepEqual(
+    turns.map((t) => t.factory),
+    [f.docs.id, main],
+  );
+  assert.deepEqual(
+    home.body.turns,
+    turns.map((t) => t.id),
+  );
+  const detail = (await f.call(`/conversations/${id}`))
+    .body as ConversationDetailDto;
+  assert.deepEqual(detail.answering, ["docs", f.slug]);
+
+  // Once they answered, a follow-up without a mention goes to the Foremen taking part.
+  const finish = (ids: number[]) => {
+    for (const turn of ids)
+      f.store.repos.runs.finishRun(turn, {
+        status: "succeeded",
+        result: "ok",
+        error: null,
+        cost_usd: 0,
+        num_turns: 1,
+        duration_ms: 1,
+        session_id: null,
+        log_path: null,
+      });
+  };
+  finish(turns.map((t) => t.id));
+  const next = await f.post(`/conversations/${id}/messages`, "And why?");
+  assert.equal(next.body.turns.length, 2);
+  finish(next.body.turns);
+  // A mention narrows it to that Foreman.
+  const narrowed = await f.post(
+    `/conversations/${id}/messages`,
+    "@docs only you",
+  );
+  assert.deepEqual(
+    narrowed.body.turns.map(
+      (turn: number) => f.store.repos.runs.conversationTurn(turn)?.factory_id,
+    ),
+    [f.docs.id],
+  );
+  // In a factory's Conversation, a mention of another factory asks that one.
+  const there = await f.post(`/f/${f.slug}/conversations`, "@docs, your view?");
+  assert.deepEqual(
+    f.turnsOf(there.body.conversation.id).map((t) => t.factory),
+    [f.docs.id],
+  );
+});
+
+test("a Home message naming no Foreman: a number question gets the report, anything else asks who should answer; no Run", async () => {
+  const f = twoFactories();
+  const before = f.runs();
+  const counted = await f.post(
+    "/conversations",
+    "How many items are waiting on me?",
+  );
+  assert.deepEqual(counted.body.turns, []);
+  const report = (
+    await f.call(`/conversations/${counted.body.conversation.id}`)
+  ).body as ConversationDetailDto;
+  const answer = report.messages.at(-1);
+  assert.equal(answer?.author, "nakara");
+  assert.equal(
+    (answer?.meta as { report?: ReportDto } | null)?.report?.scope,
+    "all",
+  );
+
+  const other = await f.post("/conversations", "Write a haiku about tides");
+  const noted = (await f.call(`/conversations/${other.body.conversation.id}`))
+    .body as ConversationDetailDto;
+  assert.equal(noted.messages.at(-1)?.author, "nakara");
+  assert.equal(
+    noted.messages.at(-1)?.body,
+    `Who should answer? Mention a factory's Foreman, like @${f.slug} or @docs, or type /report.`,
+  );
+  assert.equal(f.runs(), before);
+});
+
+test("@agent in a Conversation gets a note that agents answer inside a Work Item", async () => {
+  const f = twoFactories();
+  assert.ok((await f.registry.default.reloadDefinition()).ok);
+  const agent = [
+    ...(f.registry.default.definition?.agents.values() ?? []),
+  ].find((a) => a.type !== "FOREMAN")?.name;
+  assert.ok(agent);
+  const note = `Agents answer inside a Work Item, so @${agent} won't here. Mention a factory's Foreman, or make this a Work Item.`;
+  // At Home, an agent alone gets only the note.
+  const home = await f.post("/conversations", `@${agent} fix the import`);
+  assert.deepEqual(home.body.turns, []);
+  const homeDetail = (
+    await f.call(`/conversations/${home.body.conversation.id}`)
+  ).body as ConversationDetailDto;
+  assert.deepEqual(
+    homeDetail.messages.map((m) => [m.author, m.body]),
+    [
+      ["operator", `@${agent} fix the import`],
+      ["nakara", note],
+    ],
+  );
+  // In a factory's Conversation, its Foreman still answers.
+  const there = await f.post(`/f/${f.slug}/conversations`, `@${agent} fix it`);
+  assert.equal(there.body.turns.length, 1);
+  const detail = (await f.call(`/conversations/${there.body.conversation.id}`))
+    .body as ConversationDetailDto;
+  assert.equal(detail.messages.at(-1)?.body, note);
 });
 
 test("unknown factories and Conversations are 404, and an empty message is refused", async () => {
@@ -510,11 +649,49 @@ test("a Work Item the factory would refuse is not made, and nothing is left behi
   );
   assert.equal((await make({ ...base, title: "" })).status, 400);
   assert.equal((await make(base, 999)).status, 404);
-  // Home has no one factory to make it in, until #147 names one.
+  // At Home it is made in the factory of a Foreman that answered there,
+  // named by the draft; another factory, or none, is refused.
   const home = await f.post("/conversations", "Across factories");
-  assert.equal((await make(base, home.body.conversation.id)).status, 409);
+  const homeId = home.body.conversation.id;
+  assert.equal((await make(base, homeId)).status, 409);
+  assert.equal((await make({ ...base, factory: f.slug }, homeId)).status, 409);
   assert.equal(f.store.repos.items.items().length, before);
   assert.equal(messages(), sent);
+});
+
+test("a Work Item made from a Home answer goes to the answering Foreman's factory", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  assert.ok((await f.registry.default.reloadDefinition()).ok);
+  const main = f.store.repos.factories.defaultFactory().id;
+  const home = await f.post("/conversations", `@${f.slug} imports fail`);
+  const id = home.body.conversation.id;
+  assert.equal(home.body.turns.length, 1);
+  const made = await f.call(`/conversations/${id}/work-items`, {
+    method: "POST",
+    body: JSON.stringify({
+      title: "Retry imports",
+      request: "Retry them.",
+      repo: null,
+      spec: false,
+      factory: f.slug,
+    }),
+  });
+  assert.equal(made.status, 201);
+  const item = f.store.repos.items.item(made.body.item.id);
+  assert.equal(item?.factory_id, main);
+  assert.equal(item?.conversation_id, id);
+  // Its request links back to Home's Conversation.
+  assert.match(
+    item?.request ?? "",
+    new RegExp(`\\(/home\\?conversation=${id}\\)`),
+  );
+  const page = await f.call(`/items/${item?.id}`);
+  assert.deepEqual(page.body.fromConversation, {
+    id,
+    title: `@${f.slug} imports fail`,
+    factory: null,
+  });
 });
 
 test("a Conversation Turn opens on the run page, with its prompt and its log, from its own folder only", async (t) => {

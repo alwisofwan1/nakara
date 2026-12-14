@@ -95,8 +95,9 @@
     outline: var(--stroke-indicator) solid var(--color-accent);
     outline-offset: calc(var(--stroke-indicator) * -1);
   }
+  /* Its box stays inside the truncated cell: a long title is cut, not spilled. */
   .run-item-link {
-    @apply relative text-text hover:underline;
+    @apply relative inline-block max-w-full truncate align-bottom text-text hover:underline;
     z-index: 1;
   }
   .run-item-id {

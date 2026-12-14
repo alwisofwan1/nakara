@@ -16,8 +16,6 @@ export interface ConversationHooks {
   ): { agent: string; harness: string; model: string | null } | undefined;
   /** Why the factory holds new turns now (paused, Daily Budget, no definition), or null. */
   hold(factoryId: number): string | null;
-  /** The factory that answers in Home until a message names one (#147). */
-  defaultFactoryId(): number;
   /** Start what can start. */
   pump(): void;
 }
@@ -37,24 +35,37 @@ export class ConversationService {
     this.hooks = hooks;
   }
 
-  /** Start a Conversation in a factory (null: Home) with the Operator's first message. */
+  /**
+   * Start a Conversation in a factory (null: Home) with the Operator's first
+   * message, asked of `answering` (the factories its mentions name) or else
+   * of those answering() gives.
+   */
   start(
     factoryId: number | null,
     body: string,
+    answering?: readonly number[],
   ): Asked & { conversation: Conversation } {
     const started = this.store.transaction(() => {
       const { conversation, message } = this.store.repos.conversations.start(
         factoryId,
         body,
       );
-      return { conversation, message, turns: this.ask(conversation, message) };
+      return {
+        conversation,
+        message,
+        turns: this.ask(conversation, message, answering),
+      };
     });
     this.hooks.pump();
     return started;
   }
 
-  /** Post the Operator's message; undefined when there is no such Conversation. */
-  reply(conversationId: number, body: string): Asked | undefined {
+  /** Post the Operator's message, asked as start() asks; undefined when there is no such Conversation. */
+  reply(
+    conversationId: number,
+    body: string,
+    answering?: readonly number[],
+  ): Asked | undefined {
     const conversation =
       this.store.repos.conversations.conversation(conversationId);
     if (!conversation) return undefined;
@@ -65,15 +76,16 @@ export class ConversationService {
         conversationId,
         { author: "operator", body: text },
       );
-      return { message, turns: this.ask(conversation, message) };
+      return { message, turns: this.ask(conversation, message, answering) };
     });
     this.hooks.pump();
     return asked;
   }
 
   /**
-   * The factories that answer: a factory's Conversation, its own; Home, every
-   * factory that answered in it so far, else the default one.
+   * The factories that answer a message naming none: a factory's
+   * Conversation, its own; Home, every factory taking part so far, in the
+   * order they joined (none before a message names one, #147).
    */
   answering(conversation: Conversation): number[] {
     if (conversation.factory_id !== null) return [conversation.factory_id];
@@ -84,7 +96,7 @@ export class ConversationService {
           .map((t) => t.factory_id),
       ),
     ];
-    return taking.length ? taking : [this.hooks.defaultFactoryId()];
+    return taking;
   }
 
   /**
@@ -96,6 +108,7 @@ export class ConversationService {
   private ask(
     conversation: Conversation,
     message: ConversationMessage,
+    answering: readonly number[] = this.answering(conversation),
   ): ConversationTurn[] {
     const runs = this.store.repos.runs;
     const waiting = new Set(
@@ -105,7 +118,7 @@ export class ConversationService {
         .map((t) => t.factory_id),
     );
     const turns: ConversationTurn[] = [];
-    for (const factoryId of this.answering(conversation)) {
+    for (const factoryId of answering) {
       if (waiting.has(factoryId)) continue;
       const foreman = this.hooks.foreman(factoryId);
       turns.push(

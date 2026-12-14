@@ -38,6 +38,7 @@ import {
   ConversationPost,
   conversationPostId,
 } from "./conversation-thread";
+import { useFactoryMention } from "./factory-mention";
 
 const INTAKE: Record<ItemViewDto["source"], string> = {
   github: "GitHub",
@@ -532,6 +533,9 @@ function ThreadComposer({ slug }: { slug: string }) {
   const id = useId();
   const [mode, setMode] = useState<Mode>("ask");
   const [text, setText] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  // @factory mentions ask other factories' Foremen too (#147).
+  const mention = useFactoryMention({ text, setText, input });
   const [dialog, setDialog] = useState(false);
   const { data: options } = useQuery(newWorkQuery(slug));
   const client = useQueryClient();
@@ -633,7 +637,9 @@ function ThreadComposer({ slug }: { slug: string }) {
             ? `Ask the Foreman of #${slug}`
             : `New work for #${slug}`}
         </label>
+        {mode === "ask" && mention.list}
         <textarea
+          ref={input}
           id={id}
           rows={2}
           className="thread-composer-input"
@@ -643,8 +649,22 @@ function ThreadComposer({ slug }: { slug: string }) {
               : `Describe new work for #${slug}…`
           }
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          {...(mode === "ask" && mention.comboboxProps)}
+          onChange={(event) => {
+            setText(event.target.value);
+            if (mode === "ask")
+              mention.track(event.target.value, event.target.selectionStart);
+          }}
+          onSelect={(event) =>
+            mode === "ask" &&
+            mention.track(
+              event.currentTarget.value,
+              event.currentTarget.selectionStart,
+            )
+          }
+          onBlur={mention.close}
           onKeyDown={(event) => {
+            if (mode === "ask" && mention.onKeyDown(event)) return;
             if (
               event.key === "Enter" &&
               !event.shiftKey &&

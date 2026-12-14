@@ -31,17 +31,68 @@ import { relativeTime, timeOfDay } from "../../lib/format";
 import { Icon } from "../../ui/icons";
 import { MarkdownText } from "../../ui/markdown";
 import { money } from "../item/item-cards";
+import { FactoryAvatar, useFactories } from "../../app/factory";
+import { useFactoryMention } from "./factory-mention";
 import { ReportCard, reportOf } from "./report-card";
 
 export const conversationPostId = (id: number) => `conversation-${id}`;
 
+/** A factory's avatar colour, by slug; undefined for none. */
+const useFactoryColor = (slug: string | null | undefined) =>
+  useFactories()?.find((f) => f.slug === slug)?.avatarColor || undefined;
+
 const replies = (n: number) => `${n} ${n === 1 ? "reply" : "replies"}`;
 
+/**
+ * A link to the feed a Conversation lives in: its factory's Threads, or
+ * Home (slug null, #147), with the Conversation open when given.
+ */
+function FeedLink({
+  slug,
+  conversation,
+  children,
+  ...rest
+}: {
+  slug: string | null;
+  conversation?: number;
+  children: ReactNode;
+  className?: string;
+  "aria-current"?: "page";
+  "aria-label"?: string;
+  title?: string;
+}) {
+  const search = conversation === undefined ? {} : { conversation };
+  return slug === null ? (
+    <Link to="/home" search={search} resetScroll={false} {...rest}>
+      {children}
+    </Link>
+  ) : (
+    <Link
+      to="/f/$slug/threads"
+      params={{ slug }}
+      search={search}
+      resetScroll={false}
+      {...rest}
+    >
+      {children}
+    </Link>
+  );
+}
+
 /** A Foreman's face; the factory's slug names whose Foreman it is. */
-function ForemanFace({ factory }: { factory: string | null }) {
+function ForemanFace({
+  factory,
+  home = false,
+}: {
+  factory: string | null;
+  /** At Home each Foreman wears its factory's colour (#147). */
+  home?: boolean;
+}) {
+  const color = useFactoryColor(home ? factory : null);
   return (
     <span
-      className={`agent-avatar ${AGENT_TILE.FOREMAN}`}
+      className={`agent-avatar ${color ? "" : AGENT_TILE.FOREMAN}`}
+      style={color ? { backgroundColor: color } : undefined}
       title={factory ? `Foreman of #${factory}` : "Foreman"}
       aria-hidden="true"
     >
@@ -57,7 +108,7 @@ export function ConversationPost({
   selected,
   now,
 }: {
-  slug: string;
+  slug: string | null;
   conversation: ConversationSummaryDto;
   selected: boolean;
   now: number;
@@ -93,15 +144,13 @@ export function ConversationPost({
           </time>
         </p>
         <h3 className="thread-title">
-          <Link
-            to="/f/$slug/threads"
-            params={{ slug }}
-            search={{ conversation: conversation.id }}
-            resetScroll={false}
+          <FeedLink
+            slug={slug}
+            conversation={conversation.id}
             aria-current={selected ? "page" : undefined}
           >
             {conversation.title}
-          </Link>
+          </FeedLink>
         </h3>
         <ul className="thread-tags" aria-label="Kind">
           <li className="thread-tag">
@@ -119,7 +168,11 @@ export function ConversationPost({
             {conversation.foremen.length > 0 && (
               <span className="thread-repliers">
                 {conversation.foremen.map((factory) => (
-                  <ForemanFace key={factory} factory={factory} />
+                  <ForemanFace
+                    key={factory}
+                    factory={factory}
+                    home={slug === null}
+                  />
                 ))}
                 <span className="sr-only">
                   {conversation.foremen
@@ -155,7 +208,7 @@ function ReportPost({
   report,
   selected,
 }: {
-  slug: string;
+  slug: string | null;
   conversation: ConversationSummaryDto;
   report: ReportDto;
   selected: boolean;
@@ -181,15 +234,13 @@ function ReportPost({
           </time>
         </p>
         <h3 className="thread-title">
-          <Link
-            to="/f/$slug/threads"
-            params={{ slug }}
-            search={{ conversation: conversation.id }}
-            resetScroll={false}
+          <FeedLink
+            slug={slug}
+            conversation={conversation.id}
             aria-current={selected ? "page" : undefined}
           >
             {conversation.title}
-          </Link>
+          </FeedLink>
         </h3>
         <ReportCard report={report} />
       </div>
@@ -275,7 +326,14 @@ function useConversationStream(
 }
 
 /** A Conversation beside the feed: its messages, the Foreman's answers and a reply box. */
-export function ConversationPanel({ slug, id }: { slug: string; id: number }) {
+export function ConversationPanel({
+  slug,
+  id,
+}: {
+  /** The factory's slug; null for Home (#147). */
+  slug: string | null;
+  id: number;
+}) {
   const { data, error } = useQuery(conversationQuery(id));
   const [streaming, setStreaming] = useState<ConversationDeltaDto | null>(null);
   // A Work Item drafted from an answer; nothing is stored until Create.
@@ -287,12 +345,14 @@ export function ConversationPanel({ slug, id }: { slug: string; id: number }) {
   );
   const navigate = useNavigate();
   const close = () =>
-    void navigate({
-      to: "/f/$slug/threads",
-      params: { slug },
-      search: {},
-      resetScroll: false,
-    });
+    void (slug === null
+      ? navigate({ to: "/home", search: {}, resetScroll: false })
+      : navigate({
+          to: "/f/$slug/threads",
+          params: { slug },
+          search: {},
+          resetScroll: false,
+        }));
   // Escape closes the panel, unless a field wants it.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
@@ -316,31 +376,35 @@ export function ConversationPanel({ slug, id }: { slug: string; id: number }) {
       onKeyDown={onKeyDown}
     >
       <div className="thread-panel-bar">
-        <Link
-          className="thread-back"
-          to="/f/$slug/threads"
-          params={{ slug }}
-          search={{}}
-          resetScroll={false}
-        >
+        <FeedLink slug={slug} className="thread-back">
           <Icon name="arrow-left" className="size-icon" />
-          Threads
-        </Link>
+          {slug === null ? "Home" : "Threads"}
+        </FeedLink>
         <span className="thread-panel-label">
-          #{slug}{" "}
-          <span className="text-muted">· conversation with the Foreman</span>
+          {slug === null ? (
+            <>
+              Home{" "}
+              <span className="text-muted">
+                · conversation with the Foremen
+              </span>
+            </>
+          ) : (
+            <>
+              #{slug}{" "}
+              <span className="text-muted">
+                · conversation with the Foreman
+              </span>
+            </>
+          )}
         </span>
-        <Link
+        <FeedLink
+          slug={slug}
           className="channel-icon thread-close"
-          to="/f/$slug/threads"
-          params={{ slug }}
-          search={{}}
-          resetScroll={false}
           aria-label="Close thread"
           title="Close thread"
         >
           <Icon name="x" className="size-icon-rail" />
-        </Link>
+        </FeedLink>
       </div>
       <div className="thread-panel-body conversation-thread">
         {!data ? (
@@ -370,22 +434,25 @@ export function ConversationPanel({ slug, id }: { slug: string; id: number }) {
                 <li key={message.id}>
                   <MessageRow
                     message={message}
+                    home={slug === null}
                     onDraft={(offer) =>
-                      setDraft(
-                        offer
+                      setDraft({
+                        ...(offer
                           ? {
                               title: offer.title,
                               request: offer.summary,
                               repo: offer.repository,
-                              spec: false,
                             }
                           : {
                               title: data.conversation.title,
                               request: message.body,
                               repo: null,
-                              spec: false,
-                            },
-                      )
+                            }),
+                        spec: false,
+                        // At Home, made in the answering Foreman's factory.
+                        ...(slug === null &&
+                          message.factory && { factory: message.factory }),
+                      })
                     }
                   />
                 </li>
@@ -395,7 +462,7 @@ export function ConversationPanel({ slug, id }: { slug: string; id: number }) {
               <DraftCard
                 key={`${draft.title}\n${draft.request}`}
                 id={id}
-                slug={slug}
+                slug={slug ?? draft.factory ?? ""}
                 draft={draft}
                 onDone={() => setDraft(null)}
               />
@@ -403,12 +470,26 @@ export function ConversationPanel({ slug, id }: { slug: string; id: number }) {
             {streaming && (
               <StreamingRow
                 streaming={streaming}
-                factory={data.answering[0] ?? slug}
+                factory={
+                  data.turns.find((t) => t.id === streaming.turnId)?.factory ??
+                  slug ??
+                  ""
+                }
+                home={slug === null}
               />
             )}
             {waiting && !streaming && (
               <p className="conversation-thinking" role="status">
-                <ForemanFace factory={data.answering[0] ?? slug} />
+                <ForemanFace
+                  factory={
+                    data.turns.find(
+                      (t) => t.status === "running" || t.status === "queued",
+                    )?.factory ??
+                    slug ??
+                    null
+                  }
+                  home={slug === null}
+                />
                 Foreman is thinking
                 <span className="thinking-dots" aria-hidden="true">
                   <span />
@@ -434,12 +515,19 @@ const offerOf = (meta: unknown): Offer | undefined => {
 
 function MessageRow({
   message,
+  home = false,
   onDraft,
 }: {
   message: ConversationMessageDto;
+  /** At Home each Foreman wears its factory's colour (#147). */
+  home?: boolean;
   /** Draft a Work Item from this answer: from its offer, or from its text. */
   onDraft: (offer: Offer | undefined) => void;
 }) {
+  // Before any return: hooks run in the same order every render.
+  const color = useFactoryColor(
+    home && message.author === "foreman" ? message.factory : null,
+  );
   if (message.author === "nakara") {
     const report = reportOf(message.meta);
     if (report) return <ReportCard report={report} />;
@@ -476,7 +564,12 @@ function MessageRow({
     <article className="message">
       <span aria-hidden="true">
         {foreman ? (
-          <span className={`message-avatar ${AGENT_TILE.FOREMAN}`}>F</span>
+          <span
+            className={`message-avatar ${color ? "" : AGENT_TILE.FOREMAN}`}
+            style={color ? { backgroundColor: color } : undefined}
+          >
+            F
+          </span>
         ) : (
           <span className="message-avatar message-avatar-you">OP</span>
         )}
@@ -692,14 +785,22 @@ const Time = ({ at }: { at: string }): ReactNode => (
 function StreamingRow({
   streaming,
   factory,
+  home = false,
 }: {
   streaming: ConversationDeltaDto;
   factory: string;
+  home?: boolean;
 }) {
+  const color = useFactoryColor(home ? factory : null);
   return (
     <article className="message" aria-label="Foreman is writing" aria-busy>
       <span aria-hidden="true">
-        <span className={`message-avatar ${AGENT_TILE.FOREMAN}`}>F</span>
+        <span
+          className={`message-avatar ${color ? "" : AGENT_TILE.FOREMAN}`}
+          style={color ? { backgroundColor: color } : undefined}
+        >
+          F
+        </span>
       </span>
       <div className="message-body">
         <p className="message-meta">
@@ -732,12 +833,14 @@ function ReplyComposer({
   answering,
 }: {
   id: number;
-  slug: string;
+  slug: string | null;
   /** A turn is answering: the send button stops it. */
   answering: boolean;
 }) {
   const field = useId();
   const [text, setText] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  const mention = useFactoryMention({ text, setText, input });
   const client = useQueryClient();
   const reply = useMutation({
     mutationFn: (message: string) => replyInConversation(id, message),
@@ -763,16 +866,30 @@ function ReplyComposer({
       onChange={() => reply.error && reply.reset()}
     >
       <label htmlFor={field} className="sr-only">
-        Reply to the Foreman of #{slug}
+        {slug === null ? "Reply in Home" : `Reply to the Foreman of #${slug}`}
       </label>
+      {mention.list}
       <textarea
+        ref={input}
         id={field}
         rows={2}
         className="thread-composer-input"
-        placeholder="Reply…"
+        placeholder={slug === null ? "Reply, or @mention a Foreman…" : "Reply…"}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        {...mention.comboboxProps}
+        onChange={(event) => {
+          setText(event.target.value);
+          mention.track(event.target.value, event.target.selectionStart);
+        }}
+        onSelect={(event) =>
+          mention.track(
+            event.currentTarget.value,
+            event.currentTarget.selectionStart,
+          )
+        }
+        onBlur={mention.close}
         onKeyDown={(event) => {
+          if (mention.onKeyDown(event)) return;
           if (
             event.key === "Enter" &&
             !event.shiftKey &&
