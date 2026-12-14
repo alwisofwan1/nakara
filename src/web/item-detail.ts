@@ -66,6 +66,27 @@ export interface RunCardDto {
   startedAt: string;
 }
 
+/** A mention the Foreman routed to an agent, as Policy allowed it (#150). */
+export interface RoutedDto {
+  agent: string;
+  action: "dispatch_agent" | "follow_up";
+  runs: { used: number; max: number };
+  budget: { usedUsd: number; limitUsd: number };
+}
+
+/** The routed card a message carries, if its meta holds a well-formed one. */
+function routedOf(meta: string | null): RoutedDto | undefined {
+  if (!meta) return undefined;
+  try {
+    const r = (JSON.parse(meta) as { routed?: RoutedDto }).routed;
+    return r && typeof r.agent === "string" && r.runs && r.budget
+      ? r
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export type ConversationEntryDto =
   | {
       kind: "message";
@@ -74,6 +95,8 @@ export type ConversationEntryDto =
       name: string;
       body: string;
       at: string;
+      /** A routed mention's card (#150). */
+      routed?: RoutedDto;
     }
   | ({
       kind: "run";
@@ -638,6 +661,7 @@ export function itemConversation(
         name: m.author === "factory" ? "Foreman" : (item.requester ?? "You"),
         body: m.body,
         at: m.created_at,
+        ...(routedOf(m.meta) && { routed: routedOf(m.meta) }),
       }),
     ),
     ...runs

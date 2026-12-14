@@ -160,9 +160,13 @@ function RowView({
             name="Foreman"
             at={entry.at}
           >
-            <p className="message-text whitespace-pre-wrap">
-              <Linkified text={entry.body} />
-            </p>
+            {entry.routed ? (
+              <RoutedCard routed={entry.routed} />
+            ) : (
+              <p className="message-text whitespace-pre-wrap">
+                <Linkified text={entry.body} />
+              </p>
+            )}
           </Message>
         );
       // The request is the requester's; later human messages are the Operator's.
@@ -414,5 +418,41 @@ function RunLog({ id, queued }: { id: number; queued: boolean }) {
   const log = useRunLog(id);
   return (
     <LogView entries={log.entries} ended={log.ended} queued={queued} compact />
+  );
+}
+
+/** A mention the Foreman routed to an agent, as Policy allowed it (#150). */
+function RoutedCard({
+  routed,
+}: {
+  routed: NonNullable<
+    Extract<ConversationEntryDto, { kind: "message" }>["routed"]
+  >;
+}) {
+  return (
+    <section className="routed-card" aria-label={`Routed to ${routed.agent}`}>
+      <p className="routed-title">
+        <Icon name="workflow" className="size-icon-sm" />
+        Routed to <strong>@{routed.agent}</strong>
+      </p>
+      <ul className="routed-facts">
+        <li>
+          {routed.action === "follow_up"
+            ? "Follow-up in its session"
+            : "New run"}
+        </li>
+        <li className="routed-ok">
+          <Icon name="circle-check" className="size-icon-sm" />
+          Policy allows it
+        </li>
+        <li className="tabular-nums">
+          run {routed.runs.used} of {routed.runs.max}
+        </li>
+        <li className="tabular-nums">
+          ${routed.budget.usedUsd.toFixed(2)} of $
+          {routed.budget.limitUsd.toFixed(2)}
+        </li>
+      </ul>
+    </section>
   );
 }

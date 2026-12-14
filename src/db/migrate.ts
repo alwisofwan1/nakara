@@ -34,6 +34,7 @@ import { scores } from "./migrations/026-scores.ts";
 import { conversations } from "./migrations/027-conversations.ts";
 import { conversationWorkItems } from "./migrations/028-conversation-work-items.ts";
 import { linkedWorkItems } from "./migrations/029-linked-work-items.ts";
+import { messageMeta } from "./migrations/030-message-meta.ts";
 
 export interface MigrationContext {
   /** The budget of items that predate per-item budgets. */
@@ -91,6 +92,7 @@ export const MIGRATIONS: readonly Migration[] = [
   conversations,
   conversationWorkItems,
   linkedWorkItems,
+  messageMeta,
 ];
 
 export const schemaVersion = (db: DatabaseSync): number =>

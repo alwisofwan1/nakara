@@ -6,17 +6,25 @@ export interface Message {
   author: "factory" | "human";
   body: string;
   created_at: string;
+  /** JSON about the message (#150), such as a routed mention's card; null for most. */
+  meta: string | null;
 }
 
 /** Reads and writes the messages table: a work item's conversation. */
 export class MessageRepository extends Repository {
-  addMessage(itemId: number, author: Message["author"], body: string): void {
+  addMessage(
+    itemId: number,
+    author: Message["author"],
+    body: string,
+    meta?: Record<string, unknown>,
+  ): void {
     this.run(
-      "INSERT INTO messages (item_id, author, body, created_at) VALUES (?, ?, ?, ?)",
+      "INSERT INTO messages (item_id, author, body, created_at, meta) VALUES (?, ?, ?, ?, ?)",
       itemId,
       author,
       body,
       now(),
+      meta ? JSON.stringify(meta) : null,
     );
     // Messages feed a work item's conversation and the Inbox's recent events.
     this.notifier.notify({ type: "items", id: "global" });

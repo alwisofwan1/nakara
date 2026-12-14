@@ -95,6 +95,19 @@
   .thread-facts {
     @apply flex flex-wrap items-center gap-x-4 gap-y-1 text-meta text-muted;
   }
+  /* A mention the Foreman routed (#150): the action and what Policy allowed. */
+  .routed-card {
+    @apply grid gap-2 rounded-card border border-line bg-panel p-3;
+  }
+  .routed-title {
+    @apply flex items-center gap-1.5 text-meta text-text;
+  }
+  .routed-facts {
+    @apply flex flex-wrap gap-x-3 gap-y-1 text-caption text-muted;
+  }
+  .routed-ok {
+    @apply flex items-center gap-1 text-ok;
+  }
   /* A Linked Work Item's wait (#148), in its thread. */
   .waiting-note {
     @apply flex items-start gap-2 rounded-card border border-line bg-panel p-3 text-meta text-muted;

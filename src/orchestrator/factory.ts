@@ -587,7 +587,17 @@ export class Factory {
   private async foremanTurnOnce(itemId: number): Promise<void> {
     const turn = await this.foreman.run(itemId);
     if (!turn) return;
-    const accepted = await this.applyActions(itemId, turn.recorded);
+    // What Policy refused, for the mentions this turn routes (#150).
+    const refused: { action: Action; reason: string }[] = turn.recorded
+      .filter((r) => !r.accepted && r.reason)
+      .map((r) => ({ action: r.action, reason: r.reason ?? "" }));
+    const accepted = await this.actions.applyActions(
+      itemId,
+      turn.recorded,
+      (action, reason) => refused.push({ action, reason }),
+    );
+    if (!turn.limit && turn.failure === undefined)
+      this.reportMentions(itemId, turn.eventIds, accepted, refused);
     // A turn a limit refused before it decided anything handles its events
     // again once the limit resets; the foreman's session stays on its harness.
     if (!turn.limit || turn.recorded.length)
@@ -620,6 +630,59 @@ export class Factory {
         () => owner.pump(),
         () => {},
       );
+  }
+
+  /**
+   * Say in the thread how each agent the Operator mentioned was routed
+   * (#150): the action Policy allowed, with the item's runs and spend now;
+   * or why Policy refused it; or that the Foreman did not route it.
+   */
+  private reportMentions(
+    itemId: number,
+    eventIds: readonly number[],
+    applied: readonly Action[],
+    refused: readonly { action: Action; reason: string }[],
+  ): void {
+    const handled = new Set(eventIds);
+    const mentioned = this.store
+      .events(itemId)
+      .filter((e) => handled.has(e.id) && e.kind === "operator_mention")
+      .map((e) => (JSON.parse(e.payload) as { agent: string }).agent);
+    const item = this.store.item(itemId);
+    if (!item) return;
+    const toAgent = (agent: string) => (action: Action) =>
+      (action.type === "dispatch_agent" || action.type === "follow_up") &&
+      action.agent === agent;
+    for (const agent of new Set(mentioned)) {
+      const routed = applied.find(toAgent(agent));
+      const refusal = refused.find((r) => toAgent(agent)(r.action));
+      if (routed)
+        this.store.addMessage(
+          itemId,
+          "factory",
+          `Routed to @${agent}: ${routed.type === "follow_up" ? "a follow-up in its session" : "a new run"}. Policy allows it: run ${item.run_count} of ${item.max_runs}, $${item.cost_usd.toFixed(2)} of $${item.budget_usd.toFixed(2)}.`,
+          {
+            routed: {
+              agent,
+              action: routed.type,
+              runs: { used: item.run_count, max: item.max_runs },
+              budget: { usedUsd: item.cost_usd, limitUsd: item.budget_usd },
+            },
+          },
+        );
+      else if (refusal)
+        this.store.addMessage(
+          itemId,
+          "factory",
+          `Policy refused routing to @${agent}: ${refusal.reason}`,
+        );
+      else
+        this.store.addMessage(
+          itemId,
+          "factory",
+          `The Foreman did not route your mention to @${agent}.`,
+        );
+    }
   }
 
   /** Re-check every action against the current state and apply it; see ActionApplier. */
