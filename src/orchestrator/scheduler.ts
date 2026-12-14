@@ -36,7 +36,7 @@ export interface SchedulerHooks {
  */
 export class Scheduler {
   private readonly foremanInFlight = new Set<number>();
-  /** `conversation:factory` of each Conversation Turn in flight. */
+  /** The Conversation of each Conversation Turn in flight. */
   private readonly turnsInFlight = new Set<string>();
   private timer: NodeJS.Timeout | undefined;
   private pumping = false;
@@ -233,15 +233,17 @@ export class Scheduler {
 
   /**
    * Conversation Turns first: the Operator is waiting on them (ADR 0007).
-   * They take no agent slot and have no cap of their own; one turn per
-   * Conversation and factory runs at a time, so a session is never resumed
-   * twice at once. A factory that cannot start work holds its turns queued.
+   * They take no agent slot and have no cap of their own. One turn per
+   * Conversation runs at a time, in the order they were asked (#147): the
+   * Foremen a message names answer in turn, each reading the answers before
+   * its own, and a session is never resumed twice at once. A factory that
+   * cannot start work holds its turns queued, and the next Foreman goes on.
    */
   private startTurns(): void {
     const conversations = this.hooks.conversations;
     if (!conversations) return;
     for (const turn of this.store.repos.runs.queuedConversationTurns()) {
-      const key = `${turn.conversation_id}:${turn.factory_id}`;
+      const key = String(turn.conversation_id);
       if (this.turnsInFlight.has(key) || !conversations.ready(turn.factory_id))
         continue;
       this.turnsInFlight.add(key);

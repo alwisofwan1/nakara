@@ -128,6 +128,14 @@ export function readReport(
   };
 }
 
+/** Words that ask for a number the report has (#147): Home answers them without a model. */
+const NUMBER_QUESTION =
+  /\b(how (many|much)|count|number of|spen[dt]|costs?|budget|merged|waiting|running|live runs?|today|this week|berapa)\b/i;
+
+/** Whether a Home message naming no Foreman asks for the report's numbers. */
+export const isNumberQuestion = (message: string) =>
+  NUMBER_QUESTION.test(message);
+
 /** The Operator's command for a report, in any composer. */
 export const isReportCommand = (message: string) =>
   message.trim().toLowerCase() === "/report";

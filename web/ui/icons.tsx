@@ -8,6 +8,7 @@ const PATHS: Record<
   | "list-filter"
   | "eye"
   | "ellipsis"
+  | "home"
   | "eye-off"
   | "circle-alert"
   | "check-check"
@@ -109,6 +110,12 @@ const PATHS: Record<
   ),
   "chevron-down": <path d="m6 9 6 6 6-6" />,
   "list-filter": <path d="M3 6h18M7 12h10M10 18h4" />,
+  home: (
+    <>
+      <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+      <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </>
+  ),
   ellipsis: (
     <>
       <circle cx="12" cy="12" r="1" />

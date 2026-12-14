@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 
 import { loadConfig } from "../config.ts";
-import { type ConversationMessage, Store } from "../db.ts";
+import { type ConversationMessage, Store, stubFactorySeed } from "../db.ts";
 import { Logger } from "../telemetry/log.ts";
 import { Metrics } from "../telemetry/metrics.ts";
 import { Factory } from "./factory.ts";
@@ -541,4 +547,89 @@ test("posting in a Conversation runs one Foreman Turn through the scheduler and 
   await until(() => answers().length === 2);
   const argv = readFileSync(join(dir, "argv"), "utf8").split("\n");
   assert.equal(argv[argv.indexOf("--resume") + 1], "s-1");
+});
+
+test("Foremen mentioned at Home answer in turn, in mention order, each in its own session and billed to its own factory", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-home-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  process.env.NAKARA_ALLOW_HOST_FOREMAN = "1";
+  t.after(() => delete process.env.NAKARA_ALLOW_HOST_FOREMAN);
+  // Call n answers "answer n" in session s-n, costing $0.n, and keeps its prompt.
+  const fake = join(dir, "claude");
+  writeFileSync(
+    fake,
+    `#!/bin/sh
+echo x >> '${dir}/calls'
+n=$(wc -l < '${dir}/calls' | tr -d ' ')
+printf '%s\\n' "$@" > "${dir}/argv-$n"
+cat > "${dir}/stdin-$n"
+sleep 0.2
+echo '{"type":"system","subtype":"init","session_id":"s-'$n'","tools":[]}'
+echo '{"type":"result","subtype":"success","is_error":false,"duration_ms":9,"num_turns":1,"result":"answer '$n'","session_id":"s-'$n'","total_cost_usd":0.'$n'}'
+`,
+    { mode: 0o755 },
+  );
+  cpSync("factory", join(dir, "docs-factory"), { recursive: true });
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  t.after(() => store.db.close());
+  const docs = store.repos.factories.createFactory({
+    ...stubFactorySeed(),
+    slug: "docs",
+    name: "Docs",
+    definition_dir: join(dir, "docs-factory"),
+  });
+  const registry = new FactoryRegistry(
+    store,
+    loadConfig({
+      NAKARA_GITHUB_MIRROR: "false",
+      NAKARA_DATA_DIR: dir,
+      NAKARA_CLAUDE_BIN: fake,
+    }),
+  );
+  t.after(() => registry.drain(1000));
+  for (const factory of registry.factories) {
+    assert.ok((await factory.reloadDefinition()).ok);
+    const def = factory.definition;
+    assert.ok(def);
+    def.factory.repositories = [];
+  }
+  const main = store.repos.factories.defaultFactory().id;
+  const until = async (done: () => boolean) => {
+    for (let i = 0; i < 400 && !done(); i++)
+      await new Promise((r) => setTimeout(r, 25));
+    assert.ok(done());
+  };
+
+  const { conversation } = registry.conversations.start(
+    null,
+    "@docs @default what is blocked?",
+    [docs.id, main],
+  );
+  const answers = () =>
+    store.repos.conversations
+      .messages(conversation.id)
+      .filter((m) => m.author === "foreman");
+  await until(() => answers().length === 2);
+  // In mention order, one after the other: the second read the first's answer.
+  assert.deepEqual(
+    answers().map((m) => [m.factory_id, m.body]),
+    [
+      [docs.id, "answer 1"],
+      [main, "answer 2"],
+    ],
+  );
+  assert.match(readFileSync(join(dir, "stdin-2"), "utf8"), /answer 1/);
+  // Each turn is billed to its own factory.
+  const since = "2000-01-01T00:00:00.000Z";
+  assert.equal(store.repos.runs.spentSince(docs.id, since), 0.1);
+  assert.equal(store.repos.runs.spentSince(main, since), 0.2);
+
+  // A follow-up to both: each resumes the session its own factory left.
+  registry.conversations.reply(conversation.id, "And why?");
+  await until(() => answers().length === 4);
+  const resumed = [3, 4].map((n) => {
+    const argv = readFileSync(join(dir, `argv-${n}`), "utf8").split("\n");
+    return argv[argv.indexOf("--resume") + 1];
+  });
+  assert.deepEqual(resumed, ["s-1", "s-2"]);
 });

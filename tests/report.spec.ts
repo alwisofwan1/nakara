@@ -13,10 +13,9 @@ for (const width of [1440, 390]) {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize({ width, height: 900 });
     await page.goto("./f/default/threads");
-    const composer = // In either mode: /report is no Work Item.
-      page.getByRole("textbox", {
-        name: /^(Ask the Foreman|New work) .*#default$/,
-      });
+    // In either mode: /report is no Work Item. By label: Ask mode's field is
+    // a combobox, for its @mentions (#147).
+    const composer = page.getByLabel(/^(Ask the Foreman|New work) .*#default$/);
     await composer.fill("/report");
     await composer.press("Enter");
 
@@ -89,7 +88,7 @@ test("/report in a reply adds a card to that Conversation, and asks no Foreman",
   const panel = page.getByRole("complementary", {
     name: `Conversation #${id}`,
   });
-  const reply = panel.getByRole("textbox", { name: /^Reply/ });
+  const reply = panel.getByLabel(/^Reply/);
   await reply.fill("/report");
   await reply.press("Enter");
   await expect(
