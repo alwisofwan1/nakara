@@ -3,7 +3,8 @@ import { CodexLogin } from "../harness/codex-login.ts";
 import { markLoggedIn, readLogins } from "./logins.ts";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { type SSEStreamingApi, streamSSE } from "hono/streaming";
+import type { SSEStreamingApi } from "hono/streaming";
+import { streamSSE } from "./sse.ts";
 import { validator } from "hono/validator";
 import { z } from "zod";
 import type { Config } from "../config.ts";
@@ -1500,8 +1501,6 @@ export function createApi(
     // Foreman is writing as `conversation_delta`, so a tab needs no second
     // connection (behind an HTTP/1.1 proxy a browser opens six per host).
     .get("/events", (c) => {
-      c.header("X-Accel-Buffering", "no");
-      c.header("Cache-Control", "no-cache, no-transform");
       return streamSSE(c, async (stream) => {
         let finish = () => {};
         const closed = new Promise<void>((resolve) => {
@@ -1647,8 +1646,6 @@ export function createApi(
       if (!opened) return c.json(apiError("not_found", "Run not found"), 404);
       // A Work Item's run or a Conversation Turn: logs are served from its own folder only.
       const logDir = runInternalDir(config.workDir, opened);
-      c.header("X-Accel-Buffering", "no");
-      c.header("Cache-Control", "no-cache, no-transform");
       let position = logOffset(
         c.req.header("last-event-id"),
         c.req.query("offset"),

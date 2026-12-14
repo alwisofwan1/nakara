@@ -223,6 +223,8 @@ test("SSE sends invalidations from real poller writes and cleans up on disconnec
     /text\/event-stream/,
   );
   assert.equal(response.headers.get("x-accel-buffering"), "no");
+  // Without no-transform, a gzip proxy (code-server) holds the stream back.
+  assert.equal(response.headers.get("cache-control"), "no-cache, no-transform");
   const reader = response.body?.getReader();
   assert.ok(reader);
   const decoder = new TextDecoder();
