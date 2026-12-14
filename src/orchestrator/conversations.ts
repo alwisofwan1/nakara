@@ -60,6 +60,24 @@ export class ConversationService {
     return started;
   }
 
+  /**
+   * A Conversation an Automation starts (#151): Nakara posts what fired, and
+   * the factory's Foreman is asked to post first, read-only.
+   */
+  fired(factoryId: number, title: string, body: string): Conversation {
+    const conversation = this.store.transaction(() => {
+      const { conversation, message } = this.store.repos.conversations.post(
+        factoryId,
+        title,
+        { body, meta: { automation: true } },
+      );
+      this.ask(conversation, message, [factoryId]);
+      return conversation;
+    });
+    this.hooks.pump();
+    return conversation;
+  }
+
   /** Post the Operator's message, asked as start() asks; undefined when there is no such Conversation. */
   reply(
     conversationId: number,

@@ -552,6 +552,27 @@ function MessageRow({
   if (message.author === "nakara") {
     const report = reportOf(message.meta);
     if (report) return <ReportCard report={report} />;
+    // An Automation started this Conversation (#151): what fired, then its data.
+    if ((message.meta as { automation?: boolean } | null)?.automation) {
+      const [first, ...rest] = message.body.split("\n");
+      return (
+        <div className="automation-fired">
+          <p className="event-line">
+            <Icon name="workflow" className="size-icon-sm shrink-0" />
+            <span className="min-w-0">{first}</span>
+            <Time at={message.createdAt} />
+          </p>
+          {rest.join("\n").trim() && (
+            <details className="automation-fired-details">
+              <summary>What fired</summary>
+              <p className="break-words whitespace-pre-wrap">
+                {rest.join("\n").trim()}
+              </p>
+            </details>
+          )}
+        </div>
+      );
+    }
     const made = (message.meta as { workItem?: number } | null)?.workItem;
     return (
       <p className="event-line">

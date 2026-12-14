@@ -51,6 +51,8 @@ export interface AutomationDto {
   instructions: string;
   /** Identifies the automation.md the page was loaded from; a save must send it back. */
   revision: string | null;
+  /** What firing does (#151): a Work Item, a Conversation, or the report. */
+  action: "work_item" | "conversation" | "report";
   agent: string;
   runner: string | null;
   model: string | null;
@@ -176,6 +178,7 @@ export function readAutomations(
       runner: fm.runner ?? null,
       model: fm.harness?.model ?? fm.model ?? null,
       idleTimeoutMinutes: fm.idleTimeoutMinutes ?? null,
+      action: fm.action ?? "work_item",
       triggers: fm.triggers.map((trigger) => {
         // Only schedule/cron_fired fires, and only its cron is validated on load.
         const cron =

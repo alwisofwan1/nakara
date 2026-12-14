@@ -732,3 +732,79 @@ test("the daily digest ships disabled; enabled, it posts the all-factories repor
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("a conversation automation fires one Conversation in its factory, the Foreman asked to post first, and no Work Item (#151)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "nakara-automations-"));
+  const root = join(dir, "factory");
+  await cp("factory", root, { recursive: true });
+  const store = new Store(":memory:", {
+    defaultBudgetUsd: 15,
+    factory: () => ({ ...stubFactorySeed(), definition_dir: root }),
+  });
+  const registry = new FactoryRegistry(
+    store,
+    loadConfig({ NAKARA_DATA_DIR: dir }),
+  );
+  registry.pump = async () => {};
+  const factory = registry.default;
+  factory.pump = async () => {};
+  try {
+    assert.ok((await factory.reloadDefinition())?.ok);
+    const api = createApi(registry, factory.config);
+    const scheduler = new Scheduler(factory);
+    const listed = async () =>
+      (await (
+        await api.request("/f/default/automations")
+      ).json()) as AutomationDto[];
+    // The page shows each automation's action; the two templates talk first.
+    const actions = Object.fromEntries(
+      (await listed()).map((a) => [a.name, a.action]),
+    );
+    assert.equal(actions["dependency-audit"], "conversation");
+    assert.equal(actions["ci-red-default-branch"], "conversation");
+    assert.equal(actions["daily-digest"], "report");
+    assert.equal(actions["issue-labeled"], "work_item");
+
+    const audit = (await listed()).find((a) => a.name === "dependency-audit");
+    assert.equal(audit?.enabled, false);
+    const enabled = await api.request(
+      "/f/default/automations/dependency-audit",
+      {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled: true, revision: audit?.revision }),
+      },
+    );
+    assert.equal(enabled.status, 200);
+    const items = () => store.items().length;
+    const before = items();
+    // Monday 03:00 UTC, ticked twice in the minute: one Conversation.
+    scheduler.tick(new Date("2026-12-14T03:00:05Z"));
+    scheduler.tick(new Date("2026-12-14T03:00:35Z"));
+    const feed = store.repos.conversations.feed(factory.record?.id ?? 0);
+    assert.equal(feed.length, 1);
+    assert.equal(feed[0]?.title, "Dependency audit · Mon 14 Dec");
+    const id = feed[0]?.id ?? 0;
+    const [trigger, ...rest] = store.repos.conversations.messages(id);
+    assert.equal(rest.length, 0);
+    assert.equal(trigger?.author, "nakara");
+    assert.match(trigger?.body ?? "", /^Dependency audit fired/);
+    // Its instructions, for the Foreman to act on read-only.
+    assert.match(trigger?.body ?? "", /audit the\s+dependencies/);
+    const turns = store.repos.runs.conversationTurns(id);
+    assert.deepEqual(
+      turns.map((t) => [t.status, t.factory_id]),
+      [["queued", factory.record?.id]],
+    );
+    assert.equal(items(), before);
+    // Another week, another Conversation.
+    scheduler.tick(new Date("2026-12-21T03:00:05Z"));
+    assert.equal(
+      store.repos.conversations.feed(factory.record?.id ?? 0).length,
+      2,
+    );
+  } finally {
+    store.db.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

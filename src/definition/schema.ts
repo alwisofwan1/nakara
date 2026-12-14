@@ -161,8 +161,13 @@ const trigger = z.looseObject({
 
 export const automationFrontmatterSchema = z.looseObject({
   enabled: z.boolean().default(true),
-  /** Nakara extension: `report` posts the all-factories report to Home instead of creating a Work Item (#146). */
-  action: z.enum(["report"]).optional(),
+  /**
+   * Nakara extension: what firing does. `work_item` (the default) creates a
+   * Work Item; `conversation` has the Foreman post first in a new
+   * Conversation, read-only, and offer a Work Item if one is needed (#151);
+   * `report` posts the all-factories report to Home (#146).
+   */
+  action: z.enum(["work_item", "conversation", "report"]).optional(),
   agent: z.string().optional(),
   displayName: z.string().nullable().optional(),
   triggers: z.array(trigger).min(1),

@@ -97,10 +97,20 @@ export function conversationPrompt(
     body.length > MESSAGE_CHARS
       ? `${body.slice(0, MESSAGE_CHARS)}\n[… cut at ${MESSAGE_CHARS} characters]`
       : body;
+  // An Automation started it (#151) and the Operator has not spoken yet.
+  const automated =
+    !messages.some((m) => m.author === "operator") &&
+    messages[0]?.author === "nakara" &&
+    Boolean(
+      (JSON.parse(messages[0].meta ?? "{}") as { automation?: boolean })
+        .automation,
+    );
   return [
     ...(skipped > 0 ? [`[${skipped} earlier messages are not shown.]`] : []),
     ...shown.map((m) => `${who(m)}:\n${cut(m.body)}`),
-    "Answer the Operator's last message.",
+    automated
+      ? "An Automation started this Conversation. Post first: do what its instructions ask, read-only, and say what you found. If work is needed, offer it with offer_work_item."
+      : "Answer the Operator's last message.",
   ].join("\n\n");
 }
 

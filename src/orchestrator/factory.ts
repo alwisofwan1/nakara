@@ -25,6 +25,7 @@ import {
   ConversationRunner,
   stopConversationTurn,
 } from "./conversation-runner.ts";
+import { ConversationService } from "./conversations.ts";
 import { ForemanRunner } from "./foreman-runner.ts";
 import { appliedDir } from "./freed-ids.ts";
 import { HumanInput } from "./human-input.ts";
@@ -426,6 +427,17 @@ export class Factory {
       : null;
   }
 
+  /** Why the factory starts no new Run now, in words for the Operator; null when it may. */
+  get holdReason(): string | null {
+    const name = this.record?.name ?? "The factory";
+    if (!this.definition) return `${name} has no valid definition loaded`;
+    if (this.pausedAt) return `${name} is paused`;
+    const hold = this.dailyBudgetHold;
+    if (hold)
+      return `${name} has spent its Daily Budget ($${hold.spentUsd.toFixed(2)} of $${hold.capUsd.toFixed(2)}) until ${hold.resetsAt}`;
+    return null;
+  }
+
   /**
    * Its work may start: a valid definition is loaded, the factory is not
    * paused, and its Daily Budget does not hold it.
@@ -699,6 +711,30 @@ export class Factory {
   }
 
   // ---------- conversations ----------
+
+  /**
+   * A conversation Automation fired (#151): start a Conversation in this
+   * factory where the Foreman posts first, read-only, and offers a Work Item
+   * if one is needed. Nakara's first message says what fired.
+   */
+  startConversation(title: string, body: string) {
+    const factoryId =
+      this.record?.id ?? this.store.repos.factories.defaultFactory().id;
+    return new ConversationService(this.store, {
+      foreman: () => {
+        const foreman = this.definition?.foreman;
+        return foreman
+          ? {
+              agent: foreman.name,
+              harness: foreman.harness.kind,
+              model: foreman.harness.model ?? null,
+            }
+          : undefined;
+      },
+      hold: () => this.holdReason,
+      pump: () => void this.pump(),
+    }).fired(factoryId, title, body);
+  }
 
   /** Run one queued Conversation Turn of this factory; the scheduler starts it. */
   conversationTurn(turn: ScheduledTurn): Promise<void> {
