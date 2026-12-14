@@ -296,6 +296,46 @@ export class ItemRepository extends Repository {
     };
   }
 
+  /** Work Items with a pull request merged since `since`, of one factory or all. */
+  mergedSince(since: string, factoryId?: number): number {
+    return (
+      this.get<{ n: number }>(
+        `SELECT COUNT(DISTINCT e.item_id) AS n FROM events e
+         JOIN work_items w ON w.id = e.item_id
+         WHERE e.kind = 'pr_merged' AND e.created_at >= ?
+           AND (? IS NULL OR w.factory_id = ?)`,
+        since,
+        factoryId ?? null,
+        factoryId ?? null,
+      )?.n ?? 0
+    );
+  }
+
+  /**
+   * The Work Items that closed in [from, to): how many merged, and what all
+   * of them cost, as outcomes() counts it for all time.
+   */
+  closedBetween(
+    from: string,
+    to: string,
+    factoryId?: number,
+  ): { merged: number; costUsd: number } {
+    const row = this.get<{ merged: number; cost: number }>(
+      `SELECT COALESCE(SUM(pr_url IS NOT NULL AND pr_merged = 1), 0) AS merged,
+              COALESCE(SUM(cost_usd), 0) AS cost
+       FROM (SELECT w.*, (SELECT MAX(t.at) FROM stage_transitions t
+                          WHERE t.item_id = w.id AND t.to_stage IN ('complete','cancelled')) AS closed_at
+             FROM work_items w
+             WHERE w.stage IN ('complete','cancelled') AND (? IS NULL OR w.factory_id = ?))
+       WHERE closed_at >= ? AND closed_at < ?`,
+      factoryId ?? null,
+      factoryId ?? null,
+      from,
+      to,
+    );
+    return { merged: row?.merged ?? 0, costUsd: row?.cost ?? 0 };
+  }
+
   totalCost(factoryId?: number): number {
     return (
       this.get<{ cost: number }>(

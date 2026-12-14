@@ -20,6 +20,7 @@ import {
 import { loadConfig } from "../config.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
 import { createApi } from "./api.ts";
+import { readReport } from "./report.ts";
 import { cronMatches, parseCron, Scheduler } from "../intake/schedule.ts";
 import {
   type AutomationDto,
@@ -645,6 +646,87 @@ test("an automation created through the API is listed and fires; deleting it sto
       store.item(fired.items[0]?.id ?? 0)?.automation,
       "nightly-report",
     );
+  } finally {
+    store.db.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the daily digest ships disabled; enabled, it posts the all-factories report to Home on weekdays at 09:00 WIB (02:00 UTC), once, with no Work Item or Run", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "nakara-automations-"));
+  const root = join(dir, "factory");
+  await cp("factory", root, { recursive: true });
+  const store = new Store(":memory:", {
+    defaultBudgetUsd: 15,
+    factory: () => ({ ...stubFactorySeed(), definition_dir: root }),
+  });
+  const registry = new FactoryRegistry(
+    store,
+    loadConfig({ NAKARA_DATA_DIR: dir }),
+  );
+  const factory = registry.default;
+  factory.pump = async () => {};
+  try {
+    assert.ok((await factory.reloadDefinition())?.ok);
+    const api = createApi(registry, factory.config);
+    const scheduler = new Scheduler(factory, {
+      report: (now) => readReport(store, {}, now),
+    });
+    const digest = async () =>
+      (
+        (await (
+          await api.request("/f/default/automations")
+        ).json()) as AutomationDto[]
+      ).find((a) => a.name === "daily-digest");
+    const counts = () =>
+      store.db
+        .prepare(
+          "SELECT (SELECT COUNT(*) FROM work_items) AS items, (SELECT COUNT(*) FROM runs) AS runs",
+        )
+        .get();
+    const home = () => store.repos.conversations.feed(null);
+    const before = counts();
+
+    const shipped = await digest();
+    assert.equal(shipped?.displayName, "Daily digest");
+    assert.equal(shipped?.enabled, false);
+    assert.equal(shipped?.triggers[0]?.cron, "0 2 * * 1-5");
+    // Disabled, it posts nothing.
+    scheduler.tick(new Date("2026-12-16T02:00:05Z"));
+    assert.equal(home().length, 0);
+
+    const enabled = await api.request("/f/default/automations/daily-digest", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ enabled: true, revision: shipped?.revision }),
+    });
+    assert.equal(enabled.status, 200);
+    // Wednesday 09:00 WIB: one post in Home, the report of every factory.
+    scheduler.tick(new Date("2026-12-16T02:00:05Z"));
+    scheduler.tick(new Date("2026-12-16T02:00:35Z"));
+    const posts = home();
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0]?.title, "Daily digest · Wed 16 Dec");
+    const messages = store.repos.conversations.messages(posts[0]?.id ?? 0);
+    assert.deepEqual(
+      messages.map((m) => [m.author, m.body]),
+      [["nakara", "Daily digest"]],
+    );
+    const report = JSON.parse(messages[0]?.meta ?? "{}").report;
+    assert.equal(report.scope, "all");
+    assert.equal(report.at, "2026-12-16T02:00:05.000Z");
+    // The feed shows it as a report post.
+    const feed = (await (
+      await api.request("/conversations?home=1")
+    ).json()) as {
+      conversations: { report: unknown }[];
+    };
+    assert.deepEqual(feed.conversations[0]?.report, report);
+    // Not on Saturday, nor at another minute.
+    scheduler.tick(new Date("2026-12-19T02:00:05Z"));
+    scheduler.tick(new Date("2026-12-16T02:01:05Z"));
+    assert.equal(home().length, 1);
+    assert.deepEqual(counts(), before);
   } finally {
     store.db.close();
     await rm(dir, { recursive: true, force: true });

@@ -68,6 +68,8 @@ export class ConversationRepository extends Repository {
   start(
     factoryId: number | null,
     body: string,
+    /** Its title; the first line of the body when omitted. */
+    title?: string,
   ): { conversation: Conversation; message: ConversationMessage } {
     const text = body.trim();
     if (!text) throw new Error("A Conversation starts with a message.");
@@ -76,7 +78,7 @@ export class ConversationRepository extends Repository {
       const id = this.run(
         "INSERT INTO conversations (factory_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
         factoryId,
-        conversationTitle(text),
+        title ?? conversationTitle(text),
         at,
         at,
       );
@@ -113,6 +115,53 @@ export class ConversationRepository extends Repository {
     });
     this.changed(conversationId);
     return added;
+  }
+
+  /** Start a Conversation with a post by Nakara, such as the daily digest (#146). */
+  post(
+    factoryId: number | null,
+    title: string,
+    message: { body: string; meta?: unknown },
+  ): { conversation: Conversation; message: ConversationMessage } {
+    const result = transaction(this.db, () => {
+      const at = now();
+      const id = this.run(
+        "INSERT INTO conversations (factory_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+        factoryId,
+        title,
+        at,
+        at,
+      );
+      const row = this.insertMessage(id, { author: "nakara", ...message }, at);
+      this.touch(id, row, at);
+      // biome-ignore lint/style/noNonNullAssertion: Inserted just above in this transaction.
+      return { conversation: this.conversation(id)!, message: row };
+    });
+    this.changed(result.conversation.id);
+    return result;
+  }
+
+  /**
+   * The report card of each of these Conversations that began with
+   * `/report` or with Nakara's report, such as the daily digest (#146):
+   * the meta of its first `nakara` Message.
+   */
+  reportsOf(ids: readonly number[]): Map<number, unknown> {
+    const reports = new Map<number, unknown>();
+    if (!ids.length) return reports;
+    for (const row of this.all<{ conversation_id: number; meta: string }>(
+      `SELECT m.conversation_id, m.meta FROM conversation_messages m
+       WHERE m.conversation_id IN (SELECT value FROM json_each(?))
+         AND m.id = (SELECT MIN(n.id) FROM conversation_messages n
+                     WHERE n.conversation_id = m.conversation_id AND n.author = 'nakara')
+         AND (SELECT CASE WHEN f.author = 'nakara' THEN 1 ELSE f.body = '/report' END
+              FROM conversation_messages f
+              WHERE f.conversation_id = m.conversation_id ORDER BY f.id LIMIT 1)
+         AND m.meta IS NOT NULL`,
+      JSON.stringify(ids),
+    ))
+      reports.set(row.conversation_id, JSON.parse(row.meta).report ?? null);
+    return reports;
   }
 
   /** A Conversation's Messages in order, after a cursor when given. */
