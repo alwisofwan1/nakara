@@ -13,8 +13,8 @@ export interface Mentions {
 
 /** Code spans and fenced blocks, whose words are no mentions. */
 const CODE = /```[\s\S]*?```|`[^`\n]*`/g;
-/** `@name` at the start or after a space or an opening bracket, not inside an email. */
-const MENTION = /(?<![\w.@-])@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)/gi;
+/** `@name` at the start or after a space or an opening bracket, not inside an email, nor a Slack user tag `<@U0123>`. */
+const MENTION = /(?<![\w.@<-])@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)/gi;
 
 export function parseMentions(
   body: string,

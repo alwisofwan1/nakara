@@ -66,7 +66,10 @@ async function fixture() {
       .messages(item.id)
       .filter((m) => m.author === "factory")
       .map((m) => m.body);
-  return { store, item, send, events, said };
+  // A reply from Slack or Telegram, as their intakes send it.
+  const chat = (message: string) =>
+    registry.default.sendMessage(item.id, message, { via: "chat" });
+  return { store, item, send, chat, events, said };
 }
 
 test("@agent wakes the Foreman with an operator_mention Event, not a plain message", async () => {
@@ -118,4 +121,27 @@ test("at the run limit a mention is refused at once with its reason, and starts 
   assert.deepEqual(f.events(), []);
   const [note] = f.said();
   assert.match(note ?? "", /^@review can't run now: .*run limit/i);
+});
+
+test("from Slack or Telegram, a tagged person never stops a reply: it reaches the Foreman, with no note; an @agent still routes", async () => {
+  const f = await fixture();
+  f.chat("@alice can you check the footer?");
+  f.chat("<@U0123ABCD> see above");
+  f.chat("@ledger knows this");
+  assert.deepEqual(f.said(), []);
+  assert.deepEqual(
+    f.events().map((e) => [e.kind, e.message]),
+    [
+      ["human_message", "@alice can you check the footer?"],
+      ["human_message", "<@U0123ABCD> see above"],
+      ["human_message", "@ledger knows this"],
+    ],
+  );
+  f.chat("@review and @alice, re-check");
+  assert.deepEqual(f.said(), []);
+  assert.deepEqual(f.events().at(-1), {
+    kind: "operator_mention",
+    agent: "review",
+    message: "@review and @alice, re-check",
+  });
 });

@@ -505,8 +505,12 @@ export class Factory {
     );
   }
 
-  sendMessage(itemId: number, message: string): void {
-    this.owner(itemId).human.sendMessage(itemId, message);
+  sendMessage(
+    itemId: number,
+    message: string,
+    options?: Parameters<HumanInput["sendMessage"]>[2],
+  ): void {
+    this.owner(itemId).human.sendMessage(itemId, message, options);
   }
 
   followUp(runId: number, message: string) {

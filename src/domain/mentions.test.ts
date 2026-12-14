@@ -40,3 +40,11 @@ test("an agent's name is an agent mention; a factory of the same name wins", () 
     unknown: [],
   });
 });
+
+test("a Slack user tag <@U0123> is no mention", () => {
+  assert.deepEqual(parseMentions("<@U0123ABCD> and <@W0456> @review", known), {
+    factories: [],
+    agents: ["review"],
+    unknown: [],
+  });
+});

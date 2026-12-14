@@ -336,7 +336,7 @@ export class TelegramBridge {
           approved: false,
           answer: body,
         });
-      else this.factory.sendMessage(link.item, body);
+      else this.factory.sendMessage(link.item, body, { via: "chat" });
       return this.say(`Sent to #${link.item}.`);
     }
 
