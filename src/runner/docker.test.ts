@@ -282,6 +282,21 @@ test("ensureEgress sets up the network and proxy and waits until it is reachable
   });
 });
 
+test("a reachable pair is not probed again while its proxy runs; a stopped proxy is set up anew", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nakara-docker-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const log = await fakeDocker(dir);
+  await withEnv({ PATH: `${dir}:${process.env.PATH}` }, async () => {
+    const first = await ensureEgress(["e.example.com"], "img");
+    const before = (await log()).length;
+    assert.deepEqual(await ensureEgress(["e.example.com"], "img"), first);
+    assert.deepEqual((await log()).slice(before), ["inspect --format"]);
+    await rm(join(dir, "proxy"));
+    await ensureEgress(["e.example.com"], "img");
+    assert.ok((await log()).slice(before + 1).includes("run --rm"));
+  });
+});
+
 test("a proxy that is running but off the network is replaced", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "nakara-docker-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

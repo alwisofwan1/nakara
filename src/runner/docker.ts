@@ -148,6 +148,8 @@ const PROXY_ALIAS = "egress-proxy";
 /** On every egress network and proxy, so stale ones are easy to find and remove. */
 const EGRESS_LABEL = "nakara.egress";
 const pending = new Map<string, Promise<Egress>>();
+/** Pairs this process has seen reachable: while the proxy runs, a turn skips the probe container (~2 s). */
+const verified = new Map<string, Egress>();
 
 /** Runs inside the network: exits 0 once the proxy accepts connections, 1 after 30 s. */
 const WAIT_FOR_PROXY = `const net = require("node:net");
@@ -253,7 +255,13 @@ export function ensureEgress(allow: string[], image: string): Promise<Egress> {
       throw error;
     }
   };
+  const isRunning = async () =>
+    (await probe(["inspect", "--format", "{{.State.Running}}", proxy])) ===
+    "true";
   const ready = (async () => {
+    const known = verified.get(network);
+    if (known && (await isRunning())) return known;
+    verified.delete(network);
     const version = await probe(["version", "--format", "{{.Server.Version}}"]);
     if (!dockerSupportsEgress(version))
       throw new Error(
@@ -272,13 +280,7 @@ export function ensureEgress(allow: string[], image: string): Promise<Egress> {
         if ((await probe(["network", "inspect", network])) === null)
           throw error;
       });
-    const running = await probe([
-      "inspect",
-      "--format",
-      "{{.State.Running}}",
-      proxy,
-    ]);
-    if (running !== "true") await start();
+    if (!(await isRunning())) await start();
     if (!(await reachable())) {
       // A proxy left half set up (e.g. never connected to the network): start over once.
       await start();
@@ -289,7 +291,13 @@ export function ensureEgress(allow: string[], image: string): Promise<Egress> {
         );
       }
     }
-    return { network, proxy: `http://${PROXY_ALIAS}:${EGRESS_PORT}`, allow };
+    const egress = {
+      network,
+      proxy: `http://${PROXY_ALIAS}:${EGRESS_PORT}`,
+      allow,
+    };
+    verified.set(network, egress);
+    return egress;
   })().finally(() => pending.delete(network));
   pending.set(network, ready);
   return ready;
