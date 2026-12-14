@@ -409,6 +409,12 @@ function Post({
           {thread.repo && (
             <li className="thread-tag font-mono">{thread.repo}</li>
           )}
+          {item.waitsFor && !item.waitsFor.closed && (
+            <li className="thread-tag">
+              <Icon name="link" className="size-icon-sm" />
+              Waits for {item.waitsFor.factory} #{item.waitsFor.id}
+            </li>
+          )}
         </ul>
         {thread.replies > 0 && (
           <p className="thread-replies">

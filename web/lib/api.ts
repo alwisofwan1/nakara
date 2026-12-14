@@ -277,14 +277,19 @@ export interface WorkItemDraft {
   spec: boolean;
   /** At Home: the factory of the Foreman whose answer it is made from. */
   factory?: string;
+  /**
+   * Linked Work Items (#148), in order: each waits for the one before, the
+   * first for this one; each in its named factory.
+   */
+  linked?: Omit<WorkItemDraft, "linked">[];
 }
 
-/** Make a Work Item from a Conversation (#145); its request links back. */
-export const makeWorkItem = (id: number, json: WorkItemDraft) =>
+/** Make a Work Item from a Conversation (#145), or linked ones (#148); each request links back. */
+export const makeWorkItem = (id: number, draft: WorkItemDraft) =>
   body(
     client.conversations[":id"]["work-items"].$post({
       param: { id: String(id) },
-      json,
+      json: { ...draft, linked: draft.linked ?? [] },
     }),
     "Unable to create the Work Item",
   );
@@ -532,6 +537,13 @@ export const raiseBudget = (id: number) =>
   body(
     client.items[":id"]["raise-budget"].$post({ param: { id: String(id) } }),
     "Unable to raise the budget",
+  );
+
+/** Go on without it (#148): the Work Item stops waiting for the other. */
+export const goOnWithout = (id: number) =>
+  body(
+    client.items[":id"]["waits-for"].$delete({ param: { id: String(id) } }),
+    "Unable to stop waiting",
   );
 
 /** Runs the item's verify again on its PR head now (#91). */

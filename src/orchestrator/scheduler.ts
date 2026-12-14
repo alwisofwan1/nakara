@@ -3,6 +3,7 @@ import type { Run, ScheduledRun, ScheduledTurn, Store } from "../db.ts";
 import { concurrencySetting } from "../db/instance-settings.ts";
 import { quietTelemetry, type Telemetry } from "../telemetry/metrics.ts";
 import { resumeDue, waitingItems } from "./limit-wait.ts";
+import { deliverLinks } from "./links.ts";
 import { failRun, pauseItem, type RunControl } from "./run-support.ts";
 
 const MAX_FOREMAN_TURNS_IN_FLIGHT = 2;
@@ -258,7 +259,8 @@ export class Scheduler {
    * Start whatever can start: Conversation Turns, then foreman turns for items
    * with pending events, then queued agent runs. An item that waits for a rate
    * or usage limit to reset starts neither, until its wait is over (see
-   * limit-wait.ts).
+   * limit-wait.ts); nor does a Linked Work Item until the other's Pull
+   * Request merges or it closes (links.ts).
    */
   async pump(): Promise<void> {
     if (this.pumping || this.draining) return;
@@ -266,7 +268,10 @@ export class Scheduler {
     try {
       this.startTurns();
       resumeDue(this.store, this.log);
+      deliverLinks(this.store, this.log);
+      // Held for a rate limit, or by a link whose other has not merged (#148).
       const waiting = waitingItems(this.store);
+      for (const held of this.store.repos.items.heldItems()) waiting.add(held);
       for (const itemId of this.store.itemsWithPendingEvents()) {
         if (this.foremanInFlight.size >= MAX_FOREMAN_TURNS_IN_FLIGHT) break;
         if (

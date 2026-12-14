@@ -449,9 +449,21 @@ export function ConversationPanel({
                               repo: null,
                             }),
                         spec: false,
-                        // At Home, made in the answering Foreman's factory.
-                        ...(slug === null &&
-                          message.factory && { factory: message.factory }),
+                        // At Home, made in the answering Foreman's factory;
+                        // a linked offer names each item's factory (#148).
+                        ...(offer?.waiting?.length && offer.factory
+                          ? { factory: offer.factory }
+                          : slug === null &&
+                            message.factory && { factory: message.factory }),
+                        ...(offer?.waiting?.length && {
+                          linked: offer.waiting.map((e) => ({
+                            title: e.title,
+                            request: e.summary,
+                            repo: e.repository,
+                            spec: false,
+                            ...(e.factory && { factory: e.factory }),
+                          })),
+                        }),
                       })
                     }
                   />
@@ -462,7 +474,7 @@ export function ConversationPanel({
               <DraftCard
                 key={`${draft.title}\n${draft.request}`}
                 id={id}
-                slug={slug ?? draft.factory ?? ""}
+                slug={draft.factory ?? slug ?? ""}
                 draft={draft}
                 onDone={() => setDraft(null)}
               />
@@ -506,8 +518,17 @@ export function ConversationPanel({
   );
 }
 
-/** The Work Item a Foreman's answer offers (#145), if it offers one. */
-type Offer = { title: string; repository: string | null; summary: string };
+/**
+ * The Work Item a Foreman's answer offers (#145), if it offers one; with
+ * the Linked Work Items that wait for it, in order (#148).
+ */
+type OfferEntry = {
+  title: string;
+  factory?: string;
+  repository: string | null;
+  summary: string;
+};
+type Offer = OfferEntry & { waiting?: OfferEntry[] };
 const offerOf = (meta: unknown): Offer | undefined => {
   const offer = (meta as { offer?: Offer } | null)?.offer;
   return offer && typeof offer.title === "string" ? offer : undefined;
@@ -599,7 +620,9 @@ function MessageRow({
                     className="menu-item"
                     onSelect={() => onDraft(offer)}
                   >
-                    Make it a Work Item
+                    {offer?.waiting?.length
+                      ? "Make them Work Items"
+                      : "Make it a Work Item"}
                   </DropdownMenu.Item>
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
@@ -630,7 +653,9 @@ function MessageRow({
             onClick={() => onDraft(offer)}
           >
             <Icon name="plus" className="size-icon-sm" />
-            Make it a Work Item
+            {offer.waiting?.length
+              ? `Make them Work Items (${offer.waiting.length + 1}, linked)`
+              : "Make it a Work Item"}
           </button>
         )}
       </div>
@@ -661,6 +686,7 @@ function DraftCard({
     card.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, []);
   const [value, setValue] = useState(draft);
+  const linked = value.linked ?? [];
   const { data: options } = useQuery(newWorkQuery(slug));
   const client = useQueryClient();
   const create = useMutation({
@@ -694,8 +720,14 @@ function DraftCard({
       }}
     >
       <h2 id={heading} className="draft-heading">
-        Draft Work Item
+        {linked.length ? "Draft Linked Work Items" : "Draft Work Item"}
       </h2>
+      {linked.length > 0 && (
+        <p className="draft-order">
+          <span className="draft-chip">Goes first</span>
+          {value.factory && <span>in #{value.factory}</span>}
+        </p>
+      )}
       <label className="draft-field">
         <span>Title</span>
         <input
@@ -749,8 +781,30 @@ function DraftCard({
           onChange={(event) => set({ request: event.target.value })}
         />
       </label>
+      {linked.length > 0 && (
+        <ol
+          className="draft-linked"
+          aria-label="Then, each waiting for the one before"
+        >
+          {linked.map((next, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: The list is the offer's fixed order; titles may repeat.
+            <li key={index} className="draft-linked-item">
+              <span className="draft-linked-title">{next.title}</span>
+              <span className="draft-linked-meta">
+                {next.factory && <>#{next.factory} · </>}
+                {next.repo ?? "triage picks the repository"} · waits for{" "}
+                {index === 0
+                  ? value.title || "the first"
+                  : linked[index - 1]?.title}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
       <p className="text-caption text-muted">
-        The request links back to this Conversation.
+        {linked.length
+          ? "Each request links back to this Conversation. A waiting Work Item starts no run until the one before it merges its pull request."
+          : "The request links back to this Conversation."}
       </p>
       {create.error && (
         <p className="form-error" role="alert">
@@ -768,7 +822,11 @@ function DraftCard({
             create.isPending || !value.title.trim() || !value.request.trim()
           }
         >
-          Create Work Item
+          {linked.length === 0
+            ? "Create Work Item"
+            : linked.length === 1
+              ? "Create both"
+              : `Create all ${linked.length + 1}`}
         </button>
       </div>
     </form>

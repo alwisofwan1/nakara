@@ -130,7 +130,7 @@ ${checkouts}
 
 ## What you cannot do here
 - You cannot change anything: no agent is dispatched, no Work Item is created or changed, nothing is written to GitHub.
-- When the Operator wants work done, offer it with \`offer_work_item\` (a short title, the repository if it is clear, and a summary of what was agreed, as its request). The Operator sees a Make it a Work Item button on your answer and decides; nothing is created or started from this chat.
+- When the Operator wants work done, offer it with \`offer_work_item\` (a short title, the repository if it is clear, and a summary of what was agreed, as its request). The Operator sees a Make it a Work Item button on your answer and decides; nothing is created or started from this chat. Work across two repositories is Linked Work Items: offer the one that goes first, with the ones that wait for it in \`waiting\`, in order; an entry may name another factory.
 
 ## How to answer
 - Be brief and concrete; use Markdown. Name Work Items by \`#id\` and title.
@@ -145,13 +145,21 @@ export class ConversationRunner {
   private readonly control: RunControl;
   private readonly definition: () => Definition;
   private readonly slug: string | undefined;
+  private readonly factories:
+    | (() => { slug: string; repositories: string[] }[])
+    | undefined;
   private readonly telemetry: Telemetry;
 
   constructor(
     store: Store,
     config: Config,
     control: RunControl,
-    hooks: { definition: () => Definition; slug?: string | undefined },
+    hooks: {
+      definition: () => Definition;
+      slug?: string | undefined;
+      /** Every factory a linked offer may name (#148); only this one without. */
+      factories?: () => { slug: string; repositories: string[] }[];
+    },
     telemetry: Telemetry = quietTelemetry(),
   ) {
     this.store = store;
@@ -159,6 +167,7 @@ export class ConversationRunner {
     this.control = control;
     this.definition = hooks.definition;
     this.slug = hooks.slug;
+    this.factories = hooks.factories;
     this.telemetry = telemetry;
   }
 
@@ -172,6 +181,7 @@ export class ConversationRunner {
         name: factory?.name ?? def.factory.name,
       },
       repositories: def.factory.repositories.map((r) => `${r.owner}/${r.name}`),
+      ...(this.factories && { factories: this.factories() }),
       dailyBudget: { capUsd: spend.capUsd, spentUsd: spend.spentUsd },
       items: this.store.repos.items
         .items({ factoryId })
@@ -488,11 +498,28 @@ function readOffer(path: string): WorkItemOffer | undefined {
   } catch {
     return undefined;
   }
-  const o = raw as Partial<WorkItemOffer> | null;
-  return typeof o?.title === "string" &&
-    typeof o.summary === "string" &&
-    (o.repository === null || typeof o.repository === "string")
-    ? { title: o.title, repository: o.repository, summary: o.summary }
+  const entry = (raw: unknown): Omit<WorkItemOffer, "waiting"> | undefined => {
+    const o = raw as Partial<WorkItemOffer> | null;
+    return typeof o?.title === "string" &&
+      typeof o.summary === "string" &&
+      (o.repository === null || typeof o.repository === "string") &&
+      (o.factory === undefined || typeof o.factory === "string")
+      ? {
+          title: o.title,
+          ...(o.factory !== undefined && { factory: o.factory }),
+          repository: o.repository,
+          summary: o.summary,
+        }
+      : undefined;
+  };
+  const first = entry(raw);
+  if (!first) return undefined;
+  // Linked Work Items (#148): every one well-formed, or none offered.
+  const waiting = (raw as { waiting?: unknown }).waiting;
+  if (waiting === undefined) return first;
+  const linked = Array.isArray(waiting) ? waiting.map(entry) : [undefined];
+  return linked.every((e) => e !== undefined)
+    ? { ...first, waiting: linked as Omit<WorkItemOffer, "waiting">[] }
     : undefined;
 }
 

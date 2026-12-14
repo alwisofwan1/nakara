@@ -66,6 +66,33 @@ export interface WorkItem {
   factory_id: number;
   /** The Conversation it was made from (#145), if any. */
   conversation_id: number | null;
+  /** The Work Item it waits for (#148), possibly in another factory. */
+  waits_for: number | null;
+}
+
+/** One end of a link between Work Items (#148), as each item shows the other. */
+export interface LinkedItem {
+  id: number;
+  title: string;
+  /** Its factory's slug. */
+  factory: string;
+  stage: Stage;
+  merged: boolean;
+}
+
+/** Why a link between Work Items was refused (#148). */
+export class LinkRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LinkRefused";
+  }
+}
+
+/** A link whose Work Item can go on: the other merged, or closed without. */
+export interface LinkDue {
+  itemId: number;
+  otherId: number;
+  kind: "dependency_merged" | "dependency_closed";
 }
 
 export function policyState(item: WorkItem): PolicyState {
@@ -135,8 +162,13 @@ export class ItemRepository extends Repository {
     factoryId?: number;
     /** The Conversation it is made from. */
     conversationId?: number | null;
+    /** The Work Item it waits for (#148): it waits in Intake until that one's PR merges. */
+    waitsFor?: number | null;
   }): WorkItem {
     const t = now();
+    const waitsFor = input.waitsFor ?? null;
+    if (waitsFor !== null && !this.item(waitsFor))
+      throw new LinkRefused(`Work Item #${waitsFor} does not exist.`);
     const factoryId =
       input.factoryId ??
       // biome-ignore lint/style/noNonNullAssertion: Migration 005 seeds a factory.
@@ -147,8 +179,8 @@ export class ItemRepository extends Repository {
     if (input.specRequested && limits.specRule !== "when_asked")
       throw new SpecRequestRefused(limits.specRule);
     const id = this.run(
-      `INSERT INTO work_items (title, request, requester, source, source_ref, source_url, repo, automation, automation_instructions, automation_display_name, issue_url, request_edited, budget_usd, max_runs, max_reviews, max_revisions, spec_rule, spec_requested, gate_checks, factory_id, conversation_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO work_items (title, request, requester, source, source_ref, source_url, repo, automation, automation_instructions, automation_display_name, issue_url, request_edited, budget_usd, max_runs, max_reviews, max_revisions, spec_rule, spec_requested, gate_checks, factory_id, conversation_id, waits_for, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       input.title,
       input.request,
       input.requester ?? null,
@@ -170,12 +202,110 @@ export class ItemRepository extends Repository {
       JSON.stringify(limits.gateChecks),
       factoryId,
       input.conversationId ?? null,
+      waitsFor,
+      // A Linked Work Item waits in Intake until the other's PR merges.
+      waitsFor === null ? "active" : "waiting_human",
       t,
       t,
     );
     this.changed(id);
     // biome-ignore lint/style/noNonNullAssertion: The synchronous insert or aggregate query guarantees a row; preserve the existing runtime behavior.
     return this.item(id)!;
+  }
+
+  /**
+   * Make a Work Item wait for another (#148), or for none (null): Going on
+   * without it. Refused when it would wait for itself, for a Work Item that
+   * does not exist, or close a cycle.
+   */
+  link(id: number, waitsFor: number | null): void {
+    if (waitsFor !== null) {
+      if (waitsFor === id)
+        throw new LinkRefused("A Work Item cannot wait for itself.");
+      if (!this.item(waitsFor))
+        throw new LinkRefused(`Work Item #${waitsFor} does not exist.`);
+      // Walk what the other waits for: reaching this item closes a cycle.
+      const seen = new Set<number>();
+      for (
+        let at: number | null = waitsFor;
+        at !== null && !seen.has(at);
+        at = this.item(at)?.waits_for ?? null
+      ) {
+        if (at === id)
+          throw new LinkRefused(
+            `Work Item #${waitsFor} already waits for #${id}, so #${id} waiting for it would make a cycle.`,
+          );
+        seen.add(at);
+      }
+    }
+    this.updateItem(id, { waits_for: waitsFor });
+  }
+
+  /** What a Work Item waits for, and what waits for it (#148). */
+  links(id: number): { waitsFor: LinkedItem | null; waitedBy: LinkedItem[] } {
+    const select = `SELECT w.id, w.title, f.slug AS factory, w.stage, w.pr_merged
+       FROM work_items w JOIN factories f ON f.id = w.factory_id`;
+    const linked = (r: {
+      id: number;
+      title: string;
+      factory: string;
+      stage: Stage;
+      pr_merged: number;
+    }): LinkedItem => ({
+      id: r.id,
+      title: r.title,
+      factory: r.factory,
+      stage: r.stage,
+      merged: r.pr_merged === 1,
+    });
+    const other = this.get<Parameters<typeof linked>[0]>(
+      `${select} WHERE w.id = (SELECT waits_for FROM work_items WHERE id = ?)`,
+      id,
+    );
+    return {
+      waitsFor: other ? linked(other) : null,
+      waitedBy: this.all<Parameters<typeof linked>[0]>(
+        `${select} WHERE w.waits_for = ? ORDER BY w.id`,
+        id,
+      ).map(linked),
+    };
+  }
+
+  /**
+   * Open Work Items held by their link (#148): the Work Item each waits for
+   * is still open with no merged Pull Request. They start no Run.
+   */
+  heldItems(): Set<number> {
+    return new Set(
+      this.all<{ id: number }>(
+        `SELECT w.id FROM work_items w JOIN work_items o ON o.id = w.waits_for
+         WHERE w.stage NOT IN ('complete','cancelled')
+           AND o.pr_merged = 0 AND o.stage NOT IN ('complete','cancelled')
+         ORDER BY w.id`,
+      ).map((r) => r.id),
+    );
+  }
+
+  /**
+   * Links whose Work Item can go on and has not been told (#148): the other's
+   * PR merged (dependency_merged), or it closed without (dependency_closed).
+   */
+  linksDue(): LinkDue[] {
+    return this.all<{ itemId: number; otherId: number; merged: number }>(
+      `SELECT w.id AS itemId, o.id AS otherId, o.pr_merged AS merged
+       FROM work_items w JOIN work_items o ON o.id = w.waits_for
+       WHERE w.stage NOT IN ('complete','cancelled')
+         AND (o.pr_merged = 1 OR o.stage IN ('complete','cancelled'))
+         AND NOT EXISTS (
+           SELECT 1 FROM events e WHERE e.item_id = w.id
+             AND e.kind IN ('dependency_merged','dependency_closed')
+             AND json_extract(e.payload, '$.waitsFor') = o.id)
+       ORDER BY w.id`,
+    ).map(({ itemId, otherId, merged }) => ({
+      itemId,
+      otherId,
+      kind: merged ? "dependency_merged" : "dependency_closed",
+    }));
   }
 
   /** The Work Items made from each of these Conversations, oldest first. */

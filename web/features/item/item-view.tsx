@@ -6,6 +6,7 @@ import { Icon } from "../../ui/icons";
 import { Composer } from "./composer";
 import { Conversation } from "./conversation";
 import { ConversationLink, ThreadHeader } from "./thread-header";
+import { LinkedItemLink, WaitingNote } from "./item-links";
 import {
   ActionCard,
   VerifyCard,
@@ -37,6 +38,7 @@ export function ItemView({ item }: { item: Item }) {
           aria-label="Conversation"
         >
           <Conversation item={item} now={now} />
+          <WaitingNote item={item} />
           <ActionCard item={item} now={now} />
           <VerifyCard item={item} />
           {!item.closed && <Composer item={item} />}
@@ -119,6 +121,22 @@ function Properties({ item, now: page }: { item: Item; now: number }) {
           {item.fromConversation && (
             <Prop label="Conversation">
               <ConversationLink from={item.fromConversation} />
+            </Prop>
+          )}
+          {item.links.waitsFor && (
+            <Prop label="Waits for">
+              <LinkedItemLink link={item.links.waitsFor} />
+              {item.links.waitsFor.merged && " (merged)"}
+            </Prop>
+          )}
+          {item.links.waitedBy.length > 0 && (
+            <Prop label="Waited on by">
+              {item.links.waitedBy.map((link, index) => (
+                <span key={link.id}>
+                  {index > 0 && ", "}
+                  <LinkedItemLink link={link} />
+                </span>
+              ))}
             </Prop>
           )}
           <Prop label="Repository">{details.repo ?? "—"}</Prop>

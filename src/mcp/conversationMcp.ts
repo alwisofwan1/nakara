@@ -93,39 +93,80 @@ server.registerTool(
   },
 );
 
+const entry = {
+  title: z.string().min(1).max(200),
+  factory: z.string().optional(),
+  repository: z.string().optional(),
+  summary: z.string().min(1).max(20_000),
+};
+type Entry = {
+  title: string;
+  factory?: string;
+  repository?: string;
+  summary: string;
+};
+
+/** Why an entry cannot be offered: an unknown factory, or a repository not its own. */
+function refusal(e: Entry): string | null {
+  const slug = e.factory ?? snapshot.factory.slug;
+  const factories = snapshot.factories ?? [
+    { slug: snapshot.factory.slug, repositories: snapshot.repositories },
+  ];
+  const factory = factories.find((f) => f.slug === slug);
+  if (!factory)
+    return `There is no factory ${slug}. Name one of: ${factories.map((f) => f.slug).join(", ")}, or leave factory out for this one.`;
+  if (e.repository && !factory.repositories.includes(e.repository))
+    return `${e.repository} is not a repository of ${slug === snapshot.factory.slug ? "this factory" : slug}. Name one of: ${factory.repositories.join(", ") || "(none)"}, or leave it out.`;
+  return null;
+}
+
+const offered = (e: Entry) => ({
+  title: e.title,
+  // Named only when linked, as each item then says where it is made.
+  ...(e.factory !== undefined && { factory: e.factory }),
+  repository: e.repository ?? null,
+  summary: e.summary,
+});
+
 server.registerTool(
   "offer_work_item",
   {
     description:
-      "Offer to make the Conversation a Work Item: the Operator sees a Make it a Work Item button on your answer and decides. It creates nothing. Give a short title, optionally one of the factory's repositories, and a summary of what was agreed, as the Work Item's request. A later offer in the same turn replaces this one.",
+      "Offer to make the Conversation a Work Item: the Operator sees a Make it a Work Item button on your answer and decides. It creates nothing. Give a short title, optionally one of the factory's repositories, and a summary of what was agreed, as the Work Item's request. Work across repositories is Linked Work Items: list the ones that must wait in `waiting`, in order; each waits for the one before it and starts no run until that one's Pull Request merges. Any entry may name another factory by slug, with one of its repositories. A later offer in the same turn replaces this one.",
     inputSchema: {
-      title: z.string().min(1).max(200),
-      repository: z.string().optional(),
-      summary: z.string().min(1).max(20_000),
+      ...entry,
+      waiting: z.array(z.object(entry)).max(3).optional(),
     },
   },
-  async ({ title, repository, summary }) => {
-    if (repository && !snapshot.repositories.includes(repository))
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: `${repository} is not a repository of this factory. Name one of: ${snapshot.repositories.join(", ") || "(none)"}, or leave it out.`,
-          },
-        ],
-        isError: true,
-      };
+  async (input) => {
+    const { waiting, ...first } = input;
+    const entries: Entry[] = [first, ...(waiting ?? [])];
+    for (const e of entries) {
+      const reason = refusal(e);
+      if (reason)
+        return {
+          content: [{ type: "text" as const, text: reason }],
+          isError: true,
+        };
+    }
+    const linked = Boolean(waiting?.length);
+    // Linked items each name their factory, so the draft can say where.
+    const own = (e: Entry): Entry =>
+      linked ? { ...e, factory: e.factory ?? snapshot.factory.slug } : e;
     const offer: WorkItemOffer = {
-      title,
-      repository: repository ?? null,
-      summary,
+      ...offered(own(first)),
+      ...(linked && {
+        waiting: (waiting ?? []).map((e) => offered(own(e))),
+      }),
     };
     if (offerPath) writeFileSync(offerPath, JSON.stringify(offer));
     return {
       content: [
         {
           type: "text" as const,
-          text: "Offered: your answer shows Make it a Work Item. Nothing is created until the Operator does so.",
+          text: linked
+            ? `Offered ${entries.length} linked Work Items: your answer shows Make them Work Items. Nothing is created until the Operator does so.`
+            : "Offered: your answer shows Make it a Work Item. Nothing is created until the Operator does so.",
         },
       ],
     };

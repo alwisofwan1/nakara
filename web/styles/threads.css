@@ -386,6 +386,25 @@
   .draft-check {
     @apply flex items-center gap-2 text-meta;
   }
+  /* Linked Work Items (#148): the one that goes first, then each that waits. */
+  .draft-order {
+    @apply flex items-center gap-2 text-caption text-muted;
+  }
+  .draft-chip {
+    @apply rounded-chip bg-accent-soft px-2 py-0.5 font-semibold text-accent;
+  }
+  .draft-linked {
+    @apply grid gap-1 border-line border-l-2 pl-3;
+  }
+  .draft-linked-item {
+    @apply grid gap-0.5;
+  }
+  .draft-linked-title {
+    @apply font-semibold text-meta text-text;
+  }
+  .draft-linked-meta {
+    @apply text-caption text-muted;
+  }
   .draft-actions {
     @apply flex justify-end gap-2;
   }

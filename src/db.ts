@@ -53,7 +53,12 @@ export type {
   FactoryRecord,
   FactorySeed,
 } from "./db/factories.ts";
-export { policyState, type WorkItem } from "./db/items.ts";
+export {
+  type LinkedItem,
+  LinkRefused,
+  policyState,
+  type WorkItem,
+} from "./db/items.ts";
 
 export type { Message } from "./db/messages.ts";
 export type { ChangeEvent, ChangeType, NeedsYou } from "./db/notifier.ts";

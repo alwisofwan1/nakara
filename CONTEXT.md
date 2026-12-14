@@ -228,6 +228,7 @@ _Avoid_: Dependency, sub-task, blocked item
 - A **Conversation** may become zero or more **Work Items**; each such **Work Item** links back to it
 - A **Conversation Turn** belongs to exactly one **Foreman**; a **Conversation** with **Mentions** of two **Factories** gets one turn from each **Foreman**, each billed to its own **Factory**
 - A **Work Item** waits for at most one other **Work Item**; the waits never form a cycle
+- A **Linked Work Item** starts when the other's **Pull Request** merges; if the other closes without merging, it waits for the **Operator** to go on without it or cancel it
 - An **Event** is handled by exactly one **Foreman Turn**; a **Foreman Turn** may dispatch **Agent Runs**
 - An **Agent Run**'s report is an **Event** that wakes the next **Foreman Turn**
 - A **Scorer** samples each succeeded **Agent Run** of its **Agents** at most once; a sampled one gets one **Score Run**

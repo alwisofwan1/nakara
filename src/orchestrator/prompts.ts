@@ -296,6 +296,10 @@ export function renderEvent(
       return `## Checked by Nakara\nNakara verified the head of the pull request you recorded: the run that opened it ended before the PR was recorded, so nothing had verified it.\n\n${p.summary}`;
     case "run_limit_raised":
       return `## Run limit raised\nThe operator raised the run limit to ${p.maxRuns} runs (${p.runCount} used). Continue the work.`;
+    case "dependency_merged":
+      return `## The Work Item this one waits for merged\n${p.label} merged its pull request${p.prUrl ? ` ${p.prUrl}` : ""}. This Work Item no longer waits: start the work.`;
+    case "dependency_closed":
+      return `## The Work Item this one waits for closed without merging\n${p.label} closed without a merged pull request. Do not dispatch: ask_human whether to go on without it (they press Go on without it on this Work Item) or to cancel this one.`;
   }
 }
 

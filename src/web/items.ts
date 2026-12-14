@@ -1,5 +1,5 @@
 import { LIMIT_HIT } from "../harness/limits.ts";
-import type { Approval, Run, Store, WorkItem } from "../db.ts";
+import type { Approval, LinkedItem, Run, Store, WorkItem } from "../db.ts";
 import { uncheckedKey } from "../db/learnings.ts";
 import type { AgentType, Stage } from "../domain/policy.ts";
 
@@ -67,6 +67,8 @@ export interface ItemViewDto {
     running: boolean;
   };
   needsYou: { kind: NeedsYouKind; label: string | null };
+  /** The Work Item it waits for (#148), while it waits: "ledger #7". */
+  waitsFor: { id: number; factory: string; closed: boolean } | null;
   actionCard: ActionCardKind;
   chips: ChipDto[];
   /** Someone without write access changed the request after the label was applied. */
@@ -155,11 +157,18 @@ export const LIMIT_WAITING = "Waiting for a usage limit";
 /** The needs-you label of an item that used its runs. */
 export const RUN_LIMIT_REACHED = "Run limit reached";
 
-/** Pure view of one work item: no clock, no I/O. Runs and approvals in id order. */
+/** The needs-you label of a Linked Work Item whose other closed without merging. */
+export const LINK_CLOSED = "Linked Work Item closed";
+
+/**
+ * Pure view of one work item: no clock, no I/O. Runs and approvals in id
+ * order; `link` is the Work Item it waits for (#148), if any.
+ */
 export function itemView(
   item: WorkItem,
   runs: Run[],
   approvals: Approval[],
+  link?: LinkedItem | null,
 ): ItemViewDto {
   const closed = item.stage === "complete" || item.stage === "cancelled";
   const pending = approvals.filter((a) => a.status === "pending");
@@ -181,11 +190,21 @@ export function itemView(
     item.status === "paused" &&
     Boolean(runs.at(-1)?.error?.includes(` ${LIMIT_HIT}: `));
 
+  // Still waiting: the other has not merged (#148).
+  const waits = !closed && link && !link.merged ? link : null;
+  const linkClosed =
+    waits !== null &&
+    (waits.stage === "complete" || waits.stage === "cancelled");
   let needsYou: NeedsYouKind = "none";
   let failure: string | null = null;
   if (!closed) {
     if (pending.some((a) => a.kind === "spec")) needsYou = "spec";
-    else if (pending.some((a) => a.kind === "question")) needsYou = "question";
+    else if (linkClosed) {
+      // Only the Operator lets it go on without, or cancels it.
+      needsYou = "failed";
+      failure = LINK_CLOSED;
+    } else if (pending.some((a) => a.kind === "question"))
+      needsYou = "question";
     else if (blocked || runBlocked || item.status === "paused" || lastFailed) {
       needsYou = "failed";
       failure = blocked
@@ -242,13 +261,19 @@ export function itemView(
       label:
         needsYou === "none" ? null : (failure ?? NEEDS_YOU_LABEL[needsYou]),
     },
+    waitsFor: waits
+      ? { id: waits.id, factory: waits.factory, closed: linkClosed }
+      : null,
     actionCard: closed
       ? (item.stage as "complete" | "cancelled")
-      : needsYou !== "none"
-        ? needsYou
-        : active?.role === "agent"
-          ? "live"
-          : "none",
+      : linkClosed
+        ? // The waiting note on the item page asks the Operator (#148).
+          "none"
+        : needsYou !== "none"
+          ? needsYou
+          : active?.role === "agent"
+            ? "live"
+            : "none",
     chips,
     requestEdited: item.request_edited === 1,
     budget: {
@@ -375,7 +400,7 @@ export function readActivity<T extends object = Record<never, never>>(
     const runs = store.runs(item.id);
     const approvals = store.approvals(item.id);
     return {
-      ...itemView(item, runs, approvals),
+      ...itemView(item, runs, approvals, linkOf(store, item)),
       ...extend(item, runs, approvals),
     };
   };
@@ -405,3 +430,10 @@ export function readActivity<T extends object = Record<never, never>>(
       ),
   };
 }
+
+/** The Work Item `item` waits for (#148), read only when it waits for one. */
+export const linkOf = (
+  store: Pick<Store, "repos">,
+  item: WorkItem,
+): LinkedItem | null =>
+  item.waits_for === null ? null : store.repos.items.links(item.id).waitsFor;

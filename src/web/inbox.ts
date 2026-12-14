@@ -1,6 +1,7 @@
 import type {
   Approval,
   Learning,
+  LinkedItem,
   Message,
   Run,
   Store,
@@ -14,6 +15,8 @@ import {
   type ChipDto,
   type Icon,
   itemView,
+  LINK_CLOSED,
+  linkOf,
   type NeedsYouKind,
   RUN_LIMIT_REACHED,
   refLabel,
@@ -190,8 +193,10 @@ export function inboxEntry(
   approvals: Approval[],
   messages: Message[],
   factory = "",
+  /** The Work Item it waits for (#148). */
+  link: LinkedItem | null = null,
 ): InboxEntryDto | null {
-  const view = itemView(item, runs, approvals);
+  const view = itemView(item, runs, approvals, link);
   const kind = view.needsYou.kind;
   if (kind === "none") return null;
   const approval =
@@ -203,7 +208,9 @@ export function inboxEntry(
     ? approval.prompt
     : kind === "pr"
       ? `${item.pr_url ? `PR ${refLabel(item.pr_url, false)}` : "The PR"} is ready for review and merge.`
-      : failureSummary(item, label, runs, messages);
+      : label === LINK_CLOSED && link
+        ? `It waits for ${link.factory} #${link.id} (${link.title}), which closed without merging. Go on without it, or cancel this one.`
+        : failureSummary(item, label, runs, messages);
   return {
     kind,
     itemId: item.id,
@@ -342,6 +349,7 @@ export function readInbox(
         store.approvals(item.id),
         store.messages(item.id),
         slugs.get(item.factory_id),
+        linkOf(store, item),
       ),
     )
     .filter((entry) => entry !== null)
@@ -377,8 +385,12 @@ export function inboxCount(store: Store, now: Date = new Date()): number {
       .items({ open: true })
       .filter(
         (item) =>
-          itemView(item, store.runs(item.id), store.approvals(item.id)).needsYou
-            .kind !== "none",
+          itemView(
+            item,
+            store.runs(item.id),
+            store.approvals(item.id),
+            linkOf(store, item),
+          ).needsYou.kind !== "none",
       ).length
   );
 }

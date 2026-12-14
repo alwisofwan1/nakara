@@ -84,6 +84,19 @@ export function policyFor(store: Store, item: WorkItem): PolicyState {
       ? pushOnly.slice(PUSH_ONLY_AVAILABLE.length)
       : null,
     prFeedback: prFeedbackOpen(store, item.id),
+    waitsFor: linkState(store, item),
+  };
+}
+
+/** What a Linked Work Item waits for (#148), as Policy reads it. */
+function linkState(store: Store, item: WorkItem): PolicyState["waitsFor"] {
+  if (item.waits_for === null) return null;
+  const other = store.repos.items.links(item.id).waitsFor;
+  if (!other) return null;
+  return {
+    label: `${other.factory} #${other.id}`,
+    merged: other.merged,
+    closed: other.stage === "complete" || other.stage === "cancelled",
   };
 }
 
