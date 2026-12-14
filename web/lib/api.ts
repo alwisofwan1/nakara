@@ -77,6 +77,10 @@ export const instanceSettingsQuery = queryOptions({
   queryFn: () => body(client.settings.$get(), "Unable to load the settings"),
 });
 
+/** Polls GitHub now: the status bar's Retry (#178). */
+export const pollGithub = () =>
+  body(client.github.poll.$post(), "Unable to poll GitHub");
+
 /** Saves how many agent runs start at once; null returns to NAKARA_CONCURRENCY. */
 export const saveConcurrency = (concurrency: number | null) =>
   body(

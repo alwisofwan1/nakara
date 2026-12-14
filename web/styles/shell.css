@@ -274,6 +274,20 @@
   .status-line {
     @apply flex items-center gap-2;
   }
+  .status-details summary {
+    @apply cursor-pointer;
+    list-style: none;
+  }
+  .status-details summary::-webkit-details-marker {
+    display: none;
+  }
+  .status-details-body {
+    @apply mt-1 grid gap-2;
+  }
+  .status-error {
+    @apply overflow-auto whitespace-pre-wrap break-words rounded-control-sm border border-line p-2 text-caption text-muted;
+    max-height: 10rem;
+  }
   .status-dot {
     @apply size-dot-sm shrink-0 rounded-full;
   }

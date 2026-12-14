@@ -491,3 +491,37 @@ test("a non-ASCII cookie of the token's character length gets 401, not 500", asy
   assert.equal(bearer.status, 401);
   store.close();
 });
+
+test("Retry polls GitHub now and answers with the new poll (#178)", async () => {
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  const config = loadConfig({ NAKARA_GITHUB_MIRROR: "false" });
+  const registry = new FactoryRegistry(store, config);
+  const poller = new GithubPoller(registry.default);
+  poller.lastPoll = { at: "2026-12-14T09:20:23Z", error: "Bad credentials" };
+  let polls = 0;
+  // GitHub itself is not reached: the poll's own tests cover it.
+  poller.poll = async () => {
+    polls += 1;
+    poller.lastPoll = { at: "2026-12-14T09:30:00Z", error: null };
+  };
+  const app = createApp(registry, poller, config, "test");
+  const response = await app.request(
+    "/api/github/poll",
+    { method: "POST", headers: operator("test") },
+    bindings,
+  );
+  assert.equal(response.status, 200);
+  assert.equal(polls, 1);
+  assert.deepEqual(await response.json(), {
+    github: { at: "2026-12-14T09:30:00Z", error: null },
+  });
+  const status = await app.request(
+    "/api/status",
+    { headers: operator("test") },
+    bindings,
+  );
+  assert.deepEqual(((await status.json()) as { github: unknown }).github, {
+    at: "2026-12-14T09:30:00Z",
+    error: null,
+  });
+});

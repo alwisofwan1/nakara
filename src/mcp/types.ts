@@ -1,4 +1,5 @@
 import type { Action, AgentType, PolicyState } from "../domain/policy.ts";
+import type { OpenPullRequest } from "../orchestrator/open-pull-requests.ts";
 
 export interface TurnSnapshot {
   foreman: string;
@@ -70,4 +71,18 @@ export interface ConversationSnapshot {
     request: string;
   }[];
   agents: { name: string; type: AgentType; description: string }[];
+  /**
+   * GitHub as the host read it for this turn (#178): the open pull requests
+   * of the factory's repositories, the ones it could not read, and the last
+   * GitHub poll. Absent when it was not read.
+   */
+  github?: {
+    readAt: string;
+    pullRequests: (OpenPullRequest & {
+      /** The factory's Work Item whose Pull Request this is. */
+      workItem: { id: number; title: string } | null;
+    })[];
+    unreadable: { repo: string; error: string }[];
+    lastPoll: { at: string; error: string | null } | null;
+  };
 }

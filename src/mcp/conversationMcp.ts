@@ -93,6 +93,51 @@ server.registerTool(
   },
 );
 
+/** The GitHub tools' answer when the host did not read GitHub for this turn. */
+const unread = {
+  content: [
+    {
+      type: "text" as const,
+      text: "GitHub was not read for this turn. Say so; do not guess which pull requests are open.",
+    },
+  ],
+  isError: true,
+};
+
+server.registerTool(
+  "list_pull_requests",
+  {
+    description:
+      "The open pull requests of the factory's repositories, as the host read them when this turn started: author, draft, checks (passing, failing, pending, none), review decision, who is asked to review, and the factory's Work Item it belongs to, if any. `unreadable` names the repositories that could not be read: say you did not check those. Filter by one repository.",
+    inputSchema: { repository: z.string().optional() },
+  },
+  async ({ repository }) => {
+    const github = snapshot.github;
+    if (!github) return unread;
+    return json({
+      readAt: github.readAt,
+      pullRequests: github.pullRequests.filter(
+        (p) => !repository || p.repo === repository,
+      ),
+      unreadable: github.unreadable,
+    });
+  },
+);
+
+server.registerTool(
+  "github_status",
+  {
+    description:
+      "When Nakara last polled GitHub and the error of that poll, if any, and the repositories this turn could not read. Use it when GitHub answers look wrong or missing.",
+    inputSchema: {},
+  },
+  async () => {
+    const github = snapshot.github;
+    if (!github) return unread;
+    return json({ lastPoll: github.lastPoll, unreadable: github.unreadable });
+  },
+);
+
 const entry = {
   title: z.string().min(1).max(200),
   factory: z.string().optional(),

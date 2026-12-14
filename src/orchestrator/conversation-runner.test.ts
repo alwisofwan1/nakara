@@ -17,6 +17,7 @@ import { type ConversationMessage, Store, stubFactorySeed } from "../db.ts";
 import { Logger } from "../telemetry/log.ts";
 import { Metrics } from "../telemetry/metrics.ts";
 import { Factory } from "./factory.ts";
+import type { ReadPullRequests } from "./open-pull-requests.ts";
 import { FactoryRegistry } from "./registry.ts";
 import {
   CONVERSATION_TOOLS,
@@ -92,6 +93,7 @@ async function fixture(
     hang = false,
     afterStop,
     offer,
+    readPullRequests = async () => ({ pullRequests: [], errors: [] }),
   }: {
     host?: boolean;
     hang?: boolean;
@@ -99,6 +101,8 @@ async function fixture(
     offer?: unknown;
     /** Printed half a second after `transcript`, as a CLI that finishes anyway. */
     afterStop?: string;
+    /** What the host reads of GitHub's open pull requests for a turn (#178). */
+    readPullRequests?: ReadPullRequests;
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-"));
@@ -142,6 +146,7 @@ async function fixture(
       }),
       metrics: new Metrics(),
     },
+    { readPullRequests },
   );
   factory.pump = async () => {};
   assert.ok((await factory.reloadDefinition()).ok);
@@ -420,6 +425,69 @@ test("an offer the Foreman makes in a turn goes on its answer, and the snapshot 
     readFileSync(config.mcpServers.nakara.env.NAKARA_STATE, "utf8"),
   );
   assert.deepEqual(state.repositories, []);
+});
+
+test("a turn's snapshot holds the factory's open pull requests, each with its Work Item, and the last GitHub poll (#178)", async (t) => {
+  const asked: string[][] = [];
+  const f = await fixture(t, answered, {
+    readPullRequests: async (repos) => {
+      asked.push(repos);
+      return {
+        pullRequests: [
+          {
+            repo: "acme/widgets",
+            number: 12,
+            title: "Fix the login redirect",
+            url: "https://github.com/acme/widgets/pull/12",
+            author: "nakara-bot",
+            draft: false,
+            checks: "passing",
+            reviewDecision: "REVIEW_REQUIRED",
+            reviewRequested: ["operator"],
+            updatedAt: "2026-12-14T08:00:00Z",
+          },
+        ],
+        errors: [{ repo: "acme/ledger", error: "HTTP 404: Not Found" }],
+      };
+    },
+  });
+  const item = f.store.createItem({
+    title: "Login redirect",
+    request: "Fix it",
+    source: "manual",
+  });
+  f.store.updateItem(item.id, {
+    pr_url: "https://github.com/acme/widgets/pull/12",
+  });
+  f.store.setKv(
+    "github:lastPoll",
+    JSON.stringify({ at: "2026-12-14T09:20:23Z", error: "Bad credentials" }),
+  );
+  await f.factory.conversationTurn(f.turn());
+  // The factory's own repositories, none in this fixture.
+  assert.deepEqual(asked, [[]]);
+  const argv = f.argv();
+  const config = JSON.parse(
+    readFileSync(argv[argv.indexOf("--mcp-config") + 1] ?? "", "utf8"),
+  );
+  const { github } = JSON.parse(
+    readFileSync(config.mcpServers.nakara.env.NAKARA_STATE, "utf8"),
+  );
+  assert.deepEqual(
+    github.pullRequests.map((p: { number: number; workItem: unknown }) => [
+      p.number,
+      p.workItem,
+    ]),
+    [[12, { id: item.id, title: "Login redirect" }]],
+  );
+  assert.deepEqual(github.unreadable, [
+    { repo: "acme/ledger", error: "HTTP 404: Not Found" },
+  ]);
+  assert.deepEqual(github.lastPoll, {
+    at: "2026-12-14T09:20:23Z",
+    error: "Bad credentials",
+  });
+  assert.equal(typeof github.readAt, "string");
 });
 
 test("an answer without an offer carries none", async (t) => {

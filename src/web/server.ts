@@ -206,6 +206,12 @@ export function createApp(
       wizard,
       undefined,
       slack,
+      undefined,
+      // Retry from the status bar's GitHub line (#178).
+      async () => {
+        await poller.poll();
+        return poller.lastPoll;
+      },
     ),
   );
   app.all("/api/*", (c) =>
