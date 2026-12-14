@@ -576,6 +576,33 @@ const verifyRefusal = (
 };
 
 /**
+ * Why an agent the Operator mentions in a Work Item thread could not run
+ * now (#150), whatever the Foreman routes: the item closed, its Budget or
+ * run limit used up, its link holding it, or, for an agent that builds
+ * code, a Spec still missing. Null when it could; the Foreman's action is
+ * checked again in full when it routes the mention.
+ */
+export function mentionRefused(
+  state: PolicyState,
+  agentType: AgentType,
+): string | null {
+  if (state.stage === "complete" || state.stage === "cancelled")
+    return `the work item is ${state.stage}.`;
+  if (budgetSpent(state))
+    return `its Budget is used up ($${state.costUsd.toFixed(2)} of $${state.budgetUsd.toFixed(2)}). Press Raise budget, then mention it again.`;
+  if (runsUsed(state))
+    return `${runLimitReached(state)} Press Raise run limit, then mention it again.`;
+  const link = linkHolds(state);
+  if (link)
+    return state.waitsFor?.closed
+      ? `this Work Item waits for ${state.waitsFor.label}, which closed without merging. Go on without it first.`
+      : `this Work Item waits for ${state.waitsFor?.label} and starts no run until its Pull Request merges.`;
+  if (BUILDS_CODE.has(agentType) && specMissing(state))
+    return "this Work Item needs an approved Spec before code is built.";
+  return null;
+}
+
+/**
  * Why a Linked Work Item may start no run yet (#148); null when it may: it
  * waits for none, or the other's Pull Request merged.
  */

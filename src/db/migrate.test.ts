@@ -350,6 +350,7 @@ const contents = (db: DatabaseSync) =>
             factory_id,
             conversation_id,
             waits_for,
+            meta,
             snapshots,
             review_verdict,
             tools,
@@ -371,6 +372,8 @@ const contents = (db: DatabaseSync) =>
             assert.equal(conversation_id ?? null, null);
             // Migration 029: no older item waits for another.
             assert.equal(waits_for ?? null, null);
+            // Migration 030: no older message carries meta.
+            assert.equal(meta ?? null, null);
             assert.equal(tools ?? null, null);
             assert.equal(snapshots ?? null, null);
             assert.equal(review_verdict ?? null, null);
@@ -1589,6 +1592,40 @@ test("migration 029 lets a Work Item wait for another, and its down only drops t
   assert.deepEqual(rows(db), before);
 });
 
+test("migration 030 lets a message carry meta, and its down only drops it", () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db, {
+    defaultBudgetUsd: 15,
+    factory: stubFactorySeed,
+    migrations: MIGRATIONS.slice(0, 29),
+  });
+  const version29 = schema(db);
+  db.exec(`
+    INSERT INTO work_items (title, request, source, budget_usd, created_at, updated_at, factory_id)
+      VALUES ('a', 'r', 'manual', 5, 't', 't', 1);
+    INSERT INTO messages (item_id, author, body, created_at) VALUES (1, 'factory', 'm', 't');`);
+  const before = rows(db);
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 30) });
+  assert.equal(schemaVersion(db), 30);
+  db.exec(
+    `INSERT INTO messages (item_id, author, body, created_at, meta) VALUES (1, 'factory', 'Routed', 't', '{"routed":{}}');`,
+  );
+  assert.deepEqual(
+    db
+      .prepare("SELECT body, meta FROM messages ORDER BY id")
+      .all()
+      .map((r) => ({ ...r })),
+    [
+      { body: "m", meta: null },
+      { body: "Routed", meta: '{"routed":{}}' },
+    ],
+  );
+  db.exec("DELETE FROM messages WHERE body = 'Routed';");
+  assert.equal(migrateDown(db, 29), 29);
+  assert.deepEqual(schema(db), version29);
+  assert.deepEqual(rows(db), before);
+});
+
 /**
  * A database at version 23 whose factory 2, with the newest messages,
  * approvals, events and runs, was deleted, and whose newest evidence was
@@ -1625,7 +1662,8 @@ function withFreedRows(path: string) {
   return db;
 }
 
-// The runs columns migration 027 adds are left out: it has its own tests.
+// The runs columns migration 027 adds, and the messages column 030 adds,
+// are left out: they have their own tests.
 const freedRows = (db: DatabaseSync) =>
   Object.fromEntries(
     ["messages", "approvals", "evidence", "runs", "events", "learnings"].map(
@@ -1635,6 +1673,11 @@ const freedRows = (db: DatabaseSync) =>
           .prepare(`SELECT * FROM ${t} ORDER BY 1`)
           .all()
           .map((row) => {
+            // Migration 030's message meta, likewise.
+            if (t === "messages") {
+              const { meta: _m, ...kept } = row;
+              return kept;
+            }
             if (t !== "runs") return row;
             const { conversation_id: _c, factory_id: _f, ...kept } = row;
             return kept;

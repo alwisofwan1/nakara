@@ -298,6 +298,10 @@ export function renderEvent(
       return `## Run limit raised\nThe operator raised the run limit to ${p.maxRuns} runs (${p.runCount} used). Continue the work.`;
     case "dependency_merged":
       return `## The Work Item this one waits for merged\n${p.label} merged its pull request${p.prUrl ? ` ${p.prUrl}` : ""}. This Work Item no longer waits: start the work.`;
+    case "operator_mention": {
+      const ran = p.runId;
+      return `## The Operator mentioned @${p.agent}\n> ${(p.message ?? "").replace(/\n/g, "\n> ")}\n\nRoute it to \`${p.agent}\`; do not answer for it. ${ran ? `It ran on this Work Item before (run #${ran}): a follow_up to that session continues it with the Operator's words.` : "It has not run on this Work Item: dispatch_agent it with a brief that carries the Operator's words."} If it is a read-only agent that only answers, ask it the Operator's question. Policy checks your action as usual; if it refuses, say why with post_update.`;
+    }
     case "dependency_closed":
       return `## The Work Item this one waits for closed without merging\n${p.label} closed without a merged pull request. Do not dispatch: ask_human whether to go on without it (they press Go on without it on this Work Item) or to cancel this one.`;
   }

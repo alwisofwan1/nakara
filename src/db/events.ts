@@ -17,7 +17,9 @@ export type EventKind =
   | "pr_verified"
   // The Work Item it waits for (#148): its Pull Request merged, or it closed without.
   | "dependency_merged"
-  | "dependency_closed";
+  | "dependency_closed"
+  // The Operator mentioned an agent in the thread (#150): route it to them.
+  | "operator_mention";
 
 export interface ItemEvent {
   id: number;

@@ -124,6 +124,8 @@ export class ActionApplier {
   async applyActions(
     itemId: number,
     recorded: RecordedAction[],
+    /** Each action Policy refuses now, with why (#150: a routed mention says so). */
+    onRefused?: (action: Action, reason: string) => void,
   ): Promise<Action[]> {
     const applied: Action[] = [];
     const log = this.log.child({ item_id: itemId });
@@ -146,6 +148,7 @@ export class ActionApplier {
           action: action.type,
           reason: verdict.reason,
         });
+        onRefused?.(action, verdict.reason);
         continue;
       }
       // A different PR starts fresh before its checks are read.

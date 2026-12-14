@@ -1,17 +1,20 @@
 import type { Config } from "../config.ts";
 import { policyState, type Run, type Store, type WorkItem } from "../db.ts";
-import type { Definition } from "../definition/load.ts";
+import { type Definition, hasSpecAgent } from "../definition/load.ts";
+import { parseMentions } from "../domain/mentions.ts";
 import {
   checkRetry,
   decideSpec,
   raiseBudget,
   raiseReviewLimit,
   raiseRunLimit,
+  mentionRefused,
   runLimitReached,
 } from "../domain/policy.ts";
 import { removeWorkspace } from "../runner/workspace.ts";
 import type { ActionApplier } from "./action-applier.ts";
 import { checkFollowUp } from "./follow-up.ts";
+import { policyFor } from "./pull-request-gate.ts";
 import { limitWait, resumeLimited } from "./limit-wait.ts";
 import { releaseUnrunVerify } from "./verify.ts";
 import { quietTelemetry, type Telemetry } from "../telemetry/metrics.ts";
@@ -108,11 +111,40 @@ export class HumanInput {
     this.pump();
   }
 
-  /** Add the operator's message to the conversation and wake the foreman. */
+  /**
+   * Add the operator's message to the conversation and wake the foreman.
+   * An `@agent` of this factory wakes it with an operator_mention Event, to
+   * route to that agent (#150), unless Policy would refuse the agent now:
+   * then a note says why and nothing starts. A name that is no agent here,
+   * or another factory's, gets a note and starts nothing either.
+   */
   sendMessage(itemId: number, message: string): void {
     const item = this.store.item(itemId);
     if (!item || item.stage === "complete" || item.stage === "cancelled")
       throw new Error("The work item is closed.");
+    const routed = this.mentions(item, message);
+    if (routed) {
+      this.store.transaction(() => {
+        this.store.addMessage(itemId, "human", message);
+        for (const note of routed.notes)
+          this.store.addMessage(itemId, "factory", note);
+        for (const agent of routed.agents) {
+          // Its latest session on this item, which a follow_up continues.
+          const ran = this.store
+            .runs(itemId)
+            .findLast((r) => r.agent === agent && r.session_id);
+          this.store.addEvent(itemId, "operator_mention", {
+            agent,
+            message,
+            ...(ran && { runId: ran.id }),
+          });
+        }
+        if (routed.agents.length && item.status === "waiting_human")
+          this.store.updateItem(itemId, { status: "active" });
+      });
+      if (routed.agents.length) this.pump();
+      return;
+    }
     // A message ends a wait for a rate or usage limit: the held runs start now.
     resumeLimited(
       this.store,
@@ -129,6 +161,59 @@ export class HumanInput {
       this.store.addEvent(itemId, "human_message", { message });
     });
     this.pump();
+  }
+
+  /**
+   * The mentions in a message (#150): the agents to route to, and the notes
+   * for the names that start nothing. Undefined when it mentions no agent
+   * and no unknown name, or only the Foreman: a plain message.
+   */
+  private mentions(
+    item: WorkItem,
+    message: string,
+  ): { agents: string[]; notes: string[] } | undefined {
+    const def = this.definition();
+    // Without agents to name (no definition), a message is a message.
+    if (!def?.agents) return undefined;
+    const agents = [...def.agents.values()];
+    const slug =
+      this.store.repos.factories.factoryById(item.factory_id)?.slug ?? "";
+    const found = parseMentions(message, {
+      factories: this.store.repos.factories
+        .factories()
+        .map((f) => f.slug)
+        .filter((other) => other !== slug),
+      agents: agents.map((a) => a.name),
+    });
+    const named = found.agents.filter(
+      (name) => agents.find((a) => a.name === name)?.type !== "FOREMAN",
+    );
+    if (!named.length && !found.unknown.length && !found.factories.length)
+      return undefined;
+    const notes: string[] = [];
+    const others = agents
+      .filter((a) => a.type !== "FOREMAN" && a.type !== "REFLECT")
+      .map((a) => `@${a.name}`);
+    for (const name of found.unknown)
+      notes.push(
+        `There is no agent named @${name} in ${slug}. Agents here: ${others.join(", ") || "none"}.`,
+      );
+    for (const name of found.factories)
+      notes.push(
+        `Agents of other factories don't answer here. Ask @${name} from Home or a conversation.`,
+      );
+    const state = {
+      ...policyFor(this.store, item),
+      specAgent: hasSpecAgent(def),
+    };
+    const routed: string[] = [];
+    for (const name of named) {
+      const type = agents.find((a) => a.name === name)?.type ?? "CUSTOM";
+      const refused = mentionRefused(state, type);
+      if (refused) notes.push(`@${name} can't run now: ${refused}`);
+      else routed.push(name);
+    }
+    return { agents: routed, notes };
   }
 
   /** Queue a human follow-up into an agent run's session through the foreman's follow_up path. */
