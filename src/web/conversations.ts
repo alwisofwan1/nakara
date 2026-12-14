@@ -88,15 +88,22 @@ export interface ConversationDetailDto {
 }
 
 /** A Work Item drafted in a Conversation, as the Operator left it. */
+const draft = z.object({
+  title: z.string().trim().min(1, "The title is required.").max(200),
+  request: z.string().trim().min(1, "The request is required."),
+  repo: z.string().nullable().default(null),
+  spec: z.boolean().default(false),
+  /** At Home: the factory of the Foreman whose answer it is made from (#147). */
+  factory: z.string().optional(),
+});
 const draftBody = validator("json", (value, c) => {
-  const parsed = z
-    .object({
-      title: z.string().trim().min(1, "The title is required.").max(200),
-      request: z.string().trim().min(1, "The request is required."),
-      repo: z.string().nullable().default(null),
-      spec: z.boolean().default(false),
-      /** At Home: the factory of the Foreman whose answer it is made from (#147). */
-      factory: z.string().optional(),
+  const parsed = draft
+    .extend({
+      /**
+       * Linked Work Items (#148), in order: each waits for the one before,
+       * the first for this one. Each in its named factory, or this one's.
+       */
+      linked: z.array(draft).max(3).default([]),
     })
     .safeParse(value);
   if (!parsed.success)
@@ -404,7 +411,18 @@ export function conversationRoutes(registry: FactoryRegistry) {
             ? record.id
             : undefined;
         };
-        const factoryId = conversation.factory_id ?? answered(draft.factory);
+        // Linked Work Items (#148) name each one's factory, the first too.
+        const named =
+          draft.linked.length && draft.factory
+            ? store.repos.factories.factory(draft.factory)
+            : undefined;
+        if (draft.linked.length && draft.factory && !named)
+          return c.json(
+            apiError("policy", `There is no factory ${draft.factory}.`),
+            409,
+          );
+        const factoryId =
+          named?.id ?? conversation.factory_id ?? answered(draft.factory);
         if (factoryId === undefined)
           return c.json(
             apiError(
@@ -416,42 +434,87 @@ export function conversationRoutes(registry: FactoryRegistry) {
         const factory = registry.byFactoryId(factoryId);
         if (!factory?.record)
           return c.json(apiError("not_found", "Factory not found"), 404);
-        const options = readNewWorkOptions(
-          store,
-          factory.definition,
-          factory.record.id,
-        );
+        // Every Work Item's factory, the linked ones' named or this one.
+        const planned: { factory: typeof factory; draft: typeof draft }[] = [
+          { factory, draft },
+        ];
+        for (const next of draft.linked) {
+          const record = next.factory
+            ? store.repos.factories.factory(next.factory)
+            : factory.record;
+          const owner = record && registry.byFactoryId(record.id);
+          if (!owner?.record)
+            return c.json(
+              apiError("policy", `There is no factory ${next.factory}.`),
+              409,
+            );
+          planned.push({ factory: owner, draft: { ...next, linked: [] } });
+        }
+        // Checked before any is made, so a refused one leaves none behind.
+        for (const plan of planned) {
+          const options = readNewWorkOptions(
+            store,
+            plan.factory.definition,
+            plan.factory.record?.id ?? factoryId,
+          );
+          const refusal = !options.ready
+            ? `No valid definition is loaded for ${plan.factory.record?.slug}.`
+            : plan.draft.repo && !options.repositories.includes(plan.draft.repo)
+              ? `${plan.draft.repo} is not a repository of ${plan.factory === factory ? "this factory" : plan.factory.record?.slug}.`
+              : null;
+          if (refusal) return c.json(apiError("policy", refusal), 409);
+        }
         const link =
           conversation.factory_id === null
             ? `${registry.config.basePath}/home?conversation=${id}`
             : `${registry.config.basePath}/f/${factory.record.slug}/threads?conversation=${id}`;
-        const result = await createNewWork(
-          factory,
-          {
-            title: draft.title,
-            request: `${draft.request}\n\nFrom the Conversation [${conversation.title.replace(/[[\]]/g, "")}](${link}).`,
-            issueUrl: "",
-            repo: draft.repo,
-            automation: options.defaults.automation,
-            budgetUsd: options.defaults.budgetUsd,
-            requester: options.defaults.requester,
-            spec: draft.spec,
-          },
-          async () => {
-            throw new Error("A Conversation's Work Item imports no issue.");
-          },
-          { conversationId: id },
-        );
-        if (!result.ok) return c.json({ error: result.error }, result.status);
+        const made: { id: number; title: string }[] = [];
+        for (const plan of planned) {
+          const options = readNewWorkOptions(
+            store,
+            plan.factory.definition,
+            plan.factory.record?.id ?? factoryId,
+          );
+          const waitsFor = made.at(-1)?.id;
+          const result = await createNewWork(
+            plan.factory,
+            {
+              title: plan.draft.title,
+              request: `${plan.draft.request}\n\nFrom the Conversation [${conversation.title.replace(/[[\]]/g, "")}](${link}).`,
+              issueUrl: "",
+              repo: plan.draft.repo,
+              automation: options.defaults.automation,
+              budgetUsd: options.defaults.budgetUsd,
+              requester: options.defaults.requester,
+              spec: plan.draft.spec,
+            },
+            async () => {
+              throw new Error("A Conversation's Work Item imports no issue.");
+            },
+            {
+              conversationId: id,
+              ...(waitsFor !== undefined && { waitsFor }),
+            },
+          );
+          if (!result.ok) return c.json({ error: result.error }, result.status);
+          made.push({ id: result.item.id, title: result.item.title });
+        }
+        const [first, ...rest] = made;
+        if (!first) throw new Error("A draft makes at least one Work Item.");
         store.repos.conversations.addMessage(id, {
           author: "nakara",
-          body: `Created #${result.item.id} ${result.item.title}`,
-          meta: { workItem: result.item.id },
+          body: [
+            `Created #${first.id} ${first.title}`,
+            ...rest.map(
+              (m, i) =>
+                `#${m.id} ${m.title}, which waits for ${i === 0 ? "it" : `#${made[i]?.id}`}`,
+            ),
+          ].join(", and "),
+          meta: rest.length
+            ? { workItem: first.id, workItems: made.map((m) => m.id) }
+            : { workItem: first.id },
         });
-        return c.json(
-          { item: { id: result.item.id, title: result.item.title } },
-          201,
-        );
+        return c.json({ item: first, items: made }, 201);
       })
       // Stop the turn answering in this Conversation (#144), as Stop on its
       // run page does: a running one keeps what it wrote.

@@ -14,7 +14,10 @@ export type EventKind =
   | "run_limit_raised"
   | "review_limit_raised"
   | "verify_rerun"
-  | "pr_verified";
+  | "pr_verified"
+  // The Work Item it waits for (#148): its Pull Request merged, or it closed without.
+  | "dependency_merged"
+  | "dependency_closed";
 
 export interface ItemEvent {
   id: number;

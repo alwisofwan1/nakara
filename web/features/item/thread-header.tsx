@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { FactoryAvatar, useFactories } from "../../app/factory";
 import { Icon } from "../../ui/icons";
 import { type Item, money } from "./item-cards";
+import { LinkFacts } from "./item-links";
 
 /** The seven stages a work item moves through; a spec is part of planning. */
 const STEPS = [
@@ -147,6 +148,7 @@ export function ThreadHeader({
             <ConversationLink from={item.fromConversation} />
           </li>
         )}
+        <LinkFacts item={item} />
         {/* Below the drawer breakpoint the steps hide; the stage is a fact. */}
         <li className="thread-fact thread-fact-stage">
           Stage: {current?.label ?? item.stage}
@@ -192,6 +194,8 @@ export function ConversationLink({
       {from.title}
     </Link>
   ) : (
-    <span>{from.title}</span>
+    <Link to="/home" search={{ conversation: from.id }}>
+      {from.title}
+    </Link>
   );
 }

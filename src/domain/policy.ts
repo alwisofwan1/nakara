@@ -191,6 +191,13 @@ export interface PolicyState {
    * event that no human_feedback follow_up has answered yet.
    */
   prFeedback?: boolean;
+  /**
+   * The Work Item it waits for (#148), as the Foreman names it ("ledger
+   * #7"): whether its Pull Request merged, and whether it closed (complete
+   * or cancelled). Null or absent when it waits for none, or the Operator
+   * let it go on without.
+   */
+  waitsFor?: { label: string; merged: boolean; closed: boolean } | null;
 }
 
 /** The review and revision caps a work item snapshotted from its factory. */
@@ -283,6 +290,8 @@ export function check(
     return refuse(
       `Budget cap reached ($${state.costUsd.toFixed(2)} of $${state.budgetUsd.toFixed(2)}, failed runs included). Tell the user the work waits until they press Raise budget on the work item, or cancel it.`,
     );
+  const link = spends ? linkHolds(state) : null;
+  if (link) return refuse(link);
   if (spends && runsUsed(state))
     return refuse(
       `${runLimitReached(state)} Tell the user the work waits until they press Raise run limit on the work item, or cancel it.`,
@@ -564,6 +573,18 @@ const verifyRefusal = (
   if (state.verifyUnavailable)
     return `${what} is refused: the latest verify on the PR head could not run (${state.verifyUnavailable}). That is not a failure of the change; the work item waits for the Operator. End your turn.`;
   return null;
+};
+
+/**
+ * Why a Linked Work Item may start no run yet (#148); null when it may: it
+ * waits for none, or the other's Pull Request merged.
+ */
+const linkHolds = (state: PolicyState): string | null => {
+  const other = state.waitsFor;
+  if (!other || other.merged) return null;
+  return other.closed
+    ? `${other.label}, which this Work Item waits for, closed without merging. Do not dispatch: ask_human whether to go on without it (they press Go on without it on this Work Item) or to cancel this one.`
+    : `This Work Item waits for ${other.label} and starts no run until its Pull Request merges. End your turn; a dependency_merged event wakes you then.`;
 };
 
 const budgetSpent = (state: PolicyState) => state.costUsd >= state.budgetUsd;

@@ -349,6 +349,7 @@ const contents = (db: DatabaseSync) =>
             instance_id,
             factory_id,
             conversation_id,
+            waits_for,
             snapshots,
             review_verdict,
             tools,
@@ -368,6 +369,8 @@ const contents = (db: DatabaseSync) =>
             assert.equal(instance_id ?? null, null);
             // Migration 027: every run before it belongs to a Work Item.
             assert.equal(conversation_id ?? null, null);
+            // Migration 029: no older item waits for another.
+            assert.equal(waits_for ?? null, null);
             assert.equal(tools ?? null, null);
             assert.equal(snapshots ?? null, null);
             assert.equal(review_verdict ?? null, null);
@@ -566,10 +569,12 @@ test("migration 005 assigns every item to the first factory, once, and leaves or
         .prepare("SELECT * FROM work_items ORDER BY id")
         .all()
         // Migration 010, 012, 015, 019, 020 and 021's columns are checked by
-        // contents(); 028's conversation_id is null for every older item.
+        // contents(); 028's conversation_id and 029's waits_for are null
+        // for every older item.
         .map(
           ({
             conversation_id,
+            waits_for,
             max_runs,
             run_count,
             request_edited,
@@ -583,6 +588,7 @@ test("migration 005 assigns every item to the first factory, once, and leaves or
             ...row
           }) => {
             assert.equal(conversation_id, null);
+            assert.equal(waits_for, null);
             return row;
           },
         ),
@@ -1545,6 +1551,41 @@ test("migration 028 links a Work Item to the Conversation it was made from, and 
     DELETE FROM conversations;`);
   assert.equal(migrateDown(db, 27), 27);
   assert.deepEqual(schema(db), version27);
+  assert.deepEqual(rows(db), before);
+});
+
+test("migration 029 lets a Work Item wait for another, and its down only drops the link", () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db, {
+    defaultBudgetUsd: 15,
+    factory: stubFactorySeed,
+    migrations: MIGRATIONS.slice(0, 28),
+  });
+  const version28 = schema(db);
+  db.exec(`
+    INSERT INTO work_items (title, request, source, budget_usd, created_at, updated_at, factory_id)
+      VALUES ('a', 'r', 'manual', 5, 't', 't', 1);`);
+  const before = rows(db);
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 29) });
+  assert.equal(schemaVersion(db), 29);
+  db.exec(`
+    INSERT INTO work_items (title, request, source, budget_usd, created_at, updated_at, factory_id, waits_for)
+      VALUES ('b', 'r', 'manual', 5, 't', 't', 1, 1);`);
+  assert.deepEqual(
+    db
+      .prepare("SELECT title, waits_for FROM work_items ORDER BY id")
+      .all()
+      .map((r) => ({ ...r })),
+    [
+      { title: "a", waits_for: null },
+      { title: "b", waits_for: 1 },
+    ],
+  );
+  db.exec(`
+    DELETE FROM stage_transitions WHERE item_id = (SELECT id FROM work_items WHERE title = 'b');
+    DELETE FROM work_items WHERE title = 'b';`);
+  assert.equal(migrateDown(db, 28), 28);
+  assert.deepEqual(schema(db), version28);
   assert.deepEqual(rows(db), before);
 });
 

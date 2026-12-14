@@ -318,3 +318,107 @@ test("a turn that throws fails with a word in its Conversation and ends nothing 
   );
   assert.ok(logged.some(([e]) => e === "scheduler.turn_failed"));
 });
+
+test("a Linked Work Item starts nothing until the other's PR merges; then dependency_merged wakes its Foreman (#148)", async (t) => {
+  const started: number[] = [];
+  const ran: number[] = [];
+  const { store, scheduler, settle } = fixture(t, {
+    foremanTurn: async (itemId) => {
+      started.push(itemId);
+      store.markEventsProcessed(store.pendingEvents(itemId).map((e) => e.id));
+    },
+    agentRun: async (run) => {
+      ran.push(run.id);
+      store.finishRun(run.id, {
+        status: "succeeded",
+        result: "ok",
+        error: null,
+        cost_usd: 0,
+        num_turns: 1,
+        duration_ms: 1,
+        session_id: null,
+        log_path: null,
+      });
+    },
+  });
+  const api = store.createItem({
+    title: "API",
+    request: "r",
+    source: "manual",
+  });
+  const ui = store.createItem({
+    title: "UI",
+    request: "r",
+    source: "manual",
+    waitsFor: api.id,
+  });
+  store.addEvent(ui.id, "work_received", {});
+  const queued = store.createRun({
+    item_id: ui.id,
+    role: "agent",
+    agent: "implement",
+    agent_type: "IMPLEMENT",
+    harness: "claude",
+    model: null,
+    input: "build",
+    session_id: null,
+    status: "queued",
+  });
+  await scheduler.pump();
+  await settle();
+  assert.deepEqual(started, []);
+  assert.deepEqual(ran, []);
+
+  store.updateItem(api.id, {
+    pr_url: "https://github.com/o/r/pull/1",
+    pr_merged: 1,
+  });
+  await scheduler.pump();
+  await settle();
+  assert.deepEqual(started, [ui.id]);
+  assert.deepEqual(ran, [queued.id]);
+  const event = store.events(ui.id).find((e) => e.kind === "dependency_merged");
+  assert.deepEqual(JSON.parse(event?.payload ?? "{}"), {
+    waitsFor: api.id,
+    label: "default #1",
+    prUrl: "https://github.com/o/r/pull/1",
+  });
+  assert.equal(store.item(ui.id)?.status, "active");
+  // Told once.
+  await scheduler.pump();
+  await settle();
+  assert.equal(
+    store.events(ui.id).filter((e) => e.kind === "dependency_merged").length,
+    1,
+  );
+});
+
+test("when the Work Item it waits for closes without merging, dependency_closed wakes its Foreman to ask the Operator (#148)", async (t) => {
+  const started: number[] = [];
+  const { store, scheduler, settle } = fixture(t, {
+    foremanTurn: async (itemId) => {
+      started.push(itemId);
+      store.markEventsProcessed(store.pendingEvents(itemId).map((e) => e.id));
+    },
+  });
+  const api = store.createItem({
+    title: "API",
+    request: "r",
+    source: "manual",
+  });
+  const ui = store.createItem({
+    title: "UI",
+    request: "r",
+    source: "manual",
+    waitsFor: api.id,
+  });
+  store.addEvent(ui.id, "work_received", {});
+  store.updateItem(api.id, { stage: "cancelled", status: "done" });
+  await scheduler.pump();
+  await settle();
+  assert.deepEqual(started, [ui.id]);
+  assert.deepEqual(
+    store.events(ui.id).map((e) => e.kind),
+    ["work_received", "dependency_closed"],
+  );
+});

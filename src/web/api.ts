@@ -1295,6 +1295,29 @@ export function createApi(
           : c.json(apiError("policy", result.reason), 409);
       return c.json({ run: { id: result.run.id } }, 202);
     })
+    // Go on without it (#148): the Work Item stops waiting for the other,
+    // and its Foreman hears so.
+    .delete("/items/:id/waits-for", itemParam, (c) => {
+      const { id } = c.req.valid("param");
+      const item = store.item(id);
+      if (!item)
+        return c.json(apiError("not_found", "Work item not found"), 404);
+      const other = store.repos.items.links(id).waitsFor;
+      if (!other)
+        return c.json(
+          apiError("policy", "This Work Item waits for no other."),
+          409,
+        );
+      store.transaction(() => {
+        store.repos.items.link(id, null);
+        store.updateItem(id, { status: "active" });
+        store.addEvent(id, "human_message", {
+          message: `The Operator chose to go on without ${other.factory} #${other.id} (${other.title}): this Work Item no longer waits for it.`,
+        });
+      });
+      void registry.pump();
+      return c.json({ item: { id, waitsFor: null } }, 200);
+    })
     .post("/items/:id/raise-budget", itemParam, (c) => {
       const { id } = c.req.valid("param");
       const result = orchestrator(id).raiseBudget(id);

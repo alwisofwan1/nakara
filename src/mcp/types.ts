@@ -29,16 +29,28 @@ export interface RecordedAction {
 /** What the Foreman offers to make a Work Item of (#145); the Operator decides. */
 export interface WorkItemOffer {
   title: string;
-  /** One of the factory's repositories, or null to leave it to triage. */
+  /**
+   * The slug of the factory it is made in (#148); absent in offers before
+   * linked ones, which are made in the answering Foreman's factory.
+   */
+  factory?: string;
+  /** One of that factory's repositories, or null to leave it to triage. */
   repository: string | null;
   /** The Conversation summed up, as the Work Item's request. */
   summary: string;
+  /**
+   * Linked Work Items (#148), in order: each waits for the one before it,
+   * the first for this one.
+   */
+  waiting?: Omit<WorkItemOffer, "waiting">[];
 }
 
 export interface ConversationSnapshot {
   factory: { slug: string; name: string };
   /** The factory's repositories (owner/name), which an offer may name. */
   repositories: string[];
+  /** Every factory, with its repositories, that a linked offer may name (#148). */
+  factories?: { slug: string; repositories: string[] }[];
   /** Today's spend against the Daily Budget (UTC day); cap null: none. */
   dailyBudget: { capUsd: number | null; spentUsd: number };
   /** The factory's open Work Items and its latest closed ones, newest first. */

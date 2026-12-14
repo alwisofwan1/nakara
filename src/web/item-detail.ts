@@ -1,6 +1,7 @@
 import type {
   Approval,
   ItemEvent,
+  LinkedItem,
   Message,
   Run,
   Store,
@@ -23,6 +24,7 @@ import {
   type Icon,
   type ItemViewDto,
   itemView,
+  linkOf,
   refLabel,
   type Tone,
 } from "./items.ts";
@@ -200,6 +202,8 @@ export interface ItemDetailDto extends ItemViewDto {
     title: string;
     factory: string | null;
   } | null;
+  /** Linked Work Items (#148): what it waits for, and what waits for it. */
+  links: { waitsFor: LinkedItem | null; waitedBy: LinkedItem[] };
   request: string;
   status: { label: string; tone: Tone };
   progress: ProgressStepDto[];
@@ -370,6 +374,12 @@ function statusOf(
     return {
       label: view.needsYou.label,
       tone: NEEDS_YOU_TONE[view.needsYou.kind],
+    };
+  // A Linked Work Item waits on the other, not on you (#148).
+  if (view.waitsFor)
+    return {
+      label: `Waiting on ${view.waitsFor.factory} #${view.waitsFor.id}`,
+      tone: "muted",
     };
   if (item.status === "waiting_human")
     return { label: "Waiting for you", tone: "attention" };
@@ -683,8 +693,10 @@ export function itemDetail(
   events: ItemEvent[] = [],
   /** The factory's agents; any agent running on the item joins them. */
   agents: PresenceAgent[] = [],
+  /** The Work Item it waits for (#148). */
+  link: LinkedItem | null = null,
 ): ItemDetailDto {
-  const view = itemView(item, runs, approvals);
+  const view = itemView(item, runs, approvals, link);
   const card = actionCard(item, view, runs, approvals);
   const conversation = itemConversation(
     item,
@@ -707,6 +719,7 @@ export function itemDetail(
     ...view,
     // readItem names the Conversation; itemDetail sees only the item's rows.
     fromConversation: null,
+    links: { waitsFor: null, waitedBy: [] },
     request: item.request,
     status: statusOf(item, view),
     progress: progress(item, view, approvals),
@@ -767,6 +780,7 @@ export function readItem(
     store.repos.factories.factoryById(item.factory_id)?.slug,
     store.events(id),
     agents,
+    linkOf(store, item),
   );
   const v = latestVerify(store, id);
   const from =
@@ -775,6 +789,7 @@ export function readItem(
       : store.repos.conversations.conversation(item.conversation_id);
   return {
     ...detail,
+    links: store.repos.items.links(id),
     fromConversation: from
       ? {
           id: from.id,

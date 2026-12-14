@@ -48,6 +48,8 @@ export interface SharedRuntime {
   owner(itemId: number): Factory | undefined;
   /** The other factory whose applied definition claims the `owner/name` repository. */
   repoOwner(repo: string, claimant: Factory): Factory | undefined;
+  /** Every factory with its repositories, that a linked offer may name (#148). */
+  factories(): { slug: string; repositories: string[] }[];
 }
 
 /**
@@ -145,7 +147,11 @@ export class Factory {
       store,
       config,
       this.control,
-      { definition: () => this.def(), slug: options.record?.slug },
+      {
+        definition: () => this.def(),
+        slug: options.record?.slug,
+        factories: () => this.runtime?.factories() ?? [],
+      },
       telemetry,
     );
     this.agents = new AgentRunner(

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,12 +27,13 @@ const bindings = () =>
   ({ incoming: { socket: { remoteAddress: "127.0.0.1" } } }) as HttpBindings;
 
 /** An API over a registry whose scheduler never runs: turns stay queued for the test to read. */
-function fixture(dataDir?: string) {
+function fixture(dataDir?: string, seed?: (store: Store) => void) {
   const config = loadConfig({
     ...(dataDir ? { NAKARA_DATA_DIR: dataDir } : {}),
     NAKARA_BACKUP_DIR: join(tmpdir(), `nakara-conversations-${process.pid}`),
   });
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  seed?.(store);
   const registry = new FactoryRegistry(store, config);
   registry.pump = async () => {};
   const app = createApp(
@@ -692,6 +694,148 @@ test("a Work Item made from a Home answer goes to the answering Foreman's factor
     title: `@${f.slug} imports fail`,
     factory: null,
   });
+});
+
+test("Create both makes linked Work Items in order, each in its own factory, the second waiting for the first; each page shows the other (#148)", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nakara-linked-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  cpSync("factory", join(dir, "docs-factory"), { recursive: true });
+  // Its own repository: a repository belongs to at most one factory.
+  const yaml = join(dir, "docs-factory", "factory.yaml");
+  writeFileSync(
+    yaml,
+    readFileSync(yaml, "utf8").replace(
+      /repositories:\n(?: {2}- .*\n(?: {4}.*\n)*)+/,
+      "repositories:\n  - owner: acme\n    name: docs\n",
+    ),
+  );
+  const f = fixture(undefined, (store) => {
+    store.repos.factories.createFactory({
+      ...stubFactorySeed(),
+      slug: "docs",
+      name: "Docs",
+      definition_dir: join(dir, "docs-factory"),
+    });
+  });
+  f.registry.holdReason = () => null;
+  for (const factory of f.registry.factories)
+    assert.ok((await factory.reloadDefinition()).ok);
+  const docs = f.store.repos.factories.factory("docs");
+  const started = await f.post(`/f/${f.slug}/conversations`, "Balances");
+  const id = started.body.conversation.id;
+  const before = f.store.repos.items.items().length;
+  const make = (linked: unknown[]) =>
+    f.call(`/conversations/${id}/work-items`, {
+      method: "POST",
+      body: JSON.stringify({
+        title: "Balances API",
+        request: "Expose balances.",
+        repo: null,
+        spec: false,
+        linked,
+      }),
+    });
+  const page = {
+    title: "Document balances",
+    request: "Write it up.",
+    repo: null,
+    spec: false,
+  };
+
+  // An unknown factory, or a repository not its own, makes neither.
+  assert.equal((await make([{ ...page, factory: "nope" }])).status, 409);
+  assert.equal(
+    (await make([{ ...page, factory: "docs", repo: "other/repo" }])).status,
+    409,
+  );
+  assert.equal(f.store.repos.items.items().length, before);
+
+  const made = await make([{ ...page, factory: "docs" }]);
+  assert.equal(made.status, 201);
+  const [first, second] = made.body.items as { id: number; title: string }[];
+  assert.deepEqual(made.body.item, first);
+  const api = f.store.repos.items.item(first?.id ?? 0);
+  const doc = f.store.repos.items.item(second?.id ?? 0);
+  assert.equal(api?.waits_for, null);
+  assert.equal(doc?.factory_id, docs?.id);
+  assert.equal(doc?.waits_for, api?.id);
+  assert.equal(doc?.status, "waiting_human");
+  assert.equal(doc?.conversation_id, id);
+
+  // Each page shows the other.
+  const apiPage = (await f.call(`/items/${api?.id}`)).body;
+  const docPage = (await f.call(`/items/${doc?.id}`)).body;
+  assert.deepEqual(docPage.links.waitsFor, {
+    id: api?.id,
+    title: "Balances API",
+    factory: f.slug,
+    stage: "intake",
+    merged: false,
+  });
+  assert.deepEqual(
+    apiPage.links.waitedBy.map((l: { id: number; factory: string }) => [
+      l.id,
+      l.factory,
+    ]),
+    [[doc?.id, "docs"]],
+  );
+  const line = f.store.repos.conversations.messages(id).at(-1);
+  assert.equal(
+    line?.body,
+    `Created #${api?.id} Balances API, and #${doc?.id} Document balances, which waits for it`,
+  );
+
+  // A linked offer may put the first in another factory, as it names it.
+  const other = await f.call(`/conversations/${id}/work-items`, {
+    method: "POST",
+    body: JSON.stringify({
+      ...page,
+      title: "Docs schema",
+      factory: "docs",
+      linked: [{ ...page, title: "Use the schema" }],
+    }),
+  });
+  assert.equal(other.status, 201);
+  const [schema, use] = other.body.items as { id: number }[];
+  assert.equal(f.store.repos.items.item(schema?.id ?? 0)?.factory_id, docs?.id);
+  assert.equal(f.store.repos.items.item(use?.id ?? 0)?.waits_for, schema?.id);
+
+  // The feed shows what it waits for; it needs no one yet.
+  const feed = (await f.call("/f/docs/items")).body.items as {
+    id: number;
+    waitsFor: unknown;
+    needsYou: { kind: string };
+  }[];
+  const posted = feed.find((i) => i.id === doc?.id);
+  assert.deepEqual(posted?.waitsFor, {
+    id: api?.id,
+    factory: f.slug,
+    closed: false,
+  });
+  assert.equal(posted?.needsYou.kind, "none");
+  // Closed without a merge: the Inbox asks the Operator.
+  f.store.updateItem(api?.id ?? 0, { stage: "cancelled", status: "done" });
+  const inbox = (await f.call("/inbox")).body.entries as {
+    itemId: number;
+    label: string;
+    summary: string;
+  }[];
+  const entry = inbox.find((e) => e.itemId === doc?.id);
+  assert.equal(entry?.label, "Linked Work Item closed");
+  assert.match(
+    entry?.summary ?? "",
+    new RegExp(`waits for ${f.slug} #${api?.id} .*closed without merging`),
+  );
+
+  // Going on without it unlinks, and tells its Foreman.
+  const without = await f.call(`/items/${doc?.id}/waits-for`, {
+    method: "DELETE",
+  });
+  assert.equal(without.status, 200);
+  assert.equal(f.store.repos.items.item(doc?.id ?? 0)?.waits_for, null);
+  assert.ok(
+    f.store.pendingEvents(doc?.id ?? 0).some((e) => e.kind === "human_message"),
+  );
 });
 
 test("a Conversation Turn opens on the run page, with its prompt and its log, from its own folder only", async (t) => {

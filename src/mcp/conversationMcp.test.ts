@@ -43,6 +43,11 @@ async function connect(t: TestContext) {
   const snapshot: ConversationSnapshot = {
     factory: { slug: "nakara", name: "Nakara" },
     repositories: ["acme/widgets", "acme/gadgets"],
+    // Every factory a linked offer may name (#148).
+    factories: [
+      { slug: "nakara", repositories: ["acme/widgets", "acme/gadgets"] },
+      { slug: "ledger", repositories: ["acme/ledger"] },
+    ],
     dailyBudget: { capUsd: 20, spentUsd: 3.5 },
     items: [item(3, "implement"), item(2, "review"), item(1, "complete")],
     agents: [{ name: "implement", type: "IMPLEMENT", description: "Builds" }],
@@ -129,4 +134,49 @@ test("it answers from the turn's snapshot", async (t) => {
   const missing = await call("get_work_item", { id: 99 });
   assert.ok(missing.error);
   assert.match(missing.text, /No Work Item #99/);
+});
+
+test("offer_work_item offers linked Work Items in order: each in `waiting` waits for the one before, possibly in another factory (#148)", async (t) => {
+  const { call, offer } = await connect(t);
+  const made = await call("offer_work_item", {
+    title: "Ledger API for balances",
+    factory: "ledger",
+    repository: "acme/ledger",
+    summary: "Expose balances.",
+    waiting: [
+      {
+        title: "Show balances in widgets",
+        repository: "acme/widgets",
+        summary: "Read the new API.",
+      },
+    ],
+  });
+  assert.equal(made.error, false, made.text);
+  assert.deepEqual(offer(), {
+    title: "Ledger API for balances",
+    factory: "ledger",
+    repository: "acme/ledger",
+    summary: "Expose balances.",
+    waiting: [
+      {
+        title: "Show balances in widgets",
+        factory: "nakara",
+        repository: "acme/widgets",
+        summary: "Read the new API.",
+      },
+    ],
+  });
+  // An unknown factory, or a repository of another factory, is refused.
+  for (const bad of [
+    { factory: "nope" },
+    { factory: "ledger", repository: "acme/widgets" },
+  ]) {
+    const refused = await call("offer_work_item", {
+      title: "Ledger API for balances",
+      summary: "s",
+      ...bad,
+    });
+    assert.equal(refused.error, true);
+  }
+  assert.equal(offer().waiting.length, 1);
 });

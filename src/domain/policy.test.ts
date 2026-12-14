@@ -912,3 +912,55 @@ test("recording the same PR in another spelling keeps its URL and merge state; a
   assert.equal(other.ok && other.next.prUrl, "https://github.com/o/r/pull/2");
   assert.equal(other.ok && other.next.prMerged, false);
 });
+
+test("a Linked Work Item starts no agent run until the other's Pull Request merges (#148)", () => {
+  const work: Action[] = [
+    {
+      type: "dispatch_agent",
+      agent: "triage",
+      agentType: "TRIAGE",
+      brief: "b",
+    },
+    { type: "follow_up", agent: "triage", agentType: "TRIAGE", message: "m" },
+  ];
+  const open: PolicyState = {
+    ...fresh,
+    waitsFor: { label: "ledger #7", merged: false, closed: false },
+  };
+  for (const action of work) {
+    const verdict = check(open, action, repos);
+    assert.equal(verdict.ok, false);
+    assert.match(
+      verdict.ok ? "" : verdict.reason,
+      /waits for ledger #7.*dependency_merged/,
+    );
+  }
+  // Telling the human is not a run.
+  assert.equal(
+    check(open, { type: "post_update", message: "m" }, repos).ok,
+    true,
+  );
+
+  // Closed without a merge: only the Operator lets it go on.
+  const closed: PolicyState = {
+    ...fresh,
+    waitsFor: { label: "ledger #7", merged: false, closed: true },
+  };
+  const refused = check(closed, work[0] as Action, repos);
+  assert.match(
+    refused.ok ? "" : refused.reason,
+    /closed without merging.*ask_human/,
+  );
+  assert.equal(
+    check(closed, { type: "ask_human", question: "Go on without it?" }, repos)
+      .ok,
+    true,
+  );
+
+  // Merged: it goes on.
+  const merged: PolicyState = {
+    ...fresh,
+    waitsFor: { label: "ledger #7", merged: true, closed: true },
+  };
+  assert.equal(check(merged, work[0] as Action, repos).ok, true);
+});

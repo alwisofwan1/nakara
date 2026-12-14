@@ -83,6 +83,19 @@ export class FactoryRegistry {
       scheduler: this.scheduler,
       owner: (itemId) => this.forItem(itemId),
       repoOwner: (repo, claimant) => this.repoOwner(repo, claimant),
+      factories: () =>
+        this.factories.flatMap((f) =>
+          f.record
+            ? [
+                {
+                  slug: f.record.slug,
+                  repositories: (f.definition?.factory.repositories ?? []).map(
+                    (r) => `${r.owner}/${r.name}`,
+                  ),
+                },
+              ]
+            : [],
+        ),
     };
     for (const record of store.repos.factories.factories()) this.add(record);
     this.conversations = new ConversationService(store, {

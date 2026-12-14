@@ -948,6 +948,52 @@ store.repos.conversations.addMessage(offerTalk.id, {
     },
   },
 });
+// A Conversation whose answer offers Linked Work Items across factories (#148).
+const linkedTalk = store.repos.conversations.start(
+  factory.record?.id ?? null,
+  "Balances in harbor",
+).conversation;
+const linkedTurn = store.repos.runs.createConversationTurn({
+  conversation_id: linkedTalk.id,
+  factory_id: factory.record?.id ?? 0,
+  agent: "foreman",
+  harness: "claude",
+  model: null,
+  input: "Balances in harbor",
+  session_id: null,
+});
+store.repos.runs.finishRun(linkedTurn.id, {
+  status: "succeeded",
+  result: "Linked.",
+  error: null,
+  cost_usd: 0.02,
+  num_turns: 1,
+  duration_ms: 1_000,
+  session_id: null,
+  log_path: null,
+});
+store.repos.conversations.addMessage(linkedTalk.id, {
+  author: "foreman",
+  factoryId: factory.record?.id ?? 0,
+  runId: linkedTurn.id,
+  body: "Harbor needs the balances API first; then it can show them.",
+  meta: {
+    offer: {
+      title: "Expose the balances API",
+      factory: "default",
+      repository: "acme/widgets",
+      summary: "Add GET /balances.",
+      waiting: [
+        {
+          title: "Show balances in harbor",
+          factory: "harbor",
+          repository: null,
+          summary: "Read GET /balances and show it.",
+        },
+      ],
+    },
+  },
+});
 // A Conversation with one answered turn (#142): on the Runs page and its run page.
 const harborTalk = store.repos.conversations.start(
   harbor.record?.id ?? null,
