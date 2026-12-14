@@ -2,7 +2,7 @@
 // one Conversation with its messages and turns, starting one, posting to
 // one, and a stream of its new messages.
 import { Hono } from "hono";
-import { streamSSE } from "hono/streaming";
+import { streamSSE } from "./sse.ts";
 import { validator } from "hono/validator";
 import { z } from "zod";
 
@@ -543,8 +543,6 @@ export function conversationRoutes(registry: FactoryRegistry) {
         if (!store.repos.conversations.conversation(id))
           return c.json(apiError("not_found", "Conversation not found"), 404);
         let after = cursor(c.req.header("last-event-id"), c.req.query("after"));
-        c.header("X-Accel-Buffering", "no");
-        c.header("Cache-Control", "no-cache, no-transform");
         return streamSSE(c, async (stream) => {
           let wake = () => {};
           // Set by a change that lands while messages are being sent, so it is not missed.
