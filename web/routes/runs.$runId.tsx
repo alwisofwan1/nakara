@@ -11,7 +11,7 @@ import type { RepoDiffDto, RunDetailDto } from "../../src/web/api.ts";
 import { loadPage, queueFollowUp, runDiffQuery, runQuery } from "../lib/api";
 import { type DiffLineKind, parseDiff } from "../features/run/diff";
 import type { LogState } from "../features/run/log";
-import { LogView } from "../features/run/log-view";
+import { TerminalLog } from "../features/run/terminal-log";
 import { useRunLog } from "../features/run/run-log";
 import { defaultFactory, serverUrl } from "../app/runtime";
 import { usePageCrumbs } from "../app/shell";
@@ -293,7 +293,7 @@ function RunTabs({ run, log }: { run: RunDetail; log: LogState }) {
         ))}
       </Tabs.List>
       <Tabs.Content value="log">
-        <LogView
+        <TerminalLog
           entries={log.entries}
           ended={log.ended}
           queued={run.status === "queued"}
