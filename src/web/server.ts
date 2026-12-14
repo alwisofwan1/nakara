@@ -12,6 +12,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { backupHealth } from "../backup.ts";
 import type { Config } from "../config.ts";
 import { harnessReachWarnings } from "../definition/reach.ts";
+import type { GithubApp } from "../intake/github-app.ts";
 import type { GithubPoller } from "../intake/github.ts";
 import { agentTokenOf } from "../runner/agent-token.ts";
 import {
@@ -78,6 +79,8 @@ export function createApp(
   wizard?: WizardDeps,
   /** The Slack bridge, when it runs. */
   slack: SlackChannels | null = null,
+  /** Nakara's GitHub App, shared with the poll (#187). */
+  githubApp?: GithubApp,
 ) {
   const app = new Hono<Env>({
     // Accept both direct prefixed URLs and paths stripped by code-server.
@@ -106,7 +109,8 @@ export function createApp(
         connectSrc: ["'self'"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
-        formAction: ["'self'"],
+        // Setup posts the GitHub App's manifest to GitHub, as GitHub asks (#187).
+        formAction: ["'self'", "https://github.com"],
         frameAncestors: ["'none'"],
       },
       xFrameOptions: "DENY",
@@ -212,6 +216,7 @@ export function createApp(
         await poller.poll();
         return poller.lastPoll;
       },
+      githubApp,
     ),
   );
   app.all("/api/*", (c) =>

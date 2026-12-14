@@ -23,7 +23,8 @@ import {
   quotaLow,
   readGithubQuota,
 } from "./github-quota.ts";
-import { sweepPullRequests } from "./pull-request-sweep.ts";
+import type { GithubApp } from "./github-app.ts";
+import { repoOfPr, sweepPullRequests } from "./pull-request-sweep.ts";
 import { run } from "../runner/workspace.ts";
 import { hasWriteAccess } from "../runner/write-access.ts";
 import {
@@ -174,17 +175,58 @@ export class GithubPoller {
   /** Lists a repository's open PRs: one call answers for all of them (#178). */
   private readonly listPullRequests: ListPullRequests;
   private readonly now: () => number;
-  private readonly readQuota: () => Promise<GithubQuota>;
+  private readonly readQuota: (
+    env?: Record<string, string>,
+  ) => Promise<GithubQuota>;
+  private readonly githubApp: GithubApp | undefined;
+
+  /**
+   * GH_TOKEN for a recurring read of `repo` (#187): the GitHub App's
+   * installation token when the App is installed on its owner, so the poll
+   * spends the App's quota; undefined reads with gh's own login, as before.
+   */
+  private async appEnv(
+    repo: string,
+  ): Promise<Record<string, string> | undefined> {
+    const token = await this.githubApp?.tokenForRepo(repo);
+    return token ? { GH_TOKEN: token } : undefined;
+  }
+
+  /** A repository the App is installed on, if any: whose quota the poll spends. */
+  private async coveredRepository(): Promise<string | undefined> {
+    if (!this.githubApp?.credentials()) return undefined;
+    const repos = new Set([
+      ...this.repositories(),
+      ...this.factory.store
+        .itemsWithOpenPr()
+        .map((i) => repoOfPr(i.pr_url ?? ""))
+        .filter((r): r is string => r !== undefined),
+    ]);
+    for (const repo of repos) if (await this.appEnv(repo)) return repo;
+    return undefined;
+  }
+
+  /** The repositories every factory's definition names. */
+  private repositories(): string[] {
+    return this.factories.flatMap(
+      (f) =>
+        f.definition?.factory.repositories.map((r) => `${r.owner}/${r.name}`) ??
+        [],
+    );
+  }
   constructor(
     factories: Factory | readonly Factory[],
     workflowRuns: WorkflowRunIO = GH_WORKFLOW_RUNS,
     options: {
       now?: () => number;
       listPullRequests?: ListPullRequests;
-      readQuota?: () => Promise<GithubQuota>;
+      readQuota?: (env?: Record<string, string>) => Promise<GithubQuota>;
+      /** Nakara's GitHub App (#187): its token reads what it is installed on. */
+      githubApp?: GithubApp;
     } = {},
   ) {
     this.readQuota = options.readQuota ?? readGithubQuota;
+    this.githubApp = options.githubApp;
     this.workflowRuns = workflowRuns;
     this.listPullRequests = options.listPullRequests ?? ghListPullRequests;
     this.now = options.now ?? Date.now;
@@ -239,7 +281,11 @@ export class GithubPoller {
     const errors: { factory: Factory; error: string }[] = [];
     try {
       // Free to read (#178); a quota GitHub cannot report stops nothing.
-      const quota = await this.readQuota().catch(() => null);
+      // The quota of what the poll spends most: the App's, when it covers a repository.
+      const covered = await this.coveredRepository();
+      const quota = await this.readQuota(
+        covered ? await this.appEnv(covered) : undefined,
+      ).catch(() => null);
       if (quota) this.factory.store.setKv(QUOTA, JSON.stringify(quota));
       const low = quota && quotaLow(quota);
       if (low) {
@@ -357,6 +403,7 @@ export class GithubPoller {
       ],
       undefined,
       60_000,
+      await this.appEnv(repo),
     );
     const store = this.factory.store;
     for (const issue of JSON.parse(out || "[]") as Issue[]) {
@@ -561,14 +608,10 @@ export class GithubPoller {
   private async checkPullRequests(): Promise<void> {
     const failed = await sweepPullRequests(
       this.factory.store,
-      this.factories.flatMap(
-        (f) =>
-          f.definition?.factory.repositories.map(
-            (r) => `${r.owner}/${r.name}`,
-          ) ?? [],
-      ),
+      this.repositories(),
       {
-        list: this.listPullRequests,
+        list: async (repo) =>
+          this.listPullRequests(repo, await this.appEnv(repo)),
         gate: (itemId, known) => this.prs.poll(itemId, known),
         feedback: (itemId, factoryId) =>
           this.feedback.poll(itemId, this.slugOf(factoryId)),

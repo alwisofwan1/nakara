@@ -5,6 +5,7 @@ import { loadConfig } from "./config.ts";
 import { Store } from "./db.ts";
 import { DatabaseLocked } from "./db/instance.ts";
 import { lazyFactorySeed } from "./definition/seed.ts";
+import { GithubApp } from "./intake/github-app.ts";
 import { GithubPoller } from "./intake/github.ts";
 import { Scheduler } from "./intake/schedule.ts";
 import { slackBridge } from "./intake/slack.ts";
@@ -85,7 +86,10 @@ const repoTimer = setInterval(
 // factory:<alias> label, and creates the work in that factory. Telegram intake
 // creates work in the factory a leading @handle names, else the first one.
 // Both pass operator actions on items to the item's own factory.
-const poller = new GithubPoller(registry.factories);
+// Nakara's GitHub App (#187), made in Setup: the poll reads with its token
+// where it is installed, and Setup reads and makes it through the same one.
+const githubApp = new GithubApp(config.dataDir);
+const poller = new GithubPoller(registry.factories, undefined, { githubApp });
 poller.start(config.pollSeconds);
 // The daily digest and other report Automations read every factory.
 const report = (now: Date) => readReport(registry.store, {}, now);
@@ -131,6 +135,7 @@ const app = createApp(
   undefined,
   undefined,
   slack,
+  githubApp,
 );
 const server = serve(
   { fetch: app.fetch, hostname: config.host, port: config.port },

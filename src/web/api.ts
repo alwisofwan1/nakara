@@ -101,6 +101,8 @@ import {
 import { definitionHistory } from "../definition/history.ts";
 import { FactorySettings } from "../orchestrator/settings.ts";
 import { readStatus } from "./status.ts";
+import { githubAppRoutes } from "./github-app.ts";
+import { GithubApp } from "../intake/github-app.ts";
 import {
   cloneWarpExamples,
   readTemplate,
@@ -952,6 +954,8 @@ export function createApi(
   pollGithub:
     | (() => Promise<{ at: string; error: string | null } | null>)
     | null = null,
+  /** Nakara's GitHub App, shared with the poll (#187). */
+  githubApp: GithubApp = new GithubApp(config.dataDir),
 ) {
   const store = registry.store;
   /** The description in a factory's applied factory.yaml. */
@@ -983,6 +987,7 @@ export function createApi(
       "/f/:slug",
       createFactoryApi(registry, fetchIssue, settings, models, wizard, slack),
     )
+    .route("/github-app", githubAppRoutes(registry, config, githubApp))
     .post("/github/poll", async (c) => {
       if (!pollGithub)
         return c.json(

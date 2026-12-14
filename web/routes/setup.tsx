@@ -1,11 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import type {
   CheckGroup,
   CheckState,
   SetupCheckDto,
 } from "../../src/web/api.ts";
-import { setupQuery, verifyToken } from "../lib/api";
+import {
+  githubAppManifest,
+  githubAppQuery,
+  setupQuery,
+  verifyToken,
+} from "../lib/api";
 import { plural } from "../lib/format";
 import { Icon, type IconName } from "../ui/icons";
 
@@ -111,7 +117,120 @@ function Setup() {
             })}
           </>
         )}
+        <GithubAppSection />
       </div>
+    </section>
+  );
+}
+
+/** Post the manifest to GitHub as a form: GitHub takes it only that way. */
+function postManifest(action: string, manifest: string) {
+  const form = document.createElement("form");
+  form.method = "post";
+  form.action = action;
+  const field = document.createElement("input");
+  field.type = "hidden";
+  field.name = "manifest";
+  field.value = manifest;
+  form.append(field);
+  document.body.append(form);
+  form.submit();
+}
+
+/**
+ * Nakara's GitHub App (#187): its own read-only identity and rate limit for
+ * polling, made in one click and installed on each owner of the factories'
+ * repositories.
+ */
+function GithubAppSection() {
+  const { data, isError } = useQuery(githubAppQuery);
+  const [organization, setOrganization] = useState("");
+  const create = useMutation({
+    mutationFn: () => githubAppManifest(organization.trim() || null),
+    onSuccess: ({ action, manifest }) => postManifest(action, manifest),
+  });
+  const created =
+    new URLSearchParams(window.location.search).get("github-app") === "created";
+  const uncovered = data?.repositories.filter((r) => !r.covered) ?? [];
+  return (
+    <section className="setup-group" aria-labelledby="setup-github-app">
+      <h2 id="setup-github-app" className="setup-group-title">
+        GitHub App
+      </h2>
+      {!data ? (
+        <p role="status" className="text-muted">
+          {isError ? "The GitHub App is unavailable. Retrying…" : "Reading…"}
+        </p>
+      ) : data.app ? (
+        <div className="grid gap-2 text-meta">
+          {created && (
+            <p role="status" className="font-semibold text-ok">
+              The App is made. Install it on the accounts that own your
+              repositories.
+            </p>
+          )}
+          <p>
+            <a href={data.app.url} target="_blank" rel="noreferrer">
+              {data.app.name}
+            </a>{" "}
+            polls GitHub with its own read-only token and rate limit. Installed
+            on:{" "}
+            {data.installations.length
+              ? data.installations.join(", ")
+              : "no account yet"}
+            .
+          </p>
+          {uncovered.length > 0 && (
+            <p className="text-attn">
+              Not covered, read with your own token:{" "}
+              {uncovered.map((r) => r.repo).join(", ")}.
+            </p>
+          )}
+          {data.error && (
+            <p className="form-error" role="alert">
+              {data.error}
+            </p>
+          )}
+          {data.installUrl && (
+            <p>
+              <a href={data.installUrl} target="_blank" rel="noreferrer">
+                Install on an account
+              </a>
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="grid gap-2 text-meta">
+          <p className="text-muted">
+            Without an App, Nakara polls GitHub with your own token and shares
+            its rate limit with the agents. An App reads with its own read-only
+            token and its own rate limit.
+          </p>
+          <label className="grid gap-1">
+            <span>Organization (empty: your personal account)</span>
+            <input
+              value={organization}
+              onChange={(event) => setOrganization(event.target.value)}
+              placeholder="acme"
+              autoComplete="off"
+            />
+          </label>
+          <div>
+            <button
+              type="button"
+              disabled={create.isPending}
+              onClick={() => create.mutate()}
+            >
+              {create.isPending ? "Opening GitHub…" : "Create GitHub App"}
+            </button>
+          </div>
+          {create.isError && (
+            <p className="form-error" role="alert">
+              {create.error.message}
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }

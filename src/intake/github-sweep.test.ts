@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { loadConfig } from "../config.ts";
 import { Store } from "../db.ts";
 import { Factory } from "../orchestrator/factory.ts";
+import { GithubApp } from "./github-app.ts";
 import { GithubPoller } from "./github.ts";
 
 const PR1 = "https://github.com/o/r/pull/1";
@@ -37,7 +38,10 @@ interface Github {
  * The real poller against a fake gh that serves `github.json` and logs each
  * call, so a test counts what one poll costs.
  */
-async function sweep(t: { after: (fn: () => unknown) => void }) {
+async function sweep(
+  t: { after: (fn: () => unknown) => void },
+  githubApp?: GithubApp,
+) {
   const dir = await mkdtemp(join(tmpdir(), "nakara-sweep-"));
   const oldPath = process.env.PATH;
   t.after(async () => {
@@ -52,7 +56,7 @@ async function sweep(t: { after: (fn: () => unknown) => void }) {
     `#!${process.execPath}
 const fs = require("node:fs");
 const args = process.argv.slice(2);
-fs.appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n");
+fs.appendFileSync(${JSON.stringify(log)}, args.join(" ") + " ::" + (process.env.GH_TOKEN || "") + "\\n");
 const gh = JSON.parse(fs.readFileSync(${JSON.stringify(file)}, "utf8"));
 const fail = (m) => { process.stderr.write(m); process.exit(1); };
 if (args[0] === "pr" && args[1] === "list") {
@@ -94,11 +98,22 @@ if (args[0] === "pr" && args[1] === "list") {
     return created;
   };
   let now = Date.parse("2026-12-14T09:00:00Z");
-  const poller = new GithubPoller(factory, undefined, { now: () => now });
+  const poller = new GithubPoller(factory, undefined, {
+    now: () => now,
+    ...(githubApp && { githubApp }),
+  });
+  let lastLines: string[] = [];
+  /** The GH_TOKEN each gh call of the last calls() ran with, by its first words. */
+  const tokens = () =>
+    lastLines.map((l) => {
+      const [call, token] = l.split(" ::");
+      return [call?.split(" ").slice(0, 4).join(" "), token];
+    });
   /** The gh calls since the last read, by kind. */
   const calls = async () => {
     const lines = (await readFile(log, "utf8")).split("\n").filter(Boolean);
     await writeFile(log, "");
+    lastLines = lines;
     const count = (prefix: string) =>
       lines.filter((l) => l.startsWith(prefix)).length;
     return {
@@ -113,6 +128,7 @@ if (args[0] === "pr" && args[1] === "list") {
     item,
     github,
     calls,
+    tokens,
     poll: () => poller.poll(),
     tick: (ms: number) => {
       now += ms;
@@ -275,4 +291,49 @@ test("a poll asked for while one runs waits for that one, and GitHub is read onc
   await first;
   assert.ok(polledWhenSecondEnds);
   assert.deepEqual(await s.calls(), { list: 1, state: 0, feedback: 1 });
+});
+
+test("with Nakara's GitHub App installed on a repository's owner, the poll reads it with the App's token; other repositories as before (#187)", async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), "nakara-sweep-app-"));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const { generateKeyPairSync } = await import("node:crypto");
+  const pem = generateKeyPairSync("rsa", { modulusLength: 2048 })
+    .privateKey.export({ type: "pkcs1", format: "pem" })
+    .toString();
+  await writeFile(
+    join(dataDir, "github-app.json"),
+    JSON.stringify({
+      id: 1,
+      slug: "n",
+      name: "N",
+      url: "u",
+      pem,
+      webhookSecret: "",
+    }),
+    { mode: 0o600 },
+  );
+  const app = new GithubApp(dataDir, async (input) =>
+    String(input).endsWith("/app/installations?per_page=100")
+      ? Response.json([{ id: 7, account: { login: "o" } }])
+      : Response.json(
+          { token: "ghs_app", expires_at: "2099-01-01T00:00:00Z" },
+          { status: 201 },
+        ),
+  );
+  const s = await sweep(t, app);
+  s.item(PR1);
+  s.item("https://github.com/x/y/pull/3");
+  await s.github({
+    open: { "o/r": [listed(PR1, "t1")], "x/y": [] },
+    state: { "https://github.com/x/y/pull/3": "MERGED" },
+    rateLimit: quota(4000, 4000),
+  });
+  await s.poll();
+  await s.calls();
+  const byCall = s.tokens();
+  const tokenOf = (call: string) =>
+    byCall.find(([c]) => c?.startsWith(call))?.[1];
+  assert.equal(tokenOf("pr list -R o/r"), "ghs_app");
+  assert.equal(tokenOf("api rate_limit"), "ghs_app");
+  assert.notEqual(tokenOf("pr list -R x/y"), "ghs_app");
 });

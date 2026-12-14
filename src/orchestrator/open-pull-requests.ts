@@ -66,7 +66,11 @@ export interface OpenPullRequest {
 }
 
 /** Lists a repository's open pull requests as `gh pr list --json` gives them. */
-export type ListPullRequests = (repo: string) => Promise<unknown[]>;
+export type ListPullRequests = (
+  repo: string,
+  /** GH_TOKEN for the read, such as the GitHub App's (#187); gh's own login without. */
+  env?: Record<string, string>,
+) => Promise<unknown[]>;
 
 /** The most open PRs one list reads; more are swept one by one (#178). */
 export const LIST_LIMIT = 100;
@@ -74,7 +78,7 @@ export const LIST_LIMIT = 100;
 const FIELDS =
   "number,title,url,author,isDraft,reviewDecision,reviewRequests,statusCheckRollup,updatedAt";
 
-export const ghListPullRequests: ListPullRequests = async (repo) =>
+export const ghListPullRequests: ListPullRequests = async (repo, env) =>
   JSON.parse(
     await run(
       "gh",
@@ -92,6 +96,7 @@ export const ghListPullRequests: ListPullRequests = async (repo) =>
       ],
       undefined,
       30_000,
+      env,
     ),
   );
 

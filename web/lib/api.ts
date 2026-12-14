@@ -77,6 +77,20 @@ export const instanceSettingsQuery = queryOptions({
   queryFn: () => body(client.settings.$get(), "Unable to load the settings"),
 });
 
+/** Nakara's GitHub App, its installations and the repositories it covers (#187). */
+export const githubAppQuery = queryOptions({
+  queryKey: ["github-app"],
+  queryFn: () =>
+    body(client["github-app"].$get(), "Unable to read the GitHub App"),
+});
+
+/** The manifest form to post to GitHub, for a personal account or an organization. */
+export const githubAppManifest = (organization: string | null) =>
+  body(
+    client["github-app"].manifest.$post({ json: { organization } }),
+    "Unable to start the GitHub App",
+  );
+
 /** Polls GitHub now: the status bar's Retry (#178). */
 export const pollGithub = () =>
   body(client.github.poll.$post(), "Unable to poll GitHub");
