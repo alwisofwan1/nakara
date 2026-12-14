@@ -6,6 +6,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -672,4 +674,62 @@ test("in a Conversation an Automation started, the Foreman reads what fired and 
     ["nakara", "foreman"],
   );
   assert.deepEqual(JSON.parse(thread[1]?.meta ?? "{}").offer, offer);
+});
+
+test("a Conversation Turn answers with the Foreman's chat model and effort, logs how long each stage took, and reuses a fresh checkout without fetching (#168)", async (t) => {
+  const f = await fixture(t, answered);
+  // GitHub, offline: a local origin and the repository cache's bare clone of it.
+  const origin = join(f.dir, "origin");
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd, stdio: "pipe" }).toString();
+  mkdirSync(origin);
+  git(origin, "init", "-q", "-b", "main");
+  writeFileSync(join(origin, "README.md"), "hi\n");
+  git(origin, "add", ".");
+  git(
+    origin,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@t",
+    "commit",
+    "-qm",
+    "init",
+  );
+  const cache = join(f.dir, "repos", "acme");
+  mkdirSync(cache, { recursive: true });
+  git(cache, "clone", "-q", "--bare", origin, "widgets.git");
+  git(
+    join(cache, "widgets.git"),
+    "config",
+    "remote.origin.fetch",
+    "+refs/heads/*:refs/remotes/origin/*",
+  );
+  const def = f.factory.definition;
+  assert.ok(def);
+  def.factory.repositories = [{ owner: "acme", name: "widgets" }];
+
+  await f.factory.conversationTurn(f.turn());
+  // The bundled Foreman chats with sonnet at medium effort; Work Items keep opus, high.
+  const argv = f.argv();
+  assert.equal(argv[argv.indexOf("--model") + 1], "sonnet");
+  assert.equal(argv[argv.indexOf("--effort") + 1], "medium");
+  assert.equal(def.foreman.harness.model, "opus");
+
+  await f.factory.conversationTurn(f.turn("s-1"));
+  const timings = f.logged().filter((l) => l.event === "conversation.timing");
+  assert.equal(timings.length, 2);
+  for (const timing of timings)
+    for (const stage of ["queue_ms", "checkout_ms", "sandbox_ms", "total_ms"])
+      assert.equal(typeof timing[stage], "number", stage);
+  // This fake answers without streaming text: no first token to time.
+  assert.deepEqual(
+    timings.map((t) => t.first_token_ms),
+    [null, null],
+  );
+  // The first turn fetched from GitHub; the next, minutes inside the window, did not.
+  assert.deepEqual(
+    timings.map((t) => t.fetched),
+    [true, false],
+  );
 });

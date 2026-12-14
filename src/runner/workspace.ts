@@ -180,9 +180,22 @@ export async function ensureBareClone(
   cacheDir: string,
   owner: string,
   name: string,
-): Promise<{ path: string; defaultBranch: string }> {
+  /**
+   * Reuse the cache as is when it was fetched within this many ms (#168: a
+   * Conversation Turn). Omitted: always fetch, as work on code needs.
+   */
+  freshMs?: number,
+): Promise<{ path: string; defaultBranch: string; fetched: boolean }> {
   const path = join(cacheDir, owner, `${name}.git`);
+  // When the cache was last fetched, and its default branch then.
+  const marker = join(path, "nakara-fetched");
   return withLock(path, async () => {
+    if (freshMs !== undefined && (await exists(path))) {
+      const last = await readFile(marker, "utf8").catch(() => "");
+      const [at, branch] = last.split("\n");
+      if (branch && Date.now() - Number(at) < freshMs)
+        return { path, defaultBranch: branch, fetched: false };
+    }
     if (!(await exists(path))) {
       await mkdir(join(cacheDir, owner), { recursive: true });
       await run("gh", [
@@ -217,7 +230,8 @@ export async function ensureBareClone(
     );
     const defaultBranch =
       /ref: refs\/heads\/(\S+)\s+HEAD/.exec(head)?.[1] ?? "main";
-    return { path, defaultBranch };
+    await writeFile(marker, `${Date.now()}\n${defaultBranch}`);
+    return { path, defaultBranch, fetched: true };
   });
 }
 
@@ -406,12 +420,37 @@ export async function readOnlyCheckouts(
   dirs: { repoCacheDir: string },
   root: string,
   internal: string,
-): Promise<Workspace["repos"]> {
-  const repos: Workspace["repos"] = [];
+  /** Reuse a cache fetched within this many ms (#168); see ensureBareClone. */
+  freshMs?: number,
+): Promise<Workspace["repos"] & { fetched?: boolean }> {
   await mkdir(root, { recursive: true });
   await mkdir(internal, { recursive: true });
-  for (const r of def.factory.repositories.filter((x) => !x.deferred)) {
-    const bare = await ensureBareClone(dirs.repoCacheDir, r.owner, r.name);
+  // Each repository on its own, at the same time.
+  const checked = await Promise.all(
+    def.factory.repositories
+      .filter((x) => !x.deferred)
+      .map((r) => readOnlyCheckout(r, dirs, root, internal, freshMs)),
+  );
+  return Object.assign(
+    checked.map((c) => c.repo),
+    { fetched: checked.some((c) => c.fetched) },
+  );
+}
+
+async function readOnlyCheckout(
+  r: { owner: string; name: string },
+  dirs: { repoCacheDir: string },
+  root: string,
+  internal: string,
+  freshMs: number | undefined,
+): Promise<{ repo: Workspace["repos"][number]; fetched: boolean }> {
+  {
+    const bare = await ensureBareClone(
+      dirs.repoCacheDir,
+      r.owner,
+      r.name,
+      freshMs,
+    );
     const path = join(root, r.name);
     await withLock(path, async () => {
       if (!(await exists(path))) {
@@ -445,13 +484,15 @@ export async function readOnlyCheckouts(
         path,
       );
     });
-    repos.push({
-      slug: `${r.owner}/${r.name}`,
-      path,
-      bare: bare.path,
-      objects: join(path, ".git", "objects"),
-      defaultBranch: bare.defaultBranch,
-    });
+    return {
+      repo: {
+        slug: `${r.owner}/${r.name}`,
+        path,
+        bare: bare.path,
+        objects: join(path, ".git", "objects"),
+        defaultBranch: bare.defaultBranch,
+      },
+      fetched: bare.fetched,
+    };
   }
-  return repos;
 }

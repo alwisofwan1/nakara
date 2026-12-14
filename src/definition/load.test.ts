@@ -659,3 +659,58 @@ Audit.`;
     [["automations/chat/automation.md", true]],
   );
 });
+
+test("a Foreman may answer Conversations with its own model and effort (#168); other keys, or another agent, are refused", async () => {
+  const foreman = (conversation: string) =>
+    `---\nagentType: FOREMAN\nharness: { type: claude, model: opus, reasoningLevel: high }\n${conversation}---\nF.`;
+  const base = {
+    "factory.yaml": `${FACTORY.replace("runner: std", "runner: local")}`,
+    "runners/local.yaml": "description: host\n",
+  };
+  const ok = await loadDefinition(
+    await tree({
+      ...base,
+      "agents/f/agent.md": foreman(
+        "conversation: { model: sonnet, reasoningLevel: medium }\n",
+      ),
+    }),
+    defaults,
+  );
+  assert.ok(ok.ok, JSON.stringify(!ok.ok && ok.errors));
+  assert.deepEqual(ok.definition.foreman.conversation, {
+    model: "sonnet",
+    effort: "medium",
+  });
+  // Work Items keep the Foreman's own harness.
+  assert.equal(ok.definition.foreman.harness.model, "opus");
+  assert.equal(ok.definition.foreman.harness.effort, "high");
+
+  const plain = await loadDefinition(
+    await tree({ ...base, "agents/f/agent.md": foreman("") }),
+    defaults,
+  );
+  assert.ok(plain.ok);
+  assert.equal(plain.definition.foreman.conversation, undefined);
+
+  const bad = await loadDefinition(
+    await tree({
+      ...base,
+      "agents/f/agent.md": foreman("conversation: { temperature: 1 }\n"),
+      "agents/r/agent.md":
+        "---\nagentType: REVIEW\nconversation: { model: haiku }\n---\nR.",
+    }),
+    defaults,
+  );
+  assert.deepEqual(
+    // The unparsed Foreman also leaves the definition without one.
+    !bad.ok &&
+      bad.errors
+        .filter((e) => e.path !== "agents/")
+        .map((e) => [e.path, /conversation/.test(e.message)])
+        .sort(),
+    [
+      ["agents/f/agent.md", true],
+      ["agents/r/agent.md", true],
+    ],
+  );
+});

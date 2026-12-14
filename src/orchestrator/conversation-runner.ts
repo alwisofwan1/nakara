@@ -265,12 +265,26 @@ export class ConversationRunner {
     // The foreman's secrets feed only its external MCP servers, which a
     // Conversation never gets, so none are read.
     // Without the checkouts the Foreman still answers, from the snapshot and GitHub.
+    // How long each stage takes (#168), logged once per turn.
+    const queuedMs = Math.max(0, Date.now() - Date.parse(turn.started_at));
+    const checkoutAt = Date.now();
     let repos: Workspace["repos"] = [];
+    let fetched = false;
     try {
-      repos = await readOnlyCheckouts(def, this.config, root, internal);
+      const checked = await readOnlyCheckouts(
+        def,
+        this.config,
+        root,
+        internal,
+        this.config.conversationFetchSeconds * 1000,
+      );
+      fetched = checked.fetched ?? false;
+      repos = checked;
     } catch (error) {
       log.warn("conversation.checkout_failed", { error });
     }
+    const checkoutMs = Date.now() - checkoutAt;
+    const sandboxAt = Date.now();
 
     const home = join(internal, "foreman-home");
     const fresh = !existsSync(home);
@@ -349,6 +363,8 @@ export class ConversationRunner {
     const logPath = join(internal, "logs", `run-${turn.id}.jsonl`);
     this.store.markRunStarted(turn.id, logPath);
     const startedAt = Date.now();
+    const sandboxMs = startedAt - sandboxAt;
+    let firstTokenMs: number | null = null;
     this.telemetry.metrics.runWait.observe(
       { role: "foreman" },
       Math.max(0, startedAt - Date.parse(turn.started_at)) / 1000,
@@ -364,8 +380,9 @@ export class ConversationRunner {
     const outcome = await runTurn(
       {
         harness: def.foreman.harness.kind,
-        model: def.foreman.harness.model,
-        effort: def.foreman.harness.effort,
+        // Chat answers with the Foreman's conversation model and effort (#168).
+        model: def.foreman.conversation?.model ?? def.foreman.harness.model,
+        effort: def.foreman.conversation?.effort ?? def.foreman.harness.effort,
         cwd: root,
         prompt,
         systemPromptFile,
@@ -402,9 +419,8 @@ export class ConversationRunner {
         onText: (text) => {
           if (!firstToken) {
             firstToken = true;
-            log.info("conversation.first_token", {
-              ms: Date.now() - startedAt,
-            });
+            firstTokenMs = Date.now() - startedAt;
+            log.info("conversation.first_token", { ms: firstTokenMs });
           }
           live.text(turn.id, text);
         },
@@ -439,6 +455,15 @@ export class ConversationRunner {
       : status === "interrupted"
         ? SHUT_DOWN
         : outcome.error;
+    log.info("conversation.timing", {
+      queue_ms: queuedMs,
+      checkout_ms: checkoutMs,
+      fetched,
+      sandbox_ms: sandboxMs,
+      first_token_ms: firstTokenMs,
+      total_ms: Date.now() - checkoutAt + queuedMs,
+      model: def.foreman.conversation?.model ?? def.foreman.harness.model,
+    });
     const written = live.written(turn.id).trim();
     const offer = readOffer(offerPath);
     // What streamed ends before the stored answer replaces it, so no late

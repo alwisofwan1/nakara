@@ -5,6 +5,11 @@ harness:
   type: claude
   model: opus
   reasoningLevel: high
+# Conversations are chat: a faster model answers them (#168). Work Items keep
+# the harness above.
+conversation:
+  model: sonnet
+  reasoningLevel: medium
 ---
 # Foreman
 
