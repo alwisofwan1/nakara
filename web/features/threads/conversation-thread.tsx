@@ -7,6 +7,7 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -18,7 +19,7 @@ import type {
   ReportDto,
 } from "../../../src/web/api.ts";
 import { AGENT_TILE } from "../../app/sidebar";
-import { serverUrl } from "../../app/runtime";
+import { useConversationDeltas } from "../../app/live-events";
 import {
   conversationQuery,
   makeWorkItem,
@@ -265,64 +266,12 @@ export function toolsOf(meta: unknown): { label: string; count: number }[] {
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
-/**
- * New messages of an open Conversation over its SSE stream, added to the
- * cached detail as they land. EventSource reconnects on its own with
- * Last-Event-ID, so the server resumes after the last message it sent.
- */
-function useConversationStream(
-  id: number,
-  after: number | undefined,
-  onDelta: (delta: ConversationDeltaDto | null) => void,
-) {
-  const client = useQueryClient();
-  const ready = after !== undefined;
-  const deltaTo = useRef(onDelta);
-  deltaTo.current = onDelta;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the stream starts once per Conversation, from the first loaded cursor; later messages arrive through it.
-  useEffect(() => {
-    if (!ready) return;
-    const source = new EventSource(
-      serverUrl(`/api/conversations/${id}/events?after=${after}`),
-    );
-    // Turns whose answer (or notice) has arrived: a late delta of theirs is stale.
-    const ended = new Set<number>();
-    source.addEventListener("conversation_delta", (event) => {
-      let delta: ConversationDeltaDto;
-      try {
-        delta = JSON.parse((event as MessageEvent<string>).data);
-      } catch {
-        return;
-      }
-      if (!ended.has(delta.turnId)) deltaTo.current(delta);
-    });
-    source.addEventListener("conversation_message", (event) => {
-      let message: ConversationMessageDto;
-      try {
-        message = JSON.parse((event as MessageEvent<string>).data);
-      } catch {
-        return;
-      }
-      client.setQueryData<ConversationDetailDto>(
-        conversationQuery(id).queryKey,
-        (detail) =>
-          detail && !detail.messages.some((m) => m.id === message.id)
-            ? { ...detail, messages: [...detail.messages, message] }
-            : detail,
-      );
-      // The turn behind an answer has ended: what streamed gives way to it,
-      // and its status and the spend move.
-      if (message.author !== "operator") {
-        const turn =
-          message.runId ?? (message.meta as { turn?: number } | null)?.turn;
-        if (typeof turn === "number") ended.add(turn);
-        deltaTo.current(null);
-        void client.invalidateQueries({ queryKey: ["conversation", id] });
-      }
-      void client.invalidateQueries({ queryKey: ["conversations"] });
-    });
-    return () => source.close();
-  }, [id, ready, client]);
+/** The turn a message ends: an answer's run, or a notice's turn. */
+function turnOf(message: ConversationMessageDto): number | undefined {
+  if (message.author === "operator") return undefined;
+  const turn =
+    message.runId ?? (message.meta as { turn?: number } | null)?.turn;
+  return typeof turn === "number" ? turn : undefined;
 }
 
 /** A Conversation beside the feed: its messages, the Foreman's answers and a reply box. */
@@ -338,11 +287,25 @@ export function ConversationPanel({
   const [streaming, setStreaming] = useState<ConversationDeltaDto | null>(null);
   // A Work Item drafted from an answer; nothing is stored until Create.
   const [draft, setDraft] = useState<WorkItemDraft | null>(null);
-  useConversationStream(
-    id,
-    data?.messages.at(-1)?.id ?? (data ? 0 : undefined),
-    setStreaming,
+  // What the Foreman writes comes on the tab's one stream (#167); its
+  // message lands through the Conversation's change, and ends it.
+  const ended = useMemo(
+    () =>
+      new Set(
+        (data?.messages ?? [])
+          .map(turnOf)
+          .filter((t): t is number => t !== undefined),
+      ),
+    [data?.messages],
   );
+  const endedRef = useRef(ended);
+  endedRef.current = ended;
+  useConversationDeltas(id, (delta) => {
+    if (!endedRef.current.has(delta.turnId)) setStreaming(delta);
+  });
+  useEffect(() => {
+    if (streaming && ended.has(streaming.turnId)) setStreaming(null);
+  }, [ended, streaming]);
   const navigate = useNavigate();
   const close = () =>
     void (slug === null

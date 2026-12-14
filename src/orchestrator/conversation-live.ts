@@ -88,6 +88,13 @@ export class ConversationLive extends EventEmitter<Events> {
    * What a Conversation's turn has written so far, for a stream that opens
    * mid-answer; undefined until it has written or started anything.
    */
+  /** Every turn writing now, with something written (#167: a tab that connects sees it). */
+  all(): Streaming[] {
+    return [...this.turns.values()]
+      .filter((live) => live.text || live.tools.length)
+      .map(snapshot);
+  }
+
   streaming(conversationId: number): Streaming | undefined {
     for (const live of this.turns.values())
       if (

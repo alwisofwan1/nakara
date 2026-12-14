@@ -341,7 +341,7 @@ test("presence: an agent is working during a live run on the item, and wakes on 
   store.db.close();
 });
 
-test("SSE heartbeat arrives at 15 seconds and reconnect revalidates", async (t) => {
+test("SSE heartbeat arrives at 15 seconds as an event the tab sees, and reconnect revalidates", async (t) => {
   const { app, store } = fixture();
   t.mock.timers.enable({ apis: ["setInterval"] });
   const response = await app.request("/api/events", {}, bindings());
@@ -353,7 +353,7 @@ test("SSE heartbeat arrives at 15 seconds and reconnect revalidates", async (t) 
   t.mock.timers.tick(15_000);
   assert.equal(
     new TextDecoder().decode((await reader.read()).value),
-    ": heartbeat\n\n",
+    "event: ping\ndata: {}\n\n",
   );
   await reader.cancel();
   await new Promise((resolve) => setImmediate(resolve));
@@ -366,6 +366,49 @@ test("SSE heartbeat arrives at 15 seconds and reconnect revalidates", async (t) 
     /"type":"status"/,
   );
   await next.cancel();
+  store.db.close();
+});
+
+test("one stream per tab (#167): what any Conversation's Foreman writes arrives on /api/events, with the message that ends it, and nothing stays subscribed", {
+  timeout: 5000,
+}, async () => {
+  const { app, store, registry } = fixture();
+  const factoryId = store.repos.factories.defaultFactory().id;
+  const { conversation } = store.repos.conversations.start(factoryId, "Hi");
+  const live = registry.conversationLive;
+  // A turn already streaming when the tab connects is sent at once.
+  live.begin(conversation.id, 41);
+  live.text(41, "Hal");
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const response = await app.request("/api/events", {}, bindings());
+  const reader = response.body?.getReader();
+  assert.ok(reader);
+  const decoder = new TextDecoder();
+  let text = "";
+  const until = async (pattern: RegExp) => {
+    while (!pattern.test(text))
+      text += decoder.decode((await reader.read()).value);
+  };
+  await until(/event: conversation_delta\ndata: .*"text":"Hal"/);
+  live.text(41, "o!");
+  await until(/event: conversation_delta\ndata: .*"text":"Halo!"/);
+  assert.match(
+    text,
+    new RegExp(
+      `event: conversation_delta\\ndata: {"conversationId":${conversation.id},"turnId":41,"text":"Halo!","tools":\\[\\]}`,
+    ),
+  );
+  // The answer lands: the Conversation's change says so on the same stream.
+  live.end(41);
+  store.repos.conversations.addMessage(conversation.id, {
+    author: "nakara",
+    body: "Done.",
+  });
+  await until(new RegExp(`"type":"conversation","id":"${conversation.id}"`));
+  await reader.cancel();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(store.changes.listenerCount("change"), 0);
+  assert.equal(live.listenerCount("delta"), 0);
   store.db.close();
 });
 
