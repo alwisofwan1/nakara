@@ -11,6 +11,7 @@
 // before.
 import type { Store } from "../db.ts";
 import {
+  LIST_LIMIT,
   type ListPullRequests,
   type OpenPullRequest,
   summarize,
@@ -30,6 +31,8 @@ export interface OpenPrsModel {
   pullRequests: OpenPullRequest[];
   /** Why the last read failed; the PRs are then those of the read before. */
   error: string | null;
+  /** The list reached gh's limit: there may be more open PRs. */
+  truncated?: boolean;
 }
 
 export const openPrsModel = (store: Store, repo: string): OpenPrsModel => {
@@ -48,7 +51,7 @@ export interface SweepPorts {
   /** The gate's poll; `known` skips what the list already said. */
   gate(
     itemId: number,
-    known?: { state: string; checks: string },
+    known?: { url: string; state: string; checks: string },
   ): Promise<string | undefined>;
   feedback(itemId: number, factoryId: number): Promise<void>;
   now(): number;
@@ -87,13 +90,15 @@ export async function sweepPullRequests(
   for (const repo of all) {
     const before = openPrsModel(store, repo);
     try {
-      const pullRequests = summarize(repo, await ports.list(repo));
+      const listed = await ports.list(repo);
+      const pullRequests = summarize(repo, listed);
       store.setKv(
         OPEN_PRS + repo,
         JSON.stringify({
           at: new Date(ports.now()).toISOString(),
           pullRequests,
           error: null,
+          truncated: listed.length >= LIST_LIMIT,
         } satisfies OpenPrsModel),
       );
       open.set(repo, new Map(pullRequests.map((pr) => [pr.url, pr])));
@@ -120,7 +125,7 @@ export async function sweepPullRequests(
         if (state === "OPEN") await ports.feedback(item.id, item.factory_id);
         continue;
       }
-      await ports.gate(item.id, { state: "OPEN", checks: pr.checks });
+      await ports.gate(item.id, { url, state: "OPEN", checks: pr.checks });
       const seen = `${url}@${pr.updatedAt}`;
       if (full || store.getKv(PR_SEEN + item.id) !== seen) {
         await ports.feedback(item.id, item.factory_id);

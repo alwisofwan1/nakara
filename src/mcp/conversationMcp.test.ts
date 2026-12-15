@@ -212,6 +212,7 @@ const GITHUB: ConversationSnapshot["github"] = {
     pr("acme/gadgets", 4),
   ],
   unreadable: [{ repo: "acme/ledger", error: "HTTP 404: Not Found" }],
+  truncated: ["acme/gadgets"],
   lastPoll: {
     at: "2026-12-14T09:20:23Z",
     error: "item 7: gh: Bad credentials",
@@ -236,6 +237,8 @@ test("list_pull_requests answers which pull requests are open, each with its Wor
   assert.deepEqual(all.unreadable, [
     { repo: "acme/ledger", error: "HTTP 404: Not Found" },
   ]);
+  // Lists cut off at gh's limit: not every open PR.
+  assert.deepEqual(all.truncated, ["acme/gadgets"]);
   const one = JSON.parse(
     (await call("list_pull_requests", { repository: "acme/gadgets" })).text,
   );

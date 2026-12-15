@@ -431,3 +431,13 @@ test("a failed check's log end goes to the foreman with the refusal, on handoff 
   ]);
   assert.equal(asked.length, before);
 });
+
+test("what a list said of a PR the item no longer tracks is not used: the new PR is read (#178)", async (t) => {
+  const { gate, prs, item, drain, current } = setup(t);
+  gate.record(item.id, PR2);
+  prs[PR2] = { state: "MERGED", checks: "pass" };
+  // The open-PR list was read while the item still tracked PR1.
+  await gate.poll(item.id, { url: PR1, state: "OPEN", checks: "pending" });
+  assert.deepEqual(drain(), [["pr_merged", PR2]]);
+  assert.equal(current().pr_merged, 1);
+});

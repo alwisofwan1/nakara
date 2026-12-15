@@ -329,7 +329,7 @@ export class PullRequestGate {
      * What the repository's open-PR list already said (#178): the state is
      * not read again, and checks it shows pending are not read yet.
      */
-    known?: { state: string; checks: string },
+    known?: { url: string; state: string; checks: string },
   ): Promise<string | undefined> {
     const store = this.store;
     const url = store.item(itemId)?.pr_url;
@@ -343,12 +343,14 @@ export class PullRequestGate {
     if (store.getKv(waitKey) && store.getKv(waitKey) !== url)
       store.setKv(waitKey, "");
     if (!/\/pull\/\d+/.test(url)) return;
-    const state = known?.state ?? (await this.io.readPrState(url));
+    // Said of another PR when the item recorded a new one meanwhile: unused.
+    const told = known?.url === url ? known : undefined;
+    const state = told?.state ?? (await this.io.readPrState(url));
     if (!tracked()) return state;
     if (
       state === "OPEN" &&
       store.getKv(waitKey) === url &&
-      known?.checks !== "pending"
+      told?.checks !== "pending"
     ) {
       try {
         const checks = await this.io.readPrChecks(url);

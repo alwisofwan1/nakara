@@ -108,7 +108,7 @@ server.registerTool(
   "list_pull_requests",
   {
     description:
-      "The open pull requests of the factory's repositories, as Nakara's GitHub poll last read them (`readAt`, the oldest read; it polls every minute): author, draft, checks (passing, failing, pending, none), review decision, who is asked to review, and the factory's Work Item it belongs to, if any. `unreadable` names the repositories whose last read failed: say so, and read those with `gh pr list` if you need them. Filter by one repository.",
+      "The open pull requests of the factory's repositories, as Nakara's GitHub poll last read them (`readAt`, the oldest read; it polls every minute): author, draft, checks (passing, failing, pending, none), review decision, who is asked to review, and the factory's Work Item it belongs to, if any. `unreadable` names the repositories whose last read failed, `truncated` those with more open PRs than one list holds: say so, and read those with `gh pr list` if you need them. Filter by one repository.",
     inputSchema: { repository: z.string().optional() },
   },
   async ({ repository }) => {
@@ -128,6 +128,7 @@ server.registerTool(
         (p) => !repository || p.repo === repository,
       ),
       unreadable: github.unreadable,
+      truncated: github.truncated ?? [],
     });
   },
 );

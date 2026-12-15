@@ -223,7 +223,17 @@ export class GithubPoller {
     clearInterval(this.timer);
   }
 
-  async poll(): Promise<void> {
+  /** The poll that runs now: a second ask (the status bar's Retry) waits for it. */
+  private running: Promise<void> | undefined;
+
+  poll(): Promise<void> {
+    this.running ??= this.pollOnce().finally(() => {
+      this.running = undefined;
+    });
+    return this.running;
+  }
+
+  private async pollOnce(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     const errors: { factory: Factory; error: string }[] = [];

@@ -243,3 +243,36 @@ test("a quota GitHub cannot report does not stop the poll (#178)", async (t) => 
   await s.poll();
   assert.deepEqual(await s.calls(), { list: 1, state: 0, feedback: 1 });
 });
+
+test("a list that reaches gh's limit is marked cut off, so nobody reads it as every open PR (#178)", async (t) => {
+  const s = await sweep(t);
+  const many = Array.from({ length: 100 }, (_, i) =>
+    listed(`https://github.com/o/r/pull/${i + 1}`, "t1"),
+  );
+  s.item(PR1);
+  await s.github({ open: { "o/r": many } });
+  await s.poll();
+  const model = JSON.parse(s.store.getKv("github:openPrs:o/r") ?? "{}");
+  assert.equal(model.truncated, true);
+  await s.github({ open: { "o/r": [listed(PR1, "t1")] } });
+  s.tick(60_000);
+  await s.poll();
+  assert.equal(
+    JSON.parse(s.store.getKv("github:openPrs:o/r") ?? "{}").truncated,
+    false,
+  );
+});
+
+test("a poll asked for while one runs waits for that one, and GitHub is read once (#178)", async (t) => {
+  const s = await sweep(t);
+  s.item(PR1);
+  await s.github({ open: { "o/r": [listed(PR1, "t1")] } });
+  const first = s.poll();
+  // When the second resolves, the running poll has stamped its result.
+  const polledWhenSecondEnds = await s
+    .poll()
+    .then(() => s.store.getKv("github:lastPoll"));
+  await first;
+  assert.ok(polledWhenSecondEnds);
+  assert.deepEqual(await s.calls(), { list: 1, state: 0, feedback: 1 });
+});

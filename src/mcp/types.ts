@@ -83,6 +83,8 @@ export interface ConversationSnapshot {
       workItem: { id: number; title: string } | null;
     })[];
     unreadable: { repo: string; error: string }[];
+    /** Repositories whose list reached gh's limit: more PRs may be open. */
+    truncated?: string[];
     lastPoll: { at: string; error: string | null } | null;
   };
 }

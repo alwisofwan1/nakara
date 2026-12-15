@@ -267,6 +267,7 @@ export class ConversationRunner {
             ? [{ repo: m.repo, error: "Not read yet by the GitHub poll." }]
             : [],
       ),
+      truncated: models.filter((m) => m.truncated).map((m) => m.repo),
       lastPoll: poll ? JSON.parse(poll) : null,
     };
   }

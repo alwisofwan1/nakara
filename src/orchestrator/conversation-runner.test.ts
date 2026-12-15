@@ -486,6 +486,7 @@ test("a turn's snapshot holds the open pull requests the GitHub poll last read, 
       { ...pr, workItem: { id: item.id, title: "Login redirect" } },
     ],
     unreadable: [{ repo: "acme/ledger", error: "HTTP 404: Not Found" }],
+    truncated: [],
     lastPoll: { at: "2026-12-14T09:20:23Z", error: null },
   });
 });
