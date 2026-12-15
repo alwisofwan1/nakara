@@ -997,3 +997,24 @@ test("/inbox, /status #id and the other commands answer from data in the thread:
   await bridge.handleEvent(mention("/inbox", "U0STRANGER"));
   assert.equal(posts.length, sent);
 });
+
+test("/approve #id acts for a member of the item's factory only (#181)", async (t) => {
+  const { store, registry, bridge, posts } = setup(t, { docs: true });
+  const [first, docs] = registry.factories as [Factory, Factory];
+  docs.definition = automation(["U0DOCS"]);
+  first.definition = automation([ALWI]);
+  const item = store.createItem({
+    title: "Add login",
+    request: "r",
+    source: "manual",
+  });
+  const spec = store.addApproval(item.id, "spec", "Approve?", null);
+  // Listed in Docs only: it may read, never act on the first factory's work.
+  await bridge.handleEvent(mention(`/approve #${item.id}`, "U0DOCS"));
+  assert.equal(store.approval(spec)?.status, "pending");
+  const asked = mention(`/approve #${item.id}`);
+  await bridge.handleEvent(asked);
+  assert.equal(store.approval(spec)?.status, "approved");
+  assert.equal(posts.at(-1)?.thread_ts, asked.ts);
+  assert.match(JSON.stringify(posts.at(-1)), /Approved the spec of/);
+});

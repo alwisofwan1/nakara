@@ -647,7 +647,10 @@ through the `telegram-request` automation, as plain text did before.
 
 Some questions are about state, so Nakara answers them from its data, with no Run and $0
 (#181): `/inbox` (what needs you), `/prs` (open pull requests as the GitHub poll last read
-them), `/status #<id>` and `/report`. They work the same in Slack (mention the bot first:
+them), `/status #<id>` and `/report`. Three act as the Inbox does, through its own path so
+Policy applies: `/approve #<id>` approves a waiting spec, `/answer #<id> <text>` answers its
+question, `/changes #<id> <text>` asks for changes to its spec (an answer never rejects one), and `/stop #<id>` stops its running runs without
+cancelling it. In Slack only a member listed in the item's factory may act. They work the same in Slack (mention the bot first:
 Slack keeps a leading `/` for its own commands) and in any web composer.
 
 1. Create a bot with @BotFather and put `NAKARA_TELEGRAM_BOT_TOKEN=…` in `~/.config/nakara/env`.

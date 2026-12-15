@@ -83,7 +83,7 @@ interface ItemLink {
 }
 
 const HELP =
-  'Ask the Foreman anything: send a message, or start it with @handle for another factory\'s Foreman. Your next messages go on in the same Conversation for two hours; /new starts a new one, and a reply to an older answer goes on in that one. Send /work and it drafts a Work Item for you to make with one tap. Send "work: <request>" to make a Work Item at once. To message a Work Item or answer its question, reply to its notification or send "#<id> <text>". Answered from data, free: /inbox (what needs you), /prs (open pull requests), /status #<id>, /report.';
+  'Ask the Foreman anything: send a message, or start it with @handle for another factory\'s Foreman. Your next messages go on in the same Conversation for two hours; /new starts a new one, and a reply to an older answer goes on in that one. Send /work and it drafts a Work Item for you to make with one tap. Send "work: <request>" to make a Work Item at once. To message a Work Item or answer its question, reply to its notification or send "#<id> <text>". Answered from data, free: /inbox (what needs you), /prs (open pull requests), /status #<id>, /report. Act as in the Inbox: /approve #<id>, /answer #<id> <text>, /changes #<id> <what should change in its spec>, /stop #<id>.';
 
 /** `/new [question]`: a new Conversation (#179). */
 const NEW = /^\/new(?:\s+([\s\S]+))?$/i;

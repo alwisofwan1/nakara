@@ -638,6 +638,40 @@ test("/inbox, /prs and /status #id answer from data as Nakara, in a factory, in 
   assert.equal(runs(), before);
 });
 
+test("/approve #id in a composer approves through the Inbox's path, as Nakara, with no Run (#181)", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  assert.ok((await f.registry.default.reloadDefinition()).ok);
+  const item = f.store.createItem({
+    title: "Add login",
+    request: "r",
+    source: "manual",
+  });
+  const spec = f.store.addApproval(item.id, "spec", "Approve?", null);
+  const runs = () =>
+    (
+      f.store.db.prepare("SELECT COUNT(*) AS n FROM runs").get() as {
+        n: number;
+      }
+    ).n;
+  const before = runs();
+  const started = await f.post(
+    `/f/${f.slug}/conversations`,
+    `/approve #${item.id}`,
+  );
+  assert.deepEqual(started.body.turns, []);
+  assert.equal(f.store.approval(spec)?.status, "approved");
+  const detail = (
+    await f.call(`/conversations/${started.body.conversation.id}`)
+  ).body as ConversationDetailDto;
+  assert.equal(detail.conversation.title, "Approve");
+  assert.match(
+    String(detail.messages[1]?.body),
+    /^Approved the spec of \[#\d+ Add login\]\(\/items\/\d+\)\./,
+  );
+  assert.equal(runs(), before);
+});
+
 test("making a Work Item from a Conversation creates exactly one, linked both ways, and says so", async () => {
   const f = fixture();
   f.registry.holdReason = () => null;

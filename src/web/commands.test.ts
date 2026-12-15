@@ -220,3 +220,150 @@ test("/report in a chat gives today's numbers as text", () => {
   assert.match(answer, /merged today/);
   assert.match(answer, /\$0\.00/);
 });
+
+test("/approve, /answer and /stop parse with the Work Item first, the text after", () => {
+  assert.deepEqual(parseCommand("/approve #12"), {
+    name: "approve",
+    arg: "#12",
+  });
+  assert.deepEqual(parseCommand("/answer #12 the sandbox"), {
+    name: "answer",
+    arg: "#12 the sandbox",
+  });
+  assert.deepEqual(parseCommand("/stop 12"), { name: "stop", arg: "12" });
+  assert.deepEqual(parseCommand("/changes #12 use OAuth"), {
+    name: "changes",
+    arg: "#12 use OAuth",
+  });
+});
+
+/** A running agent run of `itemId`, as an agent would hold it. */
+const running = (store: Store, itemId: number) =>
+  store.createRun({
+    item_id: itemId,
+    role: "agent",
+    agent: "implement",
+    agent_type: "IMPLEMENT",
+    harness: "claude",
+    model: null,
+    input: "",
+    session_id: null,
+    status: "running",
+  });
+
+test("/approve #id approves its spec through the Inbox's path; a question, nothing waiting or an unknown id says what to do instead (#181)", () => {
+  const { store, registry } = fixture();
+  for (const f of registry.factories) f.pump = async () => {};
+  const item = store.createItem({
+    title: "Add login",
+    request: "r",
+    source: "manual",
+  });
+  const spec = store.addApproval(
+    item.id,
+    "spec",
+    "Approve the login spec?",
+    null,
+  );
+  const say = (arg: string) =>
+    answerCommand(registry, { name: "approve", arg }, { now: NOW });
+
+  assert.match(
+    say(`#${item.id}`),
+    new RegExp(`^Approved the spec of #${item.id} Add login\\.`),
+  );
+  assert.equal(store.approval(spec)?.status, "approved");
+  // Approved already: nothing waits.
+  assert.match(
+    say(`#${item.id}`),
+    new RegExp(`^No spec waits on you in #${item.id}\\.`),
+  );
+
+  const asked = store.createItem({
+    title: "Fix footer",
+    request: "r",
+    source: "manual",
+  });
+  store.addApproval(asked.id, "question", "Which repo?", null);
+  assert.match(
+    say(`#${asked.id}`),
+    new RegExp(
+      `#${asked.id} asks a question: answer it with /answer #${asked.id} <text>\\.`,
+    ),
+  );
+  assert.match(say("#999"), /^No Work Item #999\./);
+  assert.match(say(""), /^Name the Work Item: \/approve #12\./);
+});
+
+test("/answer #id <text> answers its question only; /changes #id <text> asks for changes to its spec (#181)", () => {
+  const { store, registry } = fixture();
+  for (const f of registry.factories) f.pump = async () => {};
+  const say = (name: "answer" | "changes", arg: string) =>
+    answerCommand(registry, { name, arg }, { now: NOW });
+  const asked = store.createItem({
+    title: "Fix footer",
+    request: "r",
+    source: "manual",
+  });
+  const question = store.addApproval(asked.id, "question", "Which repo?", null);
+  assert.match(
+    say("answer", `#${asked.id}`),
+    new RegExp(
+      `^Write the answer after the id: /answer #${asked.id} <text>\\.`,
+    ),
+  );
+  assert.match(
+    say("answer", `#${asked.id} the sandbox`),
+    new RegExp(`^Answered #${asked.id} Fix footer\\.`),
+  );
+  assert.equal(store.approval(question)?.answer, "the sandbox");
+  assert.match(
+    say("answer", `#${asked.id} more`),
+    new RegExp(`^No question waits on you in #${asked.id}\\.`),
+  );
+
+  const specced = store.createItem({
+    title: "Add login",
+    request: "r",
+    source: "manual",
+  });
+  const spec = store.addApproval(specced.id, "spec", "Approve?", null);
+  // An answer never rejects a spec: "ok, looks good" would start a new turn.
+  assert.match(
+    say("answer", `#${specced.id} ok, looks good`),
+    new RegExp(
+      `^A spec waits on #${specced.id}: /approve #${specced.id}, or /changes #${specced.id} <what should change>\\.`,
+    ),
+  );
+  assert.equal(store.approval(spec)?.status, "pending");
+  assert.match(
+    say("changes", `#${specced.id}`),
+    /^Say what should change after the id/,
+  );
+  assert.match(
+    say("changes", `#${specced.id} use OAuth`),
+    new RegExp(`^Asked for changes to the spec of #${specced.id} Add login\\.`),
+  );
+  assert.equal(store.approval(spec)?.status, "rejected");
+  assert.equal(store.approval(spec)?.answer, "use OAuth");
+  assert.match(
+    say("changes", `#${specced.id} more`),
+    new RegExp(`^No spec waits on you in #${specced.id}\\.`),
+  );
+});
+
+test("/stop #id stops its running runs without cancelling it; nothing running says so (#181)", () => {
+  const { store, registry } = fixture();
+  const item = store.createItem({
+    title: "Add login",
+    request: "r",
+    source: "manual",
+  });
+  const say = () =>
+    answerCommand(registry, { name: "stop", arg: `#${item.id}` }, { now: NOW });
+  assert.match(say(), new RegExp(`^Nothing runs in #${item.id}\\.`));
+  const run = running(store, item.id);
+  assert.match(say(), new RegExp(`^Stopped 1 run of #${item.id} Add login\\.`));
+  assert.equal(store.runById(run.id)?.status, "cancelled");
+  assert.equal(store.item(item.id)?.stage, "intake");
+});
