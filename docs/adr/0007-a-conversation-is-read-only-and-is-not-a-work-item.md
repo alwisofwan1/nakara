@@ -26,7 +26,7 @@ A **Conversation** is a new thing beside the **Work Item**, not a kind of one. I
    - The factory composer starts in Ask mode.
    - An **Agent** is never dispatched from a **Conversation**.
    - A **Work Item** made from a **Conversation** has the intake `conversation` and a link back. From then on it is an ordinary **Work Item**.
-   - **From chat (#179).** In Telegram (and Slack, next), a mention or a message to the bot starts a **Conversation**, not a **Work Item** (Operator, 2026-12-14). A reply to the **Foreman**'s answer goes on in that **Conversation**, which shows in the web feed too. The answer streams into one message, with Stop, and carries **Make it a Work Item** when the **Foreman** offers one.
+   - **From chat (#179).** In Telegram and Slack, a mention or a message to the bot starts a **Conversation**, not a **Work Item** (Operator, 2026-12-14). A reply to the **Foreman**'s answer (in Slack, any reply in its thread) goes on in that **Conversation**, which shows in the web feed too. The answer streams into one message, with Stop, and carries **Make it a Work Item** when the **Foreman** offers one.
    - **One meaning per word (Operator, 2026-12-15).** `/work` asks the **Foreman** for a draft, everywhere: it offers a **Work Item** from the whole thread, and the Operator makes it. `work: <request>` makes a **Work Item** at once, as a chat request did before #179.
 6. **Mentions keep Policy in the loop.**
    - In a **Conversation**, a **Mention** names a **Factory**, and that **Factory**'s **Foreman** answers. Each **Foreman** is billed to its own **Factory**.

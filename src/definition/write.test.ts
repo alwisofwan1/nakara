@@ -1065,7 +1065,10 @@ test("a Slack trigger serializes to a slack/message trigger that trusts its memb
   );
   const { factory: f, store } = await factory();
   try {
-    const bridge = new SlackBridge(factoriesOf(f), async () => ({ ok: true }));
+    const bridge = new SlackBridge(
+      factoriesOf(f) as ConstructorParameters<typeof SlackBridge>[0],
+      async () => ({ ok: true }),
+    );
     // biome-ignore lint/complexity/useLiteralKeys: The member check of incoming messages.
     const allowed = (user: string) => bridge["allowed"](f, user);
     assert.equal(allowed("W0456DEF"), true);

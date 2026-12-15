@@ -1,10 +1,13 @@
 // Slack bridge over Socket Mode (inbound traffic only reaches this VPS through
 // Cloudflare Tunnel, so no Events API webhook). Built like the Telegram bridge.
-// - in: a request that mentions the bot (or a direct message) from a listed
-//   member becomes a work item, in the factory a leading "@handle" names, else
-//   the first factory; the request's thread is bound to that item, so every
-//   later reply in it goes to the item (answering its question or the
-//   requested changes) and never creates a second one
+// - in: a mention of the bot (or a direct message) from a listed member asks
+//   the Foreman, in a Conversation bound to its thread (#179), of the factory
+//   a leading "@handle" names, else the first factory: the answer streams
+//   into one message in the thread, with Stop, and offers Make it a Work Item;
+//   every later reply in the thread goes on in the Conversation, and `/work`
+//   there asks for a draft. `work: <request>` makes a work item at once, and
+//   binds its thread to it, so every later reply goes to the item (answering
+//   its question or the requested changes) and never creates a second one
 // - out: factory messages of a bound item are posted in its thread; a pending
 //   spec approval gets Approve / Request changes buttons that call the same
 //   path as the Inbox
@@ -24,7 +27,24 @@ import type { Factory } from "../orchestrator/factory.ts";
 import { SLACK_ITEM } from "../orchestrator/item-keys.ts";
 import type { SlackChannels } from "../web/factories.ts";
 import { itemView, stateLabel } from "../web/items.ts";
-import { routeRequest, shorten, type TelegramFactories } from "./telegram.ts";
+import type { Streaming } from "../orchestrator/conversation-live.ts";
+import {
+  followAnswers,
+  makeOfferedWorkItems,
+  offerLabel,
+  offerOf,
+  stopAnswering,
+} from "./chat-answers.ts";
+import {
+  HANDLE,
+  monospaceTable,
+  routeRequest,
+  shorten,
+  TABLE,
+  type TelegramRegistry,
+  unknownHandle,
+  WORK,
+} from "./telegram.ts";
 
 export type SlackApi = (
   method: string,
@@ -116,7 +136,14 @@ const slackEscape = (s: string) =>
  * bold too; factory messages rarely carry code.
  */
 export const mrkdwn = (s: string) =>
-  slackEscape(s)
+  // Slack has no tables either: a code block keeps the columns (#179).
+  slackEscape(
+    s.replace(
+      TABLE,
+      (table: string) =>
+        `\`\`\`\n${monospaceTable(table)}\n\`\`\`${table.endsWith("\n") ? "\n" : ""}`,
+    ),
+  )
     .replace(/^(\s*)[-*] +/gm, "$1• ")
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, "<$2|$1>")
     .replace(/\*\*([^*\n]+)\*\*/g, "*$1*")
@@ -144,6 +171,40 @@ const buttons = (approvalId: number) => ({
     },
   ],
 });
+/** The Conversations bound to a Slack thread (#179), in kv. */
+const TALKS = "slack:conversations";
+/** Stop, while the Foreman answers in Conversation `id` (#179). */
+const stopActions = (id: number) => ({
+  type: "actions",
+  elements: [
+    {
+      type: "button",
+      action_id: "stop",
+      text: { type: "plain_text", text: "Stop" },
+      value: String(id),
+    },
+  ],
+});
+/** A streaming answer: its text so far, what the Foreman is doing now, and Stop. */
+const streamingBlocks = ({ conversationId, text, tools }: Streaming) => {
+  const doing = tools.at(-1)?.replace(/^mcp__nakara__/, "");
+  const body = mrkdwn(text);
+  return [
+    {
+      type: "section",
+      text: {
+        type: "mrkdwn",
+        text: body
+          ? body.length > LIMIT
+            ? `${body.slice(0, LIMIT)}…`
+            : body
+          : "_Thinking…_",
+      },
+    },
+    context(doing ? `⋯ \`${doing}\`` : "⋯"),
+    stopActions(conversationId),
+  ];
+};
 /** A leading bot mention, "<@U0BOT> fix the footer". */
 const MENTION = /^<@[A-Z0-9]+>\s*/;
 
@@ -154,7 +215,7 @@ const MENTION = /^<@[A-Z0-9]+>\s*/;
 export function slackBridge(
   config: Pick<Config, "slack">,
   secrets: Record<string, string>,
-  factories: TelegramFactories,
+  factories: TelegramRegistry,
 ): SlackBridge | null {
   const bot = secrets.NAKARA_SLACK_BOT_TOKEN;
   const app = secrets.NAKARA_SLACK_APP_TOKEN;
@@ -167,12 +228,12 @@ export class SlackBridge implements SlackChannels {
   private busy = false;
   private timer: NodeJS.Timeout | undefined;
   private socket: SlackSocket | undefined;
-  readonly factories: TelegramFactories;
+  readonly factories: TelegramRegistry;
   readonly api: SlackApi;
   readonly connect: (url: string) => SlackSocket;
   readonly upload: SlackUpload;
   constructor(
-    factories: TelegramFactories,
+    factories: TelegramRegistry,
     api: SlackApi,
     connect: (url: string) => SlackSocket = (url) =>
       new WebSocket(url) as unknown as SlackSocket,
@@ -198,11 +259,13 @@ export class SlackBridge implements SlackChannels {
       store.setKv("slack:evidence", String(store.lastEvidenceId()));
     this.timer = setInterval(() => void this.flush(), 5_000);
     store.attention.on("needsYou", this.onNeedsYou);
+    this.streamAnswers();
     void this.listen();
   }
 
   stop(): void {
     this.stopped = true;
+    this.unfollow();
     clearInterval(this.timer);
     this.factory.store.attention.off("needsYou", this.onNeedsYou);
     this.socket?.close();
@@ -295,7 +358,11 @@ export class SlackBridge implements SlackChannels {
 
   /** Post factory messages written since the last flush in their item's thread. */
   async flush(): Promise<void> {
-    if (this.busy) return;
+    // Asked while a flush runs: one more after it, so an answer waits no 5 s.
+    if (this.busy) {
+      this.again = true;
+      return;
+    }
     this.busy = true;
     const store = this.factory.store;
     try {
@@ -357,10 +424,15 @@ export class SlackBridge implements SlackChannels {
         store.setKv("slack:cursor", String(m.id));
       }
       await this.flushEvidence();
+      await this.flushConversations();
     } catch (e) {
       this.failed("slack.send_failed", e);
     } finally {
       this.busy = false;
+      if (this.again) {
+        this.again = false;
+        void this.flush();
+      }
     }
   }
 
@@ -488,6 +560,15 @@ export class SlackBridge implements SlackChannels {
     if (inThread) {
       // biome-ignore lint/style/noNonNullAssertion: inThread checked thread_ts.
       const bound = store.getKv(`slack:thread:${e.channel}:${e.thread_ts!}`);
+      const talk = store.getKv(`slack:talk:${e.channel}:${e.thread_ts}`);
+      // A thread bound to a Conversation goes on in it (#179).
+      if (!bound && talk)
+        return this.ask(
+          Number(talk),
+          { channel: e.channel, ts: e.thread_ts as string },
+          text,
+          e,
+        );
       if (!bound)
         return void this.factory.telemetry.log.info("slack.unbound_thread", {
           channel: e.channel,
@@ -516,7 +597,16 @@ export class SlackBridge implements SlackChannels {
     if (!this.factories.factories.some((f) => this.allowed(f, e.user)))
       return this.ignored(e);
     const thread = { channel: e.channel, ts: e.ts };
-    const routed = routeRequest(this.factories, text, "slack");
+    const work = WORK.exec(text);
+    if (!work) {
+      if (text.startsWith("/"))
+        return this.post(
+          thread,
+          'Ask the Foreman anything: mention me, or DM me, with a question. Reply in its thread to go on; reply /work there and it drafts a Work Item. Start with "work: <request>" to make a Work Item at once.',
+        );
+      return this.startConversation(thread, text, e);
+    }
+    const routed = routeRequest(this.factories, work[1]?.trim() ?? "", "slack");
     if ("reply" in routed) return this.post(thread, routed.reply);
     const { factory, request, automation } = routed;
     if (!this.allowed(factory, e.user)) return this.ignored(e);
@@ -542,6 +632,8 @@ export class SlackBridge implements SlackChannels {
   async handleAction(p: SlackAction): Promise<void> {
     const action = p.actions?.[0];
     if (p.type !== "block_actions" || !action?.value) return;
+    if (action.action_id === "stop" || action.action_id === "make")
+      return this.conversationAction(p, action.action_id, Number(action.value));
     const store = this.factory.store;
     const approval = store.approval(Number(action.value));
     if (!approval) return;
@@ -577,6 +669,240 @@ export class SlackBridge implements SlackChannels {
       );
     if (!approve)
       await this.post(thread, "What should change? Reply in this thread.");
+  }
+
+  /** Ask the Foreman of the factory a leading @handle names, else the first, in a new Conversation bound to `thread` (#179). */
+  private async startConversation(
+    thread: Thread,
+    text: string,
+    e: SlackEvent,
+  ): Promise<void> {
+    const addressed = HANDLE.exec(text);
+    const factory = addressed
+      ? // biome-ignore lint/style/noNonNullAssertion: The pattern captures a handle.
+        this.factories.byHandle(addressed[1]!)
+      : this.factory;
+    if (!factory?.record)
+      return this.post(thread, unknownHandle(this.factories, addressed?.[1]));
+    if (!this.allowed(factory, e.user)) return this.ignored(e);
+    const question = addressed ? addressed[2] : text;
+    if (!question)
+      return this.post(
+        thread,
+        `Ask after the handle: "@${addressed?.[1]} <question>".`,
+      );
+    const started = this.factories.conversations.start(
+      factory.record.id,
+      question,
+    );
+    const id = started.conversation.id;
+    const store = this.factory.store;
+    store.setKv(`slack:talk:${thread.channel}:${thread.ts}`, String(id));
+    store.setKv(`slack:conversation:${id}`, JSON.stringify(thread));
+    await this.answering(id, thread, factory.record.name, started.message.id);
+  }
+
+  /** A reply in a thread bound to a Conversation (#179). */
+  private async ask(
+    conversationId: number,
+    thread: Thread,
+    text: string,
+    e: SlackEvent,
+  ): Promise<void> {
+    const conversation =
+      this.factory.store.repos.conversations.conversation(conversationId);
+    if (!conversation) return;
+    const factory =
+      conversation.factory_id === null
+        ? this.factory
+        : (this.factories.byFactoryId(conversation.factory_id) ?? this.factory);
+    if (!this.allowed(factory, e.user)) return this.ignored(e);
+    const asked = this.factories.conversations.reply(conversationId, text);
+    if (!asked) return;
+    await this.answering(
+      conversationId,
+      thread,
+      factory.record?.name ?? "the factory",
+      asked.message.id,
+    );
+  }
+
+  /** The message in the thread that stands for the Foreman's answer until it comes, with Stop (#179). */
+  private async answering(
+    conversationId: number,
+    thread: Thread,
+    name: string,
+    asked: number,
+  ): Promise<void> {
+    const text = `Asking the Foreman of ${name}…`;
+    const sent = await this.api("chat.postMessage", {
+      channel: thread.channel,
+      thread_ts: thread.ts,
+      text: slackEscape(text),
+      blocks: [
+        {
+          type: "section",
+          text: { type: "mrkdwn", text: `_${slackEscape(text)}_` },
+        },
+        stopActions(conversationId),
+      ],
+    });
+    const store = this.factory.store;
+    if (typeof sent.ts === "string")
+      store.setKv(`slack:answer:${conversationId}`, sent.ts);
+    const bound = this.talks();
+    bound[conversationId] = Math.max(bound[conversationId] ?? 0, asked);
+    store.setKv(TALKS, JSON.stringify(bound));
+  }
+
+  /** The Conversations bound to a thread, each with the last message the thread got (#179). */
+  private talks(): Record<number, number> {
+    return JSON.parse(this.factory.store.getKv(TALKS) ?? "{}");
+  }
+
+  /**
+   * Stream each answer into the message in its thread that stands for it
+   * (#179): its text so far and what it is doing, an edit at most every
+   * EDIT_MS, with Stop.
+   */
+  streamAnswers(): void {
+    this.unfollow = followAnswers(this.factories.conversationLive, {
+      edit: (streaming) => {
+        const store = this.factory.store;
+        const ts = store.getKv(`slack:answer:${streaming.conversationId}`);
+        const thread = this.talkThread(streaming.conversationId);
+        if (!ts || !thread) return false;
+        return this.api("chat.update", {
+          channel: thread.channel,
+          ts,
+          text: slackEscape(shorten(streaming.text || "Thinking…", 150)),
+          blocks: streamingBlocks(streaming),
+        }).catch((e: unknown) => this.failed("slack.send_failed", e));
+      },
+      ended: () => void this.flush(),
+    });
+  }
+
+  private unfollow: () => void = () => {};
+  private again = false;
+
+  private talkThread(conversationId: number): Thread | undefined {
+    const v = this.factory.store.getKv(`slack:conversation:${conversationId}`);
+    return v ? (JSON.parse(v) as Thread) : undefined;
+  }
+
+  /**
+   * What the Foreman (or Nakara) said in a bound Conversation since its thread
+   * last got it: the answer replaces the message that stood for it, with
+   * Make it a Work Item when it offers one; anything later is a new reply.
+   */
+  private async flushConversations(): Promise<void> {
+    const store = this.factory.store;
+    const bound = this.talks();
+    for (const [key, after] of Object.entries(bound)) {
+      const id = Number(key);
+      const thread = this.talkThread(id);
+      for (const m of store.repos.conversations.messages(id, after)) {
+        if (thread && m.author !== "operator") {
+          const offer = offerOf(m.meta);
+          const body = mrkdwn(m.body.trim());
+          const message = {
+            text: slackEscape(shorten(m.body.trim(), 150)),
+            blocks: [
+              {
+                type: "section",
+                text: {
+                  type: "mrkdwn",
+                  text:
+                    body.length > LIMIT
+                      ? `${body.slice(0, LIMIT)}…\n_Truncated; the full answer is in Nakara._`
+                      : body || "_(empty)_",
+                },
+              },
+              ...(offer
+                ? [
+                    {
+                      type: "actions",
+                      elements: [
+                        {
+                          type: "button",
+                          action_id: "make",
+                          text: { type: "plain_text", text: offerLabel(offer) },
+                          style: "primary",
+                          value: String(m.id),
+                        },
+                      ],
+                    },
+                  ]
+                : []),
+            ],
+          };
+          // A note that the turn waits (held) is said beside the answer to come.
+          const held = Boolean(
+            (JSON.parse(m.meta ?? "{}") as { held?: unknown }).held,
+          );
+          const standing = held ? "" : store.getKv(`slack:answer:${id}`);
+          if (standing) {
+            await this.api("chat.update", {
+              channel: thread.channel,
+              ts: standing,
+              ...message,
+            });
+            store.setKv(`slack:answer:${id}`, "");
+          } else await this.post(thread, message);
+        }
+        bound[id] = m.id;
+        store.setKv(TALKS, JSON.stringify(bound));
+      }
+    }
+  }
+
+  /** Stop, or Make it a Work Item, pressed in a Conversation's thread by a listed member (#179). */
+  private async conversationAction(
+    p: SlackAction,
+    action: "stop" | "make",
+    value: number,
+  ): Promise<void> {
+    const store = this.factory.store;
+    const conversationId =
+      action === "stop"
+        ? value
+        : store.repos.conversations.messagesById([value]).get(value)
+            ?.conversation_id;
+    const conversation =
+      conversationId === undefined
+        ? undefined
+        : store.repos.conversations.conversation(conversationId);
+    if (!conversation) return;
+    const factory =
+      conversation.factory_id === null
+        ? this.factory
+        : (this.factories.byFactoryId(conversation.factory_id) ?? this.factory);
+    if (!this.allowed(factory, p.user.id))
+      return this.ignored({ user: p.user.id });
+    if (action === "stop") {
+      stopAnswering(this.factories, conversation.id);
+      return;
+    }
+    const thread = this.talkThread(conversation.id);
+    if (store.getKv(`slack:made:${value}`))
+      return thread && this.post(thread, "That Work Item is already made.");
+    const made = await makeOfferedWorkItems(this.factories, value);
+    if (!made.ok) return thread && this.post(thread, made.error.message);
+    store.setKv(`slack:made:${value}`, String(made.item.id));
+    // The button gives way to who pressed it.
+    if (p.container && p.message?.blocks)
+      await this.api("chat.update", {
+        channel: p.container.channel_id,
+        ts: p.container.message_ts,
+        text: `Made #${made.item.id}`,
+        blocks: [
+          ...p.message.blocks.filter((b) => b.type !== "actions"),
+          context(
+            `:white_check_mark: Made ${made.items.map((i) => `#${i.id} ${slackEscape(i.title)}`).join(", ")} by <@${p.user.id}>`,
+          ),
+        ],
+      });
   }
 
   /** Whether `user` is listed in a slack/message trigger of `factory`. */

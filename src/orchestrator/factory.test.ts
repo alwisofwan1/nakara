@@ -15,6 +15,7 @@ import {
 } from "../intake/slack.ts";
 import { Logger } from "../telemetry/log.ts";
 import { Metrics } from "../telemetry/metrics.ts";
+import { ConversationLive } from "./conversation-live.ts";
 import { Factory } from "./factory.ts";
 import { renderEvent } from "./prompts.ts";
 import { markVerifyDue } from "./verify.ts";
@@ -1733,7 +1734,9 @@ test("an item paused at its run limit tells Slack once; a message that pauses it
       factories: [factory],
       forItem: () => factory,
       byHandle: () => undefined,
-    },
+      // The bridge follows Conversation answers (#179); none stream here.
+      conversationLive: new ConversationLive(),
+    } as unknown as ConstructorParameters<typeof SlackBridge>[0],
     api,
     () => socket,
   );
