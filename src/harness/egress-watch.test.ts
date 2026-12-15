@@ -115,6 +115,8 @@ while :; do sleep 0.05; done
       qwen: "qwen",
       codex: fake,
       codexHome: join(dir, "codex-home"),
+      pi: "pi",
+      piHome: "pi-home",
     },
   );
   assert.equal(out.ok, false);

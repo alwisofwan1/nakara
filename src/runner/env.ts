@@ -28,12 +28,29 @@ const BASE = new Set([
   "no_proxy",
 ]);
 
+/** pi's provider credentials that are not a <PROVIDER>_API_KEY. */
+const PI_TOKENS = new Set([
+  "ANTHROPIC_OAUTH_TOKEN",
+  "ANTHROPIC_AUTH_TOKEN",
+  "COPILOT_GITHUB_TOKEN",
+  "HF_TOKEN",
+]);
+
 /** Each harness's credential; a harness without its own login file reads it from the environment. */
 const CREDENTIALS: Record<string, (key: string) => boolean> = {
   claude: (k) => k === "CLAUDE_CODE_OAUTH_TOKEN" || k === "ANTHROPIC_API_KEY",
   // The qwen wrapper reads its gateway from CLAUDE_QWEN_*; an Anthropic token would override it.
   qwen: (k) => k.startsWith("CLAUDE_QWEN_"),
   codex: (k) => k === "OPENAI_API_KEY" || k === "OPENAI_BASE_URL",
+  // pi reads its login from its agent directory, and a provider's key from
+  // <PROVIDER>_API_KEY (and a few others); Nakara's own and the qwen gateway's stay out.
+  pi: (k) =>
+    !k.startsWith("NAKARA_") &&
+    !k.startsWith("CLAUDE_") &&
+    (k.endsWith("_API_KEY") ||
+      PI_TOKENS.has(k) ||
+      k.startsWith("AZURE_OPENAI_") ||
+      k.startsWith("PI_")),
 };
 
 /** The part of `source` a host process for `harness` (none: a setup command) may see. */

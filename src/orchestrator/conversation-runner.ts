@@ -459,6 +459,7 @@ export class ConversationRunner {
         },
         mcpConfigPath: join(internal, `turn-${turn.id}.mcp.json`),
         codexSessions: join(internal, "codex-sessions"),
+        piSessions: join(internal, "pi-sessions"),
         permissionMode: "dontAsk",
         allowedTools: CONVERSATION_TOOLS,
         disallowedTools: NEVER,

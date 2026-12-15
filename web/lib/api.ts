@@ -451,7 +451,7 @@ export const agentQuery = (slug: string, name: string) =>
   });
 
 /** The models a harness CLI offers, as it reports them; cached by the server for an hour. */
-export const modelsQuery = (harness: "claude" | "codex") =>
+export const modelsQuery = (harness: "claude" | "codex" | "pi") =>
   queryOptions({
     queryKey: ["models", harness],
     queryFn: async () => {

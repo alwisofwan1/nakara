@@ -942,6 +942,7 @@ export function createApi(
   models = new ModelCatalog({
     claude: config.claudeBin,
     codex: config.codexBin,
+    pi: config.piBin,
   }),
   /** The Slack bridge, when it runs: Settings resolves channels through it. */
   slack: SlackChannels | null = null,
@@ -1083,7 +1084,7 @@ export function createApi(
     // The models the harness CLI offers, asked again at most once an hour.
     .get("/models/:harness", async (c) => {
       const harness = c.req.param("harness");
-      if (harness !== "claude" && harness !== "codex")
+      if (harness !== "claude" && harness !== "codex" && harness !== "pi")
         return c.json(
           {
             error: {

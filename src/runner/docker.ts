@@ -135,11 +135,39 @@ export const DEFAULT_EGRESS_ALLOW = [
  * and auth.openai.com refreshes the login. qwen reaches the gateway its
  * wrapper names, which Nakara does not know.
  */
-export const HARNESS_HOSTS: Record<"claude" | "codex" | "qwen", string[]> = {
+export const HARNESS_HOSTS: Record<
+  "claude" | "codex" | "qwen" | "pi",
+  string[]
+> = {
   claude: ["api.anthropic.com"],
   codex: ["chatgpt.com", "auth.openai.com"],
   qwen: [],
+  // pi's host depends on its provider (see harnessHosts); its login is refreshed on the host.
+  pi: [],
 };
+
+/** The API host of each pi provider Nakara knows; another provider's host is not checked. */
+const PI_PROVIDER_HOSTS: Record<string, string[]> = {
+  anthropic: ["api.anthropic.com"],
+  openai: ["api.openai.com"],
+  "openai-codex": ["chatgpt.com"],
+  google: ["generativelanguage.googleapis.com"],
+  openrouter: ["openrouter.ai"],
+  mistral: ["api.mistral.ai"],
+  groq: ["api.groq.com"],
+  xai: ["api.x.ai"],
+  deepseek: ["api.deepseek.com"],
+};
+
+/** The hosts a harness running `model` must reach; for pi, those of the model's `provider/` prefix. */
+export function harnessHosts(
+  kind: keyof typeof HARNESS_HOSTS,
+  model?: string | undefined,
+): string[] {
+  if (kind !== "pi") return HARNESS_HOSTS[kind];
+  const provider = model?.includes("/") ? model.split("/")[0] : undefined;
+  return (provider && PI_PROVIDER_HOSTS[provider]) || [];
+}
 
 export const PROXY_SCRIPT = join(import.meta.dirname, "egress-proxy.ts");
 /** Where the proxy container holds its copy of the script. */
@@ -303,7 +331,8 @@ export function ensureEgress(allow: string[], image: string): Promise<Egress> {
   return ready;
 }
 
-const onPath = (bin: string) =>
+/** `bin` as a path: itself when it has a slash, else where PATH finds it. */
+export const onPath = (bin: string) =>
   bin.includes("/")
     ? bin
     : ((process.env.PATH ?? "")

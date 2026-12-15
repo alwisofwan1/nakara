@@ -26,7 +26,14 @@ async function fixture(t: TestContext, claude: string) {
     logPath: join(dir, "log"),
     signal: controller.signal,
   };
-  const bins = { claude: fake, qwen: fake, codex: fake, codexHome: dir };
+  const bins = {
+    claude: fake,
+    qwen: fake,
+    codex: fake,
+    codexHome: dir,
+    pi: "pi",
+    piHome: "pi-home",
+  };
   return { dir, controller, request, bins };
 }
 

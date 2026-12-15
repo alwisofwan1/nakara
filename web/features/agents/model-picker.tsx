@@ -14,6 +14,7 @@ const PROVIDERS = [
   { harness: "claude", label: "Claude" },
   { harness: "codex", label: "Codex" },
   { harness: "qwen", label: "Qwen" },
+  { harness: "pi", label: "Pi" },
 ] as const;
 type Provider = (typeof PROVIDERS)[number]["harness"];
 
@@ -29,10 +30,12 @@ const effortLabel = (e: string) =>
   EFFORT_LABEL[e] ?? e.charAt(0).toUpperCase() + e.slice(1);
 
 // Warp's `claude-code` runs on Claude Code; Warp-only harnesses show under Claude.
+const own = (h: string | null): h is "codex" | "qwen" | "pi" =>
+  h === "codex" || h === "qwen" || h === "pi";
 const providerOf = (harness: string | null, fallback: string): Provider =>
-  harness === "codex" || harness === "qwen"
+  own(harness)
     ? harness
-    : harness === null && (fallback === "codex" || fallback === "qwen")
+    : harness === null && own(fallback)
       ? fallback
       : "claude";
 

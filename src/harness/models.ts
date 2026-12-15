@@ -1,9 +1,11 @@
 // The models a harness offers, asked from the CLI itself so the list stays
 // current: Claude Code's control `initialize` and codex app-server's
-// `model/list` (the same calls bb makes). qwen's gateway pins one model.
-import { spawn } from "node:child_process";
+// `model/list` (the same calls bb makes), and pi's `--list-models` table.
+// qwen's gateway pins one model.
+import { execFile, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
+import { promisify } from "node:util";
 
 export interface ModelOption {
   /** The value written to agent.md and passed to the CLI. */
@@ -15,7 +17,7 @@ export interface ModelOption {
   defaultEffort: string | null;
 }
 
-export type ModelHarness = "claude" | "codex";
+export type ModelHarness = "claude" | "codex" | "pi";
 
 interface ClaudeModelInfo {
   value: string;
@@ -72,6 +74,27 @@ export function codexModels(models: CodexModelInfo[]): ModelOption[] {
         defaultEffort: m.defaultReasoningEffort ?? efforts[0] ?? null,
       };
     });
+}
+
+/** pi's thinking levels; a model with thinking takes them all, and pi clamps what the model lacks. */
+export const PI_THINKING = ["off", "minimal", "low", "medium", "high", "xhigh"];
+
+/**
+ * pi's `--list-models` table (provider, model, context, max-out, thinking,
+ * images): the models of the providers it is logged in to, as `provider/model`.
+ */
+export function piModels(table: string): ModelOption[] {
+  const rows = table
+    .split("\n")
+    .map((l) => l.trim().split(/\s+/))
+    .filter((cols) => cols.length >= 5 && cols[0] !== "provider");
+  return rows.map(([provider, model, context, , thinking]) => ({
+    id: `${provider}/${model}`,
+    label: model ?? "",
+    description: `${provider}, ${context} context`,
+    efforts: thinking === "yes" ? PI_THINKING : [],
+    defaultEffort: null,
+  }));
 }
 
 /** Writes `requests` as JSON lines and resolves with the first line `done` accepts. */
@@ -201,6 +224,15 @@ async function probeCodex(bin: string): Promise<ModelOption[]> {
   );
 }
 
+async function probePi(bin: string): Promise<ModelOption[]> {
+  const { stdout } = await promisify(execFile)(
+    bin,
+    ["--list-models", "--offline"],
+    { cwd: tmpdir(), timeout: PROBE_MS },
+  );
+  return piModels(stdout);
+}
+
 const CACHE_MS = 60 * 60_000;
 
 /** Lists a harness's models, cached for an hour. */
@@ -209,14 +241,18 @@ export class ModelCatalog {
     ModelHarness,
     { at: number; models: Promise<ModelOption[]> }
   >();
-  private readonly bins: { claude: string; codex: string };
+  private readonly bins: Record<ModelHarness, string>;
   private readonly probe: Record<
     ModelHarness,
     (bin: string) => Promise<ModelOption[]>
   >;
   constructor(
-    bins: { claude: string; codex: string },
-    probe = { claude: probeClaude, codex: probeCodex },
+    bins: Record<ModelHarness, string>,
+    probe: Record<ModelHarness, (bin: string) => Promise<ModelOption[]>> = {
+      claude: probeClaude,
+      codex: probeCodex,
+      pi: probePi,
+    },
   ) {
     this.bins = bins;
     this.probe = probe;

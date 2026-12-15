@@ -1,7 +1,7 @@
 // What a definition lets its agents reach, as readable lines. A reload whose
 // lines are not all approved waits for the operator (ADR 0005).
 import { writesLike } from "../domain/write-tools.ts";
-import { DEFAULT_EGRESS_ALLOW, HARNESS_HOSTS } from "../runner/docker.ts";
+import { DEFAULT_EGRESS_ALLOW, harnessHosts } from "../runner/docker.ts";
 import { allowedHost } from "../runner/egress-proxy.ts";
 import type { Definition, HarnessKind } from "./load.ts";
 import type { RunnerFile } from "./schema.ts";
@@ -28,9 +28,10 @@ export function harnessUnreachable(
   harness: HarnessKind,
   runner: string | undefined,
   allow: string[] | undefined,
+  model?: string | undefined,
 ): string | null {
   if (!allow) return null;
-  const missing = HARNESS_HOSTS[harness].filter(
+  const missing = harnessHosts(harness, model).filter(
     (host) => !allowedHost(host, allow),
   );
   return missing.length
@@ -46,6 +47,7 @@ export function harnessReachWarnings(def: Definition): string[] {
       agent.harness.kind,
       agent.runner,
       sandboxOf(def.runners, agent.runner)?.allow,
+      agent.harness.model,
     );
     return why ? [`${def.alias}: ${why}`] : [];
   });

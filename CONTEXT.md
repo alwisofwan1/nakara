@@ -43,7 +43,7 @@ The **Agent** that decides the next step of a **Work Item**, acting only through
 _Avoid_: Orchestrator (that is the Nakara process that applies **Policy**), manager, coordinator
 
 **Harness**:
-The coding CLI an **Agent** runs on (Claude Code, Qwen, Codex).
+The coding CLI an **Agent** runs on (Claude Code, Qwen, Codex, Pi).
 _Avoid_: Runtime, backend, provider
 
 **Fallback**:

@@ -180,6 +180,8 @@ agents run Claude Code headless (`claude -p`) in a git clone per work item.
 Requirements: Node ≥ 24.11 (`mise` pins 24.15), `git`, `gh` (authenticated),
 and `claude`. The `qwen` harness runs `NAKARA_QWEN_BIN` (default `claude-qwen`): a
 wrapper you provide that starts Claude Code against your own Qwen gateway (`ANTHROPIC_BASE_URL`).
+The `pi` harness runs `NAKARA_PI_BIN` (default `pi`), the
+[Pi coding agent](https://pi.dev) 1.10 or later; see [The pi harness](#the-pi-harness).
 
 ```bash
 npm ci
@@ -698,7 +700,7 @@ What this version supports:
 | | Supported | Not yet |
 |---|---|---|
 | `factory.yaml` | `repositories` (with `verify`, `runner` and `verifyTimeoutMinutes` as a Nakara extension; see [Verify commands](#verify-commands)), `alias`, `agentDefaults`, `secrets`, `mcpServers` (`command`/`url`, `{{NAME}}` substitution of declared secrets, `tools` as a Nakara extension) | `integrations`, `cloudProviders`, `selfImprovement` |
-| `agents/*/agent.md` | all agent types, `harness` `claude`/`codex`/`qwen` (qwen is a Nakara extension), `fallback` (Nakara extension, also in `agentDefaults`; see [Harness fallback](#harness-fallback)), `model` shorthand (`opus`/`sonnet`/`haiku`, `auto`), `secrets`, `mcpServers`, `spawnableBy`, `idleTimeoutMinutes`, per-agent skills | codex for the foreman or with `mcpServers` |
+| `agents/*/agent.md` | all agent types, `harness` `claude`/`codex`/`qwen`/`pi` (qwen and pi are Nakara extensions), `fallback` (Nakara extension, also in `agentDefaults`; see [Harness fallback](#harness-fallback)), `model` shorthand (`opus`/`sonnet`/`haiku`, `auto`), `secrets`, `mcpServers`, `spawnableBy`, `idleTimeoutMinutes`, per-agent skills | codex for the foreman or with `mcpServers` |
 | `automations/*` | `github/issue_labeled` (polling), `nakara/manual`, `telegram/message` (long polling, one trusted chat), `slack/message` (Socket Mode, `filter.members` required), `github/workflow_run_completed` (polling; see [CI and scheduled automations](#ci-and-scheduled-automations)), `schedule/cron_fired` (5-field UTC cron or `@hourly`, `@daily`/`@midnight`, `@weekly`, `@monthly`; no month/day names; missed minutes are not caught up) | Linear/Jira, other GitHub events, webhooks |
 | `runners/*` | `setupCommands` once per clone; `linux.dockerImage` runs agents in a container (no image = host); `instanceShape` as container CPU/memory limits; `egress.allow` (Nakara extension) as the hosts containers may reach | macOS/Windows |
 | `scorers/*` | `agents`, `labels`, `passingScore`, `samplingRate`, `model`: see [Scorers](#scorers) | |
@@ -778,7 +780,7 @@ fallback:
   - { type: codex, model: gpt-5 }
 ```
 
-Each entry is a harness kind (`claude`, `codex`, `qwen`) or a kind with a
+Each entry is a harness kind (`claude`, `codex`, `qwen`, `pi`) or a kind with a
 `model` (and `reasoningLevel`). Other kinds are refused, and so are the cases
 the codex harness is refused for: a codex fallback for the foreman, or for an
 agent with `mcpServers`. A runner whose egress lacks a fallback's model hosts
@@ -1070,6 +1072,7 @@ the agent's runner:
   | `claude` | `api.anthropic.com` (and `statsig.anthropic.com` for its telemetry, in the default list) |
   | `codex` | `chatgpt.com` (the model, with the ChatGPT login Nakara uses) and `auth.openai.com` (refreshes that login) |
   | `qwen` | the host of the gateway your `NAKARA_QWEN_BIN` wrapper sets in `ANTHROPIC_BASE_URL` |
+  | `pi` | its provider's API host: `api.anthropic.com` for `anthropic/…`, `api.openai.com` for `openai/…`, `chatgpt.com` for `openai-codex/…`, and so on (checked only when the model names a provider Nakara knows) |
 
   An agent whose runner's egress lacks its harness's hosts is a definition
   warning, on the Definition page, in the New factory wizard's preview and in
@@ -1097,7 +1100,7 @@ the agent's runner:
   environment: they get `PATH`, `HOME`, locale, proxy and CA variables, and
   only their own harness's credential (`CLAUDE_CODE_OAUTH_TOKEN` or
   `ANTHROPIC_API_KEY` for claude, `CLAUDE_QWEN_*` for qwen, `OPENAI_API_KEY`
-  for codex). `gh` and `git` use your login and config from `HOME`.
+  for codex, `*_API_KEY` and pi's other provider variables for pi). `gh` and `git` use your login and config from `HOME`.
 
 The **codex** harness uses its own login in `NAKARA_CODEX_HOME`
 (default `~/.config/nakara/codex`; run
@@ -1116,6 +1119,40 @@ copies would end each other's login. In a container codex runs without its own s
 local runner it uses `workspace-write` with network access. Execpolicy rules
 forbid `gh pr merge`, `gh repo delete` and force pushes; the reviewer's
 read-only restriction is not enforced for codex. Cost shows as $0 (ChatGPT plan).
+
+### The pi harness
+
+The **pi** harness runs `pi -p --mode json` with the login, `models.json` and
+default model of `NAKARA_PI_HOME` (default `PI_CODING_AGENT_DIR`, else
+`~/.pi/agent`): log in there once with `pi auth login <provider>`. An agent
+names its model as `provider/model` (`harness: { type: pi, model:
+anthropic/claude-sonnet-5-5, reasoningLevel: high }`); without one, pi's own
+default applies. `reasoningLevel` is pi's thinking level (`off`, `minimal`,
+`low`, `medium`, `high`, `xhigh`). The model picker lists what
+`pi --list-models` shows: the models of the providers pi is logged in to.
+
+Each pi run gets its own agent directory in `<NAKARA_PI_HOME>.runs/`, as each
+codex run gets its own home: the operator's login, `models.json` and default
+model, the run's MCP servers and the item's earlier sessions, and nothing of
+the operator's extensions, skills, prompt templates or MCP servers; a
+repository's own `.pi` files are ignored too (`--no-approve`). When the run
+ends its sessions are kept and the directory is removed. On the local runner
+`auth.json` links to the operator's, so a login one run refreshes is every
+run's. A container cannot share it (pi locks the file beside the original),
+so before a docker run Nakara refreshes the provider's login on the host when
+it ends within two hours and the container gets a copy; a docker image for pi
+needs `node` 22.19 or later, and the pi install is mounted read-only.
+
+pi has no permission modes, so every pi run loads Nakara's guard extension
+(`src/harness/pi-guard.ts`), which holds it to the tool rules Claude Code
+takes as `--allowedTools` and `--disallowedTools`: no `gh pr merge`,
+`gh repo delete` or force push, the reviewer's read-only rules, and for the
+foreman and Conversations only their allowlisted tools (MCP servers are
+exposed to pi tool by tool, `mcp__<server>__<tool>`, so the allowlist sees
+each). Like Claude Code's, the Bash rules match each command of a compound
+line but not a command a shell spells some other way, so the container stays
+the sandbox. pi has no budget cap of its own: Nakara stops a pi run when the
+cost pi reports for it reaches what is left of the item's budget.
 
 The foreman runs in a container like every other agent, on its own runner's
 image and egress allow list (ADR 0003). It sees the item's clones and the

@@ -43,7 +43,7 @@ export type Template =
 
 /** The agents the wizard toggles; implement and the foreman are always on. */
 export type AgentRole = "foreman" | "triage" | "spec" | "implement" | "review";
-export type HarnessChoice = "claude" | "codex" | "qwen";
+export type HarnessChoice = "claude" | "codex" | "qwen" | "pi";
 
 export interface ScaffoldChoices {
   /** Display name: the factory's alias and label (`factory:<name>`). */

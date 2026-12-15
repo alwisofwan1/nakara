@@ -658,14 +658,14 @@ export function writeAutomation(
 }
 
 /** A harness whose CLI lists its models. */
-export type ListedHarness = "claude" | "codex";
+export type ListedHarness = "claude" | "codex" | "pi";
 /** The model ids each listed harness offers, as GET /models/:harness returns them. */
 export type KnownModels = Partial<Record<ListedHarness, string[]>>;
 
 /**
  * The harness whose model list must have the model an agentDefaults edit
  * sets, resolved as the loader does: Claude Code for `claude`, `claude-code`
- * and the `model` shorthand, Codex for `codex`. Null when the edit sets no
+ * and the `model` shorthand, Codex for `codex`, pi for `pi`. Null when the edit sets no
  * model, or picks a harness without a list: the shorthand's `qwen…` names the
  * gateway's one model, and an unknown harness is the loader's error.
  */
@@ -678,7 +678,7 @@ export function modelListOf(
   if (harness === null)
     return model.toLowerCase().startsWith("qwen") ? null : "claude";
   if (harness === "claude" || harness === "claude-code") return "claude";
-  return harness === "codex" ? "codex" : null;
+  return harness === "codex" || harness === "pi" ? harness : null;
 }
 
 /** Why the model an agentDefaults edit sets is refused, or null when it is offered. */

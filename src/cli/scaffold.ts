@@ -17,7 +17,7 @@ const USAGE = `Usage: npm run scaffold -- <dir> --name <name> --repo <owner/name
   --from <dir>              definition to import (--template import)
   --description <text>
   --disable <agent>         triage, spec or review; repeatable
-  --harness <agent=type>    claude, codex or qwen per agent; repeatable
+  --harness <agent=type>    claude, codex, qwen or pi per agent; repeatable
   --intake <sources>        comma-separated: github, telegram (web is always on)
   --schedule <cron>         add a scheduled automation`;
 
@@ -83,7 +83,7 @@ for (const role of values.disable)
 for (const pair of values.harness) {
   const [role, harness] = pair.split("=");
   if (!role || !harness) fail(`--harness ${pair} is not agent=type`);
-  if (!["claude", "codex", "qwen"].includes(harness))
+  if (!["claude", "codex", "qwen", "pi"].includes(harness))
     fail(`unknown harness "${harness}"`);
   agents[role as AgentRole] = {
     ...agents[role as AgentRole],

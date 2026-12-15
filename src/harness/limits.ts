@@ -32,6 +32,13 @@
 //   1.5s.", the OpenAI API's own 429 text with an API key.
 // Only the message of those two events counts, and only when it starts with
 // one of these texts; item events (tool output, the agent's reply) never do.
+//
+// pi (`pi -p --mode json`): a provider's refusal ends an assistant message
+// (message_end) with `"stopReason":"error"` and the provider's own text in
+// `errorMessage`, e.g. `429 {"type":"error","error":{"type":"rate_limit_error",…}}`
+// or "You've hit your usage limit…" from a subscription. pi retries a
+// throttled request itself first. Only that errorMessage counts, never a
+// tool's output or the agent's reply.
 
 /** What the error of a run that hit a limit says (see limitError). */
 export const LIMIT_HIT = "hit a rate or usage limit";
@@ -71,6 +78,10 @@ const limitFields = (event: Record<string, unknown>) =>
 /** How codex's own limit error starts, in its error or turn.failed event. */
 const CODEX_LIMIT =
   /^(?:stream error: )?(?:You['’]ve hit your usage limit\b|exceeded retry limit, last status: 429\b|Rate limit reached for )/i;
+
+/** How a provider's rate or usage limit reads in a pi errorMessage. */
+const PI_LIMIT =
+  /\b429\b|rate[ _-]?limit|usage[ _-]limit|exceeded your current quota|You['’]ve (?:hit|reached) your (?:[\w-]+ ){0,3}limit\b/i;
 
 /** Whether claude's error text is its limit error. */
 export const isClaudeLimit = (text: string): boolean =>
@@ -245,6 +256,15 @@ export class LimitWatch {
       this.message = text;
       this.resetAt = resetFromText(text) ?? this.resetAt;
     } else if (String(event.type).startsWith("item.")) this.worked = true;
+  }
+
+  /** An assistant message of pi's `--mode json` stream (its message_end). */
+  pi(message: { stopReason?: string; errorMessage?: string }): void {
+    const text = message.errorMessage ?? "";
+    if (message.stopReason === "error" && PI_LIMIT.test(text)) {
+      this.message = text;
+      this.resetAt = resetFromText(text) ?? this.resetAt;
+    } else if (message.stopReason !== "error") this.worked = true;
   }
 
   /** The limit that ended a failed run, as its stream reported it; null when it hit none. */

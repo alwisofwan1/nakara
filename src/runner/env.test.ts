@@ -60,7 +60,14 @@ test("a local harness does not inherit Nakara's environment", async (t) => {
       logPath: join(dir, "log"),
       env: { NAKARA_ITEM: "7" },
     },
-    { claude: fake, qwen: fake, codex: fake, codexHome: dir },
+    {
+      claude: fake,
+      qwen: fake,
+      codex: fake,
+      codexHome: dir,
+      pi: fake,
+      piHome: dir,
+    },
   );
 
   const env = await readFile(join(dir, "env"), "utf8");
