@@ -58,6 +58,15 @@ const env = z.object({
   NAKARA_CODEX_HOME: z
     .string()
     .default(join(homedir(), ".config/nakara/codex")),
+  NAKARA_PI_BIN: z.string().default("pi"),
+  /**
+   * The pi agent directory whose login, models.json and default model factory
+   * runs use; each run gets a copy without the operator's extensions, skills or
+   * MCP servers. Log in with `PI_CODING_AGENT_DIR=<this> pi auth login <provider>`.
+   */
+  NAKARA_PI_HOME: z
+    .string()
+    .default(process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi/agent")),
   NAKARA_BUDGET_USD: num(15),
   NAKARA_MAX_REVIEWS: num(DEFAULT_MAX_REVIEWS),
   NAKARA_MAX_REVISIONS: num(DEFAULT_MAX_REVISIONS),
@@ -157,6 +166,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env) {
     qwenBin: e.NAKARA_QWEN_BIN,
     codexBin: e.NAKARA_CODEX_BIN,
     codexHome: resolve(e.NAKARA_CODEX_HOME),
+    piBin: e.NAKARA_PI_BIN,
+    piHome: resolve(e.NAKARA_PI_HOME),
     limits: {
       budgetUsd: e.NAKARA_BUDGET_USD,
       maxReviews: e.NAKARA_MAX_REVIEWS,

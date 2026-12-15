@@ -8,6 +8,10 @@
 //   "Not logged in";
 // - claude: "Invalid API key · Please run /login", "OAuth token has expired",
 //   "authentication_error", "OAuth token revoked".
+// - pi: the provider's own 401 text in its errorMessage
+//   (`401 {"type":"error","error":{"type":"authentication_error",…}}`), "No
+//   API key found for <provider>", or Nakara's own "pi could not refresh its
+//   <provider> login" before a docker run.
 import type { HarnessKind } from "../definition/load.ts";
 
 const CODEX_AUTH =
@@ -16,7 +20,10 @@ const CODEX_AUTH =
 const CLAUDE_AUTH =
   /(?:Invalid API key|Please run \/login|OAuth token (?:has expired|revoked|is invalid)|authentication_error|"status":\s*401\b|API Error: 401\b)/i;
 
-/** The harnesses whose login Nakara reports; qwen runs on a local gateway with no login. */
+const PI_AUTH =
+  /(?:\b401\b|authentication_error|invalid[ _]api[ _]key|No API key found|pi could not refresh its \S+ login)/i;
+
+/** The harnesses whose login Nakara reports; qwen runs on a local gateway with no login, pi logs in with `pi auth login`. */
 export const LOGIN_HARNESSES = ["codex", "claude"] as const;
 export type LoginHarness = (typeof LOGIN_HARNESSES)[number];
 
@@ -28,6 +35,7 @@ export function isAuthFailure(
   if (!error) return false;
   if (harness === "codex") return CODEX_AUTH.test(error);
   if (harness === "claude") return CLAUDE_AUTH.test(error);
+  if (harness === "pi") return PI_AUTH.test(error);
   return false;
 }
 

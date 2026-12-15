@@ -37,6 +37,8 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1}}'
     qwen: "qwen",
     codex: fake,
     codexHome: join(dir, "codex"),
+    pi: "pi",
+    piHome: "pi-home",
   };
 
   const out = await runTurn(base, bins);

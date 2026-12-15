@@ -278,7 +278,7 @@ export function readFactoryName(
   return { ...result, available: true, message: null };
 }
 
-const HARNESS = z.enum(["claude", "codex", "qwen"]);
+const HARNESS = z.enum(["claude", "codex", "qwen", "pi"]);
 const ROLE = z.enum(["foreman", "triage", "spec", "implement", "review"]);
 /** A folder inside a repository: relative, no `..` and no hidden segments. */
 export const FOLDER =

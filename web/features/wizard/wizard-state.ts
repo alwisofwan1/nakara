@@ -36,7 +36,7 @@ export const ROLES = [
 export type Role = (typeof ROLES)[number];
 /** The agents every factory keeps: work must be able to end in a pull request. */
 export const LOCKED_ROLES: readonly Role[] = ["foreman", "implement"];
-export const HARNESSES = ["claude", "codex", "qwen"] as const;
+export const HARNESSES = ["claude", "codex", "qwen", "pi"] as const;
 export type Harness = (typeof HARNESSES)[number];
 export const DEFAULT_FOLDER = "factory";
 export const DEFAULT_CRON = "0 6 * * 1";
