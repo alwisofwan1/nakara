@@ -16,6 +16,7 @@ import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { WORK_COMMAND } from "../orchestrator/conversation-runner.ts";
 import {
+  FILES_UNREAD,
   followAnswers,
   makeOfferedWorkItems,
   offerLabel,
@@ -56,6 +57,13 @@ interface TgMessage {
   chat: { id: number };
   from?: { username?: string; first_name?: string };
   text?: string;
+  /** A photo's or file's text. */
+  caption?: string;
+  photo?: unknown[];
+  document?: unknown;
+  video?: unknown;
+  voice?: unknown;
+  audio?: unknown;
   reply_to_message?: { message_id: number };
 }
 interface TgUpdate {
@@ -468,7 +476,10 @@ export class TelegramBridge {
     }
 
     const m = u.message;
-    const text = m?.text?.trim();
+    const text = (m?.text ?? m?.caption)?.trim();
+    // The Foreman reads no images or files: their text goes on alone (#179).
+    if (m && (m.photo || m.document || m.video || m.voice || m.audio))
+      await this.say(FILES_UNREAD);
     if (!m || !text) return;
     // "#12 text" addresses an item without replying.
     const tagged = /^#(\d+)\s+([\s\S]+)$/.exec(text);

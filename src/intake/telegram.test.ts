@@ -817,3 +817,31 @@ test("a Markdown table goes as a monospace block, its columns lined up, since Te
     ].join("\n"),
   );
 });
+
+test("a photo with a caption asks with the caption and says files are not read; a photo alone asks nothing (#179)", async () => {
+  const { store, calls, bridge } = setup();
+  const photo = (caption?: string) => ({
+    update_id: 1,
+    message: {
+      message_id: 7,
+      chat: { id: 42 },
+      photo: [{ file_id: "p" }],
+      ...(caption ? { caption } : {}),
+    },
+  });
+  await bridge.handle(photo("explain this?"));
+  assert.deepEqual(conversations(store)[0]?.said, ["explain this?"]);
+  assert.ok(
+    calls.some(([, b]) =>
+      /can't read images or files yet/.test(String(b.text)),
+    ),
+  );
+  const sent = calls.length;
+  await bridge.handle(photo());
+  assert.equal(conversations(store).length, 1);
+  assert.equal(calls.length, sent + 1);
+  assert.match(
+    String(calls.at(-1)?.[1].text),
+    /can't read images or files yet/,
+  );
+});
