@@ -954,10 +954,11 @@ test("a question with an image asks with its text and says files are not read; a
     files: [{ id: "F1", name: "card.png" }],
   } as SlackEvent;
   await bridge.handleEvent(withFile);
-  assert.deepEqual(conversations(store)[0]?.said, [
-    "What is open?",
-    "explain this?",
-  ]);
+  // The Foreman is told a file came that it cannot see, so it asks what it shows.
+  assert.match(
+    conversations(store)[0]?.said.at(-1) ?? "",
+    /^explain this\?\n\n\(The Operator attached an image or file here, which Nakara cannot show you/,
+  );
   assert.ok(
     posts.some((p) => /can't read images or files yet/.test(String(p.text))),
   );

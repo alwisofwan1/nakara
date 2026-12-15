@@ -35,6 +35,7 @@ import {
   offerLabel,
   offerOf,
   stopAnswering,
+  withUnreadFiles,
 } from "./chat-answers.ts";
 import {
   HANDLE,
@@ -707,7 +708,7 @@ export class SlackBridge implements SlackChannels {
       );
     const started = this.factories.conversations.start(
       factory.record.id,
-      question,
+      withUnreadFiles(question, e.files?.length ?? 0),
     );
     const id = started.conversation.id;
     const store = this.factory.store;
@@ -733,7 +734,10 @@ export class SlackBridge implements SlackChannels {
     if (!this.allowed(factory, e.user)) return this.ignored(e);
     if (e.files?.length) await this.post(thread, FILES_UNREAD);
     if (!text) return;
-    const asked = this.factories.conversations.reply(conversationId, text);
+    const asked = this.factories.conversations.reply(
+      conversationId,
+      withUnreadFiles(text, e.files?.length ?? 0),
+    );
     if (!asked) return;
     await this.answering(
       conversationId,
