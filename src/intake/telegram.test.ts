@@ -22,6 +22,7 @@ function setup(env: NodeJS.ProcessEnv = {}, { docs = false } = {}) {
     });
   const registry = new FactoryRegistry(store, loadConfig(env));
   for (const f of registry.factories) f.pump = async () => {}; // no foreman turns in tests
+  registry.pump = async () => {}; // Conversation Turns stay queued for the test to read
   const factory = registry.default;
   const calls: [string, Record<string, unknown>][] = [];
   let nextId = 100;
@@ -151,14 +152,14 @@ test("replies answer questions or message the item; other chats are ignored", as
 
 test("new text needs a telegram/message automation", async () => {
   const { store, factory, calls, bridge } = setup();
-  await bridge.handle(msg("Fix the footer\nIt overlaps on mobile"));
+  await bridge.handle(msg("work: Fix the footer\nIt overlaps on mobile"));
   // biome-ignore lint/style/noNonNullAssertion: Keep a missing fixture value as a hard failure rather than adding optional access.
   assert.match(String(calls.at(-1)![1].text), /telegram\/message trigger/);
   factory.definition = telegramAutomation;
   await bridge.handle(msg("/start"));
   // biome-ignore lint/style/noNonNullAssertion: Keep a missing fixture value as a hard failure rather than adding optional access.
-  assert.match(String(calls.at(-1)![1].text), /^Send a request/);
-  await bridge.handle(msg("Fix the footer\nIt overlaps on mobile"));
+  assert.match(String(calls.at(-1)![1].text), /^Ask the Foreman/);
+  await bridge.handle(msg("work: Fix the footer\nIt overlaps on mobile"));
   // biome-ignore lint/style/noNonNullAssertion: Keep a missing fixture value as a hard failure rather than adding optional access.
   const created = store.itemBySourceRef("telegram:42:7")!;
   assert.equal(created.title, "Fix the footer");
@@ -179,7 +180,10 @@ test("a leading @handle routes a new request to that factory, no handle to the f
     return store.itemBySourceRef(`telegram:42:${id}`)!;
   };
 
-  const byHandle = await created("@Docs Fix the README\nThe links are dead", 1);
+  const byHandle = await created(
+    "work: @Docs Fix the README\nThe links are dead",
+    1,
+  );
   assert.equal(byHandle.factory_id, docs.record?.id);
   assert.equal(byHandle.title, "Fix the README");
   assert.equal(byHandle.request, "Fix the README\nThe links are dead");
@@ -188,22 +192,22 @@ test("a leading @handle routes a new request to that factory, no handle to the f
     `Created #${byHandle.id} in Docs. Reply here to add to it.`,
   );
   assert.equal(
-    (await created("@documentation Add a FAQ", 2)).factory_id,
+    (await created("work: @documentation Add a FAQ", 2)).factory_id,
     docs.record?.id,
   );
   assert.equal(
-    (await created("Fix the footer", 3)).factory_id,
+    (await created("WORK: Fix the footer", 3)).factory_id,
     first.record?.id,
   );
 
   const unknown =
     "Unknown handle @nobody. Start a request with one of @foreman or @default (Default), @docs or @documentation (Docs), or with no handle for Default.";
-  await bridge.handle(msg("@nobody Fix the footer"));
+  await bridge.handle(msg("work: @nobody Fix the footer"));
   assert.equal(calls.at(-1)?.[1].text, unknown);
   // A bare handle is not a request.
-  await bridge.handle(msg("@nobody"));
+  await bridge.handle(msg("work: @nobody"));
   assert.equal(calls.at(-1)?.[1].text, unknown);
-  await bridge.handle(msg("@docs"));
+  await bridge.handle(msg("work: @docs"));
   assert.equal(
     calls.at(-1)?.[1].text,
     'Send the request after the handle: "@docs <request>".',
@@ -214,7 +218,7 @@ test("a leading @handle routes a new request to that factory, no handle to the f
 test("a handle to a factory without a telegram/message automation names that factory", async () => {
   const { store, factory, calls, bridge } = setup({}, { docs: true });
   factory.definition = telegramAutomation;
-  await bridge.handle(msg("@docs Fix the README"));
+  await bridge.handle(msg("work: @docs Fix the README"));
   assert.equal(
     calls.at(-1)?.[1].text,
     "Docs has no automation with a telegram/message trigger.",
@@ -366,4 +370,76 @@ test("a message after deleting the factory with the newest messages is still sen
   await bridge.flush();
   assert.equal(calls.length, 3);
   assert.match(String(calls[2]?.[1].text), /after the delete$/);
+});
+
+/** The Conversations in the store, oldest first, with what the Operator said. */
+function conversations(store: Store) {
+  const found = [];
+  for (let id = 1; ; id += 1) {
+    const c = store.repos.conversations.conversation(id);
+    if (!c) return found;
+    found.push({
+      id: c.id,
+      factory: c.factory_id,
+      // What the Operator said; Nakara's notes (a held turn) aside.
+      said: store.repos.conversations
+        .messages(c.id)
+        .filter((m) => m.author === "operator")
+        .map((m) => m.body),
+    });
+  }
+}
+
+test("a plain message asks the Foreman: it starts a Conversation bound to the answer it is given; a reply to the answer continues it (#179)", async () => {
+  const { store, registry, calls, bridge } = setup({}, { docs: true });
+  const [first, docs] = registry.factories as [Factory, Factory];
+  await bridge.handle(msg("What is open?"));
+  const [asked] = conversations(store);
+  assert.deepEqual(asked?.said, ["What is open?"]);
+  assert.equal(asked?.factory, first.record?.id);
+  // One message stands for the answer until it comes, with Stop.
+  const [method, body] = calls.at(-1) ?? [];
+  assert.equal(method, "sendMessage");
+  assert.match(String(body?.text), /Foreman of Default/);
+  assert.ok(JSON.stringify(body?.reply_markup).includes(`s:${asked?.id}`));
+  const answer = 100 + calls.length - 1;
+
+  await bridge.handle(msg("And stuck?", 42, answer));
+  assert.deepEqual(conversations(store)[0]?.said, [
+    "What is open?",
+    "And stuck?",
+  ]);
+  assert.equal(conversations(store).length, 1);
+  // /work in a Conversation asks for a draft, as in the web thread (#180).
+  const later = 100 + calls.length - 1;
+  await bridge.handle(msg("/work", 42, later));
+  assert.equal(conversations(store)[0]?.said.at(-1), "/work");
+
+  // A leading @handle asks that factory's Foreman, in a new Conversation.
+  await bridge.handle(msg("@docs What is open?"));
+  const inDocs = conversations(store).at(-1);
+  assert.equal(inDocs?.factory, docs.record?.id);
+  assert.deepEqual(inDocs?.said, ["What is open?"]);
+  // No Work Item was made by any of it.
+  assert.equal(store.items({ open: true }).length, 1);
+});
+
+test("work: makes a Work Item at once, as a request did before; /work outside a Conversation says how to ask (#179)", async () => {
+  const { store, factory, calls, bridge } = setup();
+  factory.definition = telegramAutomation;
+  await bridge.handle(msg("work: Fix the footer"));
+  assert.equal(store.itemBySourceRef("telegram:42:7")?.title, "Fix the footer");
+  assert.equal(conversations(store).length, 0);
+  await bridge.handle(msg("/work"));
+  assert.match(String(calls.at(-1)?.[1].text), /work: <request>/);
+  assert.equal(conversations(store).length, 0);
+});
+
+test("a reply to a Work Item's notification still goes to the Work Item, never to a Conversation (#179)", async () => {
+  const { store, bridge, item } = setup();
+  store.addMessage(item.id, "factory", "Started.");
+  await bridge.flush();
+  await bridge.handle(msg("also add tests", 42, 100));
+  assert.equal(store.messages(item.id).at(-1)?.body, "also add tests");
+  assert.equal(conversations(store).length, 0);
 });
