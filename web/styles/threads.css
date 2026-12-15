@@ -233,6 +233,10 @@
   .work-card {
     @apply grid gap-2 rounded-card border border-line bg-panel p-3;
   }
+  /* A command's answer from data (#181): Nakara's, no Foreman. */
+  .command-answer {
+    @apply grid gap-1 rounded-card border border-line bg-panel p-3 text-body;
+  }
   .work-card-head {
     @apply flex flex-wrap items-center gap-x-2 gap-y-1 text-meta;
   }

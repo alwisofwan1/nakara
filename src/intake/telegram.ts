@@ -15,6 +15,7 @@
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { WORK_COMMAND } from "../orchestrator/conversation-runner.ts";
+import { answerCommand, parseCommand } from "../web/commands.ts";
 import {
   FILES_UNREAD,
   followAnswers,
@@ -82,7 +83,7 @@ interface ItemLink {
 }
 
 const HELP =
-  'Ask the Foreman anything: send a message, or start it with @handle for another factory\'s Foreman. Your next messages go on in the same Conversation for two hours; /new starts a new one, and a reply to an older answer goes on in that one. Send /work and it drafts a Work Item for you to make with one tap. Send "work: <request>" to make a Work Item at once. To message a Work Item or answer its question, reply to its notification or send "#<id> <text>".';
+  'Ask the Foreman anything: send a message, or start it with @handle for another factory\'s Foreman. Your next messages go on in the same Conversation for two hours; /new starts a new one, and a reply to an older answer goes on in that one. Send /work and it drafts a Work Item for you to make with one tap. Send "work: <request>" to make a Work Item at once. To message a Work Item or answer its question, reply to its notification or send "#<id> <text>". Answered from data, free: /inbox (what needs you), /prs (open pull requests), /status #<id>, /report.';
 
 /** `/new [question]`: a new Conversation (#179). */
 const NEW = /^\/new(?:\s+([\s\S]+))?$/i;
@@ -486,6 +487,14 @@ export class TelegramBridge {
     if (!m || !typed) return;
     const text =
       files && !typed.startsWith("/") ? withUnreadFiles(typed, 1) : typed;
+    // A command answers from data, wherever it is sent (#181): no Run.
+    const command = parseCommand(typed);
+    if (command)
+      return void (await this.rich(
+        "sendMessage",
+        shorten(answerCommand(this.factories, command), 3500),
+        {},
+      ));
     // "#12 text" addresses an item without replying.
     const tagged = /^#(\d+)\s+([\s\S]+)$/.exec(text);
     const replied =

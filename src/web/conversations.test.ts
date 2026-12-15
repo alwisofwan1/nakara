@@ -574,6 +574,70 @@ test("/report posts a report card and never starts a Run, in a factory, in a rep
   assert.equal(runs(), before + 1);
 });
 
+test("/inbox, /prs and /status #id answer from data as Nakara, in a factory, in a reply and at Home, and never start a Run (#181)", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  assert.ok((await f.registry.default.reloadDefinition()).ok);
+  const runs = () =>
+    (
+      f.store.db.prepare("SELECT COUNT(*) AS n FROM runs").get() as {
+        n: number;
+      }
+    ).n;
+  const item = f.store.createItem({
+    title: "Add login",
+    request: "r",
+    source: "manual",
+  });
+  f.store.addApproval(item.id, "spec", "Approve the login spec?", null);
+
+  const started = await f.post(`/f/${f.slug}/conversations`, "/inbox");
+  assert.equal(started.status, 201);
+  assert.deepEqual(started.body.turns, []);
+  const id = started.body.conversation.id;
+  const detail = (await f.call(`/conversations/${id}`))
+    .body as ConversationDetailDto;
+  assert.equal(detail.conversation.title, "Inbox");
+  const [asked, answer] = detail.messages;
+  assert.deepEqual([asked?.author, asked?.body], ["operator", "/inbox"]);
+  assert.equal(answer?.author, "nakara");
+  assert.deepEqual(answer?.meta, { command: "inbox" });
+  // Links stay inside Nakara.
+  assert.match(
+    String(answer?.body),
+    new RegExp(`\\[#${item.id} Add login\\]\\(/items/${item.id}\\)`),
+  );
+
+  // In a reply, it answers there and asks no Foreman.
+  const talk = await f.post(`/f/${f.slug}/conversations`, "What is open?");
+  const before = runs();
+  const reply = await f.call(
+    `/conversations/${talk.body.conversation.id}/messages`,
+    {
+      method: "POST",
+      body: JSON.stringify({ message: `/status #${item.id}` }),
+    },
+  );
+  assert.equal(reply.status, 201);
+  assert.deepEqual(reply.body.turns, []);
+  assert.equal(runs(), before);
+  const replied = (await f.call(`/conversations/${talk.body.conversation.id}`))
+    .body as ConversationDetailDto;
+  assert.match(
+    String(replied.messages.at(-1)?.body),
+    /Approve the login spec\?/,
+  );
+
+  // At Home too.
+  const home = await f.post("/conversations", "/prs");
+  assert.deepEqual(home.body.turns, []);
+  const homeDetail = (
+    await f.call(`/conversations/${home.body.conversation.id}`)
+  ).body as ConversationDetailDto;
+  assert.deepEqual(homeDetail.messages[1]?.meta, { command: "prs" });
+  assert.equal(runs(), before);
+});
+
 test("making a Work Item from a Conversation creates exactly one, linked both ways, and says so", async () => {
   const f = fixture();
   f.registry.holdReason = () => null;

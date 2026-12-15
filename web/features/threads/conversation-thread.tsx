@@ -565,6 +565,14 @@ function MessageRow({
   if (message.author === "nakara") {
     const report = reportOf(message.meta);
     if (report) return <ReportCard report={report} />;
+    // A command's answer from data (#181): Markdown, no Foreman.
+    if ((message.meta as { command?: string } | null)?.command)
+      return (
+        <section className="command-answer" aria-label="Nakara's answer">
+          <MarkdownText text={message.body} />
+          <Time at={message.createdAt} />
+        </section>
+      );
     // An Automation started this Conversation (#151): what fired, then its data.
     if ((message.meta as { automation?: boolean } | null)?.automation) {
       const [first, ...rest] = message.body.split("\n");

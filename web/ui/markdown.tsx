@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -22,7 +23,16 @@ const components: Components = {
   // Links leave Nakara in a new tab, with no opener and no referrer. One
   // whose URL was dropped as unsafe (javascript:, data:) stays text.
   a: ({ href, children }) =>
-    href ? (
+    // Nakara's own pages ("/items/12", from a command's answer, #181) open in
+    // place, through the router, so a base path is kept.
+    href && /^\/(?!\/)/.test(href) ? (
+      <Link
+        to={href as "/"}
+        className="font-semibold text-accent hover:underline"
+      >
+        {children}
+      </Link>
+    ) : href ? (
       <a href={href} target="_blank" rel="noopener noreferrer nofollow">
         {children}
       </a>

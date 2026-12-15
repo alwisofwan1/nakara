@@ -18,6 +18,7 @@ import type {
 import { dailySpend } from "../orchestrator/daily-budget.ts";
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
+import { answerCommand, type Command, parseCommand } from "./commands.ts";
 import { makeConversationWorkItems } from "./conversation-work.ts";
 import { type InboxEntryDto, inboxEntry } from "./inbox.ts";
 import { linkOf } from "./items.ts";
@@ -330,6 +331,14 @@ const cursor = (header: string | undefined, after: string | undefined) => {
   return Number.isSafeInteger(value) && value >= 0 ? value : 0;
 };
 
+/** A Conversation that begins with a command is titled by it. */
+const TITLES = {
+  inbox: "Inbox",
+  prs: "Open pull requests",
+  status: "Status",
+  report: "Report",
+} as const;
+
 export function conversationRoutes(registry: FactoryRegistry) {
   const store = registry.store;
   const service = registry.conversations;
@@ -398,7 +407,33 @@ export function conversationRoutes(registry: FactoryRegistry) {
     };
   };
 
+  /** A command's answer from data (#181), as Nakara: no Foreman, no Run. */
+  const answer = (conversation: Conversation, command: Command) =>
+    store.repos.conversations.addMessage(conversation.id, {
+      author: "nakara",
+      body: answerCommand(registry, command, {
+        factoryId: conversation.factory_id,
+        links: "",
+      }),
+      meta: { command: command.name },
+    });
+
   const start = (factory: number | null, message: string) => {
+    const command = parseCommand(message);
+    if (command && command.name !== "report") {
+      const { conversation, message: asked } = store.repos.conversations.start(
+        factory,
+        message.trim(),
+        TITLES[command.name],
+      );
+      answer(conversation, command);
+      const slugs = slugsOf(store);
+      return {
+        conversation: conversationDto(conversation, slugs),
+        message: messageDto(asked, slugs),
+        turns: [] as number[],
+      };
+    }
     if (!isReportCommand(message)) {
       const { answering, after } = plan(factory, undefined, message);
       const result = service.start(factory, message, answering);
@@ -451,6 +486,19 @@ export function conversationRoutes(registry: FactoryRegistry) {
         const { id } = c.req.valid("param");
         const { message } = c.req.valid("json");
         const conversation = store.repos.conversations.conversation(id);
+        const command = parseCommand(message);
+        // A command answers from data (#181): no Foreman is asked.
+        if (conversation && command && command.name !== "report") {
+          const asked = store.repos.conversations.addMessage(id, {
+            author: "operator",
+            body: message.trim(),
+          });
+          answer(conversation, command);
+          return c.json(
+            { message: messageDto(asked, slugsOf(store)), turns: [] },
+            201,
+          );
+        }
         // /report answers from the factories' data: no Foreman is asked.
         if (conversation && isReportCommand(message)) {
           const asked = store.repos.conversations.addMessage(id, {

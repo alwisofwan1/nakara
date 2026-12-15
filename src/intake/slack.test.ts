@@ -969,3 +969,31 @@ test("a question with an image asks with its text and says files are not read; a
   assert.equal(posts.length, sent + 1);
   assert.match(String(posts.at(-1)?.text), /can't read images or files yet/);
 });
+
+test("/inbox, /status #id and the other commands answer from data in the thread: no Conversation, no Run (#181)", async (t) => {
+  const { store, registry, bridge, posts } = setup(t);
+  registry.pump = async () => {};
+  const item = store.createItem({
+    title: "Add login",
+    request: "r",
+    source: "manual",
+  });
+  store.addApproval(item.id, "spec", "Approve the login spec?", null);
+  const asked = mention("/inbox");
+  await bridge.handleEvent(asked);
+  assert.equal(conversations(store).length, 0);
+  assert.equal(posts.at(-1)?.thread_ts, asked.ts);
+  assert.match(JSON.stringify(posts.at(-1)), /Needs you \(1\)/);
+  assert.match(JSON.stringify(posts.at(-1)), /Approve the login spec\?/);
+
+  // In a Conversation's thread, a command answers there and is not said to the Foreman.
+  const talk = mention("What is open?");
+  await bridge.handleEvent(talk);
+  await bridge.handleEvent(reply(talk.ts, `/status #${item.id}`));
+  assert.deepEqual(conversations(store)[0]?.said, ["What is open?"]);
+  assert.match(JSON.stringify(posts.at(-1)), /Add login/);
+  // A stranger gets nothing.
+  const sent = posts.length;
+  await bridge.handleEvent(mention("/inbox", "U0STRANGER"));
+  assert.equal(posts.length, sent);
+});

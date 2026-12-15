@@ -28,6 +28,7 @@ import { SLACK_ITEM } from "../orchestrator/item-keys.ts";
 import type { SlackChannels } from "../web/factories.ts";
 import { itemView, stateLabel } from "../web/items.ts";
 import type { Streaming } from "../orchestrator/conversation-live.ts";
+import { answerCommand, parseCommand } from "../web/commands.ts";
 import {
   FILES_UNREAD,
   followAnswers,
@@ -568,6 +569,35 @@ export class SlackBridge implements SlackChannels {
     if (store.getKv(seen)) return;
     store.setKv(seen, "1");
 
+    // A command answers from data in its thread, wherever it is sent (#181): no Run.
+    const command = text ? parseCommand(text) : null;
+    if (command) {
+      if (!this.factories.factories.some((f) => this.allowed(f, e.user)))
+        return this.ignored(e);
+      const said = answerCommand(this.factories, command);
+      const answer = mrkdwn(said);
+      return this.post(
+        { channel: e.channel, ts: e.thread_ts ?? e.ts },
+        {
+          // The notification line: the answer's first line.
+          text: slackEscape(
+            shorten((said.split("\n")[0] ?? "").replaceAll("**", ""), 150),
+          ),
+          blocks: [
+            {
+              type: "section",
+              text: {
+                type: "mrkdwn",
+                text:
+                  answer.length > LIMIT
+                    ? `${answer.slice(0, LIMIT)}…\n_More in Nakara._`
+                    : answer,
+              },
+            },
+          ],
+        },
+      );
+    }
     if (inThread) {
       // biome-ignore lint/style/noNonNullAssertion: inThread checked thread_ts.
       const bound = store.getKv(`slack:thread:${e.channel}:${e.thread_ts!}`);
@@ -615,7 +645,7 @@ export class SlackBridge implements SlackChannels {
       if (text.startsWith("/"))
         return this.post(
           thread,
-          'Ask the Foreman anything: mention me, or DM me, with a question. Reply in its thread to go on; reply /work there and it drafts a Work Item. Start with "work: <request>" to make a Work Item at once.',
+          'Ask the Foreman anything: mention me, or DM me, with a question. Reply in its thread to go on; reply /work there and it drafts a Work Item. Start with "work: <request>" to make a Work Item at once. Answered from data, free: /inbox, /prs, /status #<id>, /report (mention me first, as Slack keeps a leading / for its own commands).',
         );
       return this.startConversation(thread, text, e);
     }
