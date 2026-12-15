@@ -337,6 +337,9 @@ const TITLES = {
   prs: "Open pull requests",
   status: "Status",
   report: "Report",
+  approve: "Approve",
+  answer: "Answer",
+  stop: "Stop",
 } as const;
 
 export function conversationRoutes(registry: FactoryRegistry) {

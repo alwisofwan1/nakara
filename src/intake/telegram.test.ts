@@ -873,3 +873,16 @@ test("/inbox, /prs, /status #id and /report answer from data in the chat: no Con
   assert.match(String(last()?.text), /Report/);
   assert.equal(conversations(store).length, 1);
 });
+
+test("/approve, /answer and /stop act from the chat through the Inbox's path (#181)", async () => {
+  const { store, calls, bridge, item } = setup();
+  const spec = store.addApproval(item.id, "spec", "Approve?", null);
+  await bridge.handle(msg(`/approve #${item.id}`));
+  assert.equal(store.approval(spec)?.status, "approved");
+  const last = () => calls.filter(([m]) => m === "sendMessage").at(-1)?.[1];
+  assert.match(String(last()?.text), /Approved the spec of/);
+  const question = store.addApproval(item.id, "question", "Which repo?", null);
+  await bridge.handle(msg(`/answer #${item.id} the sandbox`));
+  assert.equal(store.approval(question)?.answer, "the sandbox");
+  assert.equal(conversations(store).length, 0);
+});

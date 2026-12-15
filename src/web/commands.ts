@@ -7,14 +7,35 @@ import { inboxEntry, readInbox } from "./inbox.ts";
 import { itemView, linkOf, stateLabel } from "./items.ts";
 import { readReport } from "./report.ts";
 
-export type CommandName = "inbox" | "prs" | "status" | "report";
+export type CommandName =
+  | "inbox"
+  | "prs"
+  | "status"
+  | "report"
+  | "approve"
+  | "answer"
+  | "stop";
 export interface Command {
   name: CommandName;
   /** What follows the command, trimmed: "#12" for /status #12. */
   arg: string;
 }
 
-const COMMAND = /^\/(inbox|prs|status|report)(?:\s+([\s\S]*))?$/i;
+const COMMAND =
+  /^\/(inbox|prs|status|report|approve|answer|stop)(?:\s+([\s\S]*))?$/i;
+
+/** The commands that act on a Work Item (#181): its factory's members only. */
+export const ACTIONS: ReadonlySet<CommandName> = new Set([
+  "approve",
+  "answer",
+  "stop",
+]);
+
+/** The Work Item a command names first: "#12 text" or "12 text". */
+export const itemOf = (arg: string): number | undefined => {
+  const id = /^#?(\d+)(?:\s|$)/.exec(arg)?.[1];
+  return id ? Number(id) : undefined;
+};
 
 /** The command a message is, or null: only a message that starts with one. */
 export function parseCommand(text: string): Command | null {
@@ -37,7 +58,10 @@ export interface CommandScope {
   now?: Date;
 }
 
-type Registry = Pick<FactoryRegistry, "store" | "factories" | "config">;
+type Registry = Pick<
+  FactoryRegistry,
+  "store" | "factories" | "config" | "default"
+>;
 
 const prLabel = (url: string) => {
   const n = /\/pull\/(\d+)/.exec(url)?.[1];
@@ -82,6 +106,10 @@ export function answerCommand(
       return status(registry, command.arg, itemRef);
     case "report":
       return report(registry, factoryId, now);
+    case "approve":
+    case "answer":
+    case "stop":
+      return act(registry, command, itemRef);
   }
 }
 
@@ -204,4 +232,55 @@ function report(
       ? factories.map((f) => `- ${f.name}: ${f.summary}`)
       : []),
   ].join("\n");
+}
+
+/**
+ * /approve, /answer and /stop (#181): the Inbox's own paths, so Policy
+ * applies; a refusal is said, never thrown.
+ */
+function act(
+  { store, default: factory }: Registry,
+  { name, arg }: Command,
+  itemRef: (id: number, title: string) => string,
+): string {
+  const id = itemOf(arg);
+  if (id === undefined)
+    return name === "answer"
+      ? "Name the Work Item: /answer #12 <text>."
+      : `Name the Work Item: /${name} #12.`;
+  const item = store.item(id);
+  if (!item) return `No Work Item #${id}.`;
+  const ref = itemRef(item.id, item.title);
+  const text = arg.replace(/^#?\d+\s*/, "").trim();
+  const pending = store.approvals(id).filter((a) => a.status === "pending");
+  try {
+    if (name === "stop") {
+      const runs = store
+        .runs(id)
+        .filter((r) => r.status === "running")
+        .filter((r) => factory.stopRun(r.id).ok);
+      return runs.length
+        ? `Stopped ${runs.length} run${runs.length === 1 ? "" : "s"} of ${ref}. It stays open; message it to go on.`
+        : `Nothing runs in #${id}.`;
+    }
+    if (name === "approve") {
+      const spec = pending.find((a) => a.kind === "spec");
+      if (spec) {
+        factory.answerApproval(spec.id, { approved: true, answer: text });
+        return `Approved the spec of ${ref}.`;
+      }
+      if (pending.some((a) => a.kind === "question"))
+        return `#${id} asks a question: answer it with /answer #${id} <text>.`;
+      return `No spec waits on you in #${id}.`;
+    }
+    const waiting = pending.find((a) => a.kind === "question") ?? pending[0];
+    if (!waiting) return `Nothing waits on you in #${id}.`;
+    if (!text) return `Write the answer after the id: /answer #${id} <text>.`;
+    factory.answerApproval(waiting.id, { approved: false, answer: text });
+    return waiting.kind === "spec"
+      ? `Asked for changes to the spec of ${ref}.`
+      : `Answered ${ref}.`;
+  } catch (error) {
+    return `Not done: ${error instanceof Error ? error.message : String(error)}`;
+  }
 }
