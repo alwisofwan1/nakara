@@ -645,6 +645,11 @@ one), and it shows in the web feed too. Send `/work` and the Foreman drafts a Wo
 **Make it a Work Item** on its answer makes it. `work: <request>` makes a work item at once
 through the `telegram-request` automation, as plain text did before.
 
+Some questions are about state, so Nakara answers them from its data, with no Run and $0
+(#181): `/inbox` (what needs you), `/prs` (open pull requests as the GitHub poll last read
+them), `/status #<id>` and `/report`. They work the same in Slack (mention the bot first:
+Slack keeps a leading `/` for its own commands) and in any web composer.
+
 1. Create a bot with @BotFather and put `NAKARA_TELEGRAM_BOT_TOKEN=…` in `~/.config/nakara/env`.
 2. Restart Nakara and send the bot any message. The log prints
    `message from chat <id>` (`journalctl --user -u nakara`).
@@ -658,6 +663,9 @@ to a Conversation: the answer streams into one reply, with Stop, and carries **M
 Item** when the Foreman offers one; every reply in the thread goes on in the Conversation, and
 `/work` there asks for a draft. The Conversation shows in the web feed too. The Foreman reads text
 only: a message with images or files goes on with its text, and the thread says the files were not read.
+
+`@Nakara /inbox`, `/prs`, `/status #<id>` and `/report` answer from data in the thread, with no
+Run, as in Telegram.
 
 Start the mention with `work: <request>` to create a work item at once. Its thread is
 bound to the item: status, questions, the spec with Approve / Request changes buttons and

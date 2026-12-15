@@ -848,3 +848,28 @@ test("a photo with a caption asks with the caption and says files are not read; 
     /can't read images or files yet/,
   );
 });
+
+test("/inbox, /prs, /status #id and /report answer from data in the chat: no Conversation, even right after one (#181)", async () => {
+  const { store, calls, bridge, item } = setup();
+  store.addApproval(item.id, "spec", "Approve the login spec?", null);
+  await bridge.handle(msg("/inbox"));
+  assert.equal(conversations(store).length, 0);
+  const last = () => calls.filter(([m]) => m === "sendMessage").at(-1)?.[1];
+  assert.match(String(last()?.text), /Needs you \(1\)/);
+  assert.match(String(last()?.text), /Approve the login spec\?/);
+  assert.equal(last()?.parse_mode, "HTML");
+
+  // Right after a Conversation, a command still answers from data.
+  await bridge.handle(msg("What is open?"));
+  await bridge.handle(msg(`/status #${item.id}`));
+  assert.deepEqual(conversations(store)[0]?.said, ["What is open?"]);
+  assert.match(String(last()?.text), /Add login/);
+  await bridge.handle(msg("/prs"));
+  assert.match(
+    String(last()?.text),
+    /No repository|pull requests|not read yet/,
+  );
+  await bridge.handle(msg("/report"));
+  assert.match(String(last()?.text), /Report/);
+  assert.equal(conversations(store).length, 1);
+});
