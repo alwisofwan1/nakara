@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { loadConfig } from "../config.ts";
 import { Store } from "../db.ts";
 import { Factory } from "../orchestrator/factory.ts";
+import { GithubApp } from "./github-app.ts";
 import { GithubPoller } from "./github.ts";
 
 const PR1 = "https://github.com/o/r/pull/1";
@@ -31,13 +32,20 @@ interface Github {
   state?: Record<string, string>;
   /** What `gh api rate_limit` answers; absent: it fails. */
   rateLimit?: unknown;
+  /** What it answers for the GitHub App's token; absent: as rateLimit. */
+  appRateLimit?: unknown;
+  /** Repositories whose list the App's token is refused. */
+  appRefused?: string[];
 }
 
 /**
  * The real poller against a fake gh that serves `github.json` and logs each
  * call, so a test counts what one poll costs.
  */
-async function sweep(t: { after: (fn: () => unknown) => void }) {
+async function sweep(
+  t: { after: (fn: () => unknown) => void },
+  githubApp?: GithubApp,
+) {
   const dir = await mkdtemp(join(tmpdir(), "nakara-sweep-"));
   const oldPath = process.env.PATH;
   t.after(async () => {
@@ -52,11 +60,14 @@ async function sweep(t: { after: (fn: () => unknown) => void }) {
     `#!${process.execPath}
 const fs = require("node:fs");
 const args = process.argv.slice(2);
-fs.appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n");
+fs.appendFileSync(${JSON.stringify(log)}, args.join(" ") + " ::" + (process.env.GH_TOKEN || "") + "\\n");
 const gh = JSON.parse(fs.readFileSync(${JSON.stringify(file)}, "utf8"));
 const fail = (m) => { process.stderr.write(m); process.exit(1); };
+const app = process.env.GH_TOKEN === "ghs_app";
 if (args[0] === "pr" && args[1] === "list") {
   const repo = args[args.indexOf("-R") + 1];
+  if (app && (gh.appRefused || []).includes(repo))
+    fail("GraphQL: Could not resolve to a Repository with the name '" + repo + "'.");
   if (!gh.open[repo]) fail("HTTP 404: Not Found");
   console.log(JSON.stringify(gh.open[repo]));
 } else if (args[0] === "pr" && args[1] === "view") {
@@ -66,8 +77,9 @@ if (args[0] === "pr" && args[1] === "list") {
 } else if (args[0] === "pr" && args[1] === "checks") {
   console.log("[]");
 } else if (args[0] === "api" && args[1] === "rate_limit") {
-  if (!gh.rateLimit) fail("HTTP 500");
-  console.log(JSON.stringify(gh.rateLimit));
+  const quota = app && gh.appRateLimit ? gh.appRateLimit : gh.rateLimit;
+  if (!quota) fail("HTTP 500");
+  console.log(JSON.stringify(quota));
 } else if (args[0] === "api") {
   // Reviews and comments: none.
 } else console.log("[]");
@@ -94,11 +106,22 @@ if (args[0] === "pr" && args[1] === "list") {
     return created;
   };
   let now = Date.parse("2026-12-14T09:00:00Z");
-  const poller = new GithubPoller(factory, undefined, { now: () => now });
+  const poller = new GithubPoller(factory, undefined, {
+    now: () => now,
+    ...(githubApp && { githubApp }),
+  });
+  let lastLines: string[] = [];
+  /** The GH_TOKEN each gh call of the last calls() ran with, by its first words. */
+  const tokens = () =>
+    lastLines.map((l) => {
+      const [call, token] = l.split(" ::");
+      return [call?.split(" ").slice(0, 4).join(" "), token];
+    });
   /** The gh calls since the last read, by kind. */
   const calls = async () => {
     const lines = (await readFile(log, "utf8")).split("\n").filter(Boolean);
     await writeFile(log, "");
+    lastLines = lines;
     const count = (prefix: string) =>
       lines.filter((l) => l.startsWith(prefix)).length;
     return {
@@ -113,6 +136,7 @@ if (args[0] === "pr" && args[1] === "list") {
     item,
     github,
     calls,
+    tokens,
     poll: () => poller.poll(),
     tick: (ms: number) => {
       now += ms;
@@ -275,4 +299,151 @@ test("a poll asked for while one runs waits for that one, and GitHub is read onc
   await first;
   assert.ok(polledWhenSecondEnds);
   assert.deepEqual(await s.calls(), { list: 1, state: 0, feedback: 1 });
+});
+
+/** Nakara's GitHub App, installed on all of owner o's repositories. */
+async function appFor(
+  t: { after: (fn: () => unknown) => void },
+  installations: () => Response = () =>
+    Response.json([{ id: 7, account: { login: "o" } }]),
+) {
+  const dataDir = await mkdtemp(join(tmpdir(), "nakara-sweep-app-"));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const { generateKeyPairSync } = await import("node:crypto");
+  const pem = generateKeyPairSync("rsa", { modulusLength: 2048 })
+    .privateKey.export({ type: "pkcs1", format: "pem" })
+    .toString();
+  await writeFile(
+    join(dataDir, "github-app.json"),
+    JSON.stringify({
+      id: 1,
+      slug: "n",
+      name: "N",
+      url: "u",
+      pem,
+      webhookSecret: "",
+    }),
+    { mode: 0o600 },
+  );
+  return new GithubApp(dataDir, async (input) =>
+    String(input).endsWith("/app/installations?per_page=100")
+      ? installations()
+      : Response.json(
+          { token: "ghs_app", expires_at: "2099-01-01T00:00:00Z" },
+          { status: 201 },
+        ),
+  );
+}
+
+test("with Nakara's GitHub App installed on a repository's owner, the poll reads it with the App's token; other repositories as before (#187)", async (t) => {
+  const s = await sweep(t, await appFor(t));
+  s.item(PR1);
+  s.item("https://github.com/x/y/pull/3");
+  await s.github({
+    open: { "o/r": [listed(PR1, "t1")], "x/y": [] },
+    state: { "https://github.com/x/y/pull/3": "MERGED" },
+    rateLimit: quota(4000, 4000),
+  });
+  await s.poll();
+  await s.calls();
+  const byCall = s.tokens();
+  const tokenOf = (call: string) =>
+    byCall.find(([c]) => c?.startsWith(call))?.[1];
+  assert.equal(tokenOf("pr list -R o/r"), "ghs_app");
+  // Both quotas: gh's own login's and the App's.
+  assert.deepEqual(
+    byCall
+      .filter(([c]) => c?.startsWith("api rate_limit"))
+      .map(([, tk]) => tk === "ghs_app"),
+    [false, true],
+  );
+  assert.notEqual(tokenOf("pr list -R x/y"), "ghs_app");
+});
+
+test("a read the App's token is refused is read again with the old token, and the poll does not fail (#187)", async (t) => {
+  const s = await sweep(t, await appFor(t));
+  s.item(PR1);
+  await s.github({
+    open: { "o/r": [listed(PR1, "t1")] },
+    appRefused: ["o/r"],
+  });
+  await s.poll();
+  await s.calls();
+  assert.deepEqual(
+    s
+      .tokens()
+      .filter(([c]) => c?.startsWith("pr list"))
+      .map(([, tk]) => tk === "ghs_app"),
+    [true, false],
+  );
+  assert.equal(
+    JSON.parse(s.store.getKv("github:lastPoll") ?? "{}").error,
+    null,
+  );
+});
+
+test("with the App's quota low the poll reads with the old token; with both low it waits (#187)", async (t) => {
+  const s = await sweep(t, await appFor(t));
+  s.item(PR1);
+  await s.github({
+    open: { "o/r": [listed(PR1, "t1")] },
+    rateLimit: quota(4000, 4000),
+    appRateLimit: quota(4000, 100),
+  });
+  await s.poll();
+  await s.calls();
+  assert.equal(
+    s.tokens().find(([c]) => c?.startsWith("pr list"))?.[1] === "ghs_app",
+    false,
+  );
+  assert.equal(
+    JSON.parse(s.store.getKv("github:lastPoll") ?? "{}").error,
+    null,
+  );
+  // Both quotas kept, the App's beside gh's own.
+  assert.equal(
+    JSON.parse(s.store.getKv("github:quota") ?? "{}").app.graphql.remaining,
+    100,
+  );
+  await s.github({
+    open: { "o/r": [listed(PR1, "t1")] },
+    rateLimit: quota(4000, 200),
+    appRateLimit: quota(4000, 100),
+  });
+  s.tick(60_000);
+  await s.poll();
+  assert.deepEqual(await s.calls(), { list: 0, state: 0, feedback: 0 });
+  assert.match(
+    JSON.parse(s.store.getKv("github:lastPoll") ?? "{}").error,
+    /quota low/,
+  );
+});
+
+test("with gh's own quota low but the App's not, the poll goes on with the App (#187)", async (t) => {
+  const s = await sweep(t, await appFor(t));
+  s.item(PR1);
+  await s.github({
+    open: { "o/r": [listed(PR1, "t1")] },
+    rateLimit: quota(4000, 100),
+    appRateLimit: quota(4000, 4000),
+  });
+  await s.poll();
+  assert.deepEqual(await s.calls(), { list: 1, state: 0, feedback: 1 });
+});
+
+test("an App GitHub no longer accepts shows in the poll's error, and the poll reads with the old token (#187)", async (t) => {
+  const s = await sweep(
+    t,
+    await appFor(t, () =>
+      Response.json({ message: "Integration not found" }, { status: 404 }),
+    ),
+  );
+  s.item(PR1);
+  await s.github({ open: { "o/r": [listed(PR1, "t1")] } });
+  await s.poll();
+  assert.deepEqual(await s.calls(), { list: 1, state: 0, feedback: 1 });
+  assert.match(
+    JSON.parse(s.store.getKv("github:lastPoll") ?? "{}").error,
+    /GitHub App: .*404/,
+  );
 });

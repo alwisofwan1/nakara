@@ -33,9 +33,12 @@ const bucket = (b: GhBucket): QuotaBucket => ({
   reset: new Date(b.reset * 1000).toISOString(),
 });
 
-export async function readGithubQuota(): Promise<GithubQuota> {
+/** The quota of the token in `env`'s GH_TOKEN, or of gh's own login without. */
+export async function readGithubQuota(
+  env?: Record<string, string>,
+): Promise<GithubQuota> {
   const out = JSON.parse(
-    await run("gh", ["api", "rate_limit"], undefined, 30_000),
+    await run("gh", ["api", "rate_limit"], undefined, 30_000, env),
   ) as { resources: { core: GhBucket; graphql: GhBucket } };
   return {
     core: bucket(out.resources.core),

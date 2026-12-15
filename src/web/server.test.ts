@@ -181,6 +181,7 @@ test("pages and refusals carry the security headers", async () => {
   ]) {
     const csp = response.headers.get("content-security-policy") ?? "";
     assert.match(csp, /frame-ancestors 'none'/);
+    assert.match(csp, /form-action 'self' https:\/\/github\.com(;|$)/);
     assert.match(csp, /script-src 'self'(;|$)/);
     assert.equal(response.headers.get("x-frame-options"), "DENY");
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");

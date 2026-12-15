@@ -17,8 +17,11 @@ export interface StatusDto {
   /** Each factory's definition, in registry order. */
   factories: FactoryStatusDto[];
   github: { at: string; error: string | null } | null;
-  /** The GitHub API quota the last poll read (#178); null before any. */
-  githubQuota: GithubQuota | null;
+  /**
+   * The GitHub API quotas the last poll read (#178): gh's own login's, and
+   * the GitHub App's under `app` (#187); either may be missing. Null before any.
+   */
+  githubQuota: (Partial<GithubQuota> & { app?: GithubQuota }) | null;
   telegram: { configured: boolean };
   slots: { busy: number; total: number };
   /** Open items that need you, as listed in the Inbox. */

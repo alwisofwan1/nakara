@@ -23,7 +23,8 @@ import {
   quotaLow,
   readGithubQuota,
 } from "./github-quota.ts";
-import { sweepPullRequests } from "./pull-request-sweep.ts";
+import type { GithubApp } from "./github-app.ts";
+import { repoOfPr, sweepPullRequests } from "./pull-request-sweep.ts";
 import { run } from "../runner/workspace.ts";
 import { hasWriteAccess } from "../runner/write-access.ts";
 import {
@@ -174,17 +175,86 @@ export class GithubPoller {
   /** Lists a repository's open PRs: one call answers for all of them (#178). */
   private readonly listPullRequests: ListPullRequests;
   private readonly now: () => number;
-  private readonly readQuota: () => Promise<GithubQuota>;
+  private readonly readQuota: (
+    env?: Record<string, string>,
+  ) => Promise<GithubQuota>;
+  private readonly githubApp: GithubApp | undefined;
+
+  /**
+   * GH_TOKEN for a recurring read of `repo` (#187): the GitHub App's
+   * installation token when the App is installed on its owner, so the poll
+   * spends the App's quota; undefined reads with gh's own login, as before.
+   */
+  private async appEnv(
+    repo: string,
+  ): Promise<Record<string, string> | undefined> {
+    return this.appUsable ? this.appTokenEnv(repo) : undefined;
+  }
+
+  /** The App's token for `repo` as GH_TOKEN, whatever its quota. */
+  private async appTokenEnv(
+    repo: string,
+  ): Promise<Record<string, string> | undefined> {
+    const token = await this.githubApp?.tokenForRepo(repo);
+    return token ? { GH_TOKEN: token } : undefined;
+  }
+
+  /** False while the App's quota is low: the poll reads with gh's own login. */
+  private appUsable = true;
+
+  /**
+   * Read `repo` with the App's token where it covers it, and again with gh's
+   * own login when the App's token is refused (a permission or a repository
+   * the installation dropped since), so the App never stops a read.
+   */
+  private async withApp<T>(
+    repo: string,
+    read: (env: Record<string, string> | undefined) => Promise<T>,
+  ): Promise<T> {
+    const env = await this.appEnv(repo);
+    if (!env) return read(undefined);
+    try {
+      return await read(env);
+    } catch {
+      return read(undefined);
+    }
+  }
+
+  /** A repository the App is installed on, if any: whose quota the poll spends. */
+  private async coveredRepository(): Promise<string | undefined> {
+    if (!this.githubApp?.credentials()) return undefined;
+    const repos = new Set([
+      ...this.repositories(),
+      ...this.factory.store
+        .itemsWithOpenPr()
+        .map((i) => repoOfPr(i.pr_url ?? ""))
+        .filter((r): r is string => r !== undefined),
+    ]);
+    for (const repo of repos) if (await this.appTokenEnv(repo)) return repo;
+    return undefined;
+  }
+
+  /** The repositories every factory's definition names. */
+  private repositories(): string[] {
+    return this.factories.flatMap(
+      (f) =>
+        f.definition?.factory.repositories.map((r) => `${r.owner}/${r.name}`) ??
+        [],
+    );
+  }
   constructor(
     factories: Factory | readonly Factory[],
     workflowRuns: WorkflowRunIO = GH_WORKFLOW_RUNS,
     options: {
       now?: () => number;
       listPullRequests?: ListPullRequests;
-      readQuota?: () => Promise<GithubQuota>;
+      readQuota?: (env?: Record<string, string>) => Promise<GithubQuota>;
+      /** Nakara's GitHub App (#187): its token reads what it is installed on. */
+      githubApp?: GithubApp;
     } = {},
   ) {
     this.readQuota = options.readQuota ?? readGithubQuota;
+    this.githubApp = options.githubApp;
     this.workflowRuns = workflowRuns;
     this.listPullRequests = options.listPullRequests ?? ghListPullRequests;
     this.now = options.now ?? Date.now;
@@ -238,14 +308,43 @@ export class GithubPoller {
     this.busy = true;
     const errors: { factory: Factory; error: string }[] = [];
     try {
-      // Free to read (#178); a quota GitHub cannot report stops nothing.
-      const quota = await this.readQuota().catch(() => null);
-      if (quota) this.factory.store.setKv(QUOTA, JSON.stringify(quota));
-      const low = quota && quotaLow(quota);
-      if (low) {
-        errors.push({ factory: this.factory, error: low });
+      // The App, when made: a key or installation GitHub refuses is said,
+      // and the poll reads with gh's own login meanwhile.
+      const app = this.githubApp;
+      const problem = app?.problem();
+      if (problem)
+        errors.push({ factory: this.factory, error: `GitHub App: ${problem}` });
+      else if (app?.credentials())
+        await app
+          .tokens()
+          ?.installations()
+          .catch((e: unknown) =>
+            errors.push({
+              factory: this.factory,
+              error: `GitHub App: ${e instanceof Error ? e.message : String(e)}`,
+            }),
+          );
+      // Both quotas are free to read (#178): gh's own login's, and the App's
+      // when it covers a repository. A quota GitHub cannot report stops nothing.
+      const covered = await this.coveredRepository();
+      const own = await this.readQuota().catch(() => null);
+      const appQuota = covered
+        ? await this.readQuota(await this.appTokenEnv(covered)).catch(
+            () => null,
+          )
+        : null;
+      this.factory.store.setKv(
+        QUOTA,
+        JSON.stringify({ ...own, ...(appQuota && { app: appQuota }) }),
+      );
+      this.appUsable = !appQuota || quotaLow(appQuota) === null;
+      const ownLow = own && quotaLow(own);
+      // Low on gh's own login: the poll goes on only with an App to read with.
+      if (ownLow && !(appQuota && this.appUsable)) {
+        errors.push({ factory: this.factory, error: ownLow });
         return;
       }
+      // No App and gh's own quota unknown, or only the App's low: read with gh's login.
       for (const factory of this.factories)
         await this.intake(factory, (error) => errors.push({ factory, error }));
       await this.checkPullRequests().catch((e: unknown) =>
@@ -339,24 +438,27 @@ export class GithubPoller {
     automation: string,
     bots: string[],
   ): Promise<void> {
-    const out = await run(
-      "gh",
-      [
-        "issue",
-        "list",
-        "--repo",
-        repo,
-        "--state",
-        "open",
-        "--label",
-        label,
-        "--json",
-        "number,title,body,url,author",
-        "--limit",
-        "50",
-      ],
-      undefined,
-      60_000,
+    const out = await this.withApp(repo, (env) =>
+      run(
+        "gh",
+        [
+          "issue",
+          "list",
+          "--repo",
+          repo,
+          "--state",
+          "open",
+          "--label",
+          label,
+          "--json",
+          "number,title,body,url,author",
+          "--limit",
+          "50",
+        ],
+        undefined,
+        60_000,
+        env,
+      ),
     );
     const store = this.factory.store;
     for (const issue of JSON.parse(out || "[]") as Issue[]) {
@@ -561,14 +663,10 @@ export class GithubPoller {
   private async checkPullRequests(): Promise<void> {
     const failed = await sweepPullRequests(
       this.factory.store,
-      this.factories.flatMap(
-        (f) =>
-          f.definition?.factory.repositories.map(
-            (r) => `${r.owner}/${r.name}`,
-          ) ?? [],
-      ),
+      this.repositories(),
       {
-        list: this.listPullRequests,
+        list: (repo) =>
+          this.withApp(repo, (env) => this.listPullRequests(repo, env)),
         gate: (itemId, known) => this.prs.poll(itemId, known),
         feedback: (itemId, factoryId) =>
           this.feedback.poll(itemId, this.slugOf(factoryId)),

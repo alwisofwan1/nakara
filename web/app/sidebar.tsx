@@ -184,16 +184,24 @@ function LiveLine() {
 }
 
 type GithubPoll = { at: string; error: string | null } | null;
-type Quota = {
-  core: { limit: number; remaining: number };
-  graphql: { limit: number; remaining: number };
-} | null;
+type Bucket = { limit: number; remaining: number };
+type Quotas = { core?: Bucket; graphql?: Bucket };
+type Quota = (Quotas & { app?: Quotas }) | null;
 
-/** The API quota left, as a short line (#178). */
-const quotaText = (quota: Quota) =>
-  quota
-    ? `API quota left: core ${quota.core.remaining.toLocaleString()}/${quota.core.limit.toLocaleString()}, GraphQL ${quota.graphql.remaining.toLocaleString()}/${quota.graphql.limit.toLocaleString()}`
-    : undefined;
+const left = (name: string, q: Quotas) =>
+  q.core && q.graphql
+    ? `${name} core ${q.core.remaining.toLocaleString()}/${q.core.limit.toLocaleString()}, GraphQL ${q.graphql.remaining.toLocaleString()}/${q.graphql.limit.toLocaleString()}`
+    : null;
+
+/** The API quotas left, as a short line (#178, #187). */
+const quotaText = (quota: Quota) => {
+  if (!quota) return undefined;
+  const parts = [
+    left("Your login:", quota),
+    quota.app ? left("GitHub App:", quota.app) : null,
+  ].filter(Boolean);
+  return parts.length ? `API quota left. ${parts.join(". ")}` : undefined;
+};
 
 /**
  * The last GitHub poll. A failed one opens to its error and a Retry (#178):
