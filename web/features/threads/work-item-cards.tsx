@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import type { ConversationWorkItemDto } from "../../../src/web/conversations.ts";
+import type { ConversationWorkItemDto } from "../../../src/web/api.ts";
 import { Icon } from "../../ui/icons";
 import { TONE_TEXT } from "../../ui/tone";
 import { QuestionAsk, SpecAsk } from "../item/ask-card";
