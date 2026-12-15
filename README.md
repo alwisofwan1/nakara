@@ -180,7 +180,9 @@ agents run Claude Code headless (`claude -p`) in a git clone per work item.
 Requirements: Node ≥ 24.11 (`mise` pins 24.15), `git`, `gh` (authenticated),
 and `claude`. The `qwen` harness runs `NAKARA_QWEN_BIN` (default `claude-qwen`): a
 wrapper you provide that starts Claude Code against your own Qwen gateway (`ANTHROPIC_BASE_URL`).
-The `pi` harness runs `NAKARA_PI_BIN` (default `pi`), the
+The `pi` harness runs `NAKARA_PI_BIN` (default: pi's own launcher
+`<NAKARA_PI_HOME>/bin/pi` when there is one, which pi's installer does not put
+on a service's PATH, else `pi`), the
 [Pi coding agent](https://pi.dev) 1.10 or later; see [The pi harness](#the-pi-harness).
 
 ```bash

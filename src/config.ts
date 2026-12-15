@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -58,7 +59,8 @@ const env = z.object({
   NAKARA_CODEX_HOME: z
     .string()
     .default(join(homedir(), ".config/nakara/codex")),
-  NAKARA_PI_BIN: z.string().default("pi"),
+  /** Default: pi's own launcher in NAKARA_PI_HOME, which its installer leaves off a service's PATH, else `pi`. */
+  NAKARA_PI_BIN: z.string().optional(),
   /**
    * The pi agent directory whose login, models.json and default model factory
    * runs use; each run gets a copy without the operator's extensions, skills or
@@ -166,7 +168,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env) {
     qwenBin: e.NAKARA_QWEN_BIN,
     codexBin: e.NAKARA_CODEX_BIN,
     codexHome: resolve(e.NAKARA_CODEX_HOME),
-    piBin: e.NAKARA_PI_BIN,
+    piBin:
+      e.NAKARA_PI_BIN ??
+      (existsSync(join(e.NAKARA_PI_HOME, "bin/pi"))
+        ? resolve(e.NAKARA_PI_HOME, "bin/pi")
+        : "pi"),
     piHome: resolve(e.NAKARA_PI_HOME),
     limits: {
       budgetUsd: e.NAKARA_BUDGET_USD,
