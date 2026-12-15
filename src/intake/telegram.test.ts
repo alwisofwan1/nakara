@@ -653,3 +653,141 @@ test("Stop on the answer stops the Foreman's turn; a refused draft says why (#17
   assert.match(String(calls.at(-1)?.[1].text), /No valid definition/);
   assert.equal(store.items({ open: true }).length, 1);
 });
+
+test("a message without a reply goes on in the chat's last Conversation for two hours; /new or an @handle starts a new one (#179)", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-12-15T09:00:00Z"),
+  });
+  const { store, calls, bridge } = setup({}, { docs: true });
+  await bridge.handle(msg("halooo"));
+  await bridge.handle(msg("buatkan pantun dong"));
+  assert.equal(conversations(store).length, 1);
+  assert.deepEqual(conversations(store)[0]?.said, [
+    "halooo",
+    "buatkan pantun dong",
+  ]);
+
+  t.mock.timers.tick(2 * 60 * 60 * 1000 + 1);
+  await bridge.handle(msg("new topic"));
+  assert.equal(conversations(store).length, 2);
+
+  await bridge.handle(msg("/new"));
+  assert.match(String(calls.at(-1)?.[1].text), /new Conversation/);
+  await bridge.handle(msg("fresh start"));
+  assert.equal(conversations(store).length, 3);
+  await bridge.handle(msg("/new and this too"));
+  assert.deepEqual(conversations(store).at(-1)?.said, ["and this too"]);
+
+  // An @handle asks that factory's Foreman anew, and the chat goes on there.
+  await bridge.handle(msg("@docs What is open?"));
+  await bridge.handle(msg("And stuck?"));
+  assert.deepEqual(conversations(store).at(-1)?.said, [
+    "What is open?",
+    "And stuck?",
+  ]);
+  // /work without a reply asks the last Conversation's Foreman for a draft.
+  await bridge.handle(msg("/work"));
+  assert.equal(conversations(store).at(-1)?.said.at(-1), "/work");
+});
+
+test("the answer is formatted: Markdown becomes Telegram HTML, and text Telegram cannot parse goes plain (#179)", async () => {
+  const { store, registry, calls, bridge } = setup();
+  registry.holdReason = () => null;
+  await bridge.handle(msg("pantun"));
+  const [conversation] = conversations(store);
+  assert.ok(conversation);
+  const turn = store.repos.runs.conversationTurns(conversation.id)[0];
+  assert.ok(turn);
+  store.repos.conversations.addMessage(conversation.id, {
+    author: "foreman",
+    factoryId: store.repos.factories.defaultFactory().id,
+    runId: turn.id,
+    body: "**Pantun** for <you> & `npm test`:\n```\na < b\n```\n[docs](https://example.com/a?b=1&c=2)",
+    meta: {},
+  });
+  await bridge.flush();
+  const [, final] = calls.findLast(([m]) => m === "editMessageText") ?? [];
+  assert.equal(final?.parse_mode, "HTML");
+  assert.equal(
+    final?.text,
+    '<b>Pantun</b> for &lt;you&gt; &amp; <code>npm test</code>:\n<pre>a &lt; b\n</pre>\n<a href="https://example.com/a?b=1&amp;c=2">docs</a>',
+  );
+});
+
+test("an answer Telegram cannot parse is sent again as plain text (#179)", async () => {
+  const { store, registry, calls, bridge } = setup();
+  registry.holdReason = () => null;
+  const plain: Record<string, unknown>[] = [];
+  bridge.api = async (method, body) => {
+    calls.push([method, body]);
+    if (body.parse_mode)
+      throw new Error(
+        "telegram editMessageText: Bad Request: can't parse entities",
+      );
+    if (method === "editMessageText") plain.push(body);
+    return { message_id: 100 + calls.length, chat: { id: 42 } };
+  };
+  await bridge.handle(msg("pantun"));
+  const [conversation] = conversations(store);
+  const turn = store.repos.runs.conversationTurns(conversation?.id ?? 0)[0];
+  assert.ok(conversation && turn);
+  store.repos.conversations.addMessage(conversation.id, {
+    author: "foreman",
+    factoryId: store.repos.factories.defaultFactory().id,
+    runId: turn.id,
+    body: "**Pantun**",
+  });
+  await bridge.flush();
+  assert.equal(plain.at(-1)?.text, "**Pantun**");
+});
+
+test("the answer comes as soon as the turn ends, and Stop after it says so quietly (#179)", async () => {
+  const { store, registry, calls, bridge } = setup();
+  registry.holdReason = () => null;
+  bridge.streamAnswers();
+  await bridge.handle(msg("halooo"));
+  const [conversation] = conversations(store);
+  const turn = store.repos.runs.conversationTurns(conversation?.id ?? 0)[0];
+  assert.ok(conversation && turn);
+  const live = registry.conversationLive;
+  live.begin(conversation.id, turn.id);
+  // The runner ends the stream, then stores the answer in the same tick.
+  live.end(turn.id);
+  store.repos.conversations.addMessage(conversation.id, {
+    author: "foreman",
+    factoryId: store.repos.factories.defaultFactory().id,
+    runId: turn.id,
+    body: "Halo!",
+  });
+  store.repos.runs.finishRun(turn.id, {
+    status: "succeeded",
+    result: "Halo!",
+    error: null,
+    cost_usd: 0,
+    num_turns: 1,
+    duration_ms: 1,
+    session_id: null,
+    log_path: null,
+  });
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(
+    calls.findLast(([m]) => m === "editMessageText")?.[1].text,
+    "Halo!",
+  );
+  bridge.stop();
+
+  const sent = calls.filter(([m]) => m === "sendMessage").length;
+  await bridge.handle({
+    update_id: 9,
+    callback_query: {
+      id: "c",
+      data: `s:${conversation.id}`,
+      message: { message_id: 100, chat: { id: 42 } },
+    },
+  });
+  assert.equal(calls.filter(([m]) => m === "sendMessage").length, sent);
+  const toast = calls.findLast(([m]) => m === "answerCallbackQuery")?.[1];
+  assert.match(String(toast?.text), /already answered|No Foreman/);
+});

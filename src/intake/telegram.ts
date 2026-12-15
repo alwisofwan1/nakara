@@ -8,12 +8,14 @@
 //   (answering its open question or the requested changes) or a
 //   Conversation (#179). Other text asks the Foreman, in a new Conversation,
 //   of the factory a leading "@handle" names, else the first (ADR 0007:
-//   read-only, ask first). `work: <request>` makes a Work Item at once when
+//   read-only, ask first); for two hours, text without a reply goes on in the
+//   chat's last Conversation, and `/new` starts a new one. `work: <request>` makes a Work Item at once when
 //   an automation has a telegram/message trigger; `/work` in a Conversation
 //   asks the Foreman for a draft, as in the web thread.
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { Throttle } from "../orchestrator/throttle.ts";
+import { WORK_COMMAND } from "../orchestrator/conversation-runner.ts";
 import type { WorkItemOffer } from "../mcp/types.ts";
 import { makeConversationWorkItems } from "../web/conversation-work.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
@@ -67,7 +69,14 @@ interface ItemLink {
 }
 
 const HELP =
-  'Ask the Foreman anything: send a message, or start it with @handle for another factory\'s Foreman. Reply to its answer to go on; reply /work and it drafts a Work Item for you to make with one tap. Send "work: <request>" to make a Work Item at once. To message a Work Item or answer its question, reply to its notification or send "#<id> <text>".';
+  'Ask the Foreman anything: send a message, or start it with @handle for another factory\'s Foreman. Your next messages go on in the same Conversation for two hours; /new starts a new one, and a reply to an older answer goes on in that one. Send /work and it drafts a Work Item for you to make with one tap. Send "work: <request>" to make a Work Item at once. To message a Work Item or answer its question, reply to its notification or send "#<id> <text>".';
+
+/** `/new [question]`: a new Conversation (#179). */
+const NEW = /^\/new(?:\s+([\s\S]+))?$/i;
+/** The chat's last Conversation and when it last spoke in it (#179). */
+const LAST = "tg:last";
+/** How long a message without a reply goes on in the last Conversation. */
+export const GOES_ON_MS = 2 * 60 * 60 * 1000;
 
 /** `work: <request>`: a Work Item at once, not a Conversation (#179). */
 const WORK = /^work:\s*([\s\S]*)$/i;
@@ -150,6 +159,40 @@ const BOUND = "tg:conversations";
 /** Telegram limits how often one message is edited: an answer streams at most this often. */
 export const EDIT_MS = 1500;
 
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/**
+ * The Foreman's Markdown as the HTML Telegram formats (#179): bold, italic,
+ * code, code blocks, links and headings; everything else as text.
+ */
+export function telegramHtml(markdown: string): string {
+  const kept: string[] = [];
+  const keep = (html: string) => `\uE000${kept.push(html) - 1}\uE000`;
+  const text = markdown
+    // Code first, so nothing inside it is formatted.
+    .replace(/```[^\n]*\n([\s\S]*?)```/g, (_, code: string) =>
+      keep(`<pre>${escapeHtml(code)}</pre>`),
+    )
+    .replace(/`([^`\n]+)`/g, (_, code: string) =>
+      keep(`<code>${escapeHtml(code)}</code>`),
+    )
+    .replace(
+      /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,
+      (_, label: string, url: string) =>
+        keep(
+          `<a href="${escapeHtml(url).replace(/"/g, "&quot;")}">${escapeHtml(label)}</a>`,
+        ),
+    );
+  return escapeHtml(text)
+    .replace(/^#{1,6}\s+(.+)$/gm, "<b>$1</b>")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    .replace(/__([^_\n]+)__/g, "<b>$1</b>")
+    .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<i>$2</i>")
+    .replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, "$1<i>$2</i>")
+    .replace(/\uE000(\d+)\uE000/g, (_, i: string) => kept[Number(i)] ?? "");
+}
+
 /** A streaming answer: its text so far, then what the Foreman is doing now. */
 function streamingText({ text, tools }: Streaming): string {
   const doing = tools.at(-1)?.replace(/^mcp__nakara__/, "");
@@ -190,7 +233,8 @@ export class TelegramBridge {
   private busy = false;
   private timer: NodeJS.Timeout | undefined;
   readonly factories: TelegramRegistry;
-  readonly api: TelegramApi;
+  /** Replaceable in tests, as Telegram answers. */
+  api: TelegramApi;
   readonly chatId: string;
   constructor(factories: TelegramRegistry, api: TelegramApi, chatId: string) {
     this.factories = factories;
@@ -224,7 +268,11 @@ export class TelegramBridge {
 
   /** Send factory messages written since the last flush. */
   async flush(): Promise<void> {
-    if (this.busy) return;
+    // Asked while a flush runs: one more after it, so nothing waits 5 s.
+    if (this.busy) {
+      this.again = true;
+      return;
+    }
     this.busy = true;
     const store = this.factory.store;
     try {
@@ -285,8 +333,14 @@ export class TelegramBridge {
       this.failed("telegram.send_failed", e);
     } finally {
       this.busy = false;
+      if (this.again) {
+        this.again = false;
+        void this.flush();
+      }
     }
   }
+
+  private again = false;
 
   private async listen(): Promise<void> {
     const store = this.factory.store;
@@ -332,12 +386,14 @@ export class TelegramBridge {
     if (u.callback_query) {
       const data = u.callback_query.data ?? "";
       const [, id, yes] = /^a:(\d+):([yn])$/.exec(data) ?? [];
+      const stop = /^s:(\d+)$/.exec(data)?.[1];
+      // Stop says what it did as a toast: the chat keeps only the answer.
       await this.api("answerCallbackQuery", {
         callback_query_id: u.callback_query.id,
+        ...(stop && { text: this.stopAnswer(Number(stop)) }),
       });
+      if (stop) return;
       const tapped = u.callback_query.message?.message_id;
-      const stop = /^s:(\d+)$/.exec(data)?.[1];
-      if (stop) return this.stopAnswer(Number(stop));
       const make = /^w:(\d+)$/.exec(data)?.[1];
       if (make) return this.makeWorkItem(Number(make), tapped);
       if (!id) return;
@@ -412,6 +468,21 @@ export class TelegramBridge {
 
     const work = WORK.exec(text);
     if (work) return this.workItem(m, work[1]?.trim() ?? "");
+    // /new [question]: the chat's next question starts a new Conversation.
+    const fresh = NEW.exec(text);
+    if (fresh) {
+      this.factory.store.setKv(LAST, "");
+      return fresh[1]
+        ? this.startConversation(fresh[1].trim())
+        : this.say("The next message starts a new Conversation.");
+    }
+    // Without a reply, the chat goes on in its last Conversation, a while (#179).
+    const last = HANDLE.test(text) ? undefined : this.lastConversation();
+    if (
+      last !== undefined &&
+      (!text.startsWith("/") || WORK_COMMAND.test(text))
+    )
+      return this.ask(last, text);
     // Commands like /start (sent when the bot is first opened) are not questions.
     if (text.startsWith("/")) return this.say(HELP);
     return this.startConversation(text);
@@ -497,6 +568,10 @@ export class TelegramBridge {
     this.link(sent.message_id, { conversation: conversationId });
     const store = this.factory.store;
     store.setKv(`tg:answer:${conversationId}`, String(sent.message_id));
+    store.setKv(
+      LAST,
+      JSON.stringify({ conversation: conversationId, at: Date.now() }),
+    );
     // Bound: what is said in it after the Operator's message comes here.
     const bound = this.bound();
     bound[conversationId] = Math.max(bound[conversationId] ?? 0, asked);
@@ -504,15 +579,16 @@ export class TelegramBridge {
   }
 
   /** Stop on an answer: stop the turns answering in the Conversation, as the web's Stop does (#179). */
-  private async stopAnswer(conversationId: number): Promise<void> {
+  private stopAnswer(conversationId: number): string {
     const answering = this.factory.store.repos.runs
       .conversationTurns(conversationId)
       .filter((t) => t.status === "queued" || t.status === "running");
     const stopped = answering.filter(
       (t) => this.factories.byFactoryId(t.factory_id)?.stopRun(t.id).ok,
     );
-    if (!stopped.length)
-      return this.say("No Foreman is answering in this Conversation.");
+    return stopped.length
+      ? "Stopped."
+      : "The Foreman already answered. No Foreman is answering now.";
   }
 
   /**
@@ -574,6 +650,43 @@ export class TelegramBridge {
       });
   }
 
+  /** The chat's last Conversation, while it spoke there less than GOES_ON_MS ago. */
+  private lastConversation(): number | undefined {
+    const raw = this.factory.store.getKv(LAST);
+    if (!raw) return undefined;
+    const last = JSON.parse(raw) as { conversation: number; at: number };
+    return Date.now() - last.at < GOES_ON_MS &&
+      this.factory.store.repos.conversations.conversation(last.conversation)
+      ? last.conversation
+      : undefined;
+  }
+
+  /**
+   * Send or edit `markdown` as Telegram HTML; text Telegram cannot parse goes
+   * again as it was written (#179).
+   */
+  private async rich(
+    method: "sendMessage" | "editMessageText",
+    markdown: string,
+    body: Record<string, unknown>,
+  ): Promise<unknown> {
+    try {
+      return await this.api(method, {
+        chat_id: this.chatId,
+        ...body,
+        text: telegramHtml(markdown),
+        parse_mode: "HTML",
+      });
+    } catch (error) {
+      if (!/parse entities/i.test(String(error))) throw error;
+      return this.api(method, {
+        chat_id: this.chatId,
+        ...body,
+        text: markdown,
+      });
+    }
+  }
+
   /** The Conversations the chat is bound to, each with the last message it got (#179). */
   private bound(): Record<number, number> {
     return JSON.parse(this.factory.store.getKv(BOUND) ?? "{}");
@@ -598,10 +711,8 @@ export class TelegramBridge {
           latest: streaming,
           throttle: new Throttle(
             () =>
-              void this.api("editMessageText", {
-                chat_id: this.chatId,
+              void this.rich("editMessageText", streamingText(created.latest), {
                 message_id: Number(message),
-                text: streamingText(created.latest),
                 reply_markup: stopButton(created.latest.conversationId),
               }).catch((e: unknown) => this.failed("telegram.send_failed", e)),
             EDIT_MS,
@@ -614,9 +725,10 @@ export class TelegramBridge {
       edit.throttle.call();
     };
     const onEnd = ({ conversationId }: { conversationId: number }) => {
-      // What is pending goes out; the stored answer replaces it at the next flush.
+      // What is pending goes out; the answer, stored in the same tick, right after.
       edits.get(conversationId)?.throttle.flush();
       edits.delete(conversationId);
+      setImmediate(() => void this.flush());
     };
     live.on("delta", onDelta);
     live.on("end", onEnd);
@@ -649,18 +761,14 @@ export class TelegramBridge {
           const text = shorten(m.body, LIMIT);
           let delivered: number;
           if (standing) {
-            await this.api("editMessageText", {
-              chat_id: this.chatId,
+            await this.rich("editMessageText", text, {
               message_id: Number(standing),
-              text,
               reply_markup: offer ?? { inline_keyboard: [] },
             });
             store.setKv(`tg:answer:${id}`, "");
             delivered = Number(standing);
           } else {
-            const sent = (await this.api("sendMessage", {
-              chat_id: this.chatId,
-              text,
+            const sent = (await this.rich("sendMessage", text, {
               ...(offer && { reply_markup: offer }),
             })) as TgMessage;
             delivered = sent.message_id;
