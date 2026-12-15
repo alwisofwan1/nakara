@@ -14,10 +14,14 @@
 //   asks the Foreman for a draft, as in the web thread.
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { Factory } from "../orchestrator/factory.ts";
-import { Throttle } from "../orchestrator/throttle.ts";
 import { WORK_COMMAND } from "../orchestrator/conversation-runner.ts";
-import type { WorkItemOffer } from "../mcp/types.ts";
-import { makeConversationWorkItems } from "../web/conversation-work.ts";
+import {
+  followAnswers,
+  makeOfferedWorkItems,
+  offerLabel,
+  offerOf,
+  stopAnswering,
+} from "./chat-answers.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { itemView, stateLabel } from "../web/items.ts";
 
@@ -156,8 +160,6 @@ function unknownHandle(factories: TelegramFactories, handle?: string): string {
 
 /** The Conversations the chat is bound to (#179), in kv. */
 const BOUND = "tg:conversations";
-/** Telegram limits how often one message is edited: an answer streams at most this often. */
-export const EDIT_MS = 1500;
 
 /** A Markdown table: a header row, its |---| line, and the rows after it. */
 const TABLE = /^ *\|.*\|? *\n *\|? *:?-{3,}[-:| ]*\n(?: *\|.*(?:\n|$))*/gm;
@@ -249,21 +251,11 @@ function streamingText({ text, tools }: Streaming): string {
 
 /** Make it a Work Item, on an answer that offers one (#179). */
 function offerButton(messageId: number, meta: string | null) {
-  const offer = (
-    JSON.parse(meta ?? "{}") as { offer?: { waiting?: unknown[] } }
-  ).offer;
+  const offer = offerOf(meta);
   if (!offer) return undefined;
-  const linked = offer.waiting?.length ?? 0;
   return {
     inline_keyboard: [
-      [
-        {
-          text: linked
-            ? `Make them Work Items (${linked + 1}, linked)`
-            : "Make it a Work Item",
-          callback_data: `w:${messageId}`,
-        },
-      ],
+      [{ text: offerLabel(offer), callback_data: `w:${messageId}` }],
     ],
   };
 }
@@ -625,13 +617,7 @@ export class TelegramBridge {
 
   /** Stop on an answer: stop the turns answering in the Conversation, as the web's Stop does (#179). */
   private stopAnswer(conversationId: number): string {
-    const answering = this.factory.store.repos.runs
-      .conversationTurns(conversationId)
-      .filter((t) => t.status === "queued" || t.status === "running");
-    const stopped = answering.filter(
-      (t) => this.factories.byFactoryId(t.factory_id)?.stopRun(t.id).ok,
-    );
-    return stopped.length
+    return stopAnswering(this.factories, conversationId)
       ? "Stopped."
       : "The Foreman already answered. No Foreman is answering now.";
   }
@@ -646,45 +632,9 @@ export class TelegramBridge {
     tapped: number | undefined,
   ): Promise<void> {
     const store = this.factory.store;
-    const message = store.repos.conversations
-      .messagesById([messageId])
-      .get(messageId);
-    const offer = (
-      JSON.parse(message?.meta ?? "{}") as { offer?: WorkItemOffer }
-    ).offer;
-    if (!message || !offer) return this.say("That answer offers no Work Item.");
     if (store.getKv(`tg:made:${messageId}`))
       return this.say("That Work Item is already made.");
-    const conversation = store.repos.conversations.conversation(
-      message.conversation_id,
-    );
-    // At Home, made in the answering Foreman's factory; a linked offer names each one's.
-    const answeredIn =
-      conversation?.factory_id === null && message.factory_id !== null
-        ? store.repos.factories
-            .factories()
-            .find((f) => f.id === message.factory_id)?.slug
-        : undefined;
-    const draft = (e: Omit<WorkItemOffer, "waiting">) => ({
-      title: e.title,
-      request: e.summary,
-      repo: e.repository,
-      spec: e.spec ?? false,
-      ...(e.factory && { factory: e.factory }),
-    });
-    const made = await makeConversationWorkItems(
-      this.factories,
-      message.conversation_id,
-      {
-        ...draft(offer),
-        ...(offer.waiting?.length && offer.factory
-          ? { factory: offer.factory }
-          : answeredIn
-            ? { factory: answeredIn }
-            : {}),
-        linked: (offer.waiting ?? []).map(draft),
-      },
-    );
+    const made = await makeOfferedWorkItems(this.factories, messageId);
     if (!made.ok) return this.say(made.error.message);
     store.setKv(`tg:made:${messageId}`, String(made.item.id));
     if (tapped !== undefined)
@@ -743,44 +693,19 @@ export class TelegramBridge {
    * every EDIT_MS (Telegram limits edits), with Stop.
    */
   streamAnswers(): void {
-    const live = this.factories.conversationLive;
-    const edits = new Map<number, { throttle: Throttle; latest: Streaming }>();
-    const onDelta = (streaming: Streaming) => {
-      const message = this.factory.store.getKv(
-        `tg:answer:${streaming.conversationId}`,
-      );
-      if (!message) return;
-      let edit = edits.get(streaming.conversationId);
-      if (!edit) {
-        const created = {
-          latest: streaming,
-          throttle: new Throttle(
-            () =>
-              void this.rich("editMessageText", streamingText(created.latest), {
-                message_id: Number(message),
-                reply_markup: stopButton(created.latest.conversationId),
-              }).catch((e: unknown) => this.failed("telegram.send_failed", e)),
-            EDIT_MS,
-          ),
-        };
-        edit = created;
-        edits.set(streaming.conversationId, created);
-      }
-      edit.latest = streaming;
-      edit.throttle.call();
-    };
-    const onEnd = ({ conversationId }: { conversationId: number }) => {
-      // What is pending goes out; the answer, stored in the same tick, right after.
-      edits.get(conversationId)?.throttle.flush();
-      edits.delete(conversationId);
-      setImmediate(() => void this.flush());
-    };
-    live.on("delta", onDelta);
-    live.on("end", onEnd);
-    this.unfollow = () => {
-      live.off("delta", onDelta);
-      live.off("end", onEnd);
-    };
+    this.unfollow = followAnswers(this.factories.conversationLive, {
+      edit: (streaming) => {
+        const message = this.factory.store.getKv(
+          `tg:answer:${streaming.conversationId}`,
+        );
+        if (!message) return false;
+        return this.rich("editMessageText", streamingText(streaming), {
+          message_id: Number(message),
+          reply_markup: stopButton(streaming.conversationId),
+        }).catch((e: unknown) => this.failed("telegram.send_failed", e));
+      },
+      ended: () => void this.flush(),
+    });
   }
 
   private unfollow: () => void = () => {};
