@@ -635,8 +635,9 @@ start no second one.
 Factory messages go to one Telegram chat. Spec approvals arrive with Approve / Request
 changes buttons, and replying to a message answers its question or messages the item.
 Any other text asks the Foreman, in a Conversation (start it with `@handle` for another
-factory's): the answer streams into one message, with Stop, and a reply to it goes on in the same
-Conversation, which shows in the web feed too. Reply `/work` and the Foreman drafts a Work Item;
+factory's): the answer streams into one message, with Stop. Your next messages go on in the same
+Conversation for two hours (`/new` starts a new one; a reply to an older answer goes on in that
+one), and it shows in the web feed too. Send `/work` and the Foreman drafts a Work Item;
 **Make it a Work Item** on its answer makes it. `work: <request>` makes a work item at once
 through the `telegram-request` automation, as plain text did before.
 
