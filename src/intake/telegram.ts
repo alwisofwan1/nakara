@@ -11,7 +11,9 @@
 //   read-only, ask first). `work: <request>` makes a Work Item at once when
 //   an automation has a telegram/message trigger; `/work` in a Conversation
 //   asks the Foreman for a draft, as in the web thread.
+import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { Factory } from "../orchestrator/factory.ts";
+import { Throttle } from "../orchestrator/throttle.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { itemView, stateLabel } from "../web/items.ts";
 
@@ -138,6 +140,41 @@ function unknownHandle(factories: TelegramFactories, handle?: string): string {
   return `Unknown handle @${handle}. Start a request with one of ${handles}, or with no handle for ${factories.default.record?.name}.`;
 }
 
+/** The Conversations the chat is bound to (#179), in kv. */
+const BOUND = "tg:conversations";
+/** Telegram limits how often one message is edited: an answer streams at most this often. */
+export const EDIT_MS = 1500;
+
+/** A streaming answer: its text so far, then what the Foreman is doing now. */
+function streamingText({ text, tools }: Streaming): string {
+  const doing = tools.at(-1)?.replace(/^mcp__nakara__/, "");
+  return [
+    text ? shorten(text, LIMIT) : "Thinking…",
+    doing ? `⋯ ${doing}` : "⋯",
+  ].join("\n\n");
+}
+
+/** Make it a Work Item, on an answer that offers one (#179). */
+function offerButton(messageId: number, meta: string | null) {
+  const offer = (
+    JSON.parse(meta ?? "{}") as { offer?: { waiting?: unknown[] } }
+  ).offer;
+  if (!offer) return undefined;
+  const linked = offer.waiting?.length ?? 0;
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: linked
+            ? `Make them Work Items (${linked + 1}, linked)`
+            : "Make it a Work Item",
+          callback_data: `w:${messageId}`,
+        },
+      ],
+    ],
+  };
+}
+
 /** Stop, while the Foreman answers in Conversation `id` (#179). */
 const stopButton = (id: number) => ({
   inline_keyboard: [[{ text: "Stop", callback_data: `s:${id}` }]],
@@ -165,6 +202,7 @@ export class TelegramBridge {
   }
 
   start(): void {
+    this.streamAnswers();
     const store = this.factory.store;
     // Start from now: no backlog of old messages on first run.
     if (!store.getKv("tg:cursor"))
@@ -174,6 +212,7 @@ export class TelegramBridge {
   }
 
   stop(): void {
+    this.unfollow();
     clearInterval(this.timer);
     this.abort.abort();
   }
@@ -236,6 +275,7 @@ export class TelegramBridge {
           store.setKv(`tg:approval:${approval.id}`, String(sent.message_id));
         store.setKv("tg:cursor", String(m.id));
       }
+      await this.flushConversations();
     } catch (e) {
       this.failed("telegram.send_failed", e);
     } finally {
@@ -405,7 +445,11 @@ export class TelegramBridge {
       factory.record.id,
       question,
     );
-    await this.answering(started.conversation.id, factory.record.name);
+    await this.answering(
+      started.conversation.id,
+      factory.record.name,
+      started.message.id,
+    );
   }
 
   /** The Operator's message in a Conversation the chat is bound to (#179). */
@@ -413,29 +457,139 @@ export class TelegramBridge {
     const conversation =
       this.factory.store.repos.conversations.conversation(conversationId);
     if (!conversation) return this.say("That Conversation is gone.");
-    this.factories.conversations.reply(conversationId, text);
+    const asked = this.factories.conversations.reply(conversationId, text);
+    if (!asked) return this.say("That Conversation is gone.");
     const name =
       conversation.factory_id === null
         ? "Home"
         : this.factories.byFactoryId(conversation.factory_id)?.record?.name;
-    await this.answering(conversationId, name ?? "the factory");
+    await this.answering(
+      conversationId,
+      name ?? "the factory",
+      asked.message.id,
+    );
   }
 
   /**
    * The message that stands for the Foreman's answer until it comes: it is
    * edited as the answer streams, and replaced by it (#179).
    */
-  private async answering(conversationId: number, name: string): Promise<void> {
+  private async answering(
+    conversationId: number,
+    name: string,
+    asked: number,
+  ): Promise<void> {
     const sent = (await this.api("sendMessage", {
       chat_id: this.chatId,
       text: `Asking the Foreman of ${name}…`,
       reply_markup: stopButton(conversationId),
     })) as TgMessage;
     this.link(sent.message_id, { conversation: conversationId });
-    this.factory.store.setKv(
-      `tg:answer:${conversationId}`,
-      String(sent.message_id),
-    );
+    const store = this.factory.store;
+    store.setKv(`tg:answer:${conversationId}`, String(sent.message_id));
+    // Bound: what is said in it after the Operator's message comes here.
+    const bound = this.bound();
+    bound[conversationId] = Math.max(bound[conversationId] ?? 0, asked);
+    store.setKv(BOUND, JSON.stringify(bound));
+  }
+
+  /** The Conversations the chat is bound to, each with the last message it got (#179). */
+  private bound(): Record<number, number> {
+    return JSON.parse(this.factory.store.getKv(BOUND) ?? "{}");
+  }
+
+  /**
+   * Stream each answer of a bound Conversation into the message that stands
+   * for it (#179): its text so far and what it is doing, an edit at most
+   * every EDIT_MS (Telegram limits edits), with Stop.
+   */
+  streamAnswers(): void {
+    const live = this.factories.conversationLive;
+    const edits = new Map<number, { throttle: Throttle; latest: Streaming }>();
+    const onDelta = (streaming: Streaming) => {
+      const message = this.factory.store.getKv(
+        `tg:answer:${streaming.conversationId}`,
+      );
+      if (!message) return;
+      let edit = edits.get(streaming.conversationId);
+      if (!edit) {
+        const created = {
+          latest: streaming,
+          throttle: new Throttle(
+            () =>
+              void this.api("editMessageText", {
+                chat_id: this.chatId,
+                message_id: Number(message),
+                text: streamingText(created.latest),
+                reply_markup: stopButton(created.latest.conversationId),
+              }).catch((e: unknown) => this.failed("telegram.send_failed", e)),
+            EDIT_MS,
+          ),
+        };
+        edit = created;
+        edits.set(streaming.conversationId, created);
+      }
+      edit.latest = streaming;
+      edit.throttle.call();
+    };
+    const onEnd = ({ conversationId }: { conversationId: number }) => {
+      // What is pending goes out; the stored answer replaces it at the next flush.
+      edits.get(conversationId)?.throttle.flush();
+      edits.delete(conversationId);
+    };
+    live.on("delta", onDelta);
+    live.on("end", onEnd);
+    this.unfollow = () => {
+      live.off("delta", onDelta);
+      live.off("end", onEnd);
+    };
+  }
+
+  private unfollow: () => void = () => {};
+
+  /**
+   * What the Foreman (or Nakara) said in a bound Conversation since the chat
+   * last got it: the answer replaces the message that stood for it, with
+   * Make it a Work Item when it offers one; anything later is a new message.
+   */
+  private async flushConversations(): Promise<void> {
+    const store = this.factory.store;
+    const bound = this.bound();
+    for (const [key, after] of Object.entries(bound)) {
+      const id = Number(key);
+      for (const m of store.repos.conversations.messages(id, after)) {
+        if (m.author !== "operator") {
+          const offer = offerButton(m.id, m.meta);
+          // A note that the turn waits (held) is said beside the answer to come.
+          const held = Boolean(
+            (JSON.parse(m.meta ?? "{}") as { held?: unknown }).held,
+          );
+          const standing = held ? "" : store.getKv(`tg:answer:${id}`);
+          const text = shorten(m.body, LIMIT);
+          let delivered: number;
+          if (standing) {
+            await this.api("editMessageText", {
+              chat_id: this.chatId,
+              message_id: Number(standing),
+              text,
+              reply_markup: offer ?? { inline_keyboard: [] },
+            });
+            store.setKv(`tg:answer:${id}`, "");
+            delivered = Number(standing);
+          } else {
+            const sent = (await this.api("sendMessage", {
+              chat_id: this.chatId,
+              text,
+              ...(offer && { reply_markup: offer }),
+            })) as TgMessage;
+            delivered = sent.message_id;
+          }
+          this.link(delivered, { conversation: id });
+        }
+        bound[id] = m.id;
+        store.setKv(BOUND, JSON.stringify(bound));
+      }
+    }
   }
 
   /** Count and log a failed poll or delivery; the error never holds the token (see telegramApi). */

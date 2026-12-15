@@ -443,3 +443,107 @@ test("a reply to a Work Item's notification still goes to the Work Item, never t
   assert.equal(store.messages(item.id).at(-1)?.body, "also add tests");
   assert.equal(conversations(store).length, 0);
 });
+
+test("the Foreman's answer streams into the one message, an edit at most every 1.5 s, then the answer replaces it with Make it a Work Item (#179)", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
+  const { store, registry, calls, bridge } = setup();
+  registry.holdReason = () => null; // the turn may start: no note that it waits
+  bridge.streamAnswers();
+  t.after(() => bridge.stop());
+  await bridge.handle(msg("Imports fail at night"));
+  const answer = 100 + calls.length - 1;
+  const [conversation] = conversations(store);
+  assert.ok(conversation);
+  const turn = store.repos.runs.conversationTurns(conversation.id)[0];
+  assert.ok(turn);
+  const live = registry.conversationLive;
+  const edits = () =>
+    calls.filter(
+      ([m, b]) => m === "editMessageText" && b.message_id === answer,
+    );
+  const delta = (text: string, tools: string[]) =>
+    live.emit("delta", {
+      conversationId: conversation.id,
+      turnId: turn.id,
+      text,
+      tools,
+    });
+
+  delta("", ["mcp__nakara__list_work_items"]);
+  assert.equal(edits().length, 1);
+  // What it is doing now, while it has written nothing.
+  assert.match(String(edits()[0]?.[1].text), /list_work_items/);
+  delta("Two imports failed", ["mcp__nakara__list_work_items"]);
+  delta("Two imports failed last night.", [
+    "mcp__nakara__list_work_items",
+    "mcp__nakara__get_run",
+  ]);
+  assert.equal(edits().length, 1);
+  t.mock.timers.tick(1500);
+  assert.equal(edits().length, 2);
+  const streaming = edits()[1]?.[1];
+  assert.match(String(streaming?.text), /^Two imports failed last night\./);
+  assert.match(String(streaming?.text), /get_run/);
+  assert.ok(
+    JSON.stringify(streaming?.reply_markup).includes(`s:${conversation.id}`),
+  );
+  live.emit("end", { conversationId: conversation.id, turnId: turn.id });
+
+  // The stored answer replaces it, with the offer's button and no Stop.
+  const offer = {
+    title: "Retry failed imports",
+    repository: null,
+    summary: "Retry twice.",
+  };
+  const answered = store.repos.conversations.addMessage(conversation.id, {
+    author: "foreman",
+    factoryId: store.repos.factories.defaultFactory().id,
+    runId: turn.id,
+    body: "Two imports failed last night. Retry them?",
+    meta: { offer },
+  });
+  await bridge.flush();
+  const final = edits().at(-1)?.[1];
+  assert.equal(edits().length, 3);
+  assert.equal(final?.text, "Two imports failed last night. Retry them?");
+  const markup = JSON.stringify(final?.reply_markup);
+  assert.ok(markup.includes(`w:${answered.id}`));
+  assert.ok(markup.includes("Make it a Work Item"));
+  assert.ok(!markup.includes(`s:${conversation.id}`));
+  // Delivered once.
+  await bridge.flush();
+  assert.equal(edits().length, 3);
+  assert.equal(calls.filter(([m]) => m === "sendMessage").length, 1);
+});
+
+test("a later message in a bound Conversation, asked from the web, reaches the chat as a new message (#179)", async () => {
+  const { store, registry, calls, bridge } = setup();
+  await bridge.handle(msg("What is open?"));
+  const [conversation] = conversations(store);
+  assert.ok(conversation);
+  const turn = store.repos.runs.conversationTurns(conversation.id)[0];
+  assert.ok(turn);
+  const factoryId = store.repos.factories.defaultFactory().id;
+  store.repos.conversations.addMessage(conversation.id, {
+    author: "foreman",
+    factoryId,
+    runId: turn.id,
+    body: "Two items.",
+  });
+  await bridge.flush();
+  registry.conversations.reply(conversation.id, "And stuck? (from the desk)");
+  store.repos.conversations.addMessage(conversation.id, {
+    author: "foreman",
+    factoryId,
+    runId: turn.id,
+    body: "None stuck.",
+  });
+  await bridge.flush();
+  const sent = calls
+    .filter(([m]) => m === "sendMessage")
+    .map(([, b]) => b.text);
+  assert.equal(sent.at(-1), "None stuck.");
+  // A reply to it goes on in the same Conversation.
+  await bridge.handle(msg("Thanks", 42, 100 + calls.length - 1));
+  assert.equal(conversations(store)[0]?.said.at(-1), "Thanks");
+});
