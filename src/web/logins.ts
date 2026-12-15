@@ -1,5 +1,6 @@
 // Harness logins for the Settings page and the Inbox (#88): whether a
-// harness's last run failed on its login, and Codex's device login.
+// harness's last run failed on its login, and the logins Nakara runs for
+// codex (#88) and pi (#193).
 import type { Store } from "../db.ts";
 import {
   isAuthFailure,
@@ -7,7 +8,7 @@ import {
   type LoginHarness,
   loginKey,
 } from "../harness/auth.ts";
-import type { CodexLogin, CodexLoginDto } from "../harness/codex-login.ts";
+import type { CliLogin, CliLoginDto } from "../harness/cli-login.ts";
 
 export interface LoginFailureDto {
   runId: number;
@@ -23,8 +24,10 @@ export interface HarnessLoginDto {
   failure: LoginFailureDto | null;
   /** When it was last logged in through Nakara. */
   loggedInAt: string | null;
-  /** Codex's device login; null for a harness Nakara cannot log in. */
-  login: CodexLoginDto | null;
+  /** The login Nakara runs for it; null for a harness Nakara cannot log in. */
+  login: CliLoginDto | null;
+  /** The providers to offer for a pi login: those it is logged in to and those its agents' models name. */
+  providers: string[];
 }
 
 /** The harness's login failure, when its last ended run failed on one and no login came after. */
@@ -47,13 +50,15 @@ export function loginFailure(
 
 export function readLogins(
   store: Store,
-  codex: CodexLogin | null,
+  logins: Partial<Record<LoginHarness, CliLogin>>,
+  piProviders: string[] = [],
 ): HarnessLoginDto[] {
   return LOGIN_HARNESSES.map((harness) => ({
     harness,
     failure: loginFailure(store, harness),
     loggedInAt: store.getKv(loginKey(harness)) ?? null,
-    login: harness === "codex" && codex ? codex.read() : null,
+    login: logins[harness]?.read() ?? null,
+    providers: harness === "pi" ? piProviders : [],
   }));
 }
 

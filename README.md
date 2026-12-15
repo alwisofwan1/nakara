@@ -729,14 +729,16 @@ claims with evidence.
 A harness whose login stopped working fails every run on it. Codex says so
 with "unauthorized (401)" or "Your access token could not be refreshed …
 Please log out and sign in again"; claude with "Invalid API key · Please run
-/login" or an expired OAuth token. Nakara recognises those errors.
+/login" or an expired OAuth token; pi with its provider's 401, "No API key
+found", or a login Nakara could not refresh before a docker run. Nakara
+recognises those errors.
 
 - **Fallback.** A fresh dispatch that did no work moves to the agent's next
   `fallback` harness of another kind, recorded like a limit fallback (a second
   codex entry shares the same login, so it is skipped). Without one the run
   fails as before and the foreman hears of it.
 - **Inbox.** While a harness's last ended run failed on its login, the Inbox
-  shows "Codex needs a new login" (or Claude) with the failed run, and
+  shows "Codex needs a new login" (or Claude, or Pi) with the failed run, and
   Settings → Harness logins marks it.
 - **Codex login from the UI.** **Log in to Codex** runs
   `codex login --device-auth` on the server with `CODEX_HOME` set to
@@ -748,6 +750,15 @@ Please log out and sign in again"; claude with "Invalid API key · Please run
   codex rotates the refresh token, so two homes holding the same login end
   each other's. If ChatGPT refuses the code, turn on device code login for
   Codex in your ChatGPT security settings.
+- **Pi login from the UI.** **Log in to Pi** runs
+  `pi auth login <provider> --no-browser` on the server with
+  `PI_CODING_AGENT_DIR` set to `NAKARA_PI_HOME`, under `script` (util-linux),
+  because pi logs in only from a terminal. Pick the provider (those pi is
+  logged in to and those the pi agents' models name are offered). For
+  `openai-codex` it shows a link and a device code, as for Codex; for
+  `anthropic` it shows the sign-in link, and you paste the code the page shows
+  into **Send code**. The pasted code is never logged, stored or shown back.
+  The login writes `auth.json` there, which every pi run uses.
 - **Claude** logs in with `claude setup-token` and `CLAUDE_CODE_OAUTH_TOKEN`
   in Nakara's environment, then a restart; Settings shows the steps.
 
