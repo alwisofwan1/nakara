@@ -30,15 +30,24 @@ const base64url = (value: string | Buffer) =>
 export interface Installation {
   id: number;
   account: string;
+  /** `all` of the account's repositories, or only `selected` ones. */
+  selection: "all" | "selected";
 }
 
 export class GithubAppTokens {
   private readonly key: GithubAppKey;
   private readonly fetch: Fetch;
   private readonly now: () => number;
+  /** The last read of the installations, or why it failed: neither is asked again for a while. */
   private installationsRead:
     | { at: number; installations: Installation[] }
+    | { at: number; error: Error }
     | undefined;
+  /** The repositories of each `selected` installation, lower-cased. */
+  private readonly selected = new Map<
+    number,
+    { at: number; repos: Set<string> }
+  >();
   /** Each installation's token, by installation id. */
   private readonly tokens = new Map<
     number,
@@ -90,26 +99,84 @@ export class GithubAppTokens {
   /** The accounts the App is installed on. */
   async installations(): Promise<Installation[]> {
     const read = this.installationsRead;
-    if (read && this.now() - read.at < INSTALLATIONS_MS)
+    if (read && this.now() - read.at < INSTALLATIONS_MS) {
+      if ("error" in read) throw read.error;
       return read.installations;
-    const listed = (await this.api("/app/installations?per_page=100")) as {
-      id: number;
-      account: { login: string } | null;
-    }[];
-    const installations = listed.map((i) => ({
-      id: i.id,
-      account: i.account?.login ?? "",
-    }));
-    this.installationsRead = { at: this.now(), installations };
-    return installations;
+    }
+    try {
+      const listed = (await this.api("/app/installations?per_page=100")) as {
+        id: number;
+        account: { login: string } | null;
+        repository_selection?: string;
+      }[];
+      const installations = listed.map((i) => ({
+        id: i.id,
+        account: i.account?.login ?? "",
+        selection:
+          i.repository_selection === "selected"
+            ? ("selected" as const)
+            : ("all" as const),
+      }));
+      this.installationsRead = { at: this.now(), installations };
+      return installations;
+    } catch (error) {
+      // A deleted or revoked App fails every read: ask again in a while, not per repository.
+      const failed = error instanceof Error ? error : new Error(String(error));
+      this.installationsRead = { at: this.now(), error: failed };
+      throw failed;
+    }
+  }
+
+  /**
+   * An installation token that can read `repo` (`owner/name`): null when the
+   * App is not installed on its owner, or is installed on selected
+   * repositories that leave it out.
+   */
+  async tokenForRepo(repo: string): Promise<string | null> {
+    const [owner = ""] = repo.split("/");
+    const installation = await this.installationOf(owner);
+    if (!installation) return null;
+    const token = await this.issue(installation);
+    if (installation.selection === "all") return token;
+    const kept = this.selected.get(installation.id);
+    let repos = kept?.repos;
+    if (!kept || this.now() - kept.at >= INSTALLATIONS_MS) {
+      const response = await this.fetch(
+        `${API}/installation/repositories?per_page=100`,
+        {
+          headers: {
+            accept: "application/vnd.github+json",
+            authorization: `token ${token}`,
+            "x-github-api-version": "2022-11-28",
+          },
+        },
+      );
+      if (!response.ok)
+        throw new Error(
+          `GitHub App: the repositories of ${owner}'s installation answered ${response.status}`,
+        );
+      const body = (await response.json()) as {
+        repositories: { full_name: string }[];
+      };
+      repos = new Set(body.repositories.map((r) => r.full_name.toLowerCase()));
+      this.selected.set(installation.id, { at: this.now(), repos });
+    }
+    return repos?.has(repo.toLowerCase()) ? token : null;
+  }
+
+  private async installationOf(owner: string) {
+    return (await this.installations()).find(
+      (i) => i.account.toLowerCase() === owner.toLowerCase(),
+    );
   }
 
   /** An installation token for `owner`'s repositories; null when the App is not installed there. */
   async tokenFor(owner: string): Promise<string | null> {
-    const installation = (await this.installations()).find(
-      (i) => i.account.toLowerCase() === owner.toLowerCase(),
-    );
-    if (!installation) return null;
+    const installation = await this.installationOf(owner);
+    return installation ? this.issue(installation) : null;
+  }
+
+  private async issue(installation: Installation): Promise<string> {
     const kept = this.tokens.get(installation.id);
     if (kept && kept.expires - this.now() > MARGIN_MS) return kept.token;
     const issued = (await this.api(
@@ -150,6 +217,8 @@ export class GithubApp {
   private read: { mtime: number; credentials: GithubAppCredentials } | null =
     null;
   private tokenSource: { id: number; tokens: GithubAppTokens } | null = null;
+  /** Why the credentials file cannot be read; null when it can or is absent. */
+  private unreadable: string | null = null;
   /** Manifest states waiting for GitHub's way back, with when they expire. */
   private readonly states = new Map<string, number>();
 
@@ -172,11 +241,24 @@ export class GithubApp {
       return null;
     }
     if (this.read?.mtime !== mtime)
-      this.read = {
-        mtime,
-        credentials: JSON.parse(readFileSync(this.path, "utf8")),
-      };
+      try {
+        this.read = {
+          mtime,
+          credentials: JSON.parse(readFileSync(this.path, "utf8")),
+        };
+        this.unreadable = null;
+      } catch (error) {
+        this.read = null;
+        this.unreadable = `${this.path} cannot be read (${error instanceof Error ? error.message : String(error)}); make the App again from Setup.`;
+        return null;
+      }
     return this.read.credentials;
+  }
+
+  /** Why the App's credentials cannot be read; null when they can, or none were made. */
+  problem(): string | null {
+    this.credentials();
+    return this.unreadable;
   }
 
   /** The App's token source; null without an App. */

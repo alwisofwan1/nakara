@@ -46,7 +46,20 @@ async function fixture(t: TestContext) {
         { status: 201 },
       );
     if (url === "https://api.github.com/app/installations?per_page=100")
-      return Response.json([{ id: 11, account: { login: "acme" } }]);
+      return Response.json([
+        {
+          id: 11,
+          account: { login: "acme" },
+          repository_selection: "selected",
+        },
+      ]);
+    if (url === "https://api.github.com/app/installations/11/access_tokens")
+      return Response.json(
+        { token: "ghs_11", expires_at: "2099-01-01T00:00:00Z" },
+        { status: 201 },
+      );
+    if (url === "https://api.github.com/installation/repositories?per_page=100")
+      return Response.json({ repositories: [{ full_name: "acme/widgets" }] });
     return Response.json({ message: "Not Found" }, { status: 404 });
   };
   const config = loadConfig({
@@ -61,6 +74,7 @@ async function fixture(t: TestContext) {
   assert.ok(def);
   def.factory.repositories = [
     { owner: "acme", name: "widgets" },
+    { owner: "acme", name: "gadgets" },
     { owner: "other", name: "tools" },
   ] as typeof def.factory.repositories;
   const githubApp = new GithubApp(dataDir, fetch);
@@ -159,9 +173,11 @@ test("GitHub's way back stores the App's credentials in a file only Nakara reads
     },
     installUrl: "https://github.com/apps/nakara-acme/installations/new",
     installations: ["acme"],
-    // other/tools has no installation: the poll reads it with the old token.
+    // acme/gadgets is not among the installation's selected repositories,
+    // and other/tools has none: the poll reads both with the old token.
     repositories: [
       { repo: "acme/widgets", covered: true },
+      { repo: "acme/gadgets", covered: false },
       { repo: "other/tools", covered: false },
     ],
     error: null,

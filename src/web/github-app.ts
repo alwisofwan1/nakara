@@ -40,17 +40,18 @@ export function githubAppRoutes(
         ),
       ];
       let installations: string[] = [];
-      let error: string | null = null;
-      if (credentials)
+      let error: string | null = githubApp.problem();
+      const covered = new Map<string, boolean>();
+      const tokens = githubApp.tokens();
+      if (credentials && tokens)
         try {
-          installations =
-            (await githubApp.tokens()?.installations())?.map(
-              (i) => i.account,
-            ) ?? [];
+          installations = (await tokens.installations()).map((i) => i.account);
+          // By repository: an installation may cover selected ones only.
+          for (const repo of repositories)
+            covered.set(repo, (await tokens.tokenForRepo(repo)) !== null);
         } catch (e) {
           error = e instanceof Error ? e.message : String(e);
         }
-      const covered = new Set(installations.map((a) => a.toLowerCase()));
       return c.json({
         app: credentials && {
           id: credentials.id,
@@ -64,7 +65,7 @@ export function githubAppRoutes(
         installations,
         repositories: repositories.map((repo) => ({
           repo,
-          covered: covered.has((repo.split("/")[0] ?? "").toLowerCase()),
+          covered: covered.get(repo) ?? false,
         })),
         error,
       });
