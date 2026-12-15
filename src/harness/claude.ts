@@ -444,7 +444,9 @@ async function turn(
           if (message?.role === "assistant") {
             limits.pi(message);
             piRun.turns += 1;
-            piRun.costUsd += Number(message.usage?.cost?.total ?? 0) || 0;
+            // A ChatGPT plan (openai-codex) is not billed per token: $0, as for codex.
+            if (message.provider !== "openai-codex")
+              piRun.costUsd += Number(message.usage?.cost?.total ?? 0) || 0;
             piRun.stop = message.stopReason ?? null;
             piRun.error = message.errorMessage ?? null;
             lastAssistantText = assistantText(event) ?? lastAssistantText;
@@ -610,6 +612,7 @@ async function turn(
 /** An assistant message of pi's `--mode json` stream (message_end). */
 interface PiMessage {
   role?: string;
+  provider?: string;
   stopReason?: string;
   errorMessage?: string;
   usage?: { cost?: { total?: number } };

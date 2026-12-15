@@ -1166,7 +1166,10 @@ exposed to pi tool by tool, `mcp__<server>__<tool>`, so the allowlist sees
 each). Like Claude Code's, the Bash rules match each command of a compound
 line but not a command a shell spells some other way, so the container stays
 the sandbox. pi has no budget cap of its own: Nakara stops a pi run when the
-cost pi reports for it reaches what is left of the item's budget.
+cost pi reports for it reaches what is left of the item's budget. Answers
+from `openai-codex` (a ChatGPT plan, not billed per token) cost $0, as codex
+runs do; other providers, Anthropic's plan login included, are priced like the
+claude harness.
 
 The foreman runs in a container like every other agent, on its own runner's
 image and egress allow list (ADR 0003). It sees the item's clones and the
