@@ -12,7 +12,12 @@ import { useToast } from "../../app/toast";
 import { decideLesson, decideReach } from "../../lib/api";
 import { timeOfDay } from "../../lib/format";
 import { Icon } from "../../ui/icons";
-import { CodexLoginPanel, useHarnessLogins } from "../settings/harness-logins";
+import {
+  CodexLoginPanel,
+  HARNESS_NAME,
+  PiLoginPanel,
+  useHarnessLogins,
+} from "../settings/harness-logins";
 
 // The Inbox's notices and lesson cards, unchanged from the earlier page:
 // what waits on the Operator besides a work item's own decision.
@@ -73,11 +78,10 @@ export function ReachRow({ held }: { held: InboxReachDto }) {
   );
 }
 
-const HARNESS_NAME = { codex: "Codex", claude: "Claude" } as const;
-
 /** A harness whose last run failed on its login: every run on it fails until the Operator logs in again. */
 export function LoginRow({ login }: { login: InboxLoginDto }) {
-  const codex = useHarnessLogins().data?.find((l) => l.harness === "codex");
+  const logins = useHarnessLogins().data;
+  const own = logins?.find((l) => l.harness === login.harness);
   return (
     <section className="grid gap-2 rounded-control bg-soft p-3">
       <h3 className="flex items-center gap-2 text-meta font-semibold text-bad">
@@ -98,7 +102,12 @@ export function LoginRow({ login }: { login: InboxLoginDto }) {
         with a fallback harness move to it meanwhile.
       </p>
       {login.harness === "codex" ? (
-        <CodexLoginPanel login={codex?.login ?? null} />
+        <CodexLoginPanel login={own?.login ?? null} />
+      ) : login.harness === "pi" ? (
+        <PiLoginPanel
+          login={own?.login ?? null}
+          providers={own?.providers ?? []}
+        />
       ) : (
         <Link
           to="/settings"

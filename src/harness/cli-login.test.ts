@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { type TestContext, test } from "node:test";
 
-import { CodexLogin, parseDeviceLogin } from "./codex-login.ts";
+import { CliLogin, parseDeviceLogin } from "./cli-login.ts";
 
 // What codex-cli 0.151 printed for `codex login --device-auth`, colours included.
 const PRINTED =
@@ -46,9 +46,9 @@ function setup(t: TestContext, timeoutMs?: number) {
   const spawned: { bin: string; home: string }[] = [];
   let cli = fakeCli();
   let loggedIn = 0;
-  const login = new CodexLogin({
-    codexBin: "codex",
-    codexHome: join(home, "codex"),
+  const login = new CliLogin({
+    bin: "codex",
+    home: join(home, "codex"),
     onLoggedIn: () => loggedIn++,
     spawn: (bin, h) => {
       spawned.push({ bin, home: h });

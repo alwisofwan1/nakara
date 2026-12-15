@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import { loadConfig } from "../config.ts";
 import { Store } from "../db.ts";
-import { CodexLogin } from "../harness/codex-login.ts";
+import { CliLogin } from "../harness/cli-login.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
 import { createApi } from "./api.ts";
 import { type InboxDto, inboxCount } from "./inbox.ts";
@@ -51,9 +51,9 @@ test("a harness whose last run failed on its login shows in Settings and the Inb
     undefined,
     undefined,
     null,
-    new CodexLogin({
-      codexBin: "codex",
-      codexHome: join(dir, "codex"),
+    new CliLogin({
+      bin: "codex",
+      home: join(dir, "codex"),
       onLoggedIn: () => {},
       spawn: () => {
         throw new Error("spawn codex ENOENT");
@@ -72,6 +72,7 @@ test("a harness whose last run failed on its login shows in Settings and the Inb
     [
       ["codex", null],
       ["claude", null],
+      ["pi", null],
     ],
   );
 

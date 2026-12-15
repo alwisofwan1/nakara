@@ -23,8 +23,8 @@ const CLAUDE_AUTH =
 const PI_AUTH =
   /(?:\b401\b|authentication_error|invalid[ _]api[ _]key|No API key found|pi could not refresh its \S+ login)/i;
 
-/** The harnesses whose login Nakara reports; qwen runs on a local gateway with no login, pi logs in with `pi auth login`. */
-export const LOGIN_HARNESSES = ["codex", "claude"] as const;
+/** The harnesses whose login Nakara reports; qwen runs on a local gateway with no login. */
+export const LOGIN_HARNESSES = ["codex", "claude", "pi"] as const;
 export type LoginHarness = (typeof LOGIN_HARNESSES)[number];
 
 /** Whether a run's error says its harness refused the login. */
