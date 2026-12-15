@@ -8,12 +8,14 @@ import {
   useState,
 } from "react";
 import { FactoryAvatar, useFactories } from "../../app/factory";
+import { COMMANDS, commandAt } from "../../lib/commands";
 import { mentionAt } from "../item/composer";
 
 /**
  * `@factory` mentions for a Conversation composer (#147): typing `@` offers
- * the factories' Foremen; arrows move, Enter or Tab picks, Escape closes,
- * and the textarea keeps focus throughout (aria-activedescendant).
+ * the factories' Foremen, and `/` at the start the commands (#181); arrows
+ * move, Enter or Tab picks, Escape closes, and the textarea keeps focus
+ * throughout (aria-activedescendant).
  */
 export function useFactoryMention({
   text,
@@ -29,6 +31,8 @@ export function useFactoryMention({
   const [mention, setMention] = useState<{
     start: number;
     query: string;
+    /** `/` offers commands; `@`, Foremen. */
+    command?: boolean;
   } | null>(null);
   const [active, setActive] = useState(0);
   /** Where the caret goes once the text a pick changed is rendered. */
@@ -44,24 +48,45 @@ export function useFactoryMention({
   }, [text]);
 
   const query = mention?.query.toLowerCase() ?? "";
-  const matches = mention
-    ? factories.filter(
-        (f) =>
-          f.slug.toLowerCase().includes(query) ||
-          f.name.toLowerCase().includes(query),
-      )
-    : [];
+  const matches: {
+    key: string;
+    label: string;
+    about: string;
+    color?: string;
+    name?: string;
+  }[] = !mention
+    ? []
+    : mention.command
+      ? COMMANDS.filter((c) => c.name.startsWith(query)).map((c) => ({
+          key: c.name,
+          label: `/${c.name}${c.args ? ` ${c.args}` : ""}`,
+          about: c.about,
+        }))
+      : factories
+          .filter(
+            (f) =>
+              f.slug.toLowerCase().includes(query) ||
+              f.name.toLowerCase().includes(query),
+          )
+          .map((f) => ({
+            key: f.slug,
+            label: `@${f.slug}`,
+            about: `Foreman of ${f.name}`,
+            color: f.avatarColor,
+            name: f.name,
+          }));
   const open = mention !== null;
 
   const track = (value: string, caret: number) => {
-    const next = mentionAt(value, caret);
+    const asked = commandAt(value, caret);
+    const next = asked ? { ...asked, command: true } : mentionAt(value, caret);
     if (next?.query !== mention?.query || !next !== !mention) setActive(0);
     setMention(next);
   };
-  const choose = (slug: string) => {
+  const choose = (key: string) => {
     if (!mention) return;
     const caret = mention.start + 1 + mention.query.length;
-    const inserted = `@${slug} `;
+    const inserted = `${mention.command ? "/" : "@"}${key} `;
     caretAt.current = mention.start + inserted.length;
     setText(text.slice(0, mention.start) + inserted + text.slice(caret));
     setMention(null);
@@ -81,10 +106,17 @@ export function useFactoryMention({
       setActive((active + step + matches.length) % matches.length);
       return true;
     }
+    // A command typed whole sends on Enter; Tab still completes it.
+    if (
+      event.key === "Enter" &&
+      mention?.command &&
+      matches[active]?.key === mention.query
+    )
+      return false;
     if (event.key === "Enter" || event.key === "Tab") {
       event.preventDefault();
-      const factory = matches[active];
-      if (factory) choose(factory.slug);
+      const match = matches[active];
+      if (match) choose(match.key);
       return true;
     }
     return false;
@@ -106,14 +138,18 @@ export function useFactoryMention({
       <div
         id={listId}
         role="listbox"
-        aria-label="Foremen"
+        aria-label={mention?.command ? "Commands" : "Foremen"}
         className="mention-list"
       >
         {matches.length === 0 ? (
-          <p className="mention-empty">No factory matches @{mention?.query}</p>
+          <p className="mention-empty">
+            {mention?.command
+              ? `No command matches /${mention.query}`
+              : `No factory matches @${mention?.query}`}
+          </p>
         ) : (
-          matches.map((factory, index) => (
-            <Fragment key={factory.slug}>
+          matches.map((match, index) => (
+            <Fragment key={match.key}>
               {/* biome-ignore lint/a11y/useFocusableInteractive: The textarea keeps focus; aria-activedescendant points here. */}
               {/* biome-ignore lint/a11y/useKeyWithClickEvents: Arrows, Enter and Tab on the textarea choose it. */}
               <div
@@ -123,16 +159,13 @@ export function useFactoryMention({
                 className="mention-option"
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setActive(index)}
-                onClick={() => choose(factory.slug)}
+                onClick={() => choose(match.key)}
               >
-                <FactoryAvatar
-                  name={factory.name}
-                  color={factory.avatarColor}
-                />
-                <span className="mention-name">@{factory.slug}</span>
-                <span className="mention-harness">
-                  Foreman of {factory.name}
-                </span>
+                {match.name !== undefined && match.color !== undefined && (
+                  <FactoryAvatar name={match.name} color={match.color} />
+                )}
+                <span className="mention-name">{match.label}</span>
+                <span className="mention-harness">{match.about}</span>
               </div>
             </Fragment>
           ))

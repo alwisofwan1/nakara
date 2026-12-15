@@ -650,8 +650,9 @@ Some questions are about state, so Nakara answers them from its data, with no Ru
 them), `/status #<id>` and `/report`. Three act as the Inbox does, through its own path so
 Policy applies: `/approve #<id>` approves a waiting spec, `/answer #<id> <text>` answers its
 question, `/changes #<id> <text>` asks for changes to its spec (an answer never rejects one), and `/stop #<id>` stops its running runs without
-cancelling it. In Slack only a member listed in the item's factory may act. They work the same in Slack (mention the bot first:
-Slack keeps a leading `/` for its own commands) and in any web composer.
+cancelling it. The bot sets Telegram's command menu, so `/` lists them; a web composer lists
+them on `/` too. In Slack, type `/nakara inbox` (the answer only you see) or mention the bot,
+`@Nakara /inbox` (the answer in the thread); only a member listed in the item's factory may act.
 
 1. Create a bot with @BotFather and put `NAKARA_TELEGRAM_BOT_TOKEN=…` in `~/.config/nakara/env`.
 2. Restart Nakara and send the bot any message. The log prints
@@ -685,8 +686,10 @@ The bridge uses Socket Mode (an outbound WebSocket), so no inbound webhook is ne
    `groups:history`, `im:history`, `chat:write` and `files:write` (screenshots of
    proof; without it they are only on the PR), and subscribe to the bot events
    `app_mention`, `message.channels`, `message.groups` and `message.im`. Turn on
-   Interactivity (no request URL is needed with Socket Mode). Install it and invite the
-   bot to the channel.
+   Interactivity (no request URL is needed with Socket Mode). Under **Slash Commands**,
+   create `/nakara` (usage hint `inbox | prs | status #id | approve #id …`; no request URL
+   with Socket Mode). Install it, reinstall after adding the command, and invite the bot to
+   the channel.
 2. Put `NAKARA_SLACK_BOT_TOKEN=xoxb-…` and `NAKARA_SLACK_APP_TOKEN=xapp-…` in the
    secret store (`NAKARA_SECRETS_FILE`), not in `~/.config/nakara/env`. Agents can never
    be given them: `NAKARA_` names are refused in a definition.

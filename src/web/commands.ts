@@ -25,6 +25,23 @@ export interface Command {
 const COMMAND =
   /^\/(inbox|prs|status|report|approve|answer|changes|stop)(?:\s+([\s\S]*))?$/i;
 
+/**
+ * Every command a chat answers, for its menu (#181): Telegram's command list,
+ * Slack's /nakara help. The web composer's list (web/lib/commands.ts) names
+ * the same ones.
+ */
+export const CHAT_COMMANDS: { name: string; args: string; about: string }[] = [
+  { name: "inbox", args: "", about: "What needs you" },
+  { name: "prs", args: "", about: "Open pull requests" },
+  { name: "status", args: "#id", about: "A Work Item's state" },
+  { name: "report", args: "", about: "Today's numbers" },
+  { name: "approve", args: "#id", about: "Approve its spec" },
+  { name: "answer", args: "#id text", about: "Answer its question" },
+  { name: "changes", args: "#id text", about: "Ask for changes to its spec" },
+  { name: "stop", args: "#id", about: "Stop its running runs" },
+  { name: "work", args: "", about: "Draft a Work Item from this Conversation" },
+];
+
 /** The commands that act on a Work Item (#181): its factory's members only. */
 export const ACTIONS: ReadonlySet<CommandName> = new Set([
   "approve",

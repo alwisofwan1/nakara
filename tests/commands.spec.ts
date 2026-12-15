@@ -40,3 +40,45 @@ for (const width of [1440, 390]) {
     expect(errors).toEqual([]);
   });
 }
+
+test("typing / at the start of a composer lists the commands; arrows and Enter pick one, and it runs", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name === "dev", "Shares the root server");
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("./f/default/threads");
+  const composer = page.getByLabel(/^(Ask the Foreman|New work) .*#default$/);
+  await composer.fill("/");
+  const list = page.getByRole("listbox", { name: "Commands" });
+  await expect(list).toBeVisible();
+  for (const name of ["/inbox", "/prs", "/status", "/approve", "/changes"])
+    await expect(
+      list.getByRole("option", { name: new RegExp(`^${name}\\b`) }),
+    ).toBeVisible();
+  // Typing narrows it; Enter picks the active one.
+  await composer.pressSequentially("in");
+  await expect(list.getByRole("option")).toHaveCount(1);
+  await expect(composer).toHaveAttribute("aria-expanded", "true");
+  await composer.press("Enter");
+  await expect(composer).toHaveValue("/inbox ");
+  await expect(list).toHaveCount(0);
+  // Only at the start: a / later in the text is text.
+  await composer.fill("see a/b");
+  await expect(list).toHaveCount(0);
+  // Escape closes it.
+  await composer.fill("");
+  await composer.pressSequentially("/sta");
+  await expect(list.getByRole("option")).toHaveCount(1);
+  await composer.press("Escape");
+  await expect(list).toHaveCount(0);
+  // A command typed whole sends on Enter.
+  await composer.fill("/inbox");
+  await composer.press("Enter");
+  await expect(
+    page
+      .getByRole("complementary", { name: /Conversation #\d+/ })
+      .getByRole("region", { name: "Nakara's answer" }),
+  ).toBeVisible({ timeout: 15_000 });
+  expect(errors).toEqual([]);
+});

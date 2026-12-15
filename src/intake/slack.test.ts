@@ -1018,3 +1018,44 @@ test("/approve #id acts for a member of the item's factory only (#181)", async (
   assert.equal(posts.at(-1)?.thread_ts, asked.ts);
   assert.match(JSON.stringify(posts.at(-1)), /Approved the spec of/);
 });
+
+test("/nakara inbox, a Slack slash command, answers in its acknowledgement, only to the member who asked (#181)", async (t) => {
+  const { store, bridge, posts } = setup(t);
+  const item = store.createItem({
+    title: "Add login",
+    request: "r",
+    source: "manual",
+  });
+  const spec = store.addApproval(item.id, "spec", "Approve?", null);
+  const sent: string[] = [];
+  const socket = {
+    send: (d: string) => sent.push(d),
+    close() {},
+  } as unknown as SlackSocket;
+  const slash = (text: string, user = ALWI) =>
+    bridge.receive(
+      socket,
+      JSON.stringify({
+        type: "slash_commands",
+        envelope_id: `s${sent.length}`,
+        payload: { command: "/nakara", text, user_id: user, channel_id: "C1" },
+      }),
+    );
+  await slash("inbox");
+  const ack = JSON.parse(sent.at(-1) ?? "{}");
+  assert.equal(ack.envelope_id, "s0");
+  assert.equal(ack.payload.response_type, "ephemeral");
+  assert.match(JSON.stringify(ack.payload), /Needs you \(1\)/);
+  assert.equal(posts.length, 0);
+
+  await slash(`approve #${item.id}`);
+  assert.equal(store.approval(spec)?.status, "approved");
+  // Anything else gets the commands; a stranger, nothing but the acknowledgement.
+  await slash("hello");
+  assert.match(
+    JSON.stringify(JSON.parse(sent.at(-1) ?? "{}").payload),
+    /\/nakara inbox/,
+  );
+  await slash("inbox", "U0STRANGER");
+  assert.deepEqual(JSON.parse(sent.at(-1) ?? "{}"), { envelope_id: "s3" });
+});
