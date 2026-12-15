@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import {
   answerApproval,
   pullRequestQuery,
@@ -87,8 +87,10 @@ function Chip({
   );
 }
 
-function SpecAsk({ card }: { card: Card<"spec"> }) {
+export function SpecAsk({ card }: { card: Card<"spec"> }) {
   const [changes, setChanges] = useState<string | null>(null);
+  // Several asks may share a page: a Conversation's cards (#180).
+  const changesId = useId();
   const mutation = useItemMutation(
     (decision: { decision: "approve" | "reject"; answer: string }) =>
       answerApproval(card.approvalId, decision),
@@ -110,11 +112,11 @@ function SpecAsk({ card }: { card: Card<"spec"> }) {
       )}
       {changes !== null && (
         <>
-          <label className="sr-only" htmlFor="spec-changes">
+          <label className="sr-only" htmlFor={changesId}>
             What should change
           </label>
           <textarea
-            id="spec-changes"
+            id={changesId}
             rows={3}
             className="input"
             placeholder="Say what should change in the spec"
@@ -177,8 +179,9 @@ function SpecAsk({ card }: { card: Card<"spec"> }) {
 }
 
 /** The Foreman's question: one chip per suggested answer, or an answer of the Operator's own. */
-function QuestionAsk({ card }: { card: Card<"question"> }) {
+export function QuestionAsk({ card }: { card: Card<"question"> }) {
   const [answer, setAnswer] = useState("");
+  const answerId = useId();
   const mutation = useItemMutation((text: string) =>
     answerApproval(card.approvalId, { decision: "answer", answer: text }),
   );
@@ -208,11 +211,11 @@ function QuestionAsk({ card }: { card: Card<"question"> }) {
         </ul>
       )}
       <form onSubmit={submit} className="grid gap-2">
-        <label className="ask-hint" htmlFor="answer">
+        <label className="ask-hint" htmlFor={answerId}>
           {card.options.length > 0 ? "Or write your own answer" : "Your answer"}
         </label>
         <textarea
-          id="answer"
+          id={answerId}
           rows={2}
           className="input"
           placeholder="Type an answer…"

@@ -616,9 +616,10 @@ test("making a Work Item from a Conversation creates exactly one, linked both wa
   });
   const detail = (await f.call(`/conversations/${id}`))
     .body as ConversationDetailDto;
-  assert.deepEqual(detail.workItems, [
-    { id: itemId, title: "Retry failed imports" },
-  ]);
+  assert.deepEqual(
+    detail.workItems.map(({ id, title }) => ({ id, title })),
+    [{ id: itemId, title: "Retry failed imports" }],
+  );
   const line = detail.messages.at(-1);
   assert.equal(line?.author, "nakara");
   assert.equal(line?.body, `Created #${itemId} Retry failed imports`);
@@ -906,4 +907,149 @@ test("Stop on the run page cancels a waiting Conversation Turn", async () => {
   assert.equal(f.store.repos.runs.conversationTurn(id)?.status, "cancelled");
   const again = await f.call(`/runs/${id}/stop`, { method: "POST" });
   assert.equal(again.status, 409);
+});
+
+test("a Work Item made from a Conversation brings the thread to its Foreman: a decision five messages back is in its first turn (#180)", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  assert.ok((await f.registry.default.reloadDefinition()).ok);
+  const started = await f.post(
+    `/f/${f.slug}/conversations`,
+    "Imports fail at night",
+  );
+  const id = started.body.conversation.id as number;
+  const turn = started.body.turns[0] as number;
+  const factoryId = f.store.repos.factories.defaultFactory().id;
+  const say = (author: "operator" | "foreman", body: string) =>
+    f.store.repos.conversations.addMessage(
+      id,
+      author === "foreman"
+        ? { author, factoryId, runId: turn, body }
+        : { author, body },
+    );
+  say("foreman", "Retry, or alert and stop?");
+  say(
+    "operator",
+    "Decided: retry twice with a 5 minute backoff, then alert #ops.",
+  );
+  say("foreman", "Noted. Which repository?");
+  say("operator", "acme/widgets, the importer.");
+  say("foreman", "Shall I offer it as a Work Item?");
+  say("operator", "Yes.");
+
+  const made = await f.call(`/conversations/${id}/work-items`, {
+    method: "POST",
+    body: JSON.stringify({
+      title: "Retry failed imports",
+      request: "Retry failed imports.",
+      repo: null,
+      spec: true,
+    }),
+  });
+  assert.equal(made.status, 201);
+  const itemId = made.body.item.id as number;
+  const factory = f.registry.default;
+  const item = f.store.repos.items.item(itemId);
+  const event = f.store.events(itemId).find((e) => e.kind === "work_received");
+  assert.ok(item && event && factory.definition);
+  const { renderEvent } = await import("../orchestrator/prompts.ts");
+  const prompt = renderEvent(event, item, factory.definition);
+  assert.match(prompt, /### The Conversation it was made from/);
+  assert.match(prompt, /retry twice with a 5 minute backoff, then alert #ops/);
+  // Who said what, oldest first.
+  assert.ok(
+    prompt.indexOf("Retry, or alert and stop?") <
+      prompt.indexOf("Decided: retry twice"),
+  );
+  assert.match(prompt, /\*\*Operator:\*\* Decided: retry twice/);
+  // The spec agent's brief carries what was agreed.
+  assert.match(prompt, /brief/i);
+});
+
+test("a long thread reaches the Foreman cut from its oldest end, and says so (#180)", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  assert.ok((await f.registry.default.reloadDefinition()).ok);
+  const started = await f.post(
+    `/f/${f.slug}/conversations`,
+    "OLDEST-FIRST-MESSAGE",
+  );
+  const id = started.body.conversation.id as number;
+  for (let i = 0; i < 40; i += 1)
+    f.store.repos.conversations.addMessage(id, {
+      author: "operator",
+      body: `${"x".repeat(1000)} message ${i}`,
+    });
+  f.store.repos.conversations.addMessage(id, {
+    author: "operator",
+    body: "NEWEST-DECISION",
+  });
+  const made = await f.call(`/conversations/${id}/work-items`, {
+    method: "POST",
+    body: JSON.stringify({ title: "T", request: "R", repo: null, spec: false }),
+  });
+  const itemId = made.body.item.id as number;
+  const item = f.store.repos.items.item(itemId);
+  const event = f.store.events(itemId).find((e) => e.kind === "work_received");
+  assert.ok(item && event && f.registry.default.definition);
+  const { renderEvent } = await import("../orchestrator/prompts.ts");
+  const prompt = renderEvent(event, item, f.registry.default.definition);
+  // The title (the first message) stays in the request's link back; the transcript drops it.
+  const thread = prompt.slice(prompt.indexOf("### The Conversation"));
+  assert.match(thread, /NEWEST-DECISION/);
+  assert.doesNotMatch(thread, /OLDEST-FIRST-MESSAGE/);
+  assert.match(prompt, /earlier messages left out/);
+  assert.ok(prompt.length < 30_000);
+});
+
+test("a Conversation shows each Work Item it made live: stage, status, PR, and what it needs from you, with the approval to act on (#180)", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  assert.ok((await f.registry.default.reloadDefinition()).ok);
+  const started = await f.post(`/f/${f.slug}/conversations`, "Imports fail");
+  const id = started.body.conversation.id as number;
+  const made = await f.call(`/conversations/${id}/work-items`, {
+    method: "POST",
+    body: JSON.stringify({
+      title: "Retry imports",
+      request: "R",
+      repo: null,
+      spec: true,
+    }),
+  });
+  const itemId = made.body.item.id as number;
+  const card = async () =>
+    ((await f.call(`/conversations/${id}`)).body as ConversationDetailDto)
+      .workItems[0];
+
+  const fresh = await card();
+  assert.equal(fresh?.id, itemId);
+  assert.equal(fresh?.title, "Retry imports");
+  assert.equal(fresh?.factory, f.slug);
+  assert.equal(fresh?.stage, "intake");
+  assert.equal(fresh?.prUrl, null);
+  assert.equal(fresh?.needsYou, null);
+
+  // The Spec waits for approval: the card says so and names the approval.
+  const spec = "https://github.com/acme/widgets/pull/9";
+  f.store.updateItem(itemId, {
+    stage: "planning",
+    status: "waiting_human",
+    spec_state: "awaiting_approval",
+    pr_url: spec,
+  });
+  const approval = f.store.addApproval(
+    itemId,
+    "spec",
+    "Retry twice, then alert.",
+    spec,
+  );
+  const waiting = await card();
+  assert.equal(waiting?.stage, "planning");
+  assert.equal(waiting?.status, "waiting_human");
+  assert.equal(waiting?.prUrl, spec);
+  assert.equal(waiting?.needsYou?.kind, "spec");
+  assert.equal(waiting?.needsYou?.approval?.id, approval);
+  assert.equal(waiting?.needsYou?.approval?.refUrl, spec);
+  assert.equal(waiting?.needsYou?.summary, "Retry twice, then alert.");
 });

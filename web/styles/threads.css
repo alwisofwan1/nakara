@@ -226,6 +226,28 @@
   .conversation-messages {
     @apply grid gap-1;
   }
+  /* A Conversation's Work Items, live (#180). */
+  .work-cards {
+    @apply grid gap-2;
+  }
+  .work-card {
+    @apply grid gap-2 rounded-card border border-line bg-panel p-3;
+  }
+  .work-card-head {
+    @apply flex flex-wrap items-center gap-x-2 gap-y-1 text-meta;
+  }
+  .work-card-title {
+    @apply min-w-0 font-semibold text-text;
+  }
+  .work-card-stage {
+    @apply text-caption;
+  }
+  .work-card-pr {
+    @apply inline-flex items-center gap-1 text-caption;
+  }
+  .work-card-needs {
+    @apply flex items-start gap-1.5 text-meta text-attn;
+  }
   .tool-chips {
     @apply mt-1 flex flex-wrap gap-1;
   }

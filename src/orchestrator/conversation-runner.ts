@@ -65,6 +65,9 @@ export const CONVERSATION_TOOLS = [
 
 /** A fresh session reads at most this many of the latest messages. */
 export const TRANSCRIPT_MESSAGES = 40;
+/** `/work`, with an optional note, as the Operator's last message (#180). */
+export const WORK_COMMAND = /^\/work(?:\s+([\s\S]*))?$/;
+
 /** Each message in a prompt is cut to this many characters. */
 const MESSAGE_CHARS = 8000;
 /** The open and latest closed Work Items a snapshot holds. */
@@ -106,12 +109,18 @@ export function conversationPrompt(
       (JSON.parse(messages[0].meta ?? "{}") as { automation?: boolean })
         .automation,
     );
+  // `/work [note]` as the last message (#180): draft a Work Item of it all.
+  const last = messages.at(-1);
+  const work =
+    last?.author === "operator" ? WORK_COMMAND.exec(last.body.trim()) : null;
   return [
     ...(skipped > 0 ? [`[${skipped} earlier messages are not shown.]`] : []),
     ...shown.map((m) => `${who(m)}:\n${cut(m.body)}`),
-    automated
-      ? "An Automation started this Conversation. Post first: do what its instructions ask, read-only, and say what you found. If work is needed, offer it with offer_work_item."
-      : "Answer the Operator's last message.",
+    work
+      ? `The Operator asks to make this whole thread a Work Item (/work)${work[1] ? `, and adds: ${work[1]}` : ""}. Read the whole thread, not only the last answer, and offer it now with offer_work_item: a short title, the repository if it is clear, and as its request every point that was decided or agreed, with who decided it, plus what is still open. Set \`spec: true\` when the scope is large (several parts, a design choice, or a change others depend on); work across repositories is Linked Work Items. Then say in two or three lines what you offered.`
+      : automated
+        ? "An Automation started this Conversation. Post first: do what its instructions ask, read-only, and say what you found. If work is needed, offer it with offer_work_item."
+        : "Answer the Operator's last message.",
   ].join("\n\n");
 }
 
@@ -142,7 +151,7 @@ ${checkouts}
 
 ## What you cannot do here
 - You cannot change anything: no agent is dispatched, no Work Item is created or changed, nothing is written to GitHub.
-- When the Operator wants work done, offer it with \`offer_work_item\` (a short title, the repository if it is clear, and a summary of what was agreed, as its request). The Operator sees a Make it a Work Item button on your answer and decides; nothing is created or started from this chat. Work across two repositories is Linked Work Items: offer the one that goes first, with the ones that wait for it in \`waiting\`, in order; an entry may name another factory.
+- When the Operator wants work done, offer it with \`offer_work_item\` (a short title, the repository if it is clear, a summary of what was agreed, as its request, and \`spec: true\` when the scope is large). The Operator sees a Make it a Work Item button on your answer and decides; nothing is created or started from this chat. Work across two repositories is Linked Work Items: offer the one that goes first, with the ones that wait for it in \`waiting\`, in order; an entry may name another factory.
 
 ## How to answer
 - Be brief and concrete; use Markdown. Name Work Items by \`#id\` and title.
@@ -592,12 +601,14 @@ function readOffer(path: string): WorkItemOffer | undefined {
     return typeof o?.title === "string" &&
       typeof o.summary === "string" &&
       (o.repository === null || typeof o.repository === "string") &&
-      (o.factory === undefined || typeof o.factory === "string")
+      (o.factory === undefined || typeof o.factory === "string") &&
+      (o.spec === undefined || typeof o.spec === "boolean")
       ? {
           title: o.title,
           ...(o.factory !== undefined && { factory: o.factory }),
           repository: o.repository,
           summary: o.summary,
+          ...(o.spec !== undefined && { spec: o.spec }),
         }
       : undefined;
   };

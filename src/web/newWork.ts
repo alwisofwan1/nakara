@@ -140,7 +140,10 @@ export async function createNewWork(
     definition: Definition | undefined;
     /** The factory's record; the first factory's settings apply without one. */
     record?: { id: number } | undefined;
-    createWorkItem: (input: Parameters<Store["createItem"]>[0]) => WorkItem;
+    createWorkItem: (
+      input: Parameters<Store["createItem"]>[0],
+      received?: { conversation?: string },
+    ) => WorkItem;
   },
   input: NewWorkInput,
   fetchIssue: FetchIssue,
@@ -148,7 +151,7 @@ export async function createNewWork(
    * Made from a Conversation (#145): its intake, and the link kept on the
    * item; and the Work Item it waits for, when linked (#148).
    */
-  from?: { conversationId: number; waitsFor?: number },
+  from?: { conversationId: number; waitsFor?: number; transcript?: string },
 ): Promise<NewWorkResult> {
   const options = readNewWorkOptions(
     factory.store,
@@ -184,15 +187,18 @@ export async function createNewWork(
   if (!match)
     return {
       ok: true,
-      item: factory.createWorkItem({
-        ...common,
-        title: input.title,
-        request: input.request,
-        source: from ? "conversation" : "manual",
-        conversationId: from?.conversationId ?? null,
-        waitsFor: from?.waitsFor ?? null,
-        repo: input.repo,
-      }),
+      item: factory.createWorkItem(
+        {
+          ...common,
+          title: input.title,
+          request: input.request,
+          source: from ? "conversation" : "manual",
+          conversationId: from?.conversationId ?? null,
+          waitsFor: from?.waitsFor ?? null,
+          repo: input.repo,
+        },
+        { conversation: from?.transcript },
+      ),
     };
 
   const [, urlRepo = "", number] = match;

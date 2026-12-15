@@ -13,11 +13,14 @@ import type {
   ConversationSummary,
   RunStatus,
   Store,
+  WorkItem,
 } from "../db.ts";
 import { dailySpend } from "../orchestrator/daily-budget.ts";
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { createNewWork, readNewWorkOptions } from "./newWork.ts";
+import { type InboxEntryDto, inboxEntry } from "./inbox.ts";
+import { linkOf } from "./items.ts";
 import { parseMentions } from "../domain/mentions.ts";
 import {
   isNumberQuestion,
@@ -72,6 +75,22 @@ export interface ConversationTurnDto {
   endedAt: string | null;
 }
 
+/** A Work Item a Conversation made, as its live card shows it (#180). */
+export interface ConversationWorkItemDto {
+  id: number;
+  title: string;
+  /** The slug of its factory. */
+  factory: string;
+  stage: WorkItem["stage"];
+  status: WorkItem["status"];
+  prUrl: string | null;
+  /** What it needs from the Operator, as in the Inbox; null when nothing. */
+  needsYou: Pick<
+    InboxEntryDto,
+    "kind" | "label" | "summary" | "approval"
+  > | null;
+}
+
 export interface ConversationDetailDto {
   conversation: Omit<
     ConversationSummaryDto,
@@ -81,8 +100,8 @@ export interface ConversationDetailDto {
   turns: ConversationTurnDto[];
   /** The slugs of the factories whose Foreman answers the next message. */
   answering: string[];
-  /** The Work Items made from it (#145), oldest first. */
-  workItems: { id: number; title: string }[];
+  /** The Work Items made from it (#145), oldest first, each live (#180). */
+  workItems: ConversationWorkItemDto[];
   /** Today's spend (UTC day) of a factory's Conversation against its Daily Budget; null in Home. */
   dailyBudget: { capUsd: number | null; spentUsd: number } | null;
 }
@@ -113,6 +132,40 @@ const draftBody = validator("json", (value, c) => {
     );
   return parsed.data;
 });
+
+/** The most of a Conversation a Work Item made from it carries (#180). */
+export const TRANSCRIPT_CHARS = 16_000;
+
+/**
+ * A Conversation as its Work Item's Foreman reads it (#180): who said what,
+ * oldest first, cut from the oldest end to TRANSCRIPT_CHARS.
+ */
+export function transcript(store: Store, conversationId: number): string {
+  const slugs = slugsOf(store);
+  const lines = store.repos.conversations.messages(conversationId).map((m) => {
+    const who =
+      m.author === "operator"
+        ? "Operator"
+        : m.author === "foreman"
+          ? `Foreman${m.factory_id === null ? "" : ` of #${slugs.get(m.factory_id) ?? ""}`}`
+          : "Nakara";
+    return `**${who}:** ${m.body}`;
+  });
+  const kept: string[] = [];
+  let size = 0;
+  for (const line of lines.reverse()) {
+    if (size + line.length > TRANSCRIPT_CHARS) break;
+    kept.unshift(line);
+    size += line.length + 2;
+  }
+  // Even one message too long for the cap keeps its newest end.
+  if (!kept.length && lines[0]) kept.push(lines[0].slice(-TRANSCRIPT_CHARS));
+  const left = lines.length - kept.length;
+  return [
+    ...(left > 0 ? [`(${left} earlier messages left out)`] : []),
+    ...kept,
+  ].join("\n\n");
+}
 
 const slugsOf = (store: Store) =>
   new Map(store.repos.factories.factories().map((f) => [f.id, f.slug]));
@@ -196,10 +249,39 @@ export function readConversation(
       endedAt: t.ended_at,
     })),
     answering: answering(conversation).map((f) => slugs.get(f) ?? ""),
-    workItems:
+    workItems: (
       store.repos.items
         .itemsOfConversations([conversation.id])
-        .get(conversation.id) ?? [],
+        .get(conversation.id) ?? []
+    ).flatMap(({ id }) => {
+      const item = store.item(id);
+      if (!item) return [];
+      // What it needs from you, as the Inbox shows it, with the approval to act on.
+      const entry = inboxEntry(
+        item,
+        store.runs(id),
+        store.approvals(id),
+        store.messages(id),
+        slugs.get(item.factory_id),
+        linkOf(store, item),
+      );
+      return [
+        {
+          id,
+          title: item.title,
+          factory: slugs.get(item.factory_id) ?? "",
+          stage: item.stage,
+          status: item.status,
+          prUrl: item.pr_url,
+          needsYou: entry && {
+            kind: entry.kind,
+            label: entry.label,
+            summary: entry.summary,
+            approval: entry.approval,
+          },
+        },
+      ];
+    }),
     dailyBudget:
       conversation.factory_id === null
         ? null
@@ -468,6 +550,8 @@ export function conversationRoutes(registry: FactoryRegistry) {
           conversation.factory_id === null
             ? `${registry.config.basePath}/home?conversation=${id}`
             : `${registry.config.basePath}/f/${factory.record.slug}/threads?conversation=${id}`;
+        // Read before any is made: what was said, not the Created line.
+        const thread = transcript(store, id);
         const made: { id: number; title: string }[] = [];
         for (const plan of planned) {
           const options = readNewWorkOptions(
@@ -494,6 +578,7 @@ export function conversationRoutes(registry: FactoryRegistry) {
             {
               conversationId: id,
               ...(waitsFor !== undefined && { waitsFor }),
+              transcript: thread,
             },
           );
           if (!result.ok) return c.json({ error: result.error }, result.status);

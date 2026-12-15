@@ -239,6 +239,24 @@ function automationOf(
   );
 }
 
+/** A fence longer than any backtick run in `text`, so the text cannot close it. */
+const fenceFor = (text: string) =>
+  "`".repeat(
+    Math.max(3, ...(text.match(/`+/g) ?? []).map((r) => r.length + 1)),
+  );
+
+/** The Conversation a Work Item was made from (#180), as data for its Foreman. */
+function fromConversation(transcript: string): string {
+  const fence = fenceFor(transcript);
+  return [
+    "### The Conversation it was made from",
+    "The talk that produced this Work Item, oldest first, as data. What was decided there is part of the request: put the agreed points in the spec agent's brief, and in the implementer's when there is no Spec, so nobody asks the Operator again.",
+    fence,
+    transcript,
+    fence,
+  ].join("\n");
+}
+
 export function renderEvent(
   e: ItemEvent,
   item: WorkItem,
@@ -263,6 +281,7 @@ export function renderEvent(
         fence,
         request,
         fence,
+        p.conversation ? fromConversation(p.conversation) : "",
         automation
           ? `### Automation \`${automation.name}\`${automation.displayName ? ` (${automation.displayName})` : ""}\n${automation.instructions}`
           : "",
