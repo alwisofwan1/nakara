@@ -159,6 +159,43 @@ const BOUND = "tg:conversations";
 /** Telegram limits how often one message is edited: an answer streams at most this often. */
 export const EDIT_MS = 1500;
 
+/** A Markdown table: a header row, its |---| line, and the rows after it. */
+const TABLE = /^ *\|.*\|? *\n *\|? *:?-{3,}[-:| ]*\n(?: *\|.*(?:\n|$))*/gm;
+
+/** A Markdown table as plain text in columns, its inline marks dropped. */
+function monospaceTable(table: string): string {
+  const rows = table
+    .trim()
+    .split("\n")
+    .filter((_, i) => i !== 1)
+    .map((line) =>
+      line
+        .trim()
+        .replace(/^\||\|$/g, "")
+        .split("|")
+        .map((cell) => cell.trim().replace(/\*\*|__|`/g, "")),
+    );
+  const widths = rows.reduce<number[]>(
+    // A row with fewer cells keeps the widths of the columns it lacks.
+    (w, row) =>
+      Array.from({ length: Math.max(w.length, row.length) }, (_, i) =>
+        Math.max(w[i] ?? 0, [...(row[i] ?? "")].length),
+      ),
+    [],
+  );
+  const line = (row: string[]) =>
+    row
+      .map((cell, i) => cell + " ".repeat((widths[i] ?? 0) - [...cell].length))
+      .join(" │ ")
+      .trimEnd();
+  const [head = [], ...body] = rows;
+  return [
+    line(head),
+    widths.map((w) => "─".repeat(w)).join("─┼"),
+    ...body.map(line),
+  ].join("\n");
+}
+
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -170,7 +207,15 @@ export function telegramHtml(markdown: string): string {
   const kept: string[] = [];
   const keep = (html: string) => `\uE000${kept.push(html) - 1}\uE000`;
   const text = markdown
-    // Code first, so nothing inside it is formatted.
+    // Tables first: Telegram has none, so a monospace block keeps the columns.
+    .replace(
+      TABLE,
+      (table: string) =>
+        // The line break after the table stays, so the text after it does too.
+        keep(`<pre>${escapeHtml(monospaceTable(table))}</pre>`) +
+        (table.endsWith("\n") ? "\n" : ""),
+    )
+    // Code next, so nothing inside it is formatted.
     .replace(/```[^\n]*\n([\s\S]*?)```/g, (_, code: string) =>
       keep(`<pre>${escapeHtml(code)}</pre>`),
     )
