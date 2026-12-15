@@ -397,6 +397,7 @@ export function ConversationPanel({
                   </li>
                 )}
               </ul>
+              <ThreadWorkButton id={id} answering={answering} />
             </header>
             <ol className="conversation-messages" aria-label="Messages">
               {data.messages.map((message) => (
@@ -417,7 +418,8 @@ export function ConversationPanel({
                               request: message.body,
                               repo: null,
                             }),
-                        spec: false,
+                        // Large scope: the Foreman asks for a Spec (#180).
+                        spec: offer?.spec ?? false,
                         // At Home, made in the answering Foreman's factory;
                         // a linked offer names each item's factory (#148).
                         ...(offer?.waiting?.length && offer.factory
@@ -429,7 +431,7 @@ export function ConversationPanel({
                             title: e.title,
                             request: e.summary,
                             repo: e.repository,
-                            spec: false,
+                            spec: e.spec ?? false,
                             ...(e.factory && { factory: e.factory }),
                           })),
                         }),
@@ -488,6 +490,45 @@ export function ConversationPanel({
 }
 
 /**
+ * Make a Work Item from this thread (#180): posts /work, and the Foreman
+ * drafts one from the whole thread as an offer to edit and confirm. Typing
+ * /work in the reply box does the same.
+ */
+function ThreadWorkButton({
+  id,
+  answering,
+}: {
+  id: number;
+  answering: boolean;
+}) {
+  const client = useQueryClient();
+  const work = useMutation({
+    mutationFn: () => replyInConversation(id, "/work"),
+    onSettled: () =>
+      void client.invalidateQueries({ queryKey: ["conversation", id] }),
+  });
+  return (
+    <div className="thread-work">
+      <button
+        type="button"
+        className="ghost offer-button"
+        disabled={answering || work.isPending}
+        title="The Foreman drafts a Work Item from the whole thread, for you to edit and confirm. Or type /work in the reply."
+        onClick={() => work.mutate()}
+      >
+        <Icon name="plus" className="size-icon-sm" />
+        Make a Work Item from this thread
+      </button>
+      {work.error && (
+        <p className="form-error" role="alert">
+          {work.error.message}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
  * The Work Item a Foreman's answer offers (#145), if it offers one; with
  * the Linked Work Items that wait for it, in order (#148).
  */
@@ -496,6 +537,7 @@ type OfferEntry = {
   factory?: string;
   repository: string | null;
   summary: string;
+  spec?: boolean;
 };
 type Offer = OfferEntry & { waiting?: OfferEntry[] };
 const offerOf = (meta: unknown): Offer | undefined => {
@@ -922,7 +964,11 @@ function ReplyComposer({
         id={field}
         rows={2}
         className="thread-composer-input"
-        placeholder={slug === null ? "Reply, or @mention a Foreman…" : "Reply…"}
+        placeholder={
+          slug === null
+            ? "Reply, @mention a Foreman, or /work…"
+            : "Reply, or /work to make it a Work Item…"
+        }
         value={text}
         {...mention.comboboxProps}
         onChange={(event) => {

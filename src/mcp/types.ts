@@ -39,6 +39,8 @@ export interface WorkItemOffer {
   repository: string | null;
   /** The Conversation summed up, as the Work Item's request. */
   summary: string;
+  /** Whether it should start with a Spec (#180): large scope. Absent: no. */
+  spec?: boolean;
   /**
    * Linked Work Items (#148), in order: each waits for the one before it,
    * the first for this one.

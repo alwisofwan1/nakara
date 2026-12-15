@@ -61,6 +61,29 @@ test("a fresh session reads the latest messages, each speaker named", () => {
   assert.match(prompt, /And stuck\?\n\nAnswer the Operator's last message\.$/);
 });
 
+test("/work asks the Foreman to draft one Work Item from the whole thread, with an offer, Spec for large scope (#180)", () => {
+  const messages = [
+    message(1, "operator", "Imports fail at night."),
+    message(2, "foreman", "Retry, or alert?", 1),
+    message(3, "operator", "Retry twice, then alert #ops."),
+    message(4, "operator", "/work keep it to the importer"),
+  ];
+  const prompt = conversationPrompt(messages, slugs, 1, false);
+  assert.match(prompt, /Retry twice, then alert #ops\./);
+  assert.doesNotMatch(prompt, /Answer the Operator's last message\.$/);
+  assert.match(prompt, /whole thread/);
+  assert.match(prompt, /offer_work_item/);
+  assert.match(prompt, /`spec: true`/);
+  // The note after /work is the Operator's word on the draft.
+  assert.match(prompt, /keep it to the importer/);
+  // Only the last message is a command: an older /work is just text.
+  const later = [...messages, message(5, "operator", "And stuck?")];
+  assert.match(
+    conversationPrompt(later, slugs, 1, false),
+    /Answer the Operator's last message\.$/,
+  );
+});
+
 test("a fresh session of a long Conversation says how many messages it skips", () => {
   const messages = Array.from({ length: TRANSCRIPT_MESSAGES + 5 }, (_, i) =>
     message(i + 1, "operator", `m${i + 1}`),
@@ -489,6 +512,18 @@ test("a turn's snapshot holds the open pull requests the GitHub poll last read, 
     truncated: [],
     lastPoll: { at: "2026-12-14T09:20:23Z", error: null },
   });
+});
+
+test("an offer may ask for a Spec; the answer keeps it (#180)", async (t) => {
+  const offer = {
+    title: "Rework the importer",
+    repository: null,
+    summary: "Retry twice, then alert.",
+    spec: true,
+  };
+  const f = await fixture(t, answered, { offer });
+  await f.factory.conversationTurn(f.turn());
+  assert.deepEqual(JSON.parse(f.thread().at(-1)?.meta ?? "{}").offer, offer);
 });
 
 test("an answer without an offer carries none", async (t) => {

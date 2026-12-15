@@ -152,12 +152,19 @@ const entry = {
   factory: z.string().optional(),
   repository: z.string().optional(),
   summary: z.string().min(1).max(20_000),
+  spec: z
+    .boolean()
+    .optional()
+    .describe(
+      "true when the scope is large (several parts, a design choice, or a change others depend on): the Work Item starts with a Spec.",
+    ),
 };
 type Entry = {
   title: string;
   factory?: string;
   repository?: string;
   summary: string;
+  spec?: boolean;
 };
 
 /** Why an entry cannot be offered: an unknown factory, or a repository not its own. */
@@ -180,6 +187,7 @@ const offered = (e: Entry) => ({
   ...(e.factory !== undefined && { factory: e.factory }),
   repository: e.repository ?? null,
   summary: e.summary,
+  ...(e.spec !== undefined && { spec: e.spec }),
 });
 
 server.registerTool(
