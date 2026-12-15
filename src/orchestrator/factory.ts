@@ -484,6 +484,8 @@ export class Factory {
       Parameters<Store["createItem"]>[0],
       "automationInstructions" | "automationDisplayName"
     >,
+    /** The Conversation's transcript, for a Work Item made from one (#180). */
+    received: { conversation?: string } = {},
   ): WorkItem {
     const automation = input.automation
       ? this.definition?.automations.find((a) => a.name === input.automation)
@@ -496,6 +498,7 @@ export class Factory {
     });
     this.store.addEvent(item.id, "work_received", {
       automation: input.automation ?? undefined,
+      conversation: received.conversation,
     });
     void this.pump();
     return item;

@@ -114,6 +114,40 @@ const draftBody = validator("json", (value, c) => {
   return parsed.data;
 });
 
+/** The most of a Conversation a Work Item made from it carries (#180). */
+export const TRANSCRIPT_CHARS = 16_000;
+
+/**
+ * A Conversation as its Work Item's Foreman reads it (#180): who said what,
+ * oldest first, cut from the oldest end to TRANSCRIPT_CHARS.
+ */
+export function transcript(store: Store, conversationId: number): string {
+  const slugs = slugsOf(store);
+  const lines = store.repos.conversations.messages(conversationId).map((m) => {
+    const who =
+      m.author === "operator"
+        ? "Operator"
+        : m.author === "foreman"
+          ? `Foreman${m.factory_id === null ? "" : ` of #${slugs.get(m.factory_id) ?? ""}`}`
+          : "Nakara";
+    return `**${who}:** ${m.body}`;
+  });
+  const kept: string[] = [];
+  let size = 0;
+  for (const line of lines.reverse()) {
+    if (size + line.length > TRANSCRIPT_CHARS) break;
+    kept.unshift(line);
+    size += line.length + 2;
+  }
+  // Even one message too long for the cap keeps its newest end.
+  if (!kept.length && lines[0]) kept.push(lines[0].slice(-TRANSCRIPT_CHARS));
+  const left = lines.length - kept.length;
+  return [
+    ...(left > 0 ? [`(${left} earlier messages left out)`] : []),
+    ...kept,
+  ].join("\n\n");
+}
+
 const slugsOf = (store: Store) =>
   new Map(store.repos.factories.factories().map((f) => [f.id, f.slug]));
 
@@ -468,6 +502,8 @@ export function conversationRoutes(registry: FactoryRegistry) {
           conversation.factory_id === null
             ? `${registry.config.basePath}/home?conversation=${id}`
             : `${registry.config.basePath}/f/${factory.record.slug}/threads?conversation=${id}`;
+        // Read before any is made: what was said, not the Created line.
+        const thread = transcript(store, id);
         const made: { id: number; title: string }[] = [];
         for (const plan of planned) {
           const options = readNewWorkOptions(
@@ -494,6 +530,7 @@ export function conversationRoutes(registry: FactoryRegistry) {
             {
               conversationId: id,
               ...(waitsFor !== undefined && { waitsFor }),
+              transcript: thread,
             },
           );
           if (!result.ok) return c.json({ error: result.error }, result.status);
