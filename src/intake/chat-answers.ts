@@ -11,6 +11,10 @@ import {
   makeConversationWorkItems,
 } from "../web/conversation-work.ts";
 
+/** Said when a chat message carries images or files: the Foreman reads text only (#179). */
+export const FILES_UNREAD =
+  "I can't read images or files yet: only the text goes to the Foreman.";
+
 /** Chats limit how often one message is edited: an answer streams at most this often. */
 export const EDIT_MS = 1500;
 

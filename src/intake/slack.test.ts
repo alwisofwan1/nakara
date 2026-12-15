@@ -934,4 +934,37 @@ test("Make it a Work Item in the thread makes the Work Item from the Conversatio
   await press("make", String(answered.id));
   assert.equal(store.items().length, 1);
   assert.match(String(posts.at(-1)?.text), /already made/);
+  // The Conversation's own "Created #N" is not said again in the thread: the button's line says it.
+  const before = posts.length;
+  await bridge.flush();
+  assert.equal(
+    posts.slice(before).filter((p) => /Created #/.test(String(p.text))).length,
+    0,
+  );
+});
+
+test("a question with an image asks with its text and says files are not read; an image alone asks nothing (#179)", async (t) => {
+  const { store, registry, bridge, posts } = setup(t);
+  registry.pump = async () => {};
+  const asked = mention("What is open?");
+  await bridge.handleEvent(asked);
+  const withFile = {
+    ...reply(asked.ts, "explain this?"),
+    subtype: "file_share",
+    files: [{ id: "F1", name: "card.png" }],
+  } as SlackEvent;
+  await bridge.handleEvent(withFile);
+  assert.deepEqual(conversations(store)[0]?.said, [
+    "What is open?",
+    "explain this?",
+  ]);
+  assert.ok(
+    posts.some((p) => /can't read images or files yet/.test(String(p.text))),
+  );
+
+  const sent = posts.length;
+  await bridge.handleEvent({ ...withFile, ts: `${ts++}.000300`, text: "" });
+  assert.equal(conversations(store)[0]?.said.length, 2);
+  assert.equal(posts.length, sent + 1);
+  assert.match(String(posts.at(-1)?.text), /can't read images or files yet/);
 });

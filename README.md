@@ -656,7 +656,8 @@ A listed member mentions the bot in a channel (or sends it a direct message) to 
 Foreman; a leading `@handle` picks the factory, like Telegram. The question's thread is bound
 to a Conversation: the answer streams into one reply, with Stop, and carries **Make it a Work
 Item** when the Foreman offers one; every reply in the thread goes on in the Conversation, and
-`/work` there asks for a draft. The Conversation shows in the web feed too.
+`/work` there asks for a draft. The Conversation shows in the web feed too. The Foreman reads text
+only: a message with images or files goes on with its text, and the thread says the files were not read.
 
 Start the mention with `work: <request>` to create a work item at once. Its thread is
 bound to the item: status, questions, the spec with Approve / Request changes buttons and

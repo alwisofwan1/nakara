@@ -29,6 +29,7 @@ import type { SlackChannels } from "../web/factories.ts";
 import { itemView, stateLabel } from "../web/items.ts";
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import {
+  FILES_UNREAD,
   followAnswers,
   makeOfferedWorkItems,
   offerLabel,
@@ -102,6 +103,8 @@ export interface SlackEvent {
   channel_type?: string;
   ts: string;
   thread_ts?: string;
+  /** Images or files the message carries (subtype file_share). */
+  files?: unknown[];
 }
 /** A block_actions payload from the Approve / Request changes buttons. */
 export interface SlackAction {
@@ -534,8 +537,15 @@ export class SlackBridge implements SlackChannels {
   async handleEvent(e: SlackEvent): Promise<void> {
     // Edits, joins and bot posts (our own included) are not requests; a reply
     // also sent to the channel (thread_broadcast) is.
-    if ((e.subtype && e.subtype !== "thread_broadcast") || e.bot_id || !e.user)
+    if (
+      (e.subtype &&
+        e.subtype !== "thread_broadcast" &&
+        e.subtype !== "file_share") ||
+      e.bot_id ||
+      !e.user
+    )
       return;
+    const files = Boolean(e.files?.length);
     // Slack escapes only &, < and > in message text; &amp; goes last so "&amp;gt;" stays "&gt;".
     const text = e.text
       ?.replace(MENTION, "")
@@ -543,7 +553,7 @@ export class SlackBridge implements SlackChannels {
       .replaceAll("&gt;", ">")
       .replaceAll("&amp;", "&")
       .trim();
-    if (!text) return;
+    if (!text && !files) return;
     const store = this.factory.store;
     const inThread = e.thread_ts !== undefined && e.thread_ts !== e.ts;
     const creates =
@@ -566,7 +576,7 @@ export class SlackBridge implements SlackChannels {
         return this.ask(
           Number(talk),
           { channel: e.channel, ts: e.thread_ts as string },
-          text,
+          text ?? "",
           e,
         );
       if (!bound)
@@ -574,6 +584,7 @@ export class SlackBridge implements SlackChannels {
           channel: e.channel,
           thread_ts: e.thread_ts,
         });
+      if (!text) return;
       const itemId = Number(bound);
       const factory = this.factories.forItem(itemId) ?? this.factory;
       if (!this.allowed(factory, e.user)) return this.ignored(e);
@@ -597,6 +608,7 @@ export class SlackBridge implements SlackChannels {
     if (!this.factories.factories.some((f) => this.allowed(f, e.user)))
       return this.ignored(e);
     const thread = { channel: e.channel, ts: e.ts };
+    if (!text) return this.startConversation(thread, "", e);
     const work = WORK.exec(text);
     if (!work) {
       if (text.startsWith("/"))
@@ -685,6 +697,8 @@ export class SlackBridge implements SlackChannels {
     if (!factory?.record)
       return this.post(thread, unknownHandle(this.factories, addressed?.[1]));
     if (!this.allowed(factory, e.user)) return this.ignored(e);
+    if (e.files?.length) await this.post(thread, FILES_UNREAD);
+    if (!text) return;
     const question = addressed ? addressed[2] : text;
     if (!question)
       return this.post(
@@ -717,6 +731,8 @@ export class SlackBridge implements SlackChannels {
         ? this.factory
         : (this.factories.byFactoryId(conversation.factory_id) ?? this.factory);
     if (!this.allowed(factory, e.user)) return this.ignored(e);
+    if (e.files?.length) await this.post(thread, FILES_UNREAD);
+    if (!text) return;
     const asked = this.factories.conversations.reply(conversationId, text);
     if (!asked) return;
     await this.answering(
@@ -803,7 +819,12 @@ export class SlackBridge implements SlackChannels {
       const id = Number(key);
       const thread = this.talkThread(id);
       for (const m of store.repos.conversations.messages(id, after)) {
-        if (thread && m.author !== "operator") {
+        const note = JSON.parse(m.meta ?? "{}") as { workItem?: number };
+        // What the button made, its own line already says (#179).
+        const said =
+          note.workItem !== undefined &&
+          store.getKv(`slack:made-item:${note.workItem}`);
+        if (thread && m.author !== "operator" && !said) {
           const offer = offerOf(m.meta);
           const body = mrkdwn(m.body.trim());
           const message = {
@@ -890,6 +911,7 @@ export class SlackBridge implements SlackChannels {
     const made = await makeOfferedWorkItems(this.factories, value);
     if (!made.ok) return thread && this.post(thread, made.error.message);
     store.setKv(`slack:made:${value}`, String(made.item.id));
+    store.setKv(`slack:made-item:${made.item.id}`, "1");
     // The button gives way to who pressed it.
     if (p.container && p.message?.blocks)
       await this.api("chat.update", {
