@@ -339,6 +339,7 @@ const TITLES = {
   report: "Report",
   approve: "Approve",
   answer: "Answer",
+  changes: "Changes",
   stop: "Stop",
 } as const;
 

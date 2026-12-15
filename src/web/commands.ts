@@ -14,6 +14,7 @@ export type CommandName =
   | "report"
   | "approve"
   | "answer"
+  | "changes"
   | "stop";
 export interface Command {
   name: CommandName;
@@ -22,12 +23,13 @@ export interface Command {
 }
 
 const COMMAND =
-  /^\/(inbox|prs|status|report|approve|answer|stop)(?:\s+([\s\S]*))?$/i;
+  /^\/(inbox|prs|status|report|approve|answer|changes|stop)(?:\s+([\s\S]*))?$/i;
 
 /** The commands that act on a Work Item (#181): its factory's members only. */
 export const ACTIONS: ReadonlySet<CommandName> = new Set([
   "approve",
   "answer",
+  "changes",
   "stop",
 ]);
 
@@ -108,6 +110,7 @@ export function answerCommand(
       return report(registry, factoryId, now);
     case "approve":
     case "answer":
+    case "changes":
     case "stop":
       return act(registry, command, itemRef);
   }
@@ -245,8 +248,8 @@ function act(
 ): string {
   const id = itemOf(arg);
   if (id === undefined)
-    return name === "answer"
-      ? "Name the Work Item: /answer #12 <text>."
+    return name === "answer" || name === "changes"
+      ? `Name the Work Item: /${name} #12 <text>.`
       : `Name the Work Item: /${name} #12.`;
   const item = store.item(id);
   if (!item) return `No Work Item #${id}.`;
@@ -273,13 +276,23 @@ function act(
         return `#${id} asks a question: answer it with /answer #${id} <text>.`;
       return `No spec waits on you in #${id}.`;
     }
-    const waiting = pending.find((a) => a.kind === "question") ?? pending[0];
-    if (!waiting) return `Nothing waits on you in #${id}.`;
+    const spec = pending.find((a) => a.kind === "spec");
+    const question = pending.find((a) => a.kind === "question");
+    // Changes to a spec are asked for by name: an answer never rejects one.
+    if (name === "changes") {
+      if (!spec) return `No spec waits on you in #${id}.`;
+      if (!text)
+        return `Say what should change after the id: /changes #${id} <text>.`;
+      factory.answerApproval(spec.id, { approved: false, answer: text });
+      return `Asked for changes to the spec of ${ref}.`;
+    }
+    if (!question)
+      return spec
+        ? `A spec waits on #${id}: /approve #${id}, or /changes #${id} <what should change>.`
+        : `No question waits on you in #${id}.`;
     if (!text) return `Write the answer after the id: /answer #${id} <text>.`;
-    factory.answerApproval(waiting.id, { approved: false, answer: text });
-    return waiting.kind === "spec"
-      ? `Asked for changes to the spec of ${ref}.`
-      : `Answered ${ref}.`;
+    factory.answerApproval(question.id, { approved: false, answer: text });
+    return `Answered ${ref}.`;
   } catch (error) {
     return `Not done: ${error instanceof Error ? error.message : String(error)}`;
   }

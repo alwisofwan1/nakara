@@ -649,7 +649,7 @@ Some questions are about state, so Nakara answers them from its data, with no Ru
 (#181): `/inbox` (what needs you), `/prs` (open pull requests as the GitHub poll last read
 them), `/status #<id>` and `/report`. Three act as the Inbox does, through its own path so
 Policy applies: `/approve #<id>` approves a waiting spec, `/answer #<id> <text>` answers its
-question (or asks for changes to its spec), and `/stop #<id>` stops its running runs without
+question, `/changes #<id> <text>` asks for changes to its spec (an answer never rejects one), and `/stop #<id>` stops its running runs without
 cancelling it. In Slack only a member listed in the item's factory may act. They work the same in Slack (mention the bot first:
 Slack keeps a leading `/` for its own commands) and in any web composer.
 

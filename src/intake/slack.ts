@@ -660,7 +660,7 @@ export class SlackBridge implements SlackChannels {
       if (text.startsWith("/"))
         return this.post(
           thread,
-          'Ask the Foreman anything: mention me, or DM me, with a question. Reply in its thread to go on; reply /work there and it drafts a Work Item. Start with "work: <request>" to make a Work Item at once. Answered from data, free: /inbox, /prs, /status #<id>, /report; act as in the Inbox: /approve #<id>, /answer #<id> <text>, /stop #<id> (mention me first, as Slack keeps a leading / for its own commands).',
+          'Ask the Foreman anything: mention me, or DM me, with a question. Reply in its thread to go on; reply /work there and it drafts a Work Item. Start with "work: <request>" to make a Work Item at once. Answered from data, free: /inbox, /prs, /status #<id>, /report; act as in the Inbox: /approve #<id>, /answer #<id> <text>, /changes #<id> <text>, /stop #<id> (mention me first, as Slack keeps a leading / for its own commands).',
         );
       return this.startConversation(thread, text, e);
     }
