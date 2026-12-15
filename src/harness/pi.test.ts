@@ -14,11 +14,18 @@ import { join } from "node:path";
 
 import { runTurn } from "./claude.ts";
 
-const answer = (cost: number, text: string, stop = "stop", error = "") =>
+const answer = (
+  cost: number,
+  text: string,
+  stop = "stop",
+  error = "",
+  provider = "anthropic",
+) =>
   JSON.stringify({
     type: "message_end",
     message: {
       role: "assistant",
+      provider,
       stopReason: stop,
       ...(error && { errorMessage: error }),
       usage: { cost: { total: cost } },
@@ -226,4 +233,20 @@ test("a pi run is stopped once its cost reaches the budget left", async () => {
     /reached its budget \(\$1\.20 of the \$1\.00 left\)/,
   );
   assert.equal(out.costUsd, 1.2);
+});
+
+test("a pi run on a ChatGPT plan (openai-codex) records $0 and is never stopped by the budget", async () => {
+  const { bins, base } = await setup([
+    answer(0.6, "step one", "stop", "", "openai-codex"),
+    answer(0.6, "step two", "stop", "", "openai-codex"),
+    '{"type":"agent_end","messages":[]}',
+  ]);
+  const out = await runTurn(
+    { ...base, model: "openai-codex/gpt-6.2-sol", maxBudgetUsd: 1 },
+    bins,
+  );
+  assert.deepEqual(
+    [out.ok, out.costUsd, out.numTurns, out.result],
+    [true, 0, 2, "step two"],
+  );
 });

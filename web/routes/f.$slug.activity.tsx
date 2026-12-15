@@ -278,7 +278,7 @@ function Outcomes({ outcomes: o }: { outcomes: OutcomesDto }) {
           : `$${o.costPerMergedPrUsd.toFixed(2)}`,
       note: "all closed work ÷ merged",
       title:
-        "Runs on codex or qwen record $0, so this counts Claude and Pi runs only.",
+        "Runs on codex, qwen, or pi with openai-codex record $0, so this counts the other Claude and Pi runs only.",
     },
     {
       label: "Median cycle time",
