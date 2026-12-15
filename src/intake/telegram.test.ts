@@ -886,3 +886,27 @@ test("/approve, /answer and /stop act from the chat through the Inbox's path (#1
   assert.equal(store.approval(question)?.answer, "the sandbox");
   assert.equal(conversations(store).length, 0);
 });
+
+test("on start the bot sets its command menu, every command the chat answers (#181)", async (t) => {
+  const { calls, bridge } = setup();
+  t.after(() => bridge.stop());
+  bridge.start();
+  await new Promise((r) => setImmediate(r));
+  const menu = calls.find(([m]) => m === "setMyCommands")?.[1];
+  const names = (
+    (menu?.commands ?? []) as { command: string; description: string }[]
+  ).map((c) => c.command);
+  for (const name of [
+    "inbox",
+    "prs",
+    "status",
+    "report",
+    "approve",
+    "answer",
+    "changes",
+    "stop",
+    "work",
+    "new",
+  ])
+    assert.ok(names.includes(name), name);
+});

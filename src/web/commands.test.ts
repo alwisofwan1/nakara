@@ -6,7 +6,8 @@ import { Store, stubFactorySeed } from "../db.ts";
 import { OPEN_PRS } from "../intake/pull-request-sweep.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
-import { answerCommand, parseCommand } from "./commands.ts";
+import { COMMANDS } from "../../web/lib/commands.ts";
+import { answerCommand, CHAT_COMMANDS, parseCommand } from "./commands.ts";
 
 const NOW = new Date("2026-12-16T12:00:00.000Z");
 
@@ -366,4 +367,13 @@ test("/stop #id stops its running runs without cancelling it; nothing running sa
   assert.match(say(), new RegExp(`^Stopped 1 run of #${item.id} Add login\\.`));
   assert.equal(store.runById(run.id)?.status, "cancelled");
   assert.equal(store.item(item.id)?.stage, "intake");
+});
+
+test("the composer's command menu names the same commands as the chats', each one parsed (#181)", () => {
+  assert.deepEqual(
+    COMMANDS.map((c) => [c.name, c.args, c.about]),
+    CHAT_COMMANDS.map((c) => [c.name, c.args, c.about]),
+  );
+  for (const c of CHAT_COMMANDS)
+    if (c.name !== "work") assert.ok(parseCommand(`/${c.name}`), c.name);
 });

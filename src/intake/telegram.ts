@@ -15,7 +15,7 @@
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { WORK_COMMAND } from "../orchestrator/conversation-runner.ts";
-import { answerCommand, parseCommand } from "../web/commands.ts";
+import { answerCommand, CHAT_COMMANDS, parseCommand } from "../web/commands.ts";
 import {
   FILES_UNREAD,
   followAnswers,
@@ -303,6 +303,16 @@ export class TelegramBridge {
 
   start(): void {
     this.streamAnswers();
+    // The command menu Telegram shows on "/" (#181).
+    void this.api("setMyCommands", {
+      commands: [
+        ...CHAT_COMMANDS.map((c) => ({
+          command: c.name,
+          description: `${c.about}${c.args ? ` (/${c.name} ${c.args})` : ""}`,
+        })),
+        { command: "new", description: "Start a new Conversation" },
+      ],
+    }).catch((e: unknown) => this.failed("telegram.send_failed", e));
     const store = this.factory.store;
     // Start from now: no backlog of old messages on first run.
     if (!store.getKv("tg:cursor"))

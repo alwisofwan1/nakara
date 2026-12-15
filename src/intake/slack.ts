@@ -31,6 +31,8 @@ import type { Streaming } from "../orchestrator/conversation-live.ts";
 import {
   ACTIONS,
   answerCommand,
+  CHAT_COMMANDS,
+  type Command,
   itemOf,
   parseCommand,
 } from "../web/commands.ts";
@@ -112,6 +114,13 @@ export interface SlackEvent {
   thread_ts?: string;
   /** Images or files the message carries (subtype file_share). */
   files?: unknown[];
+}
+/** A slash command's payload, as Socket Mode sends it (#181). */
+export interface SlashPayload {
+  command: string;
+  text?: string;
+  user_id: string;
+  channel_id: string;
 }
 /** A block_actions payload from the Approve / Request changes buttons. */
 export interface SlackAction {
@@ -524,6 +533,24 @@ export class SlackBridge implements SlackChannels {
       envelope_id?: string;
       payload?: { event?: SlackEvent } & SlackAction;
     };
+    if (envelope.type === "slash_commands" && envelope.envelope_id) {
+      // The answer rides on the acknowledgement: Slack shows it at once.
+      let payload: Record<string, unknown> | null = null;
+      try {
+        payload = this.slashCommand(
+          envelope.payload as unknown as SlashPayload,
+        );
+      } catch (e) {
+        this.failed("slack.handle_failed", e);
+      }
+      socket.send(
+        JSON.stringify({
+          envelope_id: envelope.envelope_id,
+          ...(payload && { payload }),
+        }),
+      );
+      return;
+    }
     if (envelope.envelope_id)
       socket.send(JSON.stringify({ envelope_id: envelope.envelope_id }));
     this.factory.telemetry.metrics.lastPoll.set(
@@ -577,41 +604,9 @@ export class SlackBridge implements SlackChannels {
     // A command answers from data in its thread, wherever it is sent (#181): no Run.
     const command = text ? parseCommand(text) : null;
     if (command) {
-      // Reading takes any factory's member; acting, a member of the item's factory.
-      const item = ACTIONS.has(command.name) ? itemOf(command.arg) : undefined;
-      const owner =
-        item === undefined
-          ? undefined
-          : (this.factories.forItem(item) ?? this.factory);
-      if (
-        owner
-          ? !this.allowed(owner, e.user)
-          : !this.factories.factories.some((f) => this.allowed(f, e.user))
-      )
-        return this.ignored(e);
-      const said = answerCommand(this.factories, command);
-      const answer = mrkdwn(said);
-      return this.post(
-        { channel: e.channel, ts: e.thread_ts ?? e.ts },
-        {
-          // The notification line: the answer's first line.
-          text: slackEscape(
-            shorten((said.split("\n")[0] ?? "").replaceAll("**", ""), 150),
-          ),
-          blocks: [
-            {
-              type: "section",
-              text: {
-                type: "mrkdwn",
-                text:
-                  answer.length > LIMIT
-                    ? `${answer.slice(0, LIMIT)}…\n_More in Nakara._`
-                    : answer,
-              },
-            },
-          ],
-        },
-      );
+      const answer = this.commandAnswer(command, e.user);
+      if (!answer) return this.ignored(e);
+      return this.post({ channel: e.channel, ts: e.thread_ts ?? e.ts }, answer);
     }
     if (inThread) {
       // biome-ignore lint/style/noNonNullAssertion: inThread checked thread_ts.
@@ -660,7 +655,7 @@ export class SlackBridge implements SlackChannels {
       if (text.startsWith("/"))
         return this.post(
           thread,
-          'Ask the Foreman anything: mention me, or DM me, with a question. Reply in its thread to go on; reply /work there and it drafts a Work Item. Start with "work: <request>" to make a Work Item at once. Answered from data, free: /inbox, /prs, /status #<id>, /report; act as in the Inbox: /approve #<id>, /answer #<id> <text>, /changes #<id> <text>, /stop #<id> (mention me first, as Slack keeps a leading / for its own commands).',
+          'Ask the Foreman anything: mention me, or DM me, with a question. Reply in its thread to go on; reply /work there and it drafts a Work Item. Start with "work: <request>" to make a Work Item at once. Answered from data, free: /inbox, /prs, /status #<id>, /report; act as in the Inbox: /approve #<id>, /answer #<id> <text>, /changes #<id> <text>, /stop #<id> (mention me first, or type /nakara inbox).',
         );
       return this.startConversation(thread, text, e);
     }
@@ -727,6 +722,77 @@ export class SlackBridge implements SlackChannels {
       );
     if (!approve)
       await this.post(thread, "What should change? Reply in this thread.");
+  }
+
+  /**
+   * A command's answer as a Slack message (#181), or null when `user` may not
+   * run it: reading takes any factory's member; acting, one of the item's.
+   */
+  private commandAnswer(
+    command: Command,
+    user: string | undefined,
+  ): { text: string; blocks: unknown[] } | null {
+    const item = ACTIONS.has(command.name) ? itemOf(command.arg) : undefined;
+    const owner =
+      item === undefined
+        ? undefined
+        : (this.factories.forItem(item) ?? this.factory);
+    if (
+      owner
+        ? !this.allowed(owner, user)
+        : !this.factories.factories.some((f) => this.allowed(f, user))
+    )
+      return null;
+    const said = answerCommand(this.factories, command);
+    const answer = mrkdwn(said);
+    return {
+      // The notification line: the answer's first line.
+      text: slackEscape(
+        shorten((said.split("\n")[0] ?? "").replaceAll("**", ""), 150),
+      ),
+      blocks: [
+        {
+          type: "section",
+          text: {
+            type: "mrkdwn",
+            text:
+              answer.length > LIMIT
+                ? `${answer.slice(0, LIMIT)}…\n_More in Nakara._`
+                : answer,
+          },
+        },
+      ],
+    };
+  }
+
+  /**
+   * `/nakara <command>`, Slack's own slash command (#181): the answer goes
+   * back in the acknowledgement, seen only by the member who asked; a
+   * stranger gets the bare acknowledgement.
+   */
+  slashCommand(p: SlashPayload): Record<string, unknown> | null {
+    const command = parseCommand(`/${p.text?.trim() ?? ""}`);
+    if (!this.factories.factories.some((f) => this.allowed(f, p.user_id))) {
+      this.ignored({ user: p.user_id, channel: p.channel_id });
+      return null;
+    }
+    if (!command)
+      return {
+        response_type: "ephemeral",
+        text: [
+          "Ask the Foreman by mentioning me. Answered from data, with no Run:",
+          ...CHAT_COMMANDS.filter((c) => c.name !== "work").map(
+            (c) =>
+              `• \`/nakara ${c.name}${c.args ? ` ${c.args}` : ""}\` ${c.about}`,
+          ),
+        ].join("\n"),
+      };
+    const answer = this.commandAnswer(command, p.user_id);
+    if (!answer) {
+      this.ignored({ user: p.user_id, channel: p.channel_id });
+      return null;
+    }
+    return { response_type: "ephemeral", ...answer };
   }
 
   /** Ask the Foreman of the factory a leading @handle names, else the first, in a new Conversation bound to `thread` (#179). */
