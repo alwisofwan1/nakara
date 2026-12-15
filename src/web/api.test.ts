@@ -71,6 +71,7 @@ test("status projection exposes poll, configuration and agent slots without secr
   assert.deepEqual(readStatus(store, options), {
     factories: options.factories,
     github: null,
+    githubQuota: null,
     telegram: { configured: true },
     slots: { busy: 0, total: 2 },
     inbox: 0,
@@ -100,6 +101,7 @@ test("status projection exposes poll, configuration and agent slots without secr
   assert.deepEqual(dto, {
     factories: options.factories,
     github: poller.lastPoll,
+    githubQuota: null,
     telegram: { configured: true },
     slots: { busy: 1, total: 2 },
     inbox: 1,
@@ -124,6 +126,7 @@ for (const base of ["", "/proxy/7788"]) {
           { slug: "default", loaded: false, errors: 0, repositories: 0 },
         ],
         github: null,
+        githubQuota: null,
         telegram: { configured: true },
         slots: { busy: 0, total: 2 },
         inbox: 0,

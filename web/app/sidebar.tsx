@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLiveState } from "./live-events";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import type { AgentType } from "../../src/web/api.ts";
-import { inboxQuery, runsQuery, statusQuery } from "../lib/api";
+import { inboxQuery, pollGithub, runsQuery, statusQuery } from "../lib/api";
 import { backupStale, relativeTime } from "../lib/format";
 import { Icon } from "../ui/icons";
 import { useFactories } from "./factory";
@@ -183,6 +183,76 @@ function LiveLine() {
   );
 }
 
+type GithubPoll = { at: string; error: string | null } | null;
+type Quota = {
+  core: { limit: number; remaining: number };
+  graphql: { limit: number; remaining: number };
+} | null;
+
+/** The API quota left, as a short line (#178). */
+const quotaText = (quota: Quota) =>
+  quota
+    ? `API quota left: core ${quota.core.remaining.toLocaleString()}/${quota.core.limit.toLocaleString()}, GraphQL ${quota.graphql.remaining.toLocaleString()}/${quota.graphql.limit.toLocaleString()}`
+    : undefined;
+
+/**
+ * The last GitHub poll. A failed one opens to its error and a Retry (#178):
+ * a red dot alone does not say what broke or what to do.
+ */
+function GithubLine({ github, quota }: { github: GithubPoll; quota: Quota }) {
+  const client = useQueryClient();
+  const retry = useMutation({
+    mutationFn: pollGithub,
+    onSuccess: ({ github: poll }) =>
+      client.setQueryData(
+        statusQuery.queryKey,
+        (current) => current && { ...current, github: poll },
+      ),
+  });
+  const line = (
+    <>
+      GitHub poll ·{" "}
+      {github ? (
+        <>
+          <time dateTime={github.at} title={github.at}>
+            {new Date(github.at).toLocaleTimeString()}
+          </time>
+          {github.error ? " · Failed" : ""}
+        </>
+      ) : (
+        "Not yet polled"
+      )}
+    </>
+  );
+  if (!github?.error)
+    return (
+      <div title={quotaText(quota)}>
+        <StatusLine tone={github ? "ok" : "idle"}>{line}</StatusLine>
+      </div>
+    );
+  return (
+    <details className="status-details">
+      <summary className="status-line">
+        <span className="status-dot status-dot-bad" aria-hidden="true" />
+        <span>{line}</span>
+      </summary>
+      <div className="status-details-body">
+        <pre className="status-error">{github.error}</pre>
+        {quota && <p>{quotaText(quota)}</p>}
+        <button
+          type="button"
+          className="ghost"
+          disabled={retry.isPending}
+          onClick={() => retry.mutate()}
+        >
+          {retry.isPending ? "Polling GitHub…" : "Retry"}
+        </button>
+        {retry.isError && <p role="alert">{retry.error.message}</p>}
+      </div>
+    </details>
+  );
+}
+
 function StatusFooter() {
   const { data, isError } = useQuery(statusQuery);
   if (!data)
@@ -196,21 +266,7 @@ function StatusFooter() {
   const stale = backupStale(data.backup);
   return (
     <footer className="sidebar-footer">
-      <StatusLine
-        tone={!data.github ? "idle" : data.github.error ? "bad" : "ok"}
-      >
-        GitHub poll ·{" "}
-        {data.github ? (
-          <>
-            <time dateTime={data.github.at} title={data.github.at}>
-              {new Date(data.github.at).toLocaleTimeString()}
-            </time>
-            {data.github.error ? " · Failed" : ""}
-          </>
-        ) : (
-          "Not yet polled"
-        )}
-      </StatusLine>
+      <GithubLine github={data.github} quota={data.githubQuota} />
       <LiveLine />
       <StatusLine tone={data.telegram.configured ? "ok" : "idle"}>
         Telegram · {data.telegram.configured ? "Configured" : "Not configured"}

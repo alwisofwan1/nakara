@@ -65,6 +65,8 @@ const gh = JSON.parse(fs.readFileSync(${JSON.stringify(file)}, "utf8"));
 const args = process.argv.slice(2);
 const out = (v) => { console.log(v); process.exit(0); };
 if (args[0] === "pr" && args[1] === "view") out(JSON.stringify({ state: gh.state ?? "OPEN" }));
+// No open-PR list (#178): each PR is read on its own, as these tests mean.
+if (args[0] === "pr" && args[1] === "list") out("[]");
 if (args[0] !== "api") process.exit(2);
 if (args[1] === "user") {
   // As gh: GH_TOKEN over GITHUB_TOKEN over the stored login; empty is unset.

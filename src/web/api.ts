@@ -948,6 +948,10 @@ export function createApi(
     codexHome: config.codexHome,
     onLoggedIn: () => markLoggedIn(registry.store, "codex"),
   }),
+  /** Polls GitHub now and gives the new poll: the status bar's Retry (#178). */
+  pollGithub:
+    | (() => Promise<{ at: string; error: string | null } | null>)
+    | null = null,
 ) {
   const store = registry.store;
   /** The description in a factory's applied factory.yaml. */
@@ -979,6 +983,16 @@ export function createApi(
       "/f/:slug",
       createFactoryApi(registry, fetchIssue, settings, models, wizard, slack),
     )
+    .post("/github/poll", async (c) => {
+      if (!pollGithub)
+        return c.json(
+          {
+            error: { code: "not_found", message: "GitHub is not polled here" },
+          },
+          404,
+        );
+      return c.json({ github: await pollGithub() }, 200);
+    })
     .get("/status", (c) =>
       c.json(
         readStatus(store, {

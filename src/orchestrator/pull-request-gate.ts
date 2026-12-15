@@ -323,7 +323,14 @@ export class PullRequestGate {
    * nothing awaits between that check and the write. Resolves to the state
    * GitHub reported, undefined when the PR was not read.
    */
-  async poll(itemId: number): Promise<string | undefined> {
+  async poll(
+    itemId: number,
+    /**
+     * What the repository's open-PR list already said (#178): the state is
+     * not read again, and checks it shows pending are not read yet.
+     */
+    known?: { url: string; state: string; checks: string },
+  ): Promise<string | undefined> {
     const store = this.store;
     const url = store.item(itemId)?.pr_url;
     if (!url) return;
@@ -336,9 +343,15 @@ export class PullRequestGate {
     if (store.getKv(waitKey) && store.getKv(waitKey) !== url)
       store.setKv(waitKey, "");
     if (!/\/pull\/\d+/.test(url)) return;
-    const state = await this.io.readPrState(url);
+    // Said of another PR when the item recorded a new one meanwhile: unused.
+    const told = known?.url === url ? known : undefined;
+    const state = told?.state ?? (await this.io.readPrState(url));
     if (!tracked()) return state;
-    if (state === "OPEN" && store.getKv(waitKey) === url) {
+    if (
+      state === "OPEN" &&
+      store.getKv(waitKey) === url &&
+      told?.checks !== "pending"
+    ) {
       try {
         const checks = await this.io.readPrChecks(url);
         if (!checks.some((c) => c.bucket === "pending")) {

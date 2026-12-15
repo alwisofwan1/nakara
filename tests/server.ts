@@ -1112,7 +1112,13 @@ registry.onAdded((created) => {
   created.agentTokenGh = tokenGh;
 });
 // The registry is never started, so its scheduler starts no work either.
-const poller = new GithubPoller(registry.factories);
+// No GitHub (#178): the open-PR lists and the quota are fixture data too.
+const poller = new GithubPoller(registry.factories, undefined, {
+  listPullRequests: async () => [],
+  readQuota: async () => {
+    throw new Error("No GitHub in the browser fixture.");
+  },
+});
 poller.start(1);
 const server = serve({
   fetch: createApp(

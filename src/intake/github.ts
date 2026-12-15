@@ -11,8 +11,19 @@
 import { filterList } from "../definition/load.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { PrFeedbackPoller } from "../orchestrator/pr-feedback.ts";
+import {
+  ghListPullRequests,
+  type ListPullRequests,
+} from "../orchestrator/open-pull-requests.ts";
 import { PullRequestGate } from "../orchestrator/pull-request-gate.ts";
 import { automationFired } from "./schedule.ts";
+import {
+  type GithubQuota,
+  QUOTA,
+  quotaLow,
+  readGithubQuota,
+} from "./github-quota.ts";
+import { sweepPullRequests } from "./pull-request-sweep.ts";
 import { run } from "../runner/workspace.ts";
 import { hasWriteAccess } from "../runner/write-access.ts";
 import {
@@ -160,11 +171,23 @@ export class GithubPoller {
   private readonly feedback: PrFeedbackPoller;
   /** Reads Actions runs for workflow_run_completed triggers; tests replace it. */
   private readonly workflowRuns: WorkflowRunIO;
+  /** Lists a repository's open PRs: one call answers for all of them (#178). */
+  private readonly listPullRequests: ListPullRequests;
+  private readonly now: () => number;
+  private readonly readQuota: () => Promise<GithubQuota>;
   constructor(
     factories: Factory | readonly Factory[],
     workflowRuns: WorkflowRunIO = GH_WORKFLOW_RUNS,
+    options: {
+      now?: () => number;
+      listPullRequests?: ListPullRequests;
+      readQuota?: () => Promise<GithubQuota>;
+    } = {},
   ) {
+    this.readQuota = options.readQuota ?? readGithubQuota;
     this.workflowRuns = workflowRuns;
+    this.listPullRequests = options.listPullRequests ?? ghListPullRequests;
+    this.now = options.now ?? Date.now;
     this.factories = Array.isArray(factories) ? [...factories] : [factories];
     // biome-ignore lint/style/noNonNullAssertion: A registry has at least one factory.
     this.factory = this.factories[0]!;
@@ -200,11 +223,29 @@ export class GithubPoller {
     clearInterval(this.timer);
   }
 
-  async poll(): Promise<void> {
+  /** The poll that runs now: a second ask (the status bar's Retry) waits for it. */
+  private running: Promise<void> | undefined;
+
+  poll(): Promise<void> {
+    this.running ??= this.pollOnce().finally(() => {
+      this.running = undefined;
+    });
+    return this.running;
+  }
+
+  private async pollOnce(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     const errors: { factory: Factory; error: string }[] = [];
     try {
+      // Free to read (#178); a quota GitHub cannot report stops nothing.
+      const quota = await this.readQuota().catch(() => null);
+      if (quota) this.factory.store.setKv(QUOTA, JSON.stringify(quota));
+      const low = quota && quotaLow(quota);
+      if (low) {
+        errors.push({ factory: this.factory, error: low });
+        return;
+      }
       for (const factory of this.factories)
         await this.intake(factory, (error) => errors.push({ factory, error }));
       await this.checkPullRequests().catch((e: unknown) =>
@@ -518,18 +559,22 @@ export class GithubPoller {
   }
 
   private async checkPullRequests(): Promise<void> {
-    const failed: string[] = [];
-    // One PR that cannot be read (a deleted repository, a gh error) must not
-    // stop the check of the others.
-    for (const { id, factory_id } of this.factory.store.itemsWithOpenPr())
-      await this.prs
-        .poll(id)
-        .then((state) =>
-          state === "OPEN"
-            ? this.feedback.poll(id, this.slugOf(factory_id))
-            : undefined,
-        )
-        .catch((error: unknown) => failed.push(`item ${id}: ${String(error)}`));
+    const failed = await sweepPullRequests(
+      this.factory.store,
+      this.factories.flatMap(
+        (f) =>
+          f.definition?.factory.repositories.map(
+            (r) => `${r.owner}/${r.name}`,
+          ) ?? [],
+      ),
+      {
+        list: this.listPullRequests,
+        gate: (itemId, known) => this.prs.poll(itemId, known),
+        feedback: (itemId, factoryId) =>
+          this.feedback.poll(itemId, this.slugOf(factoryId)),
+        now: this.now,
+      },
+    );
     void this.factory.pump();
     if (failed.length) throw new Error(failed.join("; "));
   }

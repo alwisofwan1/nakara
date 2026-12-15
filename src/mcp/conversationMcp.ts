@@ -93,6 +93,60 @@ server.registerTool(
   },
 );
 
+/** The GitHub tools' answer when the host did not read GitHub for this turn. */
+const unread = {
+  content: [
+    {
+      type: "text" as const,
+      text: "Nakara has no GitHub read for this turn. Say so, and use `gh pr list` instead; never guess which pull requests are open.",
+    },
+  ],
+  isError: true,
+};
+
+server.registerTool(
+  "list_pull_requests",
+  {
+    description:
+      "The open pull requests of the factory's repositories, as Nakara's GitHub poll last read them (`readAt`, the oldest read; it polls every minute): author, draft, checks (passing, failing, pending, none), review decision, who is asked to review, and the factory's Work Item it belongs to, if any. `unreadable` names the repositories whose last read failed, `truncated` those with more open PRs than one list holds: say so, and read those with `gh pr list` if you need them. Filter by one repository.",
+    inputSchema: { repository: z.string().optional() },
+  },
+  async ({ repository }) => {
+    const github = snapshot.github;
+    if (!github) return unread;
+    return json({
+      readAt: github.readAt,
+      // The model does not know the time: say how old the read is.
+      readMinutesAgo:
+        github.readAt === null
+          ? null
+          : Math.max(
+              0,
+              Math.round((Date.now() - Date.parse(github.readAt)) / 60_000),
+            ),
+      pullRequests: github.pullRequests.filter(
+        (p) => !repository || p.repo === repository,
+      ),
+      unreadable: github.unreadable,
+      truncated: github.truncated ?? [],
+    });
+  },
+);
+
+server.registerTool(
+  "github_status",
+  {
+    description:
+      "When Nakara last polled GitHub and the error of that poll, if any, and the repositories this turn could not read. Use it when GitHub answers look wrong or missing.",
+    inputSchema: {},
+  },
+  async () => {
+    const github = snapshot.github;
+    if (!github) return unread;
+    return json({ lastPoll: github.lastPoll, unreadable: github.unreadable });
+  },
+);
+
 const entry = {
   title: z.string().min(1).max(200),
   factory: z.string().optional(),

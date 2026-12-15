@@ -36,7 +36,10 @@ const item = (
   request: `Request ${id}`,
 });
 
-async function connect(t: TestContext) {
+async function connect(
+  t: TestContext,
+  extra: Partial<ConversationSnapshot> = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-mcp-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const state = join(dir, "state.json");
@@ -51,6 +54,7 @@ async function connect(t: TestContext) {
     dailyBudget: { capUsd: 20, spentUsd: 3.5 },
     items: [item(3, "implement"), item(2, "review"), item(1, "complete")],
     agents: [{ name: "implement", type: "IMPLEMENT", description: "Builds" }],
+    ...extra,
   };
   writeFileSync(state, JSON.stringify(snapshot));
   const client = new Client({ name: "test", version: "0" });
@@ -80,6 +84,8 @@ test("the conversation server offers reads, and an offer that creates nothing", 
   assert.deepEqual(tools.map((tool) => tool.name).sort(), [
     "factory_status",
     "get_work_item",
+    "github_status",
+    "list_pull_requests",
     "list_work_items",
     "offer_work_item",
   ]);
@@ -179,4 +185,83 @@ test("offer_work_item offers linked Work Items in order: each in `waiting` waits
     assert.equal(refused.error, true);
   }
   assert.equal(offer().waiting.length, 1);
+});
+
+const pr = (
+  repo: string,
+  number: number,
+  workItem: { id: number; title: string } | null = null,
+): NonNullable<ConversationSnapshot["github"]>["pullRequests"][number] => ({
+  repo,
+  number,
+  title: `PR ${number}`,
+  url: `https://github.com/${repo}/pull/${number}`,
+  author: "someone",
+  draft: false,
+  checks: "passing",
+  reviewDecision: "REVIEW_REQUIRED",
+  reviewRequested: ["operator"],
+  updatedAt: "t",
+  workItem,
+});
+
+const GITHUB: ConversationSnapshot["github"] = {
+  readAt: "2026-12-14T09:20:00Z",
+  pullRequests: [
+    pr("acme/widgets", 12, { id: 3, title: "Item 3" }),
+    pr("acme/gadgets", 4),
+  ],
+  unreadable: [{ repo: "acme/ledger", error: "HTTP 404: Not Found" }],
+  truncated: ["acme/gadgets"],
+  lastPoll: {
+    at: "2026-12-14T09:20:23Z",
+    error: "item 7: gh: Bad credentials",
+  },
+};
+
+test("list_pull_requests answers which pull requests are open, each with its Work Item, and says what it could not read (#178)", async (t) => {
+  const { call } = await connect(t, { github: GITHUB });
+  const all = JSON.parse((await call("list_pull_requests")).text);
+  assert.equal(all.readAt, "2026-12-14T09:20:00Z");
+  assert.equal(typeof all.readMinutesAgo, "number");
+  assert.deepEqual(
+    all.pullRequests.map((p: { url: string; workItem: unknown }) => [
+      p.url,
+      p.workItem,
+    ]),
+    [
+      ["https://github.com/acme/widgets/pull/12", { id: 3, title: "Item 3" }],
+      ["https://github.com/acme/gadgets/pull/4", null],
+    ],
+  );
+  assert.deepEqual(all.unreadable, [
+    { repo: "acme/ledger", error: "HTTP 404: Not Found" },
+  ]);
+  // Lists cut off at gh's limit: not every open PR.
+  assert.deepEqual(all.truncated, ["acme/gadgets"]);
+  const one = JSON.parse(
+    (await call("list_pull_requests", { repository: "acme/gadgets" })).text,
+  );
+  assert.deepEqual(
+    one.pullRequests.map((p: { number: number }) => p.number),
+    [4],
+  );
+});
+
+test("github_status gives the last GitHub poll and its error (#178)", async (t) => {
+  const { call } = await connect(t, { github: GITHUB });
+  assert.deepEqual(JSON.parse((await call("github_status")).text), {
+    lastPoll: {
+      at: "2026-12-14T09:20:23Z",
+      error: "item 7: gh: Bad credentials",
+    },
+    unreadable: [{ repo: "acme/ledger", error: "HTTP 404: Not Found" }],
+  });
+});
+
+test("without GitHub in the snapshot, the GitHub tools say so instead of answering empty (#178)", async (t) => {
+  const { call } = await connect(t);
+  const listed = await call("list_pull_requests");
+  assert.equal(listed.error, true);
+  assert.match(listed.text, /no GitHub read/);
 });

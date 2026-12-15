@@ -1,4 +1,5 @@
 import type { Action, AgentType, PolicyState } from "../domain/policy.ts";
+import type { OpenPullRequest } from "../orchestrator/open-pull-requests.ts";
 
 export interface TurnSnapshot {
   foreman: string;
@@ -70,4 +71,20 @@ export interface ConversationSnapshot {
     request: string;
   }[];
   agents: { name: string; type: AgentType; description: string }[];
+  /**
+   * GitHub as the GitHub poll last read it (#178): the open pull requests
+   * of the factory's repositories, the ones it could not read, and the last
+   * poll. readAt is the oldest read, null before any.
+   */
+  github?: {
+    readAt: string | null;
+    pullRequests: (OpenPullRequest & {
+      /** The factory's Work Item whose Pull Request this is. */
+      workItem: { id: number; title: string } | null;
+    })[];
+    unreadable: { repo: string; error: string }[];
+    /** Repositories whose list reached gh's limit: more PRs may be open. */
+    truncated?: string[];
+    lastPoll: { at: string; error: string | null } | null;
+  };
 }

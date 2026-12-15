@@ -1,3 +1,7 @@
+import {
+  checksState,
+  type GhCheck,
+} from "../orchestrator/open-pull-requests.ts";
 import { run } from "../runner/workspace.ts";
 
 export interface PullRequestDto {
@@ -20,11 +24,7 @@ export interface GhPullRequest {
   baseRefName: string;
   additions: number;
   deletions: number;
-  statusCheckRollup?: {
-    status?: string;
-    conclusion?: string;
-    state?: string;
-  }[];
+  statusCheckRollup?: GhCheck[];
 }
 export type FetchPullRequest = (url: string) => Promise<GhPullRequest>;
 
@@ -44,19 +44,8 @@ export const fetchGithubPullRequest: FetchPullRequest = async (url) =>
     ),
   );
 
-const FAILED = new Set([
-  "FAILURE",
-  "ERROR",
-  "CANCELLED",
-  "TIMED_OUT",
-  "ACTION_REQUIRED",
-  "STARTUP_FAILURE",
-]);
-
 /** Check runs carry status and conclusion; commit statuses carry state. */
 export function pullRequestDto(url: string, pr: GhPullRequest): PullRequestDto {
-  const checks = pr.statusCheckRollup ?? [];
-  const outcome = checks.map((c) => c.conclusion || c.state || "");
   return {
     title: pr.title,
     repo: /github\.com\/([^/]+\/[^/]+)\//.exec(url)?.[1] ?? "",
@@ -65,19 +54,6 @@ export function pullRequestDto(url: string, pr: GhPullRequest): PullRequestDto {
     base: pr.baseRefName,
     additions: pr.additions,
     deletions: pr.deletions,
-    checks:
-      checks.length === 0
-        ? "none"
-        : outcome.some((o) => FAILED.has(o))
-          ? "failing"
-          : checks.some(
-                (c, i) =>
-                  (c.status && c.status !== "COMPLETED") ||
-                  outcome[i] === "PENDING" ||
-                  outcome[i] === "EXPECTED" ||
-                  outcome[i] === "",
-              )
-            ? "pending"
-            : "passing",
+    checks: checksState(pr.statusCheckRollup ?? []),
   };
 }
