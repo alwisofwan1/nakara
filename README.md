@@ -652,8 +652,13 @@ through the `telegram-request` automation, as plain text did before.
 
 ### Slack
 
-A listed member mentions the bot in a channel (or sends it a direct message) to create a
-work item; a leading `@handle` picks the factory, like Telegram. The request's thread is
+A listed member mentions the bot in a channel (or sends it a direct message) to ask the
+Foreman; a leading `@handle` picks the factory, like Telegram. The question's thread is bound
+to a Conversation: the answer streams into one reply, with Stop, and carries **Make it a Work
+Item** when the Foreman offers one; every reply in the thread goes on in the Conversation, and
+`/work` there asks for a draft. The Conversation shows in the web feed too.
+
+Start the mention with `work: <request>` to create a work item at once. Its thread is
 bound to the item: status, questions, the spec with Approve / Request changes buttons and
 the PR link are posted there, and every reply in it goes to that item (it answers an open
 question or the requested changes) and never creates a second one. The binding is in the

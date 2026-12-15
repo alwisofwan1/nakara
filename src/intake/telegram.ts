@@ -83,13 +83,13 @@ const LAST = "tg:last";
 export const GOES_ON_MS = 2 * 60 * 60 * 1000;
 
 /** `work: <request>`: a Work Item at once, not a Conversation (#179). */
-const WORK = /^work:\s*([\s\S]*)$/i;
+export const WORK = /^work:\s*([\s\S]*)$/i;
 const LIMIT = 3500;
 export const shorten = (s: string, n: number) =>
   s.length <= n ? s : `${s.slice(0, n).replace(/\s+\S*$/, "")}…`; // Telegram allows 4096 characters per message.
 
 /** "@handle request" sends a new request to that handle's factory. */
-const HANDLE = /^@([\w-]+)(?:\s+([\s\S]+))?$/;
+export const HANDLE = /^@([\w-]+)(?:\s+([\s\S]+))?$/;
 
 /** The registered factories, the default first; see FactoryRegistry. */
 export type TelegramFactories = Pick<
@@ -145,7 +145,10 @@ export function routeRequest(
 }
 
 /** Why "@handle" names no factory, with the handles that do. */
-function unknownHandle(factories: TelegramFactories, handle?: string): string {
+export function unknownHandle(
+  factories: TelegramFactories,
+  handle?: string,
+): string {
   const handles = factories.factories
     .map(({ record }) => {
       const slug =
@@ -162,10 +165,11 @@ function unknownHandle(factories: TelegramFactories, handle?: string): string {
 const BOUND = "tg:conversations";
 
 /** A Markdown table: a header row, its |---| line, and the rows after it. */
-const TABLE = /^ *\|.*\|? *\n *\|? *:?-{3,}[-:| ]*\n(?: *\|.*(?:\n|$))*/gm;
+export const TABLE =
+  /^ *\|.*\|? *\n *\|? *:?-{3,}[-:| ]*\n(?: *\|.*(?:\n|$))*/gm;
 
 /** A Markdown table as plain text in columns, its inline marks dropped. */
-function monospaceTable(table: string): string {
+export function monospaceTable(table: string): string {
   const rows = table
     .trim()
     .split("\n")
