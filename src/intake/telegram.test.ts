@@ -7,7 +7,7 @@ import type { Factory } from "../orchestrator/factory.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
 import { envSecrets, Logger } from "../telemetry/log.ts";
 import { Metrics } from "../telemetry/metrics.ts";
-import { type TelegramApi, TelegramBridge } from "./telegram.ts";
+import { type TelegramApi, TelegramBridge, telegramHtml } from "./telegram.ts";
 
 /** A bridge over the in-memory default factory and, with `docs`, a second factory "Docs" (@docs). */
 function setup(env: NodeJS.ProcessEnv = {}, { docs = false } = {}) {
@@ -790,4 +790,30 @@ test("the answer comes as soon as the turn ends, and Stop after it says so quiet
   assert.equal(calls.filter(([m]) => m === "sendMessage").length, sent);
   const toast = calls.findLast(([m]) => m === "answerCallbackQuery")?.[1];
   assert.match(String(toast?.text), /already answered|No Foreman/);
+});
+
+test("a Markdown table goes as a monospace block, its columns lined up, since Telegram has no tables (#179)", () => {
+  const html = telegramHtml(
+    [
+      "Status:",
+      "| **Aspek** | **Status** |",
+      "|---|---|",
+      "| **Factory** | Nakara (`nakara`) |",
+      "| **Budget** | $0,45 < $50 |",
+      "",
+      "Done.",
+    ].join("\n"),
+  );
+  assert.equal(
+    html,
+    [
+      "Status:",
+      "<pre>Aspek   │ Status",
+      "────────┼───────────────",
+      "Factory │ Nakara (nakara)",
+      "Budget  │ $0,45 &lt; $50</pre>",
+      "",
+      "Done.",
+    ].join("\n"),
+  );
 });
