@@ -36,6 +36,7 @@ import { money } from "../item/item-cards";
 import { FactoryAvatar, useFactories } from "../../app/factory";
 import { useFactoryMention } from "./factory-mention";
 import { ReportCard, reportOf } from "./report-card";
+import { WorkItemCards } from "./work-item-cards";
 
 export const conversationPostId = (id: number) => `conversation-${id}`;
 
@@ -398,6 +399,7 @@ export function ConversationPanel({
                 )}
               </ul>
               <ThreadWorkButton id={id} answering={answering} />
+              <WorkItemCards items={data.workItems} />
             </header>
             <ol className="conversation-messages" aria-label="Messages">
               {data.messages.map((message) => (

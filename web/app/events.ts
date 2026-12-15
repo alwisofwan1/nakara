@@ -16,11 +16,12 @@ const QUERY_KEYS: Record<ChangeEvent["type"], string[]> = {
   ],
   // The blueprint counts runs, and the stages items move through.
   runs: ["runs", "blueprint"],
-  items: ["items", "inbox", "blueprint"],
+  // A Conversation shows its Work Items live (#180).
+  items: ["items", "inbox", "blueprint", "conversation"],
   // A run page shows its siblings and the item's revision budget, so any run
   // or item change refreshes it. An item change can also move its PR's checks.
   run: ["runs"],
-  item: ["runs", "pr"],
+  item: ["runs", "pr", "conversation"],
   // A factory's Settings page lists its definition's history.
   definition: ["definition", "factories"],
   creation: ["creation"],
