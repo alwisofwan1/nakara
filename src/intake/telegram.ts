@@ -22,6 +22,7 @@ import {
   offerLabel,
   offerOf,
   stopAnswering,
+  withUnreadFiles,
 } from "./chat-answers.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { itemView, stateLabel } from "../web/items.ts";
@@ -476,11 +477,15 @@ export class TelegramBridge {
     }
 
     const m = u.message;
-    const text = (m?.text ?? m?.caption)?.trim();
-    // The Foreman reads no images or files: their text goes on alone (#179).
-    if (m && (m.photo || m.document || m.video || m.voice || m.audio))
-      await this.say(FILES_UNREAD);
-    if (!m || !text) return;
+    const typed = (m?.text ?? m?.caption)?.trim();
+    // The Foreman reads no images or files: their text goes on, saying one came (#179).
+    const files = Boolean(
+      m && (m.photo || m.document || m.video || m.voice || m.audio),
+    );
+    if (files) await this.say(FILES_UNREAD);
+    if (!m || !typed) return;
+    const text =
+      files && !typed.startsWith("/") ? withUnreadFiles(typed, 1) : typed;
     // "#12 text" addresses an item without replying.
     const tagged = /^#(\d+)\s+([\s\S]+)$/.exec(text);
     const replied =

@@ -15,6 +15,15 @@ import {
 export const FILES_UNREAD =
   "I can't read images or files yet: only the text goes to the Foreman.";
 
+/**
+ * The question as the Foreman gets it: with a line that says files came that
+ * it cannot see, so it asks for a description instead of a resend (#179).
+ */
+export function withUnreadFiles(text: string, files: number): string {
+  if (!files) return text;
+  return `${text}\n\n(The Operator attached ${files === 1 ? "an image or file" : `${files} images or files`} here, which Nakara cannot show you: ask them to describe it if the answer needs it.)`;
+}
+
 /** Chats limit how often one message is edited: an answer streams at most this often. */
 export const EDIT_MS = 1500;
 

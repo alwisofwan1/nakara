@@ -830,7 +830,10 @@ test("a photo with a caption asks with the caption and says files are not read; 
     },
   });
   await bridge.handle(photo("explain this?"));
-  assert.deepEqual(conversations(store)[0]?.said, ["explain this?"]);
+  assert.match(
+    conversations(store)[0]?.said[0] ?? "",
+    /^explain this\?\n\n\(The Operator attached an image or file here/,
+  );
   assert.ok(
     calls.some(([, b]) =>
       /can't read images or files yet/.test(String(b.text)),
