@@ -181,7 +181,8 @@ registry.pump = async () => {
     const words = (said[slug] ?? "").split(" ");
     answering.add(turn.id);
     busy.add(turn.conversation_id);
-    // It thinks for a moment, then writes a word every 250 ms.
+    // It thinks for a moment, then writes a word every 400 ms: a slow CI
+    // runner still sees it mid-answer.
     live.begin(turn.conversation_id, turn.id);
     let written = 0;
     const tick = () => {
@@ -197,7 +198,7 @@ registry.pump = async () => {
       }
       if (written < words.length) {
         live.text(turn.id, `${written ? " " : ""}${words[written++]}`);
-        setTimeout(tick, 250);
+        setTimeout(tick, 400);
         return;
       }
       live.end(turn.id);
