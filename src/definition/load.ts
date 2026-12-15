@@ -33,7 +33,7 @@ import {
   type ScorerFrontmatter,
 } from "./schema.ts";
 
-export type HarnessKind = "claude" | "qwen" | "codex";
+export type HarnessKind = "claude" | "qwen" | "codex" | "pi";
 export interface ResolvedHarness {
   kind: HarnessKind;
   /** Model passed to the CLI; undefined means the CLI default. */
@@ -359,6 +359,15 @@ export function resolveHarness(
         },
       };
     if (t === "qwen") return { harness: { kind: "qwen", model: undefined } };
+    // pi takes `provider/model` (or a bare id it resolves) and its thinking level as written.
+    if (t === "pi")
+      return {
+        harness: {
+          kind: "pi",
+          model: spec.harness.model || undefined,
+          ...effort(spec.harness),
+        },
+      };
     if (t === "codex") {
       const m = spec.harness.model;
       return {
@@ -389,7 +398,7 @@ export function resolveHarness(
 }
 
 /** The harness kinds a fallback may name: the ones that run locally. */
-const FALLBACK_KINDS = ["claude", "claude-code", "codex", "qwen"];
+const FALLBACK_KINDS = ["claude", "claude-code", "codex", "qwen", "pi"];
 
 /**
  * A `fallback` list as harnesses, without the agent's own harness or a
@@ -414,7 +423,7 @@ export function resolveFallback(
     if (!FALLBACK_KINDS.includes(harness.type)) {
       errors.push({
         index,
-        message: `fallback: unknown harness "${harness.type}"; use claude, codex or qwen`,
+        message: `fallback: unknown harness "${harness.type}"; use claude, codex, qwen or pi`,
       });
       continue;
     }
@@ -785,11 +794,12 @@ export async function loadDefinition(
       resolved.harness.kind,
       runner,
       sandbox,
+      resolved.harness.model,
     );
     if (unreachable) warnings.push(problem(path, unreachable, harnessLine));
     for (const [i, h] of fallbacks.fallback.entries()) {
       const [file, at] = fallbackLine(fallbacks.at[i] ?? 0);
-      const why = harnessUnreachable(name, h.kind, runner, sandbox);
+      const why = harnessUnreachable(name, h.kind, runner, sandbox, h.model);
       if (why) warnings.push(problem(file, `fallback: ${why}`, at));
       if (h.kind !== "codex") continue;
       // The rules of the codex harness hold for a fallback to it too.

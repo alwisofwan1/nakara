@@ -1,5 +1,12 @@
+import { readFileSync } from "node:fs";
 import { open, readFile } from "node:fs/promises";
-import { CodexLogin } from "../harness/codex-login.ts";
+import { join } from "node:path";
+import { CliLogin } from "../harness/cli-login.ts";
+import {
+  PI_PROVIDER,
+  parsePiLogin,
+  spawnPiLogin,
+} from "../harness/pi-login.ts";
 import { markLoggedIn, readLogins } from "./logins.ts";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -278,6 +285,29 @@ const queryOf = <T extends z.ZodType>(schema: T) =>
       );
     return parsed.data as z.output<T>;
   });
+/** The providers to offer for a pi login: those in its auth.json, and those its agents' models name. */
+function piProviders(
+  piHome: string,
+  factories: FactoryRegistry["factories"],
+): string[] {
+  let logged: string[] = [];
+  try {
+    logged = Object.keys(
+      JSON.parse(readFileSync(join(piHome, "auth.json"), "utf8")),
+    );
+  } catch {
+    // No login yet.
+  }
+  const named = factories.flatMap((f) =>
+    [...(f.definition?.agents.values() ?? [])].flatMap((a) =>
+      a.harness.kind === "pi" && a.harness.model?.includes("/")
+        ? [a.harness.model.split("/")[0] ?? ""]
+        : [],
+    ),
+  );
+  return [...new Set([...logged, ...named])].filter((p) => PI_PROVIDER.test(p));
+}
+
 const agentEditBody = jsonBody(agentEditInput, "Invalid agent settings");
 const newAgentBody = jsonBody(newAgentInput, "Invalid agent");
 const agentDeleteBody = jsonBody(agentDeleteInput, "Invalid request");
@@ -942,13 +972,14 @@ export function createApi(
   models = new ModelCatalog({
     claude: config.claudeBin,
     codex: config.codexBin,
+    pi: config.piBin,
   }),
   /** The Slack bridge, when it runs: Settings resolves channels through it. */
   slack: SlackChannels | null = null,
   /** Codex's device login for the factory runs' CODEX_HOME (#88). */
-  codexLogin = new CodexLogin({
-    codexBin: config.codexBin,
-    codexHome: config.codexHome,
+  codexLogin = new CliLogin({
+    bin: config.codexBin,
+    home: config.codexHome,
     onLoggedIn: () => markLoggedIn(registry.store, "codex"),
   }),
   /** Polls GitHub now and gives the new poll: the status bar's Retry (#178). */
@@ -957,6 +988,14 @@ export function createApi(
     | null = null,
   /** Nakara's GitHub App, shared with the poll (#187). */
   githubApp: GithubApp = new GithubApp(config.dataDir),
+  /** pi's login for the factory runs' NAKARA_PI_HOME (#193). */
+  piLogin = new CliLogin({
+    bin: config.piBin,
+    home: config.piHome,
+    onLoggedIn: () => markLoggedIn(registry.store, "pi"),
+    spawn: spawnPiLogin,
+    parse: parsePiLogin,
+  }),
 ) {
   const store = registry.store;
   /** The description in a factory's applied factory.yaml. */
@@ -1035,10 +1074,37 @@ export function createApi(
       );
     })
     // Whether each harness's login works, and Codex's device login (#88).
-    .get("/harness-logins", (c) => c.json(readLogins(store, codexLogin)))
+    .get("/harness-logins", (c) =>
+      c.json(
+        readLogins(
+          store,
+          { codex: codexLogin, pi: piLogin },
+          piProviders(config.piHome, registry.factories),
+        ),
+      ),
+    )
     // Starts Codex's device login, or returns the one running: its link and code.
     .post("/harness-logins/codex", (c) => c.json(codexLogin.start(), 200))
     .delete("/harness-logins/codex", (c) => c.json(codexLogin.cancel(), 200))
+    // Starts pi's login for a provider, or returns the one running.
+    .post(
+      "/harness-logins/pi",
+      jsonBody(
+        z.object({ provider: z.string().regex(PI_PROVIDER) }),
+        "Name the provider to log in to",
+      ),
+      (c) => c.json(piLogin.start(c.req.valid("json").provider), 200),
+    )
+    // The code the provider's sign-in page showed, for a login that waits for it.
+    .post(
+      "/harness-logins/pi/code",
+      jsonBody(
+        z.object({ code: z.string().trim().min(1).max(2000) }),
+        "Paste the code the sign-in page shows",
+      ),
+      (c) => c.json(piLogin.submit(c.req.valid("json").code), 200),
+    )
+    .delete("/harness-logins/pi", (c) => c.json(piLogin.cancel(), 200))
     // What Nakara needs to run, checked now; the Setup page.
     .get("/setup", async (c) => {
       const poll = store.getKv("github:lastPoll");
@@ -1083,7 +1149,7 @@ export function createApi(
     // The models the harness CLI offers, asked again at most once an hour.
     .get("/models/:harness", async (c) => {
       const harness = c.req.param("harness");
-      if (harness !== "claude" && harness !== "codex")
+      if (harness !== "claude" && harness !== "codex" && harness !== "pi")
         return c.json(
           {
             error: {

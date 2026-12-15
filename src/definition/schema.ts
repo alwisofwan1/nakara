@@ -23,14 +23,15 @@ const mcpServer = z.union([
   z.object({ warpId: z.string() }),
 ]);
 
-// `claude-code` is Warp's alias of `claude`; `qwen` is a Nakara extension for the
-// self-hosted gateway.
+// `claude-code` is Warp's alias of `claude`; `qwen` (the self-hosted gateway)
+// and `pi` (the Pi coding agent) are Nakara extensions.
 export const HARNESS_TYPES = [
   "claude",
   "claude-code",
   "codex",
   "oz",
   "qwen",
+  "pi",
 ] as const;
 
 const harness = z.looseObject({

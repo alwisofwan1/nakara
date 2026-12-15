@@ -54,6 +54,8 @@ for (const [harness, lines] of Object.entries(FAKES)) {
         qwen: "qwen",
         codex: fake,
         codexHome: join(dir, "home"),
+        pi: "pi",
+        piHome: "pi-home",
       },
     );
     ended = true;
@@ -86,7 +88,14 @@ test("a turn with a gh guard runs with the guard's gh first on its PATH", async 
       logPath: join(dir, "log"),
       ghGuard: guard,
     },
-    { claude: fake, qwen: "qwen", codex: fake, codexHome: join(dir, "home") },
+    {
+      claude: fake,
+      qwen: "qwen",
+      codex: fake,
+      codexHome: join(dir, "home"),
+      pi: "pi",
+      piHome: "pi-home",
+    },
   );
   assert.equal(outcome.ok, true);
   assert.equal(outcome.result, join(guard, "gh"));
@@ -130,7 +139,14 @@ process.stdin.on("end", () => console.log('{"type":"result","subtype":"success",
       ghGuard: guard,
       docker: { image: "nakara-agent", mounts: [], home: join(dir, "home") },
     },
-    { claude: fake, qwen: "qwen", codex: fake, codexHome: join(dir, "home") },
+    {
+      claude: fake,
+      qwen: "qwen",
+      codex: fake,
+      codexHome: join(dir, "home"),
+      pi: "pi",
+      piHome: "pi-home",
+    },
   );
   assert.equal(outcome.ok, true);
   const args = JSON.parse(await readFile(argsFile, "utf8")) as string[];

@@ -487,6 +487,7 @@ export class AgentRunner {
           : undefined,
         mcpConfigPath: join(ws.internal, `run-${queued.id}.mcp.json`),
         codexSessions: join(ws.internal, "codex-sessions"),
+        piSessions: join(ws.internal, "pi-sessions"),
         permissionMode: "bypassPermissions",
         disallowedTools: readOnly ? [...NEVER, ...READ_ONLY_EXTRA] : NEVER,
         maxBudgetUsd: item.budget_usd - item.cost_usd,

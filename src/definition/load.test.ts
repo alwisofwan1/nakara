@@ -186,6 +186,23 @@ test("Warp model names map to local harnesses", () => {
     resolveHarness({ model: "Qwen/Qwen3.6-27B-FP8" }, defaults).harness.kind,
     "qwen",
   );
+  assert.deepEqual(
+    resolveHarness(
+      {
+        harness: {
+          type: "pi",
+          model: "anthropic/claude-sonnet-5-5",
+          reasoningLevel: "high",
+        },
+      },
+      defaults,
+    ).harness,
+    { kind: "pi", model: "anthropic/claude-sonnet-5-5", effort: "high" },
+  );
+  assert.deepEqual(
+    resolveHarness({ harness: { type: "pi" } }, defaults).harness,
+    { kind: "pi", model: undefined },
+  );
   const unknown = resolveHarness({ model: "grok-4-5-high" }, defaults);
   assert.equal(unknown.harness.kind, "claude");
   assert.ok(unknown.warning);
@@ -601,12 +618,12 @@ test("fallback refuses unknown kinds, and the foreman and mcpServers rules of co
     ],
     [
       "agents/docs/agent.md",
-      'fallback: unknown harness "gemini"; use claude, codex or qwen',
+      'fallback: unknown harness "gemini"; use claude, codex, qwen or pi',
       4,
     ],
     [
       "agents/docs/agent.md",
-      'fallback: unknown harness "oz"; use claude, codex or qwen',
+      'fallback: unknown harness "oz"; use claude, codex, qwen or pi',
       5,
     ],
     [

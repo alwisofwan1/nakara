@@ -122,6 +122,23 @@ export const cancelCodexLogin = () =>
     "Unable to cancel the Codex login",
   );
 
+/** Starts pi's login for a provider, or returns the one running (#193). */
+export const startPiLogin = (provider: string) =>
+  body(
+    client["harness-logins"].pi.$post({ json: { provider } }),
+    "Unable to start the Pi login",
+  );
+
+/** The code the provider's sign-in page showed, for pi waiting on it. */
+export const submitPiLoginCode = (code: string) =>
+  body(
+    client["harness-logins"].pi.code.$post({ json: { code } }),
+    "Unable to send the code to Pi",
+  );
+
+export const cancelPiLogin = () =>
+  body(client["harness-logins"].pi.$delete(), "Unable to cancel the Pi login");
+
 export const verifyToken = (token: "agent" | "foreman") =>
   body(
     client.setup.verify.$post({ json: { token } }),
@@ -451,7 +468,7 @@ export const agentQuery = (slug: string, name: string) =>
   });
 
 /** The models a harness CLI offers, as it reports them; cached by the server for an hour. */
-export const modelsQuery = (harness: "claude" | "codex") =>
+export const modelsQuery = (harness: "claude" | "codex" | "pi") =>
   queryOptions({
     queryKey: ["models", harness],
     queryFn: async () => {

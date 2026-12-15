@@ -14,6 +14,7 @@ export const HARNESSES = [
   { harness: "claude", label: "Claude Code" },
   { harness: "codex", label: "Codex" },
   { harness: "qwen", label: "Qwen" },
+  { harness: "pi", label: "Pi" },
 ] as const;
 export type Harness = (typeof HARNESSES)[number]["harness"];
 
@@ -23,7 +24,12 @@ export type Harness = (typeof HARNESSES)[number]["harness"];
  * Qwen for a qwen model.
  */
 export function harnessOf(form: AgentDefaultsForm): Harness {
-  if (form.harness === "codex" || form.harness === "qwen") return form.harness;
+  if (
+    form.harness === "codex" ||
+    form.harness === "qwen" ||
+    form.harness === "pi"
+  )
+    return form.harness;
   if (form.harness === null && form.model?.toLowerCase().startsWith("qwen"))
     return "qwen";
   return "claude";

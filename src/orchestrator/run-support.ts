@@ -58,6 +58,8 @@ export function harnessBins(c: Config) {
     qwen: c.qwenBin,
     codex: c.codexBin,
     codexHome: c.codexHome,
+    pi: c.piBin,
+    piHome: c.piHome,
   };
 }
 

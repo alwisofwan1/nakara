@@ -352,6 +352,7 @@ export class ForemanRunner {
         },
         mcpConfigPath: `${base}.mcp.json`,
         codexSessions: join(ws.internal, "codex-sessions"),
+        piSessions: join(ws.internal, "pi-sessions"),
         permissionMode: "dontAsk",
         allowedTools: [
           ...FOREMAN_TOOLS,

@@ -11,7 +11,33 @@ import {
   codexModels,
   ModelCatalog,
   type ModelOption,
+  PI_THINKING,
+  piModels,
 } from "./models.ts";
+
+test("pi's --list-models table lists provider/model ids", () => {
+  const table = `provider      model              context  max-out  thinking  images
+anthropic     claude-haiku-5-5   1M       128K     yes       yes
+openrouter    some-small-model   32K      8K       no        no
+`;
+  assert.deepEqual(piModels(table), [
+    {
+      id: "anthropic/claude-haiku-5-5",
+      label: "claude-haiku-5-5",
+      description: "anthropic, 1M context",
+      efforts: PI_THINKING,
+      defaultEffort: null,
+    },
+    {
+      id: "openrouter/some-small-model",
+      label: "some-small-model",
+      description: "openrouter, 32K context",
+      efforts: [],
+      defaultEffort: null,
+    },
+  ]);
+  assert.deepEqual(piModels("No models available.\n"), []);
+});
 
 test("Claude Code's list keeps one entry per model, aliases first, without default", () => {
   const models = claudeModels([
@@ -82,7 +108,7 @@ test("the catalog caches a list and never caches a failure", async () => {
   let calls = 0;
   let fail = true;
   const catalog = new ModelCatalog(
-    { claude: "claude", codex: "codex" },
+    { claude: "claude", codex: "codex", pi: "pi" },
     {
       claude: async () => {
         calls++;
@@ -90,6 +116,7 @@ test("the catalog caches a list and never caches a failure", async () => {
         return [model(`m${calls}`)];
       },
       codex: async () => [],
+      pi: async () => [],
     },
   );
   await assert.rejects(catalog.list("claude"), /not logged in/);
@@ -98,7 +125,11 @@ test("the catalog caches a list and never caches a failure", async () => {
 });
 
 test("a CLI that exits before reading its input fails the lookup, not Nakara", async () => {
-  const catalog = new ModelCatalog({ claude: "false", codex: "false" });
+  const catalog = new ModelCatalog({
+    claude: "false",
+    codex: "false",
+    pi: "false",
+  });
   await assert.rejects(catalog.list("claude"), /exited \(code 1\)/);
   await assert.rejects(catalog.list("codex"), /exited \(code 1\)/);
 });
@@ -124,7 +155,11 @@ test("a CLI whose answer arrives after it exits is still read", async () => {
       `#!/bin/sh\nread -r _\n(sleep 0.3; echo '${answer}') &\nexit 0\n`,
     );
     await chmod(bin, 0o755);
-    const catalog = new ModelCatalog({ claude: bin, codex: "false" });
+    const catalog = new ModelCatalog({
+      claude: bin,
+      codex: "false",
+      pi: "false",
+    });
     assert.equal((await catalog.list("claude"))[0]?.label, "Sonnet 5.5");
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -172,6 +207,8 @@ test("the effort reaches each CLI in its own flag", async (t) => {
     qwen: "qwen",
     codex: await fake("codex", '{"type":"turn.completed"}'),
     codexHome: join(dir, "home"),
+    pi: "pi",
+    piHome: "pi-home",
   };
   await writeFile(join(dir, "system.md"), "");
   const base = {

@@ -2,6 +2,8 @@
 // claude: Claude Code (`claude -p`). qwen: the same CLI behind
 // NAKARA_QWEN_BIN (a wrapper that pins the gateway and model).
 // codex: `codex exec --json`, logged in under its own CODEX_HOME.
+// pi: `pi -p --mode json` in an agent directory of its own (pi-home.ts), held
+// to the run's tool rules by the guard extension (pi-guard.ts).
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -18,6 +20,7 @@ import {
 import { hostEnv } from "../runner/env.ts";
 import { writeGhGuard } from "../runner/gh-guard.ts";
 import { openCodexHome } from "./codex-home.ts";
+import { openPiHome, PI_GUARD, piEntry, type PiHome } from "./pi-home.ts";
 import { EgressWatch } from "./egress-watch.ts";
 import { LIMIT_HIT, LimitWatch, type RateLimit } from "./limits.ts";
 import { StreamCost } from "./pricing.ts";
@@ -38,6 +41,8 @@ export interface TurnRequest {
   resumeSession?: string | undefined;
   /** Where the item's codex sessions are kept between its runs, outside every agent mount. */
   codexSessions?: string | undefined;
+  /** Where the item's pi sessions are kept between its runs, outside every agent mount. */
+  piSessions?: string | undefined;
   mcpConfig?: Record<string, unknown> | undefined;
   mcpConfigPath?: string | undefined;
   allowedTools?: string[] | undefined;
@@ -64,8 +69,8 @@ export interface TurnRequest {
   /** Called once for every tool call, Nakara's own and built-in ones too (Bash, Read, …). */
   onToolUse?: ((tool: string) => void) | undefined;
   /**
-   * Called with each piece of the answer's text as it is written (claude
-   * only): asks the CLI for partial messages, which stay out of the log.
+   * Called with each piece of the answer's text as it is written (claude and
+   * pi): claude is asked for partial messages; neither's stay in the log.
    */
   onText?: ((delta: string) => void) | undefined;
 }
@@ -90,12 +95,20 @@ export interface Binaries {
   codex: string;
   /** The operator's CODEX_HOME for factory runs, apart from ~/.codex; each run gets a copy of its login. */
   codexHome: string;
+  pi: string;
+  /** The pi agent directory whose login and models factory runs use (pi-home.ts). */
+  piHome: string;
 }
 
 interface Command {
   bin: string;
   args: string[];
   env: Record<string, string>;
+  /** What a container runs, when not `bin` itself. */
+  inner?: string[] | undefined;
+  /** Host paths a container mounts read-write, and read-only, for this harness. */
+  mounts?: string[] | undefined;
+  readOnly?: string[] | undefined;
 }
 
 async function claudeCommand(
@@ -172,10 +185,86 @@ async function codexCommand(
   };
 }
 
+async function piCommand(
+  req: TurnRequest,
+  bins: Binaries,
+  home: PiHome,
+): Promise<Command> {
+  const args = [
+    "-p",
+    "--mode",
+    "json",
+    "--agent-dir",
+    home.path,
+    "--session-dir",
+    home.sessions,
+    "--append-system-prompt",
+    req.systemPromptFile,
+    // Only Nakara's guard: never the operator's extensions, skills or prompts,
+    // nor a repository's own .pi files.
+    "--no-extensions",
+    "-e",
+    PI_GUARD,
+    "--no-skills",
+    "--no-prompt-templates",
+    "--no-themes",
+    "--no-approve",
+    "--offline",
+  ];
+  // --no-extensions turns off pi's built-in MCP support too; the run's servers need it back.
+  if (req.mcpConfig && Object.keys(req.mcpConfig).length)
+    args.push("-e", "builtin:mcp");
+  else args.push("--no-mcp");
+  if (req.model) args.push("--model", req.model);
+  if (req.effort) args.push("--thinking", req.effort);
+  if (req.resumeSession) args.push("--session", req.resumeSession);
+  const env = {
+    NAKARA_PI_RULES: JSON.stringify({
+      // dontAsk runs only what is allowed; bypassPermissions all but the disallowed.
+      allowed:
+        req.permissionMode === "dontAsk" ? (req.allowedTools ?? []) : undefined,
+      disallowed: req.disallowedTools ?? [],
+    }),
+  };
+  if (!req.docker) return { bin: bins.pi, args, env };
+  const entry = await piEntry(bins.pi);
+  return {
+    bin: bins.pi,
+    args,
+    env,
+    inner: ["node", entry.cli, ...args],
+    mounts: [home.path],
+    readOnly: [entry.modules, PI_GUARD],
+  };
+}
+
 export async function runTurn(
   req: TurnRequest,
   bins: Binaries,
 ): Promise<TurnOutcome> {
+  if (req.harness === "pi") {
+    if (req.signal?.aborted) return failed("Cancelled.", 0);
+    let home: PiHome;
+    try {
+      home = await openPiHome({
+        operatorHome: bins.piHome,
+        piBin: bins.pi,
+        sessions: req.piSessions,
+        mcpServers: req.mcpConfig,
+        model: req.model,
+        docker: req.docker !== undefined,
+      });
+    } catch (error) {
+      return failed((error as Error).message, 0);
+    }
+    try {
+      return await turn(req, bins, await piCommand(req, bins, home));
+    } catch (error) {
+      return failed((error as Error).message, 0);
+    } finally {
+      await home.close();
+    }
+  }
   if (req.harness !== "codex") return turn(req, bins);
   const home = await openCodexHome(
     bins.codexHome,
@@ -194,11 +283,17 @@ export async function runTurn(
   }
 }
 
-async function turn(req: TurnRequest, bins: Binaries): Promise<TurnOutcome> {
+async function turn(
+  req: TurnRequest,
+  bins: Binaries,
+  piCmd?: Command,
+): Promise<TurnOutcome> {
   const codex = req.harness === "codex";
-  const { bin, args, env } = codex
-    ? await codexCommand(req, bins)
-    : await claudeCommand(req, bins);
+  const pi = req.harness === "pi";
+  const cmd =
+    piCmd ??
+    (codex ? await codexCommand(req, bins) : await claudeCommand(req, bins));
+  const { bin, args, env } = cmd;
 
   const started = Date.now();
   // Stopped before it started: never spawn, so no container can outlive the stop.
@@ -207,23 +302,31 @@ async function turn(req: TurnRequest, bins: Binaries): Promise<TurnOutcome> {
   const container = req.docker ? `nakara-${randomUUID()}` : undefined;
   const guard = req.ghGuard;
   if (guard) await writeGhGuard(guard, req.docker ? "node" : process.execPath);
-  const inner = [req.harness === "claude" ? "claude" : bin, ...args];
+  const inner = cmd.inner ?? [
+    req.harness === "claude" ? "claude" : bin,
+    ...args,
+  ];
   const host = { ...hostEnv(req.harness), ...req.env, ...env };
   const command = req.docker
     ? dockerize(
         {
           ...req.docker,
           name: container,
-          mounts: [...req.docker.mounts, ...(codex ? [bins.codexHome] : [])],
+          mounts: [
+            ...req.docker.mounts,
+            ...(codex ? [bins.codexHome] : []),
+            ...(cmd.mounts ?? []),
+          ],
           // qwen's wrapper and codex's vendor directory (helper binaries sit beside codex) keep their host paths.
           // The run's own prompt and MCP config are the only internal files it sees, read-only.
           readOnly: [
             ...(req.docker.readOnly ?? []),
             ...(guard ? [guard] : []),
             ...(codex ? [] : [req.systemPromptFile]),
-            ...(!codex && req.mcpConfig && req.mcpConfigPath
+            ...(!codex && !pi && req.mcpConfig && req.mcpConfigPath
               ? [req.mcpConfigPath]
               : []),
+            ...(cmd.readOnly ?? []),
             ...(req.harness === "qwen"
               ? [bin]
               : codex
@@ -303,10 +406,24 @@ async function turn(req: TurnRequest, bins: Binaries): Promise<TurnOutcome> {
   const streamed = new StreamCost();
   const seenTools = new Set<string>();
   const seenUses = new Set<string>();
+  /** pi's run so far: its priced usage, its answers, and how its last one ended. */
+  const piRun = {
+    costUsd: 0,
+    turns: 0,
+    stop: null as string | null,
+    error: null as string | null,
+  };
+  let overBudget = false;
   const lines = createInterface({ input: child.stdout });
   lines.on("line", (line) => {
     touch();
     const knownSession = initSession;
+    if (pi && line.includes('"message_update"')) {
+      // pi's piece of a message as it is written: never logged, like claude's partials.
+      const text = piTextDelta(line);
+      if (text) req.onText?.(text);
+      return;
+    }
     // A partial message: a piece of text or a tool starting, never logged.
     const partial = streamEvent(line);
     if (partial) {
@@ -319,7 +436,35 @@ async function turn(req: TurnRequest, bins: Binaries): Promise<TurnOutcome> {
     log.write(`${line}\n`);
     try {
       const event = JSON.parse(line) as Record<string, unknown>;
-      if (codex) {
+      if (pi) {
+        if (event.type === "session" && typeof event.id === "string")
+          initSession ??= event.id;
+        if (event.type === "message_end") {
+          const message = event.message as PiMessage | undefined;
+          if (message?.role === "assistant") {
+            limits.pi(message);
+            piRun.turns += 1;
+            piRun.costUsd += Number(message.usage?.cost?.total ?? 0) || 0;
+            piRun.stop = message.stopReason ?? null;
+            piRun.error = message.errorMessage ?? null;
+            lastAssistantText = assistantText(event) ?? lastAssistantText;
+            if (message.stopReason === "error")
+              egress.line(message.errorMessage ?? "");
+            else egress.progress();
+            // pi has no budget cap of its own: past what is left, the run is stopped.
+            if (
+              req.maxBudgetUsd !== undefined &&
+              piRun.costUsd >= req.maxBudgetUsd
+            ) {
+              overBudget = true;
+              kill();
+            }
+          }
+        }
+        // agent_end with willRetry: pi retries a failed request itself.
+        if (event.type === "agent_end" && event.willRetry !== true)
+          final = event;
+      } else if (codex) {
         limits.codex(event);
         if (
           event.type === "thread.started" &&
@@ -372,19 +517,22 @@ async function turn(req: TurnRequest, bins: Binaries): Promise<TurnOutcome> {
   await new Promise<void>((resolve) => log.end(resolve));
   const durationMs = Date.now() - started;
 
-  if (!final || egress.blocked) {
+  if (!final || egress.blocked || overBudget) {
     const why = req.signal?.aborted
       ? "Cancelled."
       : egress.blocked
         ? egress.blocked
-        : idleFired
-          ? `No output for ${Math.round(req.idleTimeoutMs / 60000)} minutes; the run was stopped.`
-          : `The harness exited (code ${exitCode}) without a result. ${stderrTail.trim().slice(-800)}`;
+        : overBudget
+          ? `The run reached its budget ($${piRun.costUsd.toFixed(2)} of the $${(req.maxBudgetUsd ?? 0).toFixed(2)} left) and was stopped.`
+          : idleFired
+            ? `No output for ${Math.round(req.idleTimeoutMs / 60000)} minutes; the run was stopped.`
+            : `The harness exited (code ${exitCode}) without a result. ${stderrTail.trim().slice(-800)}`;
     // Usage streamed before the end was spent; qwen and codex bill nothing per token.
     const estimate = req.harness === "claude" && streamed.seen;
-    const costUsd = estimate ? streamed.usd : 0;
+    // pi prices each answer itself, so its cost so far is known.
+    const costUsd = pi ? piRun.costUsd : estimate ? streamed.usd : 0;
     const limit =
-      req.signal?.aborted || egress.blocked || idleFired
+      req.signal?.aborted || egress.blocked || idleFired || overBudget
         ? null
         : limits.limit();
     return {
@@ -400,6 +548,24 @@ async function turn(req: TurnRequest, bins: Binaries): Promise<TurnOutcome> {
       sessionId: initSession,
       costUsd,
       limit,
+      numTurns: pi ? piRun.turns : null,
+    };
+  }
+  if (pi) {
+    const failure =
+      piRun.stop === "error" || piRun.stop === "aborted"
+        ? piRun.error || `Run ended with ${piRun.stop}.`
+        : null;
+    const limit = failure ? limits.limit() : null;
+    return {
+      ok: !failure,
+      sessionId: initSession,
+      result: lastAssistantText,
+      error: limit ? limitError(req.harness, limit) : failure,
+      limit,
+      costUsd: piRun.costUsd,
+      numTurns: piRun.turns,
+      durationMs,
     };
   }
   if (codex) {
@@ -439,6 +605,30 @@ async function turn(req: TurnRequest, bins: Binaries): Promise<TurnOutcome> {
     durationMs,
     denied: deniedTools(final),
   };
+}
+
+/** An assistant message of pi's `--mode json` stream (message_end). */
+interface PiMessage {
+  role?: string;
+  stopReason?: string;
+  errorMessage?: string;
+  usage?: { cost?: { total?: number } };
+  content?: { type: string; text?: string }[];
+}
+
+/** The text a pi message_update line adds to the answer, if any. */
+export function piTextDelta(line: string): string {
+  try {
+    const event = JSON.parse(line) as {
+      assistantMessageEvent?: { type?: string; delta?: unknown };
+    };
+    const e = event.assistantMessageEvent;
+    return e?.type === "text_delta" && typeof e.delta === "string"
+      ? e.delta
+      : "";
+  } catch {
+    return "";
+  }
 }
 
 /** The tool names a claude result lists under permission_denials. */
@@ -494,6 +684,8 @@ export function toolUses(line: string, seen: Set<string>): string[] {
       content_block?: { type?: string; id?: string; name?: string };
     };
     item?: { id?: string; type?: string; server?: string; tool?: string };
+    toolCallId?: string;
+    toolName?: string;
   };
   try {
     event = JSON.parse(line);
@@ -501,26 +693,29 @@ export function toolUses(line: string, seen: Set<string>): string[] {
     return [];
   }
   // codex reports a call as item.started and again as item.completed; claude,
-  // streaming, as a block that starts and again in its assistant message.
+  // streaming, as a block that starts and again in its assistant message; pi
+  // as the execution that starts.
   const block = event.event?.content_block;
   const calls =
-    event.type === "stream_event"
-      ? event.event?.type === "content_block_start" &&
-        block?.type === "tool_use"
-        ? [{ id: block.id, name: block.name }]
-        : []
-      : event.type === "assistant"
-        ? (event.message?.content ?? [])
-            .filter((c) => c.type === "tool_use")
-            .map((c) => ({ id: c.id, name: c.name }))
-        : event.item?.type === "mcp_tool_call"
-          ? [
-              {
-                id: event.item.id,
-                name: `mcp__${event.item.server}__${event.item.tool}`,
-              },
-            ]
-          : [];
+    event.type === "tool_execution_start"
+      ? [{ id: event.toolCallId, name: event.toolName }]
+      : event.type === "stream_event"
+        ? event.event?.type === "content_block_start" &&
+          block?.type === "tool_use"
+          ? [{ id: block.id, name: block.name }]
+          : []
+        : event.type === "assistant"
+          ? (event.message?.content ?? [])
+              .filter((c) => c.type === "tool_use")
+              .map((c) => ({ id: c.id, name: c.name }))
+          : event.item?.type === "mcp_tool_call"
+            ? [
+                {
+                  id: event.item.id,
+                  name: `mcp__${event.item.server}__${event.item.tool}`,
+                },
+              ]
+            : [];
   return calls.flatMap(({ id, name }) => {
     if (!name) return [];
     if (id) {

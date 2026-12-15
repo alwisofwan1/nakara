@@ -11,6 +11,7 @@ import {
   foremanTokenWarning,
   dockerSupportsEgress,
   dockerize,
+  harnessHosts,
   runLabels,
   sweepContainers,
   ensureEgress,
@@ -419,4 +420,17 @@ test("the egress allowlist needs Docker 26 or later", () => {
   assert.equal(dockerSupportsEgress("25.0.5"), false);
   assert.equal(dockerSupportsEgress(null), false);
   assert.equal(dockerSupportsEgress(""), false);
+});
+
+test("pi's model hosts are its provider's", () => {
+  assert.deepEqual(harnessHosts("pi", "anthropic/claude-opus-5-5"), [
+    "api.anthropic.com",
+  ]);
+  assert.deepEqual(harnessHosts("pi", "openai-codex/gpt-6-sol"), [
+    "chatgpt.com",
+  ]);
+  // A bare model or an unknown provider is not checked.
+  assert.deepEqual(harnessHosts("pi", "sonnet"), []);
+  assert.deepEqual(harnessHosts("pi", "acme/model"), []);
+  assert.deepEqual(harnessHosts("claude", "anything"), ["api.anthropic.com"]);
 });

@@ -36,7 +36,14 @@ async function replay(
       idleTimeoutMs: 10_000,
       logPath: join(dir, "log"),
     },
-    { claude: fake, qwen: "qwen", codex: fake, codexHome: join(dir, "home") },
+    {
+      claude: fake,
+      qwen: "qwen",
+      codex: fake,
+      codexHome: join(dir, "home"),
+      pi: "pi",
+      piHome: "pi-home",
+    },
   );
 }
 
