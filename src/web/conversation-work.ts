@@ -39,7 +39,10 @@ const refuse = (
  * each carrying the transcript (#180); the Conversation says what was made.
  */
 export async function makeConversationWorkItems(
-  registry: FactoryRegistry,
+  registry: Pick<
+    FactoryRegistry,
+    "store" | "conversations" | "byFactoryId" | "config"
+  >,
   id: number,
   draft: WorkDraft & { linked: WorkDraft[] },
 ): Promise<MadeWorkItems> {

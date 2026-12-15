@@ -14,6 +14,8 @@
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { Throttle } from "../orchestrator/throttle.ts";
+import type { WorkItemOffer } from "../mcp/types.ts";
+import { makeConversationWorkItems } from "../web/conversation-work.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { itemView, stateLabel } from "../web/items.ts";
 
@@ -84,7 +86,10 @@ export type TelegramFactories = Pick<
 
 /** What the bridge asks the Foreman through (#179). */
 export type TelegramRegistry = TelegramFactories &
-  Pick<FactoryRegistry, "byFactoryId" | "conversations" | "conversationLive">;
+  Pick<
+    FactoryRegistry,
+    "byFactoryId" | "conversations" | "conversationLive" | "store" | "config"
+  >;
 
 /**
  * The factory a new chat request goes to (a leading "@handle", else the
@@ -325,11 +330,16 @@ export class TelegramBridge {
     if (String(chat) !== this.chatId) return;
 
     if (u.callback_query) {
-      const [, id, yes] =
-        /^a:(\d+):([yn])$/.exec(u.callback_query.data ?? "") ?? [];
+      const data = u.callback_query.data ?? "";
+      const [, id, yes] = /^a:(\d+):([yn])$/.exec(data) ?? [];
       await this.api("answerCallbackQuery", {
         callback_query_id: u.callback_query.id,
       });
+      const tapped = u.callback_query.message?.message_id;
+      const stop = /^s:(\d+)$/.exec(data)?.[1];
+      if (stop) return this.stopAnswer(Number(stop));
+      const make = /^w:(\d+)$/.exec(data)?.[1];
+      if (make) return this.makeWorkItem(Number(make), tapped);
       if (!id) return;
       const approval = this.factory.store.approval(Number(id));
       if (approval?.status !== "pending")
@@ -491,6 +501,77 @@ export class TelegramBridge {
     const bound = this.bound();
     bound[conversationId] = Math.max(bound[conversationId] ?? 0, asked);
     store.setKv(BOUND, JSON.stringify(bound));
+  }
+
+  /** Stop on an answer: stop the turns answering in the Conversation, as the web's Stop does (#179). */
+  private async stopAnswer(conversationId: number): Promise<void> {
+    const answering = this.factory.store.repos.runs
+      .conversationTurns(conversationId)
+      .filter((t) => t.status === "queued" || t.status === "running");
+    const stopped = answering.filter(
+      (t) => this.factories.byFactoryId(t.factory_id)?.stopRun(t.id).ok,
+    );
+    if (!stopped.length)
+      return this.say("No Foreman is answering in this Conversation.");
+  }
+
+  /**
+   * Make it a Work Item, tapped on an answer that offers one (#179): the
+   * offer as the Foreman drafted it, through the same path as the web
+   * thread's Create. Once per answer.
+   */
+  private async makeWorkItem(
+    messageId: number,
+    tapped: number | undefined,
+  ): Promise<void> {
+    const store = this.factory.store;
+    const message = store.repos.conversations
+      .messagesById([messageId])
+      .get(messageId);
+    const offer = (
+      JSON.parse(message?.meta ?? "{}") as { offer?: WorkItemOffer }
+    ).offer;
+    if (!message || !offer) return this.say("That answer offers no Work Item.");
+    if (store.getKv(`tg:made:${messageId}`))
+      return this.say("That Work Item is already made.");
+    const conversation = store.repos.conversations.conversation(
+      message.conversation_id,
+    );
+    // At Home, made in the answering Foreman's factory; a linked offer names each one's.
+    const answeredIn =
+      conversation?.factory_id === null && message.factory_id !== null
+        ? store.repos.factories
+            .factories()
+            .find((f) => f.id === message.factory_id)?.slug
+        : undefined;
+    const draft = (e: Omit<WorkItemOffer, "waiting">) => ({
+      title: e.title,
+      request: e.summary,
+      repo: e.repository,
+      spec: e.spec ?? false,
+      ...(e.factory && { factory: e.factory }),
+    });
+    const made = await makeConversationWorkItems(
+      this.factories,
+      message.conversation_id,
+      {
+        ...draft(offer),
+        ...(offer.waiting?.length && offer.factory
+          ? { factory: offer.factory }
+          : answeredIn
+            ? { factory: answeredIn }
+            : {}),
+        linked: (offer.waiting ?? []).map(draft),
+      },
+    );
+    if (!made.ok) return this.say(made.error.message);
+    store.setKv(`tg:made:${messageId}`, String(made.item.id));
+    if (tapped !== undefined)
+      await this.api("editMessageReplyMarkup", {
+        chat_id: this.chatId,
+        message_id: tapped,
+        reply_markup: { inline_keyboard: [] },
+      });
   }
 
   /** The Conversations the chat is bound to, each with the last message it got (#179). */

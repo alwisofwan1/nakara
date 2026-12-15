@@ -547,3 +547,109 @@ test("a later message in a bound Conversation, asked from the web, reaches the c
   await bridge.handle(msg("Thanks", 42, 100 + calls.length - 1));
   assert.equal(conversations(store)[0]?.said.at(-1), "Thanks");
 });
+
+test("from the phone: ask, tap Make it a Work Item on the answer, and the Work Item starts from the Conversation (#179)", async () => {
+  const { store, registry, calls, bridge } = setup();
+  registry.holdReason = () => null;
+  assert.ok((await registry.default.reloadDefinition()).ok);
+  await bridge.handle(msg("Imports fail at night"));
+  const [conversation] = conversations(store);
+  assert.ok(conversation);
+  const turn = store.repos.runs.conversationTurns(conversation.id)[0];
+  assert.ok(turn);
+  const offer = {
+    title: "Retry failed imports",
+    repository: null,
+    summary: "Retry twice, then alert #ops.",
+    spec: true,
+  };
+  const answered = store.repos.conversations.addMessage(conversation.id, {
+    author: "foreman",
+    factoryId: store.repos.factories.defaultFactory().id,
+    runId: turn.id,
+    body: "Retry them twice?",
+    meta: { offer },
+  });
+  await bridge.flush();
+  const answer = Number(
+    calls.findLast(([m]) => m === "editMessageText")?.[1].message_id,
+  );
+  const tap = (data: string) =>
+    bridge.handle({
+      update_id: 9,
+      callback_query: {
+        id: "c",
+        data,
+        message: { message_id: answer, chat: { id: 42 } },
+      },
+    });
+
+  await tap(`w:${answered.id}`);
+  const made = store
+    .items({ open: true })
+    .find((i) => i.title === "Retry failed imports");
+  assert.ok(made);
+  assert.equal(made.conversation_id, conversation.id);
+  assert.equal(made.source, "conversation");
+  assert.equal(made.spec_requested, 1);
+  // The button goes; the Conversation says what was made, and so does the chat.
+  assert.ok(
+    calls.some(
+      ([m, b]) =>
+        m === "editMessageReplyMarkup" &&
+        b.message_id === answer &&
+        JSON.stringify(b.reply_markup) === '{"inline_keyboard":[]}',
+    ),
+  );
+  await bridge.flush();
+  assert.match(
+    String(calls.filter(([m]) => m === "sendMessage").at(-1)?.[1].text),
+    new RegExp(`^Created #${made.id} Retry failed imports`),
+  );
+  // A second tap makes nothing more.
+  await tap(`w:${answered.id}`);
+  assert.equal(
+    store
+      .items({ open: true })
+      .filter((i) => i.title === "Retry failed imports").length,
+    1,
+  );
+});
+
+test("Stop on the answer stops the Foreman's turn; a refused draft says why (#179)", async () => {
+  const { store, registry, calls, bridge } = setup();
+  registry.holdReason = () => null;
+  await bridge.handle(msg("What is open?"));
+  const [conversation] = conversations(store);
+  assert.ok(conversation);
+  await bridge.handle({
+    update_id: 9,
+    callback_query: {
+      id: "c",
+      data: `s:${conversation.id}`,
+      message: { message_id: 100, chat: { id: 42 } },
+    },
+  });
+  assert.equal(
+    store.repos.runs.conversationTurns(conversation.id)[0]?.status,
+    "cancelled",
+  );
+  // An offer the factory refuses (no definition loaded) makes nothing, and says why.
+  const answered = store.repos.conversations.addMessage(conversation.id, {
+    author: "foreman",
+    factoryId: store.repos.factories.defaultFactory().id,
+    runId: store.repos.runs.conversationTurns(conversation.id)[0]?.id ?? 0,
+    body: "Retry them?",
+    meta: { offer: { title: "T", repository: null, summary: "S" } },
+  });
+  await bridge.handle({
+    update_id: 10,
+    callback_query: {
+      id: "c",
+      data: `w:${answered.id}`,
+      message: { message_id: 100, chat: { id: 42 } },
+    },
+  });
+  assert.match(String(calls.at(-1)?.[1].text), /No valid definition/);
+  assert.equal(store.items({ open: true }).length, 1);
+});
