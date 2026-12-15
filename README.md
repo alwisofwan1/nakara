@@ -634,7 +634,11 @@ start no second one.
 
 Factory messages go to one Telegram chat. Spec approvals arrive with Approve / Request
 changes buttons, and replying to a message answers its question or messages the item.
-Any other text becomes a work item through the `telegram-request` automation.
+Any other text asks the Foreman, in a Conversation (start it with `@handle` for another
+factory's): the answer streams into one message, with Stop, and a reply to it goes on in the same
+Conversation, which shows in the web feed too. Reply `/work` and the Foreman drafts a Work Item;
+**Make it a Work Item** on its answer makes it. `work: <request>` makes a work item at once
+through the `telegram-request` automation, as plain text did before.
 
 1. Create a bot with @BotFather and put `NAKARA_TELEGRAM_BOT_TOKEN=…` in `~/.config/nakara/env`.
 2. Restart Nakara and send the bot any message. The log prints

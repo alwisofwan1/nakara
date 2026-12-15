@@ -16,7 +16,9 @@ Their context:
 - **Laptop, between other work.** They open Nakara in a browser tab beside GitHub and their editor,
   glance at what waits on them, act, and leave. Sessions are minutes, not hours.
 - **Phone, away from the desk.** A Telegram or Slack notification links to a Work Item; they read
-  it, approve or answer, and put the phone down. The phone is a first-class surface, not a fallback.
+  it, approve or answer, and put the phone down. They can also ask a Foreman from the chat, as
+  they would a chat bot: the answer streams in, and one tap makes the Work Item it offers (#179).
+  The phone is a first-class surface, not a fallback.
 - **Watching a run.** Occasionally they stay on a Work Item while an agent works and follow its
   live log to judge whether to stop it, send a Follow-up, or raise a limit.
 

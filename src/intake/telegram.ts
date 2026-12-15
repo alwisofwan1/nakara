@@ -4,11 +4,18 @@
 //   and a link to its Work Item page; a pending approval gets
 //   Approve / Request changes buttons; with more than one factory it starts
 //   with the item's factory name
-// - in: a reply to a bot message goes to that item (answering its open
-//   question or the requested changes); other text becomes a work item when an
-//   automation has a telegram/message trigger, in the factory a leading
-//   "@handle" names, else the first factory
+// - in: a reply to a bot message goes to what it points at: a Work Item
+//   (answering its open question or the requested changes) or a
+//   Conversation (#179). Other text asks the Foreman, in a new Conversation,
+//   of the factory a leading "@handle" names, else the first (ADR 0007:
+//   read-only, ask first). `work: <request>` makes a Work Item at once when
+//   an automation has a telegram/message trigger; `/work` in a Conversation
+//   asks the Foreman for a draft, as in the web thread.
+import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { Factory } from "../orchestrator/factory.ts";
+import { Throttle } from "../orchestrator/throttle.ts";
+import type { WorkItemOffer } from "../mcp/types.ts";
+import { makeConversationWorkItems } from "../web/conversation-work.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { itemView, stateLabel } from "../web/items.ts";
 
@@ -51,7 +58,8 @@ interface TgUpdate {
   callback_query?: { id: string; data?: string; message?: TgMessage };
 }
 /** What a bot message points at, keyed by its message_id. */
-interface Link {
+type Link = ItemLink | { conversation: number };
+interface ItemLink {
   item: number;
   approval?: number;
   /** The "what should change?" prompt after Request changes. */
@@ -59,7 +67,10 @@ interface Link {
 }
 
 const HELP =
-  'Send a request as plain text to create a work item. To message an item or answer its question, reply to its notification or send "#<id> <text>". Spec approvals come with buttons.';
+  'Ask the Foreman anything: send a message, or start it with @handle for another factory\'s Foreman. Reply to its answer to go on; reply /work and it drafts a Work Item for you to make with one tap. Send "work: <request>" to make a Work Item at once. To message a Work Item or answer its question, reply to its notification or send "#<id> <text>".';
+
+/** `work: <request>`: a Work Item at once, not a Conversation (#179). */
+const WORK = /^work:\s*([\s\S]*)$/i;
 const LIMIT = 3500;
 export const shorten = (s: string, n: number) =>
   s.length <= n ? s : `${s.slice(0, n).replace(/\s+\S*$/, "")}…`; // Telegram allows 4096 characters per message.
@@ -72,6 +83,13 @@ export type TelegramFactories = Pick<
   FactoryRegistry,
   "factories" | "default" | "byHandle" | "forItem"
 >;
+
+/** What the bridge asks the Foreman through (#179). */
+export type TelegramRegistry = TelegramFactories &
+  Pick<
+    FactoryRegistry,
+    "byFactoryId" | "conversations" | "conversationLive" | "store" | "config"
+  >;
 
 /**
  * The factory a new chat request goes to (a leading "@handle", else the
@@ -90,20 +108,7 @@ export function routeRequest(
     ? // biome-ignore lint/style/noNonNullAssertion: The pattern captures a handle.
       factories.byHandle(addressed[1]!)
     : factories.default;
-  if (!factory) {
-    const handles = factories.factories
-      .map(({ record }) => {
-        const slug =
-          record?.slug.toLowerCase() === record?.foreman_handle.toLowerCase()
-            ? ""
-            : ` or @${record?.slug}`;
-        return `@${record?.foreman_handle}${slug} (${record?.name})`;
-      })
-      .join(", ");
-    return {
-      reply: `Unknown handle @${addressed?.[1]}. Start a request with one of ${handles}, or with no handle for ${factories.default.record?.name}.`,
-    };
-  }
+  if (!factory) return { reply: unknownHandle(factories, addressed?.[1]) };
   const request = addressed ? addressed[2] : text;
   if (!request)
     return {
@@ -126,14 +131,68 @@ export function routeRequest(
   return { factory, request, automation: automation.name };
 }
 
+/** Why "@handle" names no factory, with the handles that do. */
+function unknownHandle(factories: TelegramFactories, handle?: string): string {
+  const handles = factories.factories
+    .map(({ record }) => {
+      const slug =
+        record?.slug.toLowerCase() === record?.foreman_handle.toLowerCase()
+          ? ""
+          : ` or @${record?.slug}`;
+      return `@${record?.foreman_handle}${slug} (${record?.name})`;
+    })
+    .join(", ");
+  return `Unknown handle @${handle}. Start a request with one of ${handles}, or with no handle for ${factories.default.record?.name}.`;
+}
+
+/** The Conversations the chat is bound to (#179), in kv. */
+const BOUND = "tg:conversations";
+/** Telegram limits how often one message is edited: an answer streams at most this often. */
+export const EDIT_MS = 1500;
+
+/** A streaming answer: its text so far, then what the Foreman is doing now. */
+function streamingText({ text, tools }: Streaming): string {
+  const doing = tools.at(-1)?.replace(/^mcp__nakara__/, "");
+  return [
+    text ? shorten(text, LIMIT) : "Thinking…",
+    doing ? `⋯ ${doing}` : "⋯",
+  ].join("\n\n");
+}
+
+/** Make it a Work Item, on an answer that offers one (#179). */
+function offerButton(messageId: number, meta: string | null) {
+  const offer = (
+    JSON.parse(meta ?? "{}") as { offer?: { waiting?: unknown[] } }
+  ).offer;
+  if (!offer) return undefined;
+  const linked = offer.waiting?.length ?? 0;
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: linked
+            ? `Make them Work Items (${linked + 1}, linked)`
+            : "Make it a Work Item",
+          callback_data: `w:${messageId}`,
+        },
+      ],
+    ],
+  };
+}
+
+/** Stop, while the Foreman answers in Conversation `id` (#179). */
+const stopButton = (id: number) => ({
+  inline_keyboard: [[{ text: "Stop", callback_data: `s:${id}` }]],
+});
+
 export class TelegramBridge {
   private abort = new AbortController();
   private busy = false;
   private timer: NodeJS.Timeout | undefined;
-  readonly factories: TelegramFactories;
+  readonly factories: TelegramRegistry;
   readonly api: TelegramApi;
   readonly chatId: string;
-  constructor(factories: TelegramFactories, api: TelegramApi, chatId: string) {
+  constructor(factories: TelegramRegistry, api: TelegramApi, chatId: string) {
     this.factories = factories;
     this.api = api;
     this.chatId = chatId;
@@ -148,6 +207,7 @@ export class TelegramBridge {
   }
 
   start(): void {
+    this.streamAnswers();
     const store = this.factory.store;
     // Start from now: no backlog of old messages on first run.
     if (!store.getKv("tg:cursor"))
@@ -157,6 +217,7 @@ export class TelegramBridge {
   }
 
   stop(): void {
+    this.unfollow();
     clearInterval(this.timer);
     this.abort.abort();
   }
@@ -219,6 +280,7 @@ export class TelegramBridge {
           store.setKv(`tg:approval:${approval.id}`, String(sent.message_id));
         store.setKv("tg:cursor", String(m.id));
       }
+      await this.flushConversations();
     } catch (e) {
       this.failed("telegram.send_failed", e);
     } finally {
@@ -268,11 +330,16 @@ export class TelegramBridge {
     if (String(chat) !== this.chatId) return;
 
     if (u.callback_query) {
-      const [, id, yes] =
-        /^a:(\d+):([yn])$/.exec(u.callback_query.data ?? "") ?? [];
+      const data = u.callback_query.data ?? "";
+      const [, id, yes] = /^a:(\d+):([yn])$/.exec(data) ?? [];
       await this.api("answerCallbackQuery", {
         callback_query_id: u.callback_query.id,
       });
+      const tapped = u.callback_query.message?.message_id;
+      const stop = /^s:(\d+)$/.exec(data)?.[1];
+      if (stop) return this.stopAnswer(Number(stop));
+      const make = /^w:(\d+)$/.exec(data)?.[1];
+      if (make) return this.makeWorkItem(Number(make), tapped);
       if (!id) return;
       const approval = this.factory.store.approval(Number(id));
       if (approval?.status !== "pending")
@@ -314,12 +381,15 @@ export class TelegramBridge {
       this.factory.telemetry.log.info("telegram.unknown_reply", {
         message_id: m.reply_to_message.message_id,
       });
+    // A reply to the Foreman's answer goes on in its Conversation (#179).
+    if (replied && "conversation" in replied)
+      return this.ask(replied.conversation, text);
     const pending =
       tagged &&
       this.factory.store
         .approvals(Number(tagged[1]))
         .find((a) => a.status === "pending" && a.kind === "question");
-    const link: Link | undefined =
+    const link: ItemLink | undefined =
       replied ||
       (tagged ? { item: Number(tagged[1]), approval: pending?.id } : undefined);
     // biome-ignore lint/style/noNonNullAssertion: Preserve the existing required-record assumption instead of silently skipping missing data.
@@ -340,8 +410,15 @@ export class TelegramBridge {
       return this.say(`Sent to #${link.item}.`);
     }
 
-    // Commands like /start (sent when the bot is first opened) are not requests.
+    const work = WORK.exec(text);
+    if (work) return this.workItem(m, work[1]?.trim() ?? "");
+    // Commands like /start (sent when the bot is first opened) are not questions.
     if (text.startsWith("/")) return this.say(HELP);
+    return this.startConversation(text);
+  }
+
+  /** `work: <request>`: a Work Item at once, as a chat request was before #179. */
+  private async workItem(m: TgMessage, text: string): Promise<void> {
     const routed = routeRequest(this.factories, text, "telegram");
     if ("reply" in routed) return this.say(routed.reply);
     const { factory, request, automation } = routed;
@@ -351,7 +428,7 @@ export class TelegramBridge {
       request,
       requester: m.from?.username ?? m.from?.first_name ?? null,
       source: "telegram",
-      sourceRef: `telegram:${chat}:${m.message_id}`,
+      sourceRef: `telegram:${m.chat.id}:${m.message_id}`,
       repo: null,
       automation,
     });
@@ -360,6 +437,240 @@ export class TelegramBridge {
       text: `Created #${item.id}${this.factories.factories.length > 1 ? ` in ${factory.record?.name}` : ""}. Reply here to add to it.`,
     })) as TgMessage;
     this.link(ack.message_id, { item: item.id });
+  }
+
+  /** Ask the Foreman of the factory a leading @handle names, else the first, in a new Conversation (#179). */
+  private async startConversation(text: string): Promise<void> {
+    const addressed = HANDLE.exec(text);
+    const factory = addressed
+      ? // biome-ignore lint/style/noNonNullAssertion: The pattern captures a handle.
+        this.factories.byHandle(addressed[1]!)
+      : this.factories.default;
+    if (!factory?.record)
+      return this.say(unknownHandle(this.factories, addressed?.[1]));
+    const question = addressed ? addressed[2] : text;
+    if (!question)
+      return this.say(`Ask after the handle: "@${addressed?.[1]} <question>".`);
+    const started = this.factories.conversations.start(
+      factory.record.id,
+      question,
+    );
+    await this.answering(
+      started.conversation.id,
+      factory.record.name,
+      started.message.id,
+    );
+  }
+
+  /** The Operator's message in a Conversation the chat is bound to (#179). */
+  private async ask(conversationId: number, text: string): Promise<void> {
+    const conversation =
+      this.factory.store.repos.conversations.conversation(conversationId);
+    if (!conversation) return this.say("That Conversation is gone.");
+    const asked = this.factories.conversations.reply(conversationId, text);
+    if (!asked) return this.say("That Conversation is gone.");
+    const name =
+      conversation.factory_id === null
+        ? "Home"
+        : this.factories.byFactoryId(conversation.factory_id)?.record?.name;
+    await this.answering(
+      conversationId,
+      name ?? "the factory",
+      asked.message.id,
+    );
+  }
+
+  /**
+   * The message that stands for the Foreman's answer until it comes: it is
+   * edited as the answer streams, and replaced by it (#179).
+   */
+  private async answering(
+    conversationId: number,
+    name: string,
+    asked: number,
+  ): Promise<void> {
+    const sent = (await this.api("sendMessage", {
+      chat_id: this.chatId,
+      text: `Asking the Foreman of ${name}…`,
+      reply_markup: stopButton(conversationId),
+    })) as TgMessage;
+    this.link(sent.message_id, { conversation: conversationId });
+    const store = this.factory.store;
+    store.setKv(`tg:answer:${conversationId}`, String(sent.message_id));
+    // Bound: what is said in it after the Operator's message comes here.
+    const bound = this.bound();
+    bound[conversationId] = Math.max(bound[conversationId] ?? 0, asked);
+    store.setKv(BOUND, JSON.stringify(bound));
+  }
+
+  /** Stop on an answer: stop the turns answering in the Conversation, as the web's Stop does (#179). */
+  private async stopAnswer(conversationId: number): Promise<void> {
+    const answering = this.factory.store.repos.runs
+      .conversationTurns(conversationId)
+      .filter((t) => t.status === "queued" || t.status === "running");
+    const stopped = answering.filter(
+      (t) => this.factories.byFactoryId(t.factory_id)?.stopRun(t.id).ok,
+    );
+    if (!stopped.length)
+      return this.say("No Foreman is answering in this Conversation.");
+  }
+
+  /**
+   * Make it a Work Item, tapped on an answer that offers one (#179): the
+   * offer as the Foreman drafted it, through the same path as the web
+   * thread's Create. Once per answer.
+   */
+  private async makeWorkItem(
+    messageId: number,
+    tapped: number | undefined,
+  ): Promise<void> {
+    const store = this.factory.store;
+    const message = store.repos.conversations
+      .messagesById([messageId])
+      .get(messageId);
+    const offer = (
+      JSON.parse(message?.meta ?? "{}") as { offer?: WorkItemOffer }
+    ).offer;
+    if (!message || !offer) return this.say("That answer offers no Work Item.");
+    if (store.getKv(`tg:made:${messageId}`))
+      return this.say("That Work Item is already made.");
+    const conversation = store.repos.conversations.conversation(
+      message.conversation_id,
+    );
+    // At Home, made in the answering Foreman's factory; a linked offer names each one's.
+    const answeredIn =
+      conversation?.factory_id === null && message.factory_id !== null
+        ? store.repos.factories
+            .factories()
+            .find((f) => f.id === message.factory_id)?.slug
+        : undefined;
+    const draft = (e: Omit<WorkItemOffer, "waiting">) => ({
+      title: e.title,
+      request: e.summary,
+      repo: e.repository,
+      spec: e.spec ?? false,
+      ...(e.factory && { factory: e.factory }),
+    });
+    const made = await makeConversationWorkItems(
+      this.factories,
+      message.conversation_id,
+      {
+        ...draft(offer),
+        ...(offer.waiting?.length && offer.factory
+          ? { factory: offer.factory }
+          : answeredIn
+            ? { factory: answeredIn }
+            : {}),
+        linked: (offer.waiting ?? []).map(draft),
+      },
+    );
+    if (!made.ok) return this.say(made.error.message);
+    store.setKv(`tg:made:${messageId}`, String(made.item.id));
+    if (tapped !== undefined)
+      await this.api("editMessageReplyMarkup", {
+        chat_id: this.chatId,
+        message_id: tapped,
+        reply_markup: { inline_keyboard: [] },
+      });
+  }
+
+  /** The Conversations the chat is bound to, each with the last message it got (#179). */
+  private bound(): Record<number, number> {
+    return JSON.parse(this.factory.store.getKv(BOUND) ?? "{}");
+  }
+
+  /**
+   * Stream each answer of a bound Conversation into the message that stands
+   * for it (#179): its text so far and what it is doing, an edit at most
+   * every EDIT_MS (Telegram limits edits), with Stop.
+   */
+  streamAnswers(): void {
+    const live = this.factories.conversationLive;
+    const edits = new Map<number, { throttle: Throttle; latest: Streaming }>();
+    const onDelta = (streaming: Streaming) => {
+      const message = this.factory.store.getKv(
+        `tg:answer:${streaming.conversationId}`,
+      );
+      if (!message) return;
+      let edit = edits.get(streaming.conversationId);
+      if (!edit) {
+        const created = {
+          latest: streaming,
+          throttle: new Throttle(
+            () =>
+              void this.api("editMessageText", {
+                chat_id: this.chatId,
+                message_id: Number(message),
+                text: streamingText(created.latest),
+                reply_markup: stopButton(created.latest.conversationId),
+              }).catch((e: unknown) => this.failed("telegram.send_failed", e)),
+            EDIT_MS,
+          ),
+        };
+        edit = created;
+        edits.set(streaming.conversationId, created);
+      }
+      edit.latest = streaming;
+      edit.throttle.call();
+    };
+    const onEnd = ({ conversationId }: { conversationId: number }) => {
+      // What is pending goes out; the stored answer replaces it at the next flush.
+      edits.get(conversationId)?.throttle.flush();
+      edits.delete(conversationId);
+    };
+    live.on("delta", onDelta);
+    live.on("end", onEnd);
+    this.unfollow = () => {
+      live.off("delta", onDelta);
+      live.off("end", onEnd);
+    };
+  }
+
+  private unfollow: () => void = () => {};
+
+  /**
+   * What the Foreman (or Nakara) said in a bound Conversation since the chat
+   * last got it: the answer replaces the message that stood for it, with
+   * Make it a Work Item when it offers one; anything later is a new message.
+   */
+  private async flushConversations(): Promise<void> {
+    const store = this.factory.store;
+    const bound = this.bound();
+    for (const [key, after] of Object.entries(bound)) {
+      const id = Number(key);
+      for (const m of store.repos.conversations.messages(id, after)) {
+        if (m.author !== "operator") {
+          const offer = offerButton(m.id, m.meta);
+          // A note that the turn waits (held) is said beside the answer to come.
+          const held = Boolean(
+            (JSON.parse(m.meta ?? "{}") as { held?: unknown }).held,
+          );
+          const standing = held ? "" : store.getKv(`tg:answer:${id}`);
+          const text = shorten(m.body, LIMIT);
+          let delivered: number;
+          if (standing) {
+            await this.api("editMessageText", {
+              chat_id: this.chatId,
+              message_id: Number(standing),
+              text,
+              reply_markup: offer ?? { inline_keyboard: [] },
+            });
+            store.setKv(`tg:answer:${id}`, "");
+            delivered = Number(standing);
+          } else {
+            const sent = (await this.api("sendMessage", {
+              chat_id: this.chatId,
+              text,
+              ...(offer && { reply_markup: offer }),
+            })) as TgMessage;
+            delivered = sent.message_id;
+          }
+          this.link(delivered, { conversation: id });
+        }
+        bound[id] = m.id;
+        store.setKv(BOUND, JSON.stringify(bound));
+      }
+    }
   }
 
   /** Count and log a failed poll or delivery; the error never holds the token (see telegramApi). */

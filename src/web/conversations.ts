@@ -18,7 +18,7 @@ import type {
 import { dailySpend } from "../orchestrator/daily-budget.ts";
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
-import { createNewWork, readNewWorkOptions } from "./newWork.ts";
+import { makeConversationWorkItems } from "./conversation-work.ts";
 import { type InboxEntryDto, inboxEntry } from "./inbox.ts";
 import { linkOf } from "./items.ts";
 import { parseMentions } from "../domain/mentions.ts";
@@ -481,125 +481,13 @@ export function conversationRoutes(registry: FactoryRegistry) {
       // checks as New work; its request links back, and the Conversation
       // says what was made.
       .post("/conversations/:id/work-items", idParam, draftBody, async (c) => {
-        const { id } = c.req.valid("param");
-        const conversation = store.repos.conversations.conversation(id);
-        if (!conversation)
-          return c.json(apiError("not_found", "Conversation not found"), 404);
-        const draft = c.req.valid("json");
-        // At Home, the factory of a Foreman that answered there.
-        const answered = (slug: string | undefined) => {
-          const record = slug && store.repos.factories.factory(slug);
-          return record && service.answering(conversation).includes(record.id)
-            ? record.id
-            : undefined;
-        };
-        // Linked Work Items (#148) name each one's factory, the first too.
-        const named =
-          draft.linked.length && draft.factory
-            ? store.repos.factories.factory(draft.factory)
-            : undefined;
-        if (draft.linked.length && draft.factory && !named)
-          return c.json(
-            apiError("policy", `There is no factory ${draft.factory}.`),
-            409,
-          );
-        const factoryId =
-          named?.id ?? conversation.factory_id ?? answered(draft.factory);
-        if (factoryId === undefined)
-          return c.json(
-            apiError(
-              "policy",
-              "At Home, a Work Item is made in the factory of a Foreman that answered there.",
-            ),
-            409,
-          );
-        const factory = registry.byFactoryId(factoryId);
-        if (!factory?.record)
-          return c.json(apiError("not_found", "Factory not found"), 404);
-        // Every Work Item's factory, the linked ones' named or this one.
-        const planned: { factory: typeof factory; draft: typeof draft }[] = [
-          { factory, draft },
-        ];
-        for (const next of draft.linked) {
-          const record = next.factory
-            ? store.repos.factories.factory(next.factory)
-            : factory.record;
-          const owner = record && registry.byFactoryId(record.id);
-          if (!owner?.record)
-            return c.json(
-              apiError("policy", `There is no factory ${next.factory}.`),
-              409,
-            );
-          planned.push({ factory: owner, draft: { ...next, linked: [] } });
-        }
-        // Checked before any is made, so a refused one leaves none behind.
-        for (const plan of planned) {
-          const options = readNewWorkOptions(
-            store,
-            plan.factory.definition,
-            plan.factory.record?.id ?? factoryId,
-          );
-          const refusal = !options.ready
-            ? `No valid definition is loaded for ${plan.factory.record?.slug}.`
-            : plan.draft.repo && !options.repositories.includes(plan.draft.repo)
-              ? `${plan.draft.repo} is not a repository of ${plan.factory === factory ? "this factory" : plan.factory.record?.slug}.`
-              : null;
-          if (refusal) return c.json(apiError("policy", refusal), 409);
-        }
-        const link =
-          conversation.factory_id === null
-            ? `${registry.config.basePath}/home?conversation=${id}`
-            : `${registry.config.basePath}/f/${factory.record.slug}/threads?conversation=${id}`;
-        // Read before any is made: what was said, not the Created line.
-        const thread = transcript(store, id);
-        const made: { id: number; title: string }[] = [];
-        for (const plan of planned) {
-          const options = readNewWorkOptions(
-            store,
-            plan.factory.definition,
-            plan.factory.record?.id ?? factoryId,
-          );
-          const waitsFor = made.at(-1)?.id;
-          const result = await createNewWork(
-            plan.factory,
-            {
-              title: plan.draft.title,
-              request: `${plan.draft.request}\n\nFrom the Conversation [${conversation.title.replace(/[[\]]/g, "")}](${link}).`,
-              issueUrl: "",
-              repo: plan.draft.repo,
-              automation: options.defaults.automation,
-              budgetUsd: options.defaults.budgetUsd,
-              requester: options.defaults.requester,
-              spec: plan.draft.spec,
-            },
-            async () => {
-              throw new Error("A Conversation's Work Item imports no issue.");
-            },
-            {
-              conversationId: id,
-              ...(waitsFor !== undefined && { waitsFor }),
-              transcript: thread,
-            },
-          );
-          if (!result.ok) return c.json({ error: result.error }, result.status);
-          made.push({ id: result.item.id, title: result.item.title });
-        }
-        const [first, ...rest] = made;
-        if (!first) throw new Error("A draft makes at least one Work Item.");
-        store.repos.conversations.addMessage(id, {
-          author: "nakara",
-          body: [
-            `Created #${first.id} ${first.title}`,
-            ...rest.map(
-              (m, i) =>
-                `#${m.id} ${m.title}, which waits for ${i === 0 ? "it" : `#${made[i]?.id}`}`,
-            ),
-          ].join(", and "),
-          meta: rest.length
-            ? { workItem: first.id, workItems: made.map((m) => m.id) }
-            : { workItem: first.id },
-        });
-        return c.json({ item: first, items: made }, 201);
+        const made = await makeConversationWorkItems(
+          registry,
+          c.req.valid("param").id,
+          c.req.valid("json"),
+        );
+        if (!made.ok) return c.json({ error: made.error }, made.status);
+        return c.json({ item: made.item, items: made.items }, 201);
       })
       // Stop the turn answering in this Conversation (#144), as Stop on its
       // run page does: a running one keeps what it wrote.
