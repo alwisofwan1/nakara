@@ -20,7 +20,13 @@ import type { Definition } from "../definition/load.ts";
 import { runTurn } from "../harness/claude.ts";
 import type { ConversationSnapshot, WorkItemOffer } from "../mcp/types.ts";
 import { openPrsModel } from "../intake/pull-request-sweep.ts";
-import { agentCredentials, runLabels } from "../runner/docker.ts";
+import {
+  agentCredentials,
+  containerHome,
+  type DockerSpec,
+  modelCredentials,
+  runLabels,
+} from "../runner/docker.ts";
 import {
   conversationDirs,
   dockerSpec,
@@ -192,33 +198,50 @@ export function titlePrompt(question: string, answer: string): string {
 }
 
 const QUOTES = /^["'`“”‘’«»„‹›「」『』]+|["'`“”‘’«»„‹›「」『』]+$/gu;
+/** Characters that show nothing but keep a marker from matching. */
+const INVISIBLE = /[­​-‏⁠-⁤﻿]/gu;
 
-/**
- * The title a model wrote, cleaned: its first non-empty line without
- * surrounding quotes, Markdown marks, a "Title:" prefix or a final period,
- * cut to AUTO_TITLE_LENGTH with an ellipsis; null when nothing is left.
- */
-export function cleanTitle(text: string): string | null {
-  const line =
-    text
-      .split("\n")
-      .map((l) => l.trim())
-      .find((l) => l) ?? "";
-  let title = line
-    .replace(/^#{1,6}\s+/, "")
-    .replace(/^(?:[-*+]|\d+[.)])\s+/, "")
+/** One pass of unwrapping: Markdown forms, then the wrappers around the whole title. */
+const unwrapOnce = (text: string) =>
+  text
+    // Links and images keep their text: [Release plan](https://…), ![logo](…), [text][ref].
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/!?\[([^\]]*)\]\[[^\]]*\]/g, "$1")
+    // Autolinks keep their URL; HTML tags go.
+    .replace(/<((?:https?|mailto):[^>\s]+)>/gi, "$1")
+    .replace(/<\/?[a-z][^>]*>/gi, "")
+    // An escaped mark is a mark like any other here.
+    .replace(/\\([\\`*_{}[\]()#+\-.!>~|])/g, "$1")
     .replace(/[*~`]+/g, "")
     // `_` marks emphasis only at a word's edge: snake_case keeps its own.
     .replace(/(^|[^\p{L}\p{N}])_+|_+(?=[^\p{L}\p{N}]|$)/gu, "$1")
+    .trim()
+    // Block markers: a quote, a heading, a list item.
+    .replace(/^(?:>\s*)+/, "")
+    .replace(/^#{1,6}(?:\s+|$)/, "")
+    .replace(/^(?:[-*+]|\d+[.)])\s+/, "")
+    .replace(/^\[[ xX]\]\s+/, "")
     .replace(/^title\s*:\s*/i, "")
+    .replace(QUOTES, "")
+    .replace(/(?<!\.)[.。]$/u, "")
     .trim();
-  // Quotes and a final period, in whichever order the model nested them.
+
+/**
+ * The title a model wrote, cleaned: its first non-empty line with every
+ * wrapper unwrapped, in whatever order the model nested them (quotes,
+ * Markdown headings, emphasis, links, a "Title:" prefix, a final period),
+ * then cut to AUTO_TITLE_LENGTH with an ellipsis; null when nothing is left.
+ */
+export function cleanTitle(text: string): string | null {
+  let title =
+    text
+      .replace(INVISIBLE, "")
+      .split("\n")
+      .map((l) => l.trim())
+      .find((l) => l) ?? "";
   for (let previous = ""; previous !== title; ) {
     previous = title;
-    title = title
-      .replace(QUOTES, "")
-      .replace(/(?<!\.)[.。]$/u, "")
-      .trim();
+    title = unwrapOnce(title);
   }
   title = title.replace(/\s+/g, " ");
   if (!title) return null;
@@ -229,6 +252,20 @@ export function cleanTitle(text: string): string | null {
         .join("")
         .trimEnd()}…`
     : title;
+}
+
+/**
+ * What a title run inherits from the answer it titles (#183): the same
+ * harness, model and effort, and the same placement, a container of the same
+ * image or the host, resolved when the answer ran.
+ */
+export interface TitlePlacement {
+  agent: string;
+  harness: Definition["foreman"]["harness"]["kind"];
+  model: string | undefined;
+  effort: string | undefined;
+  /** The answer's container, without its mounts; null when it ran on the host. */
+  docker: Pick<DockerSpec, "image" | "shape" | "egress"> | null;
 }
 
 /** Runs Conversation Turns for one factory. */
@@ -501,6 +538,10 @@ export class ConversationRunner {
     if (this.control.interrupting) return;
 
     const logPath = join(internal, "logs", `run-${turn.id}.jsonl`);
+    // Chat answers with the Foreman's conversation model and effort (#168).
+    const model = def.foreman.conversation?.model ?? def.foreman.harness.model;
+    const effort =
+      def.foreman.conversation?.effort ?? def.foreman.harness.effort;
     this.store.markRunStarted(turn.id, logPath);
     const startedAt = Date.now();
     const sandboxMs = startedAt - sandboxAt;
@@ -521,8 +562,8 @@ export class ConversationRunner {
       {
         harness: def.foreman.harness.kind,
         // Chat answers with the Foreman's conversation model and effort (#168).
-        model: def.foreman.conversation?.model ?? def.foreman.harness.model,
-        effort: def.foreman.conversation?.effort ?? def.foreman.harness.effort,
+        model,
+        effort,
         cwd: root,
         prompt,
         systemPromptFile,
@@ -603,7 +644,7 @@ export class ConversationRunner {
       sandbox_ms: sandboxMs,
       first_token_ms: firstTokenMs,
       total_ms: Date.now() - checkoutAt + queuedMs,
-      model: def.foreman.conversation?.model ?? def.foreman.harness.model,
+      model,
     });
     const written = live.written(turn.id).trim();
     const offer = readOffer(offerPath);
@@ -666,7 +707,19 @@ export class ConversationRunner {
     // The first successful answer titles a Conversation still named by its
     // first message (#183); the answer is already stored, so it waits for nothing.
     if (added.author === "foreman" && status === "succeeded" && !stopped)
-      this.titleAfter(turn, added);
+      this.titleAfter(turn, added, {
+        agent: def.foreman.name,
+        harness: def.foreman.harness.kind,
+        model,
+        effort,
+        docker: sandbox
+          ? {
+              image: sandbox.docker.image,
+              shape: sandbox.docker.shape,
+              egress: sandbox.docker.egress,
+            }
+          : null,
+      });
   }
 
   /** Every title run in flight, settled. */
@@ -685,6 +738,7 @@ export class ConversationRunner {
   private titleAfter(
     turn: ConversationTurn,
     answer: ConversationMessage,
+    placement: TitlePlacement,
   ): void {
     const conversation = this.store.repos.conversations.conversation(
       turn.conversation_id,
@@ -699,39 +753,67 @@ export class ConversationRunner {
     );
     const question = messages.find((m) => m.author === "operator");
     if (first?.id !== answer.id || !question) return;
-    const running = this.title(turn, question.body, answer.body)
+    // Registered before any setup, so a shutdown that comes during it stops it too.
+    const controller = new AbortController();
+    if (this.stoppingTitles) controller.abort();
+    this.titleControllers.add(controller);
+    const running = this.title(
+      turn,
+      question.body,
+      answer.body,
+      placement,
+      controller.signal,
+    )
       .catch((error: unknown) => {
         this.telemetry.log.warn("conversation.title_failed", {
           conversation_id: turn.conversation_id,
           error,
         });
       })
-      .finally(() => this.titling.delete(running));
+      .finally(() => {
+        this.titleControllers.delete(controller);
+        this.titling.delete(running);
+      });
     this.titling.add(running);
   }
 
   /**
+   * A test seam: awaited at the end of a title run's setup, just before the
+   * run is admitted, so a test can hold setup open.
+   */
+  titleSetupHold: (() => Promise<void>) | undefined;
+
+  /**
    * Title a Conversation after its first answer (#183): a short run with the
-   * Foreman's conversation model and effort, no tools, in the same sandbox
-   * placement as its turns, billed to the answering Foreman's factory. Any
-   * failure keeps the first-line title and says nothing in the thread.
+   * harness, model, effort and placement its answer ran with, no tool at all
+   * and only the model's credentials, billed to the answering Foreman's
+   * factory. Any failure keeps the first-line title and says nothing in the
+   * thread.
    */
   async title(
     turn: Pick<ConversationTurn, "conversation_id" | "factory_id">,
     question: string,
     answer: string,
+    placement: TitlePlacement,
+    signal: AbortSignal,
   ): Promise<void> {
-    const def = this.definition();
     const log = this.telemetry.log.child({
       conversation_id: turn.conversation_id,
-      agent: def.foreman.name,
+      agent: placement.agent,
     });
     const failed = (reason: string, fields: Record<string, unknown> = {}) =>
       log.warn("conversation.title_failed", { reason, ...fields });
-    if (dailyBudgetHeld(this.store, turn.factory_id, new Date()))
-      return failed("daily budget");
-    if (this.stoppingTitles || this.control.interrupting)
+    const held = () => dailyBudgetHeld(this.store, turn.factory_id, new Date());
+    if (held()) return failed("daily budget");
+    if (signal.aborted || this.control.interrupting)
       return failed("shutting down");
+    // Only claude starts with every tool off (runTurn refuses the others).
+    if (placement.harness !== "claude")
+      return failed("harness cannot run without tools", {
+        harness: placement.harness,
+      });
+    // The answer ran on the host only where that is allowed; it may not be now.
+    if (!placement.docker && !hostForemanAllowed()) return failed("no sandbox");
     const { internal } = conversationDirs(
       this.config.workDir,
       turn.conversation_id,
@@ -741,88 +823,78 @@ export class ConversationRunner {
     const root = join(internal, "title");
     await mkdir(root, { recursive: true });
     await mkdir(join(internal, "logs"), { recursive: true });
-    let sandbox:
-      | {
-          docker: NonNullable<Awaited<ReturnType<typeof dockerSpec>>>;
-          env: Record<string, string>;
-        }
-      | undefined;
+    let docker: DockerSpec | undefined;
+    let env: Record<string, string> | undefined;
     try {
-      const spec = await dockerSpec(def, def.foreman.runner, {
-        root,
-        internal,
-        repos: [],
-      });
-      if (spec)
-        sandbox = {
-          docker: spec,
-          env: await agentCredentials(
-            def.foreman.harness.kind,
-            "foreman",
-            this.slug,
-          ),
+      if (placement.docker) {
+        docker = {
+          ...placement.docker,
+          mounts: [root],
+          readOnly: [],
+          home: await containerHome(root),
         };
-      else if (!hostForemanAllowed())
-        throw new Error("the foreman's runner has no dockerImage");
+        env = modelCredentials(placement.harness);
+      }
     } catch (error) {
-      // ADR 0003: never fall back to the host when the sandbox is required.
-      if (!hostForemanAllowed()) return failed("no sandbox", { error });
+      return failed("no credentials", { error });
     }
-    const model = def.foreman.conversation?.model ?? def.foreman.harness.model;
     const prompt = titlePrompt(question, answer);
+    await this.titleSetupHold?.();
+    // Setup took time: a shutdown, another run's spend or a refusal of host
+    // runs may have come since. Checked again as the run is admitted.
+    if (signal.aborted || this.control.interrupting)
+      return failed("shutting down");
+    if (held()) return failed("daily budget");
+    if (!placement.docker && !hostForemanAllowed()) return failed("no sandbox");
     const run = this.store.repos.runs.createTitleRun({
       conversation_id: turn.conversation_id,
       factory_id: turn.factory_id,
-      agent: def.foreman.name,
-      harness: def.foreman.harness.kind,
-      model: model ?? null,
+      agent: placement.agent,
+      harness: placement.harness,
+      model: placement.model ?? null,
       input: prompt,
       log_path: null,
     });
     const logPath = join(internal, "logs", `run-${run.id}.jsonl`);
     // Named like a turn's, so the Runs page shows it.
     const systemPromptFile = join(internal, `turn-${run.id}.system.md`);
-    const controller = new AbortController();
-    this.titleControllers.add(controller);
     let outcome: Awaited<ReturnType<typeof runTurn>> | undefined;
     try {
       await writeInternal(systemPromptFile, TITLE_SYSTEM_PROMPT);
       this.store.markRunStarted(run.id, logPath);
       outcome = await runTurn(
         {
-          harness: def.foreman.harness.kind,
-          model,
-          effort:
-            def.foreman.conversation?.effort ?? def.foreman.harness.effort,
+          harness: placement.harness,
+          model: placement.model,
+          effort: placement.effort,
           cwd: root,
           prompt,
           systemPromptFile,
-          codexSessions: join(internal, "title-codex-sessions"),
-          piSessions: join(internal, "title-pi-sessions"),
           permissionMode: "dontAsk",
+          noTools: true,
           allowedTools: [],
           disallowedTools: NEVER,
           idleTimeoutMs: TITLE_IDLE_MS,
           logPath,
-          ghGuard: join(internal, `turn-${run.id}.gh`),
-          ...(sandbox && {
-            env: sandbox.env,
+          ...(docker && {
+            env,
             docker: {
-              ...sandbox.docker,
+              ...docker,
               labels: runLabels(run.id, this.config.dataDir),
             },
           }),
-          signal: controller.signal,
+          signal,
         },
         harnessBins(this.config),
       );
     } finally {
-      this.titleControllers.delete(controller);
-      const aborted = controller.signal.aborted;
+      // A shutdown wins over a CLI that reported success anyway.
+      const aborted = signal.aborted;
+      const ok = Boolean(outcome?.ok) && !aborted;
       this.store.repos.runs.finishRun(run.id, {
-        status: outcome?.ok ? "succeeded" : aborted ? "interrupted" : "failed",
+        status: ok ? "succeeded" : aborted ? "interrupted" : "failed",
         result: outcome?.result ?? null,
-        error: outcome?.ok
+        error: ok
           ? null
           : aborted
             ? SHUT_DOWN
@@ -834,6 +906,7 @@ export class ConversationRunner {
         log_path: logPath,
       });
     }
+    if (signal.aborted) return failed("shutting down", { run_id: run.id });
     if (!outcome.ok)
       return failed("run failed", {
         run_id: run.id,

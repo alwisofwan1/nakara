@@ -1806,7 +1806,7 @@ test("migration 024 down restores version 23 with every row, and up again", (t) 
   assert.equal(sequences(db).messages, 6);
 });
 
-test("migration 031 adds a Conversation's title source, archive time and read mark, and its down only drops them", () => {
+test("migration 031 adds a Conversation's title source (given for Nakara posts and web /report or command threads), archive time and read mark, and its down only drops them", () => {
   const db = new DatabaseSync(":memory:");
   migrate(db, {
     defaultBudgetUsd: 15,
@@ -1821,7 +1821,30 @@ test("migration 031 adds a Conversation's title source, archive time and read ma
       (1, 'operator', NULL, 'halo', 't'), (1, 'foreman', 1, 'Hi', 't'),
       (2, 'nakara', NULL, 'digest', 't'), (2, 'operator', NULL, 'thanks', 't');
     UPDATE conversations SET last_message_id = 2 WHERE id = 1;
-    UPDATE conversations SET last_message_id = 4 WHERE id = 2;`);
+    UPDATE conversations SET last_message_id = 4 WHERE id = 2;
+    -- Started in the web composer with /report and with /inbox (#146, #181):
+    -- the Operator's command, then Nakara's answer naming it.
+    INSERT INTO conversations (factory_id, title, created_at, updated_at) VALUES
+      (1, 'Report', 't', 't'), (NULL, 'Inbox', 't', 't'),
+      -- Not given: a held notice after a question, a command a Foreman
+      -- answered, Nakara's answer without meta, and a later /report.
+      (1, 'Status?', 't', 't'), (1, '/work keep it small', 't', 't'),
+      (1, '/inbox', 't', 't'), (1, 'What is open?', 't', 't');
+    INSERT INTO conversation_messages (conversation_id, author, factory_id, body, meta, created_at) VALUES
+      (4, 'operator', NULL, '/report', NULL, 't'),
+      (4, 'nakara', NULL, 'Report', '{"report":{"factories":[]}}', 't'),
+      (4, 'foreman', 1, 'Anything else?', NULL, 't'),
+      (5, 'operator', NULL, '/inbox', NULL, 't'),
+      (5, 'nakara', NULL, 'Nothing waits.', '{"command":"inbox"}', 't'),
+      (6, 'operator', NULL, 'Status?', NULL, 't'),
+      (6, 'nakara', NULL, 'Held.', '{"held":1}', 't'),
+      (7, 'operator', NULL, '/work keep it small', NULL, 't'),
+      (7, 'foreman', 1, 'Offered.', NULL, 't'),
+      (8, 'operator', NULL, '/inbox', NULL, 't'),
+      (8, 'nakara', NULL, 'Stopped.', NULL, 't'),
+      (9, 'operator', NULL, 'What is open?', NULL, 't'),
+      (9, 'operator', NULL, '/report', NULL, 't'),
+      (9, 'nakara', NULL, 'Report', '{"report":{}}', 't');`);
   const conversations = () =>
     db
       .prepare("SELECT * FROM conversations ORDER BY id")
@@ -1844,6 +1867,12 @@ test("migration 031 adds a Conversation's title source, archive time and read ma
       // Began with Nakara's post: its title was given.
       { id: 2, title_source: "given", archived_at: null, read_message_id: 4 },
       { id: 3, title_source: "message", archived_at: null, read_message_id: 0 },
+      { id: 4, title_source: "given", archived_at: null, read_message_id: 0 },
+      { id: 5, title_source: "given", archived_at: null, read_message_id: 0 },
+      { id: 6, title_source: "message", archived_at: null, read_message_id: 0 },
+      { id: 7, title_source: "message", archived_at: null, read_message_id: 0 },
+      { id: 8, title_source: "message", archived_at: null, read_message_id: 0 },
+      { id: 9, title_source: "message", archived_at: null, read_message_id: 0 },
     ],
   );
   assert.throws(

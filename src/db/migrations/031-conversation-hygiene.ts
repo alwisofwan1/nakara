@@ -4,7 +4,7 @@
 //
 // - `title_source`: `message` (the first line of the first message; only
 //   these get an auto-title), `given` (Nakara named it: digest, `/report`,
-//   Automation), `auto` (the chat model wrote it), `operator` (renamed).
+//   a command, Automation), `auto` (the chat model wrote it), `operator` (renamed).
 // - `archived_at`: NULL while it is in the feed.
 // - `read_message_id`: the newest message the Operator has read. Every
 //   existing Conversation starts read, so the upgrade shows nothing unread.
@@ -21,7 +21,21 @@ ALTER TABLE conversations ADD COLUMN archived_at TEXT;
 ALTER TABLE conversations ADD COLUMN read_message_id INTEGER NOT NULL DEFAULT 0;
 UPDATE conversations SET title_source = 'given'
   WHERE (SELECT m.author FROM conversation_messages m
-         WHERE m.conversation_id = conversations.id ORDER BY m.id LIMIT 1) = 'nakara';
+         WHERE m.conversation_id = conversations.id ORDER BY m.id LIMIT 1) = 'nakara'
+     OR id IN (
+       -- Started in the web composer with \`/report\` or a command (#146,
+       -- #181): the Operator's command first, then Nakara's answer, whose
+       -- meta names the report or the command, under a title Nakara gave.
+       SELECT f.conversation_id FROM conversation_messages f
+       JOIN conversation_messages n ON n.id = (
+         SELECT MIN(x.id) FROM conversation_messages x
+         WHERE x.conversation_id = f.conversation_id AND x.id > f.id)
+       WHERE f.id = (SELECT MIN(y.id) FROM conversation_messages y
+                     WHERE y.conversation_id = f.conversation_id)
+         AND f.author = 'operator' AND f.body LIKE '/%'
+         AND n.author = 'nakara' AND json_valid(n.meta)
+         AND (json_extract(n.meta, '$.command') IS NOT NULL
+              OR json_extract(n.meta, '$.report') IS NOT NULL));
 UPDATE conversations SET read_message_id = last_message_id;`);
   },
   // A rollback only loses titles' sources, archive times and read marks.

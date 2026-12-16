@@ -12,10 +12,13 @@ import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import type { HttpBindings } from "@hono/node-server";
 
 import { loadConfig } from "../config.ts";
 import { type ConversationMessage, Store, stubFactorySeed } from "../db.ts";
+import { GithubPoller } from "../intake/github.ts";
 import { Logger } from "../telemetry/log.ts";
+import { createApp } from "../web/test-support.ts";
 import { Metrics } from "../telemetry/metrics.ts";
 import { Factory } from "./factory.ts";
 import { FactoryRegistry } from "./registry.ts";
@@ -142,6 +145,8 @@ async function fixture(
     title = titled("Weekly shipping report"),
     titleExit = 0,
     titleGate = false,
+    titleIgnoresTerm = false,
+    docker = false,
   }: {
     host?: boolean;
     hang?: boolean;
@@ -155,6 +160,13 @@ async function fixture(
     titleExit?: number;
     /** A title run waits for the file `title-gate` before it prints. */
     titleGate?: boolean;
+    /** A title run ignores SIGTERM, as a CLI that finishes its answer anyway. */
+    titleIgnoresTerm?: boolean;
+    /**
+     * Runs go through a fake `docker` on PATH that records its arguments
+     * (docker-argv-turn, docker-argv-title) and runs the fake claude.
+     */
+    docker?: boolean;
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-"));
@@ -178,13 +190,57 @@ async function fixture(
   const gate = titleGate
     ? `while [ ! -f '${dir}/title-gate' ]; do sleep 0.05; done\n`
     : "";
-  const titleRun = `case " $* " in *" --mcp-config "*) ;; *)\nprintf '%s\\n' "$@" > '${dir}/title-argv'\ncat > '${dir}/title-stdin'\n${gate}cat '${dir}/title.jsonl'\nexit ${titleExit};;\nesac\n`;
+  const titleRun = `case " $* " in *" --mcp-config "*) ;; *)\n${titleIgnoresTerm ? "trap '' TERM\n" : ""}printf '%s\\n' "$@" > '${dir}/title-argv'\ncat > '${dir}/title-stdin'\n${gate}cat '${dir}/title.jsonl'\nexit ${titleExit};;\nesac\n`;
   const fake = join(dir, "claude");
   writeFileSync(
     fake,
     `#!/bin/sh\n${titleRun}printf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\n${leaveOffer}cat '${out}'\n${afterStop !== undefined ? `trap '' TERM\necho\nsleep 0.5\ncat '${dir}/after-stop.jsonl'\n` : ""}${hang ? "exec sleep 30\n" : ""}`,
     { mode: 0o755 },
   );
+  if (docker) {
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    // Egress setup asks for a v26+ server, a running proxy and a reachable
+    // network; a run's own `docker run` is recorded, then runs the fake
+    // claude on the host with the environment the container would get.
+    writeFileSync(
+      join(bin, "docker"),
+      `#!${process.execPath}
+const fs = require("node:fs");
+const { spawnSync } = require("node:child_process");
+const a = process.argv.slice(2);
+if (a[0] === "version") { console.log("27.0.0"); process.exit(0); }
+if (a[0] === "inspect") { console.log("true"); process.exit(0); }
+if (a[0] !== "run") process.exit(0);
+const image = a.indexOf("nakara-agent");
+// The claude after the image: a turn's comes behind its gh guard's shell.
+const claude = image < 0 ? -1 : a.indexOf("claude", image);
+if (claude < 0) process.exit(0);
+const inner = a.slice(claude + 1);
+const kind = inner.includes("--mcp-config") ? "turn" : "title";
+fs.writeFileSync(${JSON.stringify(dir)} + "/docker-argv-" + kind, a.join("\\n"));
+const names = a.flatMap((x, i) => (x === "-e" ? [a[i + 1]] : []));
+const env = Object.fromEntries(names.map((n) => [n, process.env[n] ?? ""]));
+env.PATH = process.env.PATH;
+const r = spawnSync(${JSON.stringify(fake)}, inner, { env, stdio: "inherit" });
+process.exit(r.status ?? 1);
+`,
+      { mode: 0o755 },
+    );
+    const saved = {
+      PATH: process.env.PATH,
+      NAKARA_AGENT_GH_TOKEN: process.env.NAKARA_AGENT_GH_TOKEN,
+      CLAUDE_CODE_OAUTH_TOKEN: process.env.CLAUDE_CODE_OAUTH_TOKEN,
+    };
+    process.env.PATH = `${bin}:${process.env.PATH}`;
+    process.env.NAKARA_AGENT_GH_TOKEN = "ghp_agent";
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = "oauth-model";
+    t.after(() => {
+      for (const [k, v] of Object.entries(saved))
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    });
+  }
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
   const lines: string[] = [];
   const factory = new Factory(
@@ -942,23 +998,41 @@ test("cleanTitle keeps the first line, without quotes, Markdown, a prefix or a f
   assert.equal(cleanTitle(""), null);
   assert.equal(cleanTitle('  ""  \n'), null);
   assert.equal(cleanTitle("**."), null);
+  // Wrappers nested in any order, and the Markdown forms a model writes.
+  assert.equal(cleanTitle('"\u200B# Release plan."'), "Release plan");
+  assert.equal(
+    cleanTitle("[Release plan](https://example.com)."),
+    "Release plan",
+  );
+  assert.equal(cleanTitle('**"Release plan."**'), "Release plan");
+  assert.equal(cleanTitle("> ## *Release* plan"), "Release plan");
+  assert.equal(cleanTitle("'_Release plan_'"), "Release plan");
+  assert.equal(cleanTitle("<b>Release</b> plan"), "Release plan");
+  assert.equal(cleanTitle("Title: `Release plan`"), "Release plan");
+  assert.equal(cleanTitle("\\*Release\\* plan"), "Release plan");
+  assert.equal(cleanTitle("- [ ] Release plan"), "Release plan");
+  assert.equal(
+    cleanTitle("![logo](logo.png) Release plan"),
+    "logo Release plan",
+  );
+  assert.equal(cleanTitle("[Release plan][1]"), "Release plan");
+  // Unwrapped before it is cut: the link's URL does not use up the 60.
+  assert.equal(
+    cleanTitle(`[${"r".repeat(50)}](https://example.com/${"x".repeat(80)})`),
+    "r".repeat(50),
+  );
 });
 
 test("titles a Conversation after its first answer, with the conversation model and no tools", async (t) => {
   const f = await fixture(t, answered, {
     title: titled('"Shipped this week."'),
   });
-  const changes: string[] = [];
-  f.store.changes.on("change", (e) => changes.push(`${e.type}:${e.id}`));
   await f.factory.conversationTurn(f.turn());
   await f.factory.conversationTitles();
 
   const titled_ = f.store.repos.conversations.conversation(f.conversation.id);
   assert.equal(titled_?.title, "Shipped this week");
   assert.equal(titled_?.title_source, "auto");
-  // The feed and the thread header hear of it.
-  assert.ok(changes.includes(`conversation:${f.conversation.id}`));
-  assert.ok(changes.includes("conversations:global"));
   // The thread says nothing about it.
   assert.deepEqual(
     f.thread().map((m) => m.author),
@@ -976,6 +1050,9 @@ test("titles a Conversation after its first answer, with the conversation model 
     def.foreman.conversation.effort,
   );
   assert.ok(argv.includes("dontAsk"));
+  // Every tool off at the CLI, built-in ones too: `--tools ""`.
+  assert.equal(argv[argv.indexOf("--tools") + 1], "");
+  assert.ok(argv.indexOf("--tools") > 0);
   assert.ok(!argv.includes("--allowedTools"));
   assert.ok(!argv.includes("--mcp-config"));
   assert.ok(!argv.includes("--resume"));
@@ -1154,5 +1231,284 @@ test("an answer stopped before it finished does not count: the first full answer
   assert.equal(
     f.store.repos.conversations.conversation(f.conversation.id)?.title,
     "Weekly shipping report",
+  );
+});
+
+/** The arguments of a `docker run` the fake docker recorded. */
+const dockerArgv = (dir: string, kind: "turn" | "title") =>
+  readFileSync(join(dir, `docker-argv-${kind}`), "utf8").split("\n");
+/** The variables a `docker run` passes into the container (`-e NAME`). */
+const passed = (argv: string[]) =>
+  argv.flatMap((a, i) => (a === "-e" ? [argv[i + 1]] : []));
+
+test("in a sandbox the title run is the answer's container with every tool off and only the model's credentials", async (t) => {
+  const f = await fixture(t, answered, { host: false, docker: true });
+  await f.factory.conversationTurn(f.turn());
+  await f.factory.conversationTitles();
+  assert.equal(
+    f.store.repos.conversations.conversation(f.conversation.id)?.title,
+    "Weekly shipping report",
+  );
+  const turn = dockerArgv(f.dir, "turn");
+  const title = dockerArgv(f.dir, "title");
+  // The same image as the answer, behind the same egress network.
+  const at = (argv: string[], flag: string) => argv[argv.indexOf(flag) + 1];
+  assert.equal(title[title.indexOf("claude") - 1], "nakara-agent");
+  assert.equal(at(title, "--network"), at(turn, "--network"));
+  // The answer gets GitHub; the title run only reaches its model.
+  assert.ok(passed(turn).includes("GH_TOKEN"));
+  assert.ok(!passed(title).includes("GH_TOKEN"));
+  assert.ok(!passed(title).some((v) => v?.startsWith("GIT_")));
+  assert.ok(passed(title).includes("CLAUDE_CODE_OAUTH_TOKEN"));
+  // The CLI inside starts with no tool, no MCP server and no checkout.
+  const inner = title.slice(title.indexOf("claude") + 1);
+  assert.equal(inner[inner.indexOf("--tools") + 1], "");
+  assert.ok(inner.includes("--tools"));
+  assert.ok(inner.includes("--strict-mcp-config"));
+  assert.ok(!inner.includes("--mcp-config"));
+  const mounts = title.flatMap((a, i) => (title[i - 1] === "-v" ? [a] : []));
+  assert.ok(mounts.every((m) => !m.includes("/repos/")));
+  assert.ok(!mounts.some((m) => m.includes(f.factory.definition?.root ?? "?")));
+});
+
+test("the title run keeps the answer's harness, model, effort and placement, whatever changes after the answer", async (t) => {
+  const f = await fixture(t, answered, { host: false, docker: true });
+  const def = f.factory.definition;
+  assert.ok(def?.foreman.conversation);
+  const answered_ = { ...def.foreman.conversation };
+  const runner = f.factory["conversations"];
+  runner.titleSetupHold = async () => {
+    // A reload after the answer: another model and effort, the host runner,
+    // and host runs allowed.
+    def.foreman.conversation = { model: "opus", effort: "max" };
+    def.foreman.runner = "local";
+    process.env.NAKARA_ALLOW_HOST_FOREMAN = "1";
+  };
+  t.after(() => delete process.env.NAKARA_ALLOW_HOST_FOREMAN);
+  await f.factory.conversationTurn(f.turn());
+  await f.factory.conversationTitles();
+  const title = dockerArgv(f.dir, "title");
+  const inner = title.slice(title.indexOf("claude") + 1);
+  assert.equal(inner[inner.indexOf("--model") + 1], answered_.model);
+  assert.equal(inner[inner.indexOf("--effort") + 1], answered_.effort);
+  // Still in the answer's container, never on the host.
+  assert.equal(title[title.indexOf("claude") - 1], "nakara-agent");
+});
+
+test("an answer that ran on the host is not titled on the host once host runs are refused, even during the title run's setup", async (t) => {
+  const host = await fixture(t, answered);
+  host.factory["conversations"].titleSetupHold = async () => {
+    delete process.env.NAKARA_ALLOW_HOST_FOREMAN;
+  };
+  await host.factory.conversationTurn(host.turn());
+  await host.factory.conversationTitles();
+  assert.equal(host.store.repos.runs.titleRuns(host.conversation.id).length, 0);
+  assert.equal(
+    host.store.repos.conversations.conversation(host.conversation.id)
+      ?.title_source,
+    "message",
+  );
+  assert.equal(
+    host.logged().find((l) => l.event === "conversation.title_failed")?.reason,
+    "no sandbox",
+  );
+});
+
+test("the Daily Budget is checked again as the title run is admitted: spend that crosses the cap during setup stops it", async (t) => {
+  const f = await fixture(t, answered);
+  f.store.repos.factorySettings.saveLimits(f.factoryId, {
+    dailyBudgetUsd: 0.5,
+  });
+  f.factory["conversations"].titleSetupHold = async () => {
+    // Another turn ends during setup and takes the factory over its cap.
+    const other = f.turn();
+    f.store.repos.runs.finishRun(other.id, {
+      status: "succeeded",
+      result: "x",
+      error: null,
+      cost_usd: 0.3,
+      num_turns: 1,
+      duration_ms: 1,
+      session_id: null,
+      log_path: null,
+    });
+  };
+  // The answer ($0.30) leaves the factory under its $0.50 cap.
+  await f.factory.conversationTurn(f.turn());
+  await f.factory.conversationTitles();
+  assert.equal(f.store.repos.runs.titleRuns(f.conversation.id).length, 0);
+  assert.ok(!existsSync(join(f.dir, "title-argv")));
+  assert.equal(
+    f.logged().find((l) => l.event === "conversation.title_failed")?.reason,
+    "daily budget",
+  );
+  assert.equal(
+    f.store.repos.conversations.conversation(f.conversation.id)?.title_source,
+    "message",
+  );
+});
+
+test("a shutdown during the title run's setup stops it before it starts", async (t) => {
+  const f = await fixture(t, answered);
+  let release = () => {};
+  let holding = () => {};
+  const held = new Promise<void>((resolve) => {
+    holding = resolve;
+  });
+  f.factory["conversations"].titleSetupHold = () =>
+    new Promise<void>((resolve) => {
+      release = resolve;
+      holding();
+    });
+  await f.factory.conversationTurn(f.turn());
+  await held;
+  const stopping = f.factory.stopConversationTitles();
+  release();
+  await stopping;
+  assert.equal(f.store.repos.runs.titleRuns(f.conversation.id).length, 0);
+  assert.ok(!existsSync(join(f.dir, "title-argv")));
+  assert.equal(
+    f.store.repos.conversations.conversation(f.conversation.id)?.title,
+    "What shipped this week?",
+  );
+});
+
+test("a shutdown wins over a title run whose CLI reports success after it was stopped", async (t) => {
+  const f = await fixture(t, answered, {
+    titleGate: true,
+    titleIgnoresTerm: true,
+  });
+  await f.factory.conversationTurn(f.turn());
+  for (let i = 0; i < 200 && !existsSync(join(f.dir, "title-argv")); i++)
+    await new Promise((r) => setTimeout(r, 25));
+  assert.ok(existsSync(join(f.dir, "title-argv")));
+  const stopping = f.factory.stopConversationTitles();
+  // The CLI ignores SIGTERM and prints its successful result anyway.
+  writeFileSync(join(f.dir, "title-gate"), "");
+  await stopping;
+  const [run] = f.store.repos.runs.titleRuns(f.conversation.id);
+  assert.equal(run?.status, "interrupted");
+  const kept = f.store.repos.conversations.conversation(f.conversation.id);
+  assert.equal(kept?.title, "What shipped this week?");
+  assert.equal(kept?.title_source, "message");
+});
+
+test("the title reaches the feed and the thread live: fresh events on /api/events after the title run ends", {
+  timeout: 20_000,
+}, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-events-"));
+  process.env.NAKARA_ALLOW_HOST_FOREMAN = "1";
+  // Hooks run in order: one, so the title run ends before its folder goes.
+  const cleanup: (() => unknown)[] = [];
+  t.after(async () => {
+    for (const step of cleanup) await step();
+    delete process.env.NAKARA_ALLOW_HOST_FOREMAN;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  // The answer at once; the title run waits for the file `gate`.
+  const fake = join(dir, "claude");
+  writeFileSync(
+    fake,
+    `#!/bin/sh
+cat > /dev/null
+case " $* " in *" --mcp-config "*) cat '${dir}/answer.jsonl'; exit 0;; esac
+while [ ! -f '${dir}/gate' ]; do sleep 0.05; done
+cat '${dir}/title.jsonl'
+`,
+    { mode: 0o755 },
+  );
+  writeFileSync(join(dir, "answer.jsonl"), answered);
+  writeFileSync(join(dir, "title.jsonl"), titled("Merged this week"));
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  const config = loadConfig({
+    NAKARA_GITHUB_MIRROR: "false",
+    NAKARA_DATA_DIR: dir,
+    NAKARA_CLAUDE_BIN: fake,
+    NAKARA_BACKUP_DIR: join(dir, "backups"),
+  });
+  const registry = new FactoryRegistry(store, config);
+  cleanup.push(async () => {
+    writeFileSync(join(dir, "gate"), "");
+    await registry.drain(1000);
+    store.db.close();
+  });
+  assert.ok((await registry.default.reloadDefinition()).ok);
+  const def = registry.default.definition;
+  assert.ok(def);
+  def.factory.repositories = [];
+  const app = createApp(
+    registry,
+    new GithubPoller(registry.default),
+    config,
+    "token",
+  );
+  const call = async (path: string) =>
+    (await (
+      await app.request(path, {}, {
+        incoming: { socket: { remoteAddress: "127.0.0.1" } },
+      } as HttpBindings)
+    ).json()) as {
+      conversation: { title: string; titleSource: string };
+      conversations: { id: number; title: string }[];
+    };
+  const { conversation } = registry.conversations.start(
+    store.repos.factories.defaultFactory().id,
+    "What shipped?",
+  );
+  const slug = store.repos.factories.defaultFactory().slug;
+  // The answer first: its own change events are over before the stream opens.
+  for (
+    let i = 0;
+    i < 400 &&
+    !store.repos.conversations
+      .messages(conversation.id)
+      .some((m) => m.author === "foreman");
+    i++
+  )
+    await new Promise((r) => setTimeout(r, 25));
+  for (
+    let i = 0;
+    i < 400 && !store.repos.runs.titleRuns(conversation.id).length;
+    i++
+  )
+    await new Promise((r) => setTimeout(r, 25));
+  assert.equal(store.repos.runs.titleRuns(conversation.id).length, 1);
+  const response = await app.request("/api/events", {}, {
+    incoming: { socket: { remoteAddress: "127.0.0.1" } },
+  } as HttpBindings);
+  const reader = response.body?.getReader();
+  assert.ok(reader);
+  cleanup.unshift(() => reader.cancel());
+  const decoder = new TextDecoder();
+  let text = "";
+  const read = async (pattern: RegExp, ms: number) => {
+    const end = Date.now() + ms;
+    while (!pattern.test(text) && Date.now() < end) {
+      const chunk = await Promise.race([
+        reader.read(),
+        new Promise<null>((r) => setTimeout(() => r(null), end - Date.now())),
+      ]);
+      if (chunk?.value) text += decoder.decode(chunk.value);
+    }
+    return pattern.test(text);
+  };
+  const detail = new RegExp(`"type":"conversation","id":"${conversation.id}"`);
+  const feed = /"type":"conversations","id":"global"/;
+  // While the title run is held, neither the thread nor the feed changes.
+  await read(/"type":"runs"/, 2000);
+  assert.equal(await read(detail, 300), false);
+  assert.doesNotMatch(text, feed);
+  text = "";
+  writeFileSync(join(dir, "gate"), "");
+  assert.ok(await read(detail, 10_000), "a thread event after the title");
+  assert.ok(await read(feed, 5_000), "a feed event after the title");
+  // What a client refetches on those events has the title.
+  const fresh = await call(`/api/conversations/${conversation.id}`);
+  assert.equal(fresh.conversation.title, "Merged this week");
+  assert.equal(fresh.conversation.titleSource, "auto");
+  const list = await call(`/api/f/${slug}/conversations`);
+  assert.equal(
+    list.conversations.find((c) => c.id === conversation.id)?.title,
+    "Merged this week",
   );
 });

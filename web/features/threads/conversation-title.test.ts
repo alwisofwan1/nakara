@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { renameKey, renameTo } from "./conversation-title";
+import { openRename, renameKey, renameTo } from "./conversation-title";
 import { ConversationTitle } from "./conversation-title-view";
 
 // The API module reads the page's runtime config; rendering never saves.
@@ -22,19 +22,46 @@ describe("renaming a Conversation (#183)", () => {
   });
 
   it("Enter saves, Escape cancels, other keys type", () => {
-    expect(renameKey("Enter", "Release plan", "halo")).toEqual({
+    const edit = { ...openRename("halo"), draft: "Release plan" };
+    expect(renameKey("Enter", edit)).toEqual({
       action: "save",
       title: "Release plan",
     });
-    expect(renameKey("Escape", "Release plan", "halo")).toEqual({
-      action: "cancel",
-    });
-    expect(renameKey("a", "Release plan", "halo")).toEqual({ action: "type" });
+    expect(renameKey("Escape", edit)).toEqual({ action: "cancel" });
+    expect(renameKey("a", edit)).toEqual({ action: "type" });
   });
 
-  it("Enter on an empty or unchanged value closes the field and saves nothing", () => {
-    expect(renameKey("Enter", "", "halo")).toEqual({ action: "cancel" });
-    expect(renameKey("Enter", "halo", "halo")).toEqual({ action: "cancel" });
+  it("Enter on an empty or untouched field closes it and saves nothing", () => {
+    expect(renameKey("Enter", { ...openRename("halo"), draft: "" })).toEqual({
+      action: "cancel",
+    });
+    expect(renameKey("Enter", openRename("halo"))).toEqual({
+      action: "cancel",
+    });
+  });
+
+  it("an auto-title that lands while the field is open is not overwritten by Enter on the untouched field", () => {
+    // The field opens on the first-line title.
+    const edit = openRename("halo");
+    // The title prop then changes to the auto-title; the field keeps what it
+    // opened with, and Enter compares the draft with that, not the live title.
+    const header = (title: string) =>
+      renderToStaticMarkup(
+        createElement(
+          QueryClientProvider,
+          { client: new QueryClient() },
+          createElement(ConversationTitle, { id: 1, title }),
+        ),
+      );
+    expect(header("Ringkasan PR minggu ini")).toContain(
+      "Ringkasan PR minggu ini",
+    );
+    expect(renameKey("Enter", edit)).toEqual({ action: "cancel" });
+    // A draft the Operator did type still saves.
+    expect(renameKey("Enter", { ...edit, draft: "Mine" })).toEqual({
+      action: "save",
+      title: "Mine",
+    });
   });
 
   it("the header shows the title with a Rename button", () => {
