@@ -1,6 +1,12 @@
 import { join } from "node:path";
 import { z } from "zod";
-import type { ConversationTurn, Run, RunStatus, Store } from "../db.ts";
+import type {
+  ConversationTurn,
+  Run,
+  RunStatus,
+  Store,
+  TitleRun,
+} from "../db.ts";
 import { conversationDirs, internalDir } from "../runner/workspace.ts";
 import type { AgentType } from "../domain/policy.ts";
 import { mcpTool, writesLike } from "../domain/write-tools.ts";
@@ -33,7 +39,7 @@ export interface RunRowDto {
   conversation: { id: number; title: string } | null;
   /** The slug of the factory the run is billed to. */
   factory: string;
-  role: "foreman" | "agent";
+  role: Run["role"] | TitleRun["role"];
   agent: string;
   agentType: AgentType;
   harness: string;
@@ -103,7 +109,7 @@ export function readRuns(
 
 export interface RunSummaryDto {
   id: number;
-  role: Run["role"];
+  role: Run["role"] | TitleRun["role"];
   agent: string;
   harness: string;
   model: string | null;
@@ -168,7 +174,7 @@ export interface RunContext {
   verifyLog: boolean;
 }
 
-const summary = (run: Run | ConversationTurn): RunSummaryDto => ({
+const summary = (run: Run | ConversationTurn | TitleRun): RunSummaryDto => ({
   id: run.id,
   role: run.role,
   agent: run.agent,
@@ -232,7 +238,7 @@ export function readRun(
   };
 }
 
-const toolsOf = (run: Run | ConversationTurn) =>
+const toolsOf = (run: Run | ConversationTurn | TitleRun) =>
   Object.entries(JSON.parse(run.tools ?? "{}") as Record<string, number>).map(
     ([name, calls]) => ({ name, calls, write: writesLike(mcpTool(name)) }),
   );
@@ -240,7 +246,7 @@ const toolsOf = (run: Run | ConversationTurn) =>
 /** A Conversation Turn's page: its Conversation in place of a Work Item, its sibling turns, no follow-up. */
 function readTurn(
   store: Store,
-  turn: ConversationTurn,
+  turn: ConversationTurn | TitleRun,
   context: RunContext,
 ): RunDetailDto {
   const conversation = store.repos.conversations.conversation(
@@ -256,9 +262,13 @@ function readTurn(
     },
     factory: store.repos.factories.factoryById(turn.factory_id)?.slug ?? "",
     agentType: turn.agent_type,
-    attempt: turns.filter(
-      (t) => t.factory_id === turn.factory_id && t.id <= turn.id,
-    ).length,
+    // A title run (#183) is the Conversation's only one; it is no turn's attempt.
+    attempt:
+      turn.role === "title"
+        ? 1
+        : turns.filter(
+            (t) => t.factory_id === turn.factory_id && t.id <= turn.id,
+          ).length,
     sessionId: turn.session_id,
     startedAt: turn.started_at,
     endedAt: turn.ended_at,
@@ -293,14 +303,14 @@ function readTurn(
 /** The folder whose files the API may serve for a run: its item's or its Conversation's internal one. */
 export const runInternalDir = (
   workDir: string,
-  run: Run | ConversationTurn,
+  run: Run | ConversationTurn | TitleRun,
 ): string =>
   run.conversation_id === null
     ? internalDir(workDir, run.item_id)
     : conversationDirs(workDir, run.conversation_id, run.factory_id).internal;
 
 /** Where a Conversation Turn's system prompt was written, beside its log folder. */
-export const turnSystemPromptPath = (turn: ConversationTurn) =>
+export const turnSystemPromptPath = (turn: ConversationTurn | TitleRun) =>
   turn.log_path
     ? join(turn.log_path, "..", "..", `turn-${turn.id}.system.md`)
     : null;

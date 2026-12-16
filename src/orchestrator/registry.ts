@@ -328,8 +328,12 @@ export class FactoryRegistry {
   }
 
   /** Graceful shutdown of every factory's runs; see Scheduler.drain. */
-  drain(ms: number): Promise<void> {
-    return this.scheduler.drain(ms);
+  async drain(ms: number): Promise<void> {
+    await this.scheduler.drain(ms);
+    // Title runs (#183) are short and never resumed: stop what is left.
+    await Promise.all(
+      [...this.bySlug.values()].map((f) => f.stopConversationTitles()),
+    );
   }
 
   /** Interrupt every run in flight now; a second shutdown signal skips the rest of the drain. */

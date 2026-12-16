@@ -1805,3 +1805,57 @@ test("migration 024 down restores version 23 with every row, and up again", (t) 
   assert.deepEqual(schema(db), freshSchema());
   assert.equal(sequences(db).messages, 6);
 });
+
+test("migration 031 adds a Conversation's title source, archive time and read mark, and its down only drops them", () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db, {
+    defaultBudgetUsd: 15,
+    factory: stubFactorySeed,
+    migrations: MIGRATIONS.slice(0, 30),
+  });
+  const version30 = schema(db);
+  db.exec(`
+    INSERT INTO conversations (factory_id, title, created_at, updated_at) VALUES
+      (1, 'halo', 't', 't'), (NULL, 'Daily digest', 't', 't'), (1, 'empty', 't', 't');
+    INSERT INTO conversation_messages (conversation_id, author, factory_id, body, created_at) VALUES
+      (1, 'operator', NULL, 'halo', 't'), (1, 'foreman', 1, 'Hi', 't'),
+      (2, 'nakara', NULL, 'digest', 't'), (2, 'operator', NULL, 'thanks', 't');
+    UPDATE conversations SET last_message_id = 2 WHERE id = 1;
+    UPDATE conversations SET last_message_id = 4 WHERE id = 2;`);
+  const conversations = () =>
+    db
+      .prepare("SELECT * FROM conversations ORDER BY id")
+      .all()
+      .map((r) => ({ ...r }));
+  const before = rows(db);
+  const kept = conversations();
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 31) });
+  assert.equal(schemaVersion(db), 31);
+  assert.deepEqual(
+    db
+      .prepare(
+        "SELECT id, title_source, archived_at, read_message_id FROM conversations ORDER BY id",
+      )
+      .all()
+      .map((r) => ({ ...r })),
+    [
+      // Began with the Operator's message: it may get an auto-title.
+      { id: 1, title_source: "message", archived_at: null, read_message_id: 2 },
+      // Began with Nakara's post: its title was given.
+      { id: 2, title_source: "given", archived_at: null, read_message_id: 4 },
+      { id: 3, title_source: "message", archived_at: null, read_message_id: 0 },
+    ],
+  );
+  assert.throws(
+    () => db.exec("UPDATE conversations SET title_source = 'guess'"),
+    /CHECK/,
+  );
+  db.exec(
+    "UPDATE conversations SET title_source = 'auto', archived_at = 't', read_message_id = 1 WHERE id = 1",
+  );
+  assert.equal(migrateDown(db, 30), 30);
+  assert.deepEqual(schema(db), version30);
+  assert.deepEqual(rows(db), before);
+  // Every Conversation stays, as it was before the upgrade.
+  assert.deepEqual(conversations(), kept);
+});

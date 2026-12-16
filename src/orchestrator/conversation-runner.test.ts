@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   cpSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -19,10 +20,14 @@ import { Metrics } from "../telemetry/metrics.ts";
 import { Factory } from "./factory.ts";
 import { FactoryRegistry } from "./registry.ts";
 import {
+  AUTO_TITLE_LENGTH,
   CONVERSATION_TOOLS,
+  cleanTitle,
   conversationPrompt,
+  TITLE_SYSTEM_PROMPT,
   TRANSCRIPT_MESSAGES,
 } from "./conversation-runner.ts";
+import { dailySpend } from "./daily-budget.ts";
 
 const message = (
   id: number,
@@ -106,7 +111,26 @@ test("a resumed session reads only what came after its own last reply", () => {
   assert.match(prompt, /^Foreman of harbor:\nHarbor's\n\nOperator:\nNext/);
 });
 
-/** A factory whose foreman is a fake claude: it records its argv and prompt, then prints `transcript`. */
+/** A title run's transcript: the model's title, at a cost. */
+const titled = (title: string, cost = 0.01) =>
+  [
+    '{"type":"system","subtype":"init","session_id":"t-1","tools":[]}',
+    JSON.stringify({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      duration_ms: 300,
+      num_turns: 1,
+      result: title,
+      session_id: "t-1",
+      total_cost_usd: cost,
+    }),
+  ].join("\n");
+
+/**
+ * A factory whose foreman is a fake claude: it records its argv and prompt,
+ * then prints `transcript`. A title run records apart and prints `title`.
+ */
 async function fixture(
   t: TestContext,
   transcript: string,
@@ -115,6 +139,9 @@ async function fixture(
     hang = false,
     afterStop,
     offer,
+    title = titled("Weekly shipping report"),
+    titleExit = 0,
+    titleGate = false,
   }: {
     host?: boolean;
     hang?: boolean;
@@ -122,10 +149,15 @@ async function fixture(
     offer?: unknown;
     /** Printed half a second after `transcript`, as a CLI that finishes anyway. */
     afterStop?: string;
+    /** What a title run prints. */
+    title?: string;
+    /** How a title run exits. */
+    titleExit?: number;
+    /** A title run waits for the file `title-gate` before it prints. */
+    titleGate?: boolean;
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   if (host) {
     process.env.NAKARA_ALLOW_HOST_FOREMAN = "1";
     t.after(() => delete process.env.NAKARA_ALLOW_HOST_FOREMAN);
@@ -141,14 +173,19 @@ async function fixture(
     offer === undefined
       ? ""
       : `cfg=$(awk 'p{print;exit} /^--mcp-config$/{p=1}' '${dir}/argv')\ncp '${dir}/offer.json' "$(sed -n 's/.*"NAKARA_OFFER": "\\([^"]*\\)".*/\\1/p' "$cfg")"\n`;
+  // A title run has no MCP config: it records apart and prints `title`.
+  writeFileSync(join(dir, "title.jsonl"), title);
+  const gate = titleGate
+    ? `while [ ! -f '${dir}/title-gate' ]; do sleep 0.05; done\n`
+    : "";
+  const titleRun = `case " $* " in *" --mcp-config "*) ;; *)\nprintf '%s\\n' "$@" > '${dir}/title-argv'\ncat > '${dir}/title-stdin'\n${gate}cat '${dir}/title.jsonl'\nexit ${titleExit};;\nesac\n`;
   const fake = join(dir, "claude");
   writeFileSync(
     fake,
-    `#!/bin/sh\nprintf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\n${leaveOffer}cat '${out}'\n${afterStop !== undefined ? `trap '' TERM\necho\nsleep 0.5\ncat '${dir}/after-stop.jsonl'\n` : ""}${hang ? "exec sleep 30\n" : ""}`,
+    `#!/bin/sh\n${titleRun}printf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\n${leaveOffer}cat '${out}'\n${afterStop !== undefined ? `trap '' TERM\necho\nsleep 0.5\ncat '${dir}/after-stop.jsonl'\n` : ""}${hang ? "exec sleep 30\n" : ""}`,
     { mode: 0o755 },
   );
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
-  t.after(() => store.db.close());
   const lines: string[] = [];
   const factory = new Factory(
     store,
@@ -167,6 +204,13 @@ async function fixture(
     },
   );
   factory.pump = async () => {};
+  // A title run may still be going when the test ends.
+  t.after(async () => {
+    writeFileSync(join(dir, "title-gate"), "");
+    await factory.conversationTitles();
+    store.db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
   assert.ok((await factory.reloadDefinition()).ok);
   // No checkouts: they would clone from GitHub (readOnlyCheckouts has its own test).
   const def = factory.definition;
@@ -189,10 +233,26 @@ async function fixture(
     });
   const argv = () => readFileSync(join(dir, "argv"), "utf8").split("\n");
   const stdin = () => readFileSync(join(dir, "stdin"), "utf8");
+  const titleArgv = () =>
+    readFileSync(join(dir, "title-argv"), "utf8").split("\n");
+  const titleStdin = () => readFileSync(join(dir, "title-stdin"), "utf8");
   const thread = () => store.repos.conversations.messages(conversation.id);
   const logged = () =>
     lines.map((l) => JSON.parse(l) as Record<string, unknown>);
-  return { dir, store, factory, factoryId, turn, argv, stdin, thread, logged };
+  return {
+    dir,
+    store,
+    factory,
+    factoryId,
+    conversation,
+    turn,
+    argv,
+    stdin,
+    titleArgv,
+    titleStdin,
+    thread,
+    logged,
+  };
 }
 
 const answered = [
@@ -660,11 +720,17 @@ test("Foremen mentioned at Home answer in turn, in mention order, each in its ow
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   process.env.NAKARA_ALLOW_HOST_FOREMAN = "1";
   t.after(() => delete process.env.NAKARA_ALLOW_HOST_FOREMAN);
-  // Call n answers "answer n" in session s-n, costing $0.n, and keeps its prompt.
+  // Call n answers "answer n" in session s-n, costing $0.n, and keeps its
+  // prompt. A title run (no MCP config) is not counted and costs nothing.
   const fake = join(dir, "claude");
   writeFileSync(
     fake,
     `#!/bin/sh
+case " $* " in *" --mcp-config "*) ;; *)
+cat > /dev/null
+echo '{"type":"result","subtype":"success","is_error":false,"duration_ms":9,"num_turns":1,"result":"Blocked work","session_id":"t","total_cost_usd":0}'
+exit 0;;
+esac
 echo x >> '${dir}/calls'
 n=$(wc -l < '${dir}/calls' | tr -d ' ')
 printf '%s\\n' "$@" > "${dir}/argv-$n"
@@ -738,6 +804,18 @@ echo '{"type":"result","subtype":"success","is_error":false,"duration_ms":9,"num
     return argv[argv.indexOf("--resume") + 1];
   });
   assert.deepEqual(resumed, ["s-1", "s-2"]);
+  // Titled once, by a run billed to the first Foreman that answered (#183).
+  await Promise.all(registry.factories.map((f) => f.conversationTitles()));
+  assert.deepEqual(
+    store.repos.runs
+      .titleRuns(conversation.id)
+      .map((r) => [r.factory_id, r.status]),
+    [[docs.id, "succeeded"]],
+  );
+  assert.equal(
+    store.repos.conversations.conversation(conversation.id)?.title,
+    "Blocked work",
+  );
 });
 
 test("in a Conversation an Automation started, the Foreman reads what fired and its instructions, posts first read-only, and may offer a Work Item (#151)", async (t) => {
@@ -836,4 +914,212 @@ test("a Conversation Turn answers with the Foreman's chat model and effort, logs
     timings.map((t) => t.fetched),
     [true, false],
   );
+});
+
+test("cleanTitle keeps the first line, without quotes, Markdown, a prefix or a final period, at most 60 characters", () => {
+  assert.equal(cleanTitle('"Shipped this week."'), "Shipped this week");
+  assert.equal(cleanTitle("**Shipped** this `week`"), "Shipped this week");
+  assert.equal(cleanTitle("# Title: Rilis minggu ini"), "Rilis minggu ini");
+  assert.equal(cleanTitle("“Rilis minggu ini.”"), "Rilis minggu ini");
+  assert.equal(
+    cleanTitle("\n\n  Retry imports  \nSecond line"),
+    "Retry imports",
+  );
+  assert.equal(cleanTitle("- snake_case names"), "snake_case names");
+  // An ellipsis the model wrote is not a final period.
+  assert.equal(cleanTitle("Waiting on…"), "Waiting on…");
+  const long = `${"a".repeat(30)} ${"b".repeat(40)}`;
+  const cut = cleanTitle(long);
+  assert.equal([...(cut ?? "")].length, AUTO_TITLE_LENGTH);
+  assert.ok(cut?.endsWith("…"));
+  assert.equal(cleanTitle("x".repeat(60)), "x".repeat(60));
+  // Cut by characters, not UTF-16 units.
+  assert.equal([...(cleanTitle("😀".repeat(70)) ?? "")].length, 60);
+  assert.equal(cleanTitle(""), null);
+  assert.equal(cleanTitle('  ""  \n'), null);
+  assert.equal(cleanTitle("**."), null);
+});
+
+test("titles a Conversation after its first answer, with the conversation model and no tools", async (t) => {
+  const f = await fixture(t, answered, {
+    title: titled('"Shipped this week."'),
+  });
+  const changes: string[] = [];
+  f.store.changes.on("change", (e) => changes.push(`${e.type}:${e.id}`));
+  await f.factory.conversationTurn(f.turn());
+  await f.factory.conversationTitles();
+
+  const titled_ = f.store.repos.conversations.conversation(f.conversation.id);
+  assert.equal(titled_?.title, "Shipped this week");
+  assert.equal(titled_?.title_source, "auto");
+  // The feed and the thread header hear of it.
+  assert.ok(changes.includes(`conversation:${f.conversation.id}`));
+  assert.ok(changes.includes("conversations:global"));
+  // The thread says nothing about it.
+  assert.deepEqual(
+    f.thread().map((m) => m.author),
+    ["operator", "foreman"],
+  );
+  const def = f.factory.definition;
+  assert.ok(def?.foreman.conversation);
+  const argv = f.titleArgv();
+  assert.equal(
+    argv[argv.indexOf("--model") + 1],
+    def.foreman.conversation.model,
+  );
+  assert.equal(
+    argv[argv.indexOf("--effort") + 1],
+    def.foreman.conversation.effort,
+  );
+  assert.ok(argv.includes("dontAsk"));
+  assert.ok(!argv.includes("--allowedTools"));
+  assert.ok(!argv.includes("--mcp-config"));
+  assert.ok(!argv.includes("--resume"));
+  assert.ok(argv.includes("Bash(gh pr merge:*)"));
+  const system = argv[argv.indexOf("--append-system-prompt-file") + 1] ?? "";
+  assert.equal(readFileSync(system, "utf8"), TITLE_SYSTEM_PROMPT);
+  const prompt = f.titleStdin();
+  assert.match(prompt, /What shipped this week\?/);
+  assert.match(prompt, /Two pull requests merged\./);
+});
+
+test("does not title twice: a later answer starts no title run", async (t) => {
+  const f = await fixture(t, answered);
+  await f.factory.conversationTurn(f.turn());
+  await f.factory.conversationTitles();
+  f.store.repos.conversations.addMessage(f.conversation.id, {
+    author: "operator",
+    body: "Which one was bigger?",
+  });
+  await f.factory.conversationTurn(f.turn());
+  await f.factory.conversationTitles();
+  assert.equal(f.store.repos.runs.titleRuns(f.conversation.id).length, 1);
+  assert.equal(
+    f.store.repos.conversations.conversation(f.conversation.id)?.title,
+    "Weekly shipping report",
+  );
+});
+
+test("keeps the first line when the title run fails, gives an empty title, or the Daily Budget holds", async (t) => {
+  for (const [name, options] of [
+    ["exits non-zero", { title: "", titleExit: 1 }],
+    ["empty", { title: titled('  "" ') }],
+  ] as const) {
+    const f = await fixture(t, answered, options);
+    await f.factory.conversationTurn(f.turn());
+    await f.factory.conversationTitles();
+    const kept = f.store.repos.conversations.conversation(f.conversation.id);
+    assert.equal(kept?.title, "What shipped this week?", name);
+    assert.equal(kept?.title_source, "message", name);
+    assert.deepEqual(
+      f.thread().map((m) => m.author),
+      ["operator", "foreman"],
+      name,
+    );
+    const failed = f
+      .logged()
+      .find((l) => l.event === "conversation.title_failed");
+    assert.equal(failed?.level, "warn", name);
+    assert.equal(f.store.repos.runs.titleRuns(f.conversation.id).length, 1);
+  }
+  // The answer takes the factory over its Daily Budget: no title run starts.
+  const f = await fixture(t, answered);
+  f.store.repos.factorySettings.saveLimits(f.factoryId, {
+    dailyBudgetUsd: 0.2,
+  });
+  await f.factory.conversationTurn(f.turn());
+  await f.factory.conversationTitles();
+  assert.equal(f.store.repos.runs.titleRuns(f.conversation.id).length, 0);
+  assert.equal(
+    f.store.repos.conversations.conversation(f.conversation.id)?.title_source,
+    "message",
+  );
+  assert.equal(
+    f.logged().find((l) => l.event === "conversation.title_failed")?.reason,
+    "daily budget",
+  );
+});
+
+test("a rename wins over a late title, and a rename before the first answer stops the title run", async (t) => {
+  const f = await fixture(t, answered, { titleGate: true });
+  await f.factory.conversationTurn(f.turn());
+  // The title run is going: rename now, then let it finish.
+  for (let i = 0; i < 200 && !existsSync(join(f.dir, "title-argv")); i++)
+    await new Promise((r) => setTimeout(r, 25));
+  assert.ok(existsSync(join(f.dir, "title-argv")));
+  f.store.repos.conversations.setTitle(f.conversation.id, "Mine", "operator");
+  writeFileSync(join(f.dir, "title-gate"), "");
+  await f.factory.conversationTitles();
+  const renamed = f.store.repos.conversations.conversation(f.conversation.id);
+  assert.equal(renamed?.title, "Mine");
+  assert.equal(renamed?.title_source, "operator");
+  assert.equal(
+    f.store.repos.runs.titleRuns(f.conversation.id)[0]?.status,
+    "succeeded",
+  );
+
+  const early = await fixture(t, answered);
+  early.store.repos.conversations.setTitle(
+    early.conversation.id,
+    "Early",
+    "operator",
+  );
+  await early.factory.conversationTurn(early.turn());
+  await early.factory.conversationTitles();
+  assert.equal(
+    early.store.repos.runs.titleRuns(early.conversation.id).length,
+    0,
+  );
+  assert.equal(
+    early.store.repos.conversations.conversation(early.conversation.id)?.title,
+    "Early",
+  );
+});
+
+test("no title for a given title: a Conversation Nakara started keeps its title", async (t) => {
+  const f = await fixture(t, answered);
+  const conversation = f.factory.startConversation(
+    "Dependency audit · Mon 14 Dec",
+    "Dependency audit fired.",
+  );
+  assert.equal(conversation.title_source, "given");
+  const [queued] = f.store.repos.runs.conversationTurns(conversation.id);
+  assert.ok(queued);
+  await f.factory.conversationTurn(queued);
+  await f.factory.conversationTitles();
+  assert.equal(f.store.repos.runs.titleRuns(conversation.id).length, 0);
+  assert.equal(
+    f.store.repos.conversations.conversation(conversation.id)?.title,
+    "Dependency audit · Mon 14 Dec",
+  );
+});
+
+test("the title run is billed to the factory and hidden from the Conversation's turns", async (t) => {
+  const f = await fixture(t, answered, { title: titled("Shipped", 0.05) });
+  const run = f.turn();
+  await f.factory.conversationTurn(run);
+  await f.factory.conversationTitles();
+  const [title] = f.store.repos.runs.titleRuns(f.conversation.id);
+  assert.equal(title?.role, "title");
+  assert.equal(title?.factory_id, f.factoryId);
+  assert.equal(title?.cost_usd, 0.05);
+  assert.ok(
+    Math.abs(dailySpend(f.store, f.factoryId, new Date()).spentUsd - 0.35) <
+      1e-9,
+  );
+  assert.deepEqual(
+    f.store.repos.runs.conversationTurns(f.conversation.id).map((r) => r.id),
+    [run.id],
+  );
+  assert.equal(f.store.repos.runs.conversationTurn(title?.id ?? 0), undefined);
+  // The next turn resumes the answer's session, never the title run's.
+  assert.equal(
+    f.store.repos.runs.latestConversationSession(
+      f.conversation.id,
+      f.factoryId,
+    ),
+    "s-1",
+  );
+  // The Runs page still lists it.
+  assert.ok(f.store.recentRuns({}).some((r) => r.id === title?.id));
 });
