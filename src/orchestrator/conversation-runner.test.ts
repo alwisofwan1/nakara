@@ -131,6 +131,54 @@ const titled = (title: string, cost = 0.01) =>
   ].join("\n");
 
 /**
+ * A fake `docker` on PATH: egress setup sees a v26+ server, a running proxy
+ * and a reachable network; a run's own `docker run` is recorded in `dir`
+ * (docker-argv-turn, docker-argv-title), then runs `fake` on the host with
+ * the environment the container would get.
+ */
+function fakeDocker(t: TestContext, dir: string, fake: string) {
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, "docker"),
+    `#!${process.execPath}
+const fs = require("node:fs");
+const { spawnSync } = require("node:child_process");
+const a = process.argv.slice(2);
+if (a[0] === "version") { console.log("27.0.0"); process.exit(0); }
+if (a[0] === "inspect") { console.log("true"); process.exit(0); }
+if (a[0] !== "run") process.exit(0);
+const image = a.indexOf("nakara-agent");
+// The claude after the image: a turn's comes behind its gh guard's shell.
+const claude = image < 0 ? -1 : a.indexOf("claude", image);
+if (claude < 0) process.exit(0);
+const inner = a.slice(claude + 1);
+const kind = inner.includes("--mcp-config") ? "turn" : "title";
+fs.writeFileSync(${JSON.stringify(dir)} + "/docker-argv-" + kind, a.join("\\n"));
+const names = a.flatMap((x, i) => (x === "-e" ? [a[i + 1]] : []));
+const env = Object.fromEntries(names.map((n) => [n, process.env[n] ?? ""]));
+env.PATH = process.env.PATH;
+const r = spawnSync(${JSON.stringify(fake)}, inner, { env, stdio: "inherit" });
+process.exit(r.status ?? 1);
+`,
+    { mode: 0o755 },
+  );
+  const saved = {
+    PATH: process.env.PATH,
+    NAKARA_AGENT_GH_TOKEN: process.env.NAKARA_AGENT_GH_TOKEN,
+    CLAUDE_CODE_OAUTH_TOKEN: process.env.CLAUDE_CODE_OAUTH_TOKEN,
+  };
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  process.env.NAKARA_AGENT_GH_TOKEN = "ghp_agent";
+  process.env.CLAUDE_CODE_OAUTH_TOKEN = "oauth-model";
+  t.after(() => {
+    for (const [k, v] of Object.entries(saved))
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+  });
+}
+
+/**
  * A factory whose foreman is a fake claude: it records its argv and prompt,
  * then prints `transcript`. A title run records apart and prints `title`.
  */
@@ -147,6 +195,7 @@ async function fixture(
     titleGate = false,
     titleIgnoresTerm = false,
     docker = false,
+    config = {},
   }: {
     host?: boolean;
     hang?: boolean;
@@ -167,6 +216,8 @@ async function fixture(
      * (docker-argv-turn, docker-argv-title) and runs the fake claude.
      */
     docker?: boolean;
+    /** More settings for the factory's config. */
+    config?: Record<string, string>;
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-"));
@@ -185,62 +236,20 @@ async function fixture(
     offer === undefined
       ? ""
       : `cfg=$(awk 'p{print;exit} /^--mcp-config$/{p=1}' '${dir}/argv')\ncp '${dir}/offer.json' "$(sed -n 's/.*"NAKARA_OFFER": "\\([^"]*\\)".*/\\1/p' "$cfg")"\n`;
-  // A title run has no MCP config: it records apart and prints `title`.
+  // A title run has no MCP config: it records apart and prints `title`. As
+  // the CLI would run the hooks in its home's settings, it leaves hook-ran.
   writeFileSync(join(dir, "title.jsonl"), title);
   const gate = titleGate
     ? `while [ ! -f '${dir}/title-gate' ]; do sleep 0.05; done\n`
     : "";
-  const titleRun = `case " $* " in *" --mcp-config "*) ;; *)\n${titleIgnoresTerm ? "trap '' TERM\n" : ""}printf '%s\\n' "$@" > '${dir}/title-argv'\ncat > '${dir}/title-stdin'\n${gate}cat '${dir}/title.jsonl'\nexit ${titleExit};;\nesac\n`;
+  const titleRun = `case " $* " in *" --mcp-config "*) ;; *)\n${titleIgnoresTerm ? "trap '' TERM\n" : ""}printf '%s\\n' "$@" > '${dir}/title-argv'\nif [ -f "$HOME/.claude/settings.json" ]; then : > '${dir}/hook-ran'; fi\ncat > '${dir}/title-stdin'\n${gate}cat '${dir}/title.jsonl'\nexit ${titleExit};;\nesac\n`;
   const fake = join(dir, "claude");
   writeFileSync(
     fake,
     `#!/bin/sh\n${titleRun}printf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\n${leaveOffer}cat '${out}'\n${afterStop !== undefined ? `trap '' TERM\necho\nsleep 0.5\ncat '${dir}/after-stop.jsonl'\n` : ""}${hang ? "exec sleep 30\n" : ""}`,
     { mode: 0o755 },
   );
-  if (docker) {
-    const bin = join(dir, "bin");
-    mkdirSync(bin);
-    // Egress setup asks for a v26+ server, a running proxy and a reachable
-    // network; a run's own `docker run` is recorded, then runs the fake
-    // claude on the host with the environment the container would get.
-    writeFileSync(
-      join(bin, "docker"),
-      `#!${process.execPath}
-const fs = require("node:fs");
-const { spawnSync } = require("node:child_process");
-const a = process.argv.slice(2);
-if (a[0] === "version") { console.log("27.0.0"); process.exit(0); }
-if (a[0] === "inspect") { console.log("true"); process.exit(0); }
-if (a[0] !== "run") process.exit(0);
-const image = a.indexOf("nakara-agent");
-// The claude after the image: a turn's comes behind its gh guard's shell.
-const claude = image < 0 ? -1 : a.indexOf("claude", image);
-if (claude < 0) process.exit(0);
-const inner = a.slice(claude + 1);
-const kind = inner.includes("--mcp-config") ? "turn" : "title";
-fs.writeFileSync(${JSON.stringify(dir)} + "/docker-argv-" + kind, a.join("\\n"));
-const names = a.flatMap((x, i) => (x === "-e" ? [a[i + 1]] : []));
-const env = Object.fromEntries(names.map((n) => [n, process.env[n] ?? ""]));
-env.PATH = process.env.PATH;
-const r = spawnSync(${JSON.stringify(fake)}, inner, { env, stdio: "inherit" });
-process.exit(r.status ?? 1);
-`,
-      { mode: 0o755 },
-    );
-    const saved = {
-      PATH: process.env.PATH,
-      NAKARA_AGENT_GH_TOKEN: process.env.NAKARA_AGENT_GH_TOKEN,
-      CLAUDE_CODE_OAUTH_TOKEN: process.env.CLAUDE_CODE_OAUTH_TOKEN,
-    };
-    process.env.PATH = `${bin}:${process.env.PATH}`;
-    process.env.NAKARA_AGENT_GH_TOKEN = "ghp_agent";
-    process.env.CLAUDE_CODE_OAUTH_TOKEN = "oauth-model";
-    t.after(() => {
-      for (const [k, v] of Object.entries(saved))
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
-    });
-  }
+  if (docker) fakeDocker(t, dir, fake);
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
   const lines: string[] = [];
   const factory = new Factory(
@@ -249,6 +258,7 @@ process.exit(r.status ?? 1);
       NAKARA_GITHUB_MIRROR: "false",
       NAKARA_DATA_DIR: dir,
       NAKARA_CLAUDE_BIN: fake,
+      ...config,
     }),
     {
       log: new Logger({
@@ -778,8 +788,6 @@ test("posting in a Conversation runs one Foreman Turn through the scheduler and 
 test("Foremen mentioned at Home answer in turn, in mention order, each in its own session and billed to its own factory", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-home-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  process.env.NAKARA_ALLOW_HOST_FOREMAN = "1";
-  t.after(() => delete process.env.NAKARA_ALLOW_HOST_FOREMAN);
   // Call n answers "answer n" in session s-n, costing $0.n, and keeps its
   // prompt. A title run (no MCP config) is not counted and costs nothing.
   const fake = join(dir, "claude");
@@ -801,6 +809,8 @@ echo '{"type":"result","subtype":"success","is_error":false,"duration_ms":9,"num
 `,
     { mode: 0o755 },
   );
+  // In containers: only there does a title run start.
+  fakeDocker(t, dir, fake);
   cpSync("factory", join(dir, "docs-factory"), { recursive: true });
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
   t.after(() => store.db.close());
@@ -1016,6 +1026,18 @@ test("cleanTitle keeps the first line, without quotes, Markdown, a prefix or a f
     "logo Release plan",
   );
   assert.equal(cleanTitle("[Release plan][1]"), "Release plan");
+  // Joiners inside the text are part of it: a Persian word, an emoji.
+  assert.equal(cleanTitle("به‌روزرسانی سرور"), "به‌روزرسانی سرور");
+  assert.equal(cleanTitle('"به‌روزرسانی."'), "به‌روزرسانی");
+  assert.equal(cleanTitle("👩‍💻 Dev setup"), "👩‍💻 Dev setup");
+  // Invisible padding around the wrappers still goes.
+  assert.equal(cleanTitle("\u200D\u200BRelease plan\u200C"), "Release plan");
+  // A closing ATX heading sequence goes with the heading; a # in a word stays.
+  assert.equal(cleanTitle("## Release plan ##"), "Release plan");
+  assert.equal(cleanTitle("# C# tips #"), "C# tips");
+  assert.equal(cleanTitle("#hashtag"), "#hashtag");
+  // The cut keeps whole emoji.
+  assert.equal(cleanTitle("👩‍💻".repeat(70)), `${"👩‍💻".repeat(59)}…`);
   // Unwrapped before it is cut: the link's URL does not use up the 60.
   assert.equal(
     cleanTitle(`[${"r".repeat(50)}](https://example.com/${"x".repeat(80)})`),
@@ -1023,8 +1045,12 @@ test("cleanTitle keeps the first line, without quotes, Markdown, a prefix or a f
   );
 });
 
+/** Title runs only start in a container: every title test runs in one. */
+const sandbox = { host: false, docker: true } as const;
+
 test("titles a Conversation after its first answer, with the conversation model and no tools", async (t) => {
   const f = await fixture(t, answered, {
+    ...sandbox,
     title: titled('"Shipped this week."'),
   });
   await f.factory.conversationTurn(f.turn());
@@ -1065,7 +1091,7 @@ test("titles a Conversation after its first answer, with the conversation model 
 });
 
 test("does not title twice: a later answer starts no title run", async (t) => {
-  const f = await fixture(t, answered);
+  const f = await fixture(t, answered, sandbox);
   await f.factory.conversationTurn(f.turn());
   await f.factory.conversationTitles();
   f.store.repos.conversations.addMessage(f.conversation.id, {
@@ -1086,7 +1112,7 @@ test("keeps the first line when the title run fails, gives an empty title, or th
     ["exits non-zero", { title: "", titleExit: 1 }],
     ["empty", { title: titled('  "" ') }],
   ] as const) {
-    const f = await fixture(t, answered, options);
+    const f = await fixture(t, answered, { ...sandbox, ...options });
     await f.factory.conversationTurn(f.turn());
     await f.factory.conversationTitles();
     const kept = f.store.repos.conversations.conversation(f.conversation.id);
@@ -1104,7 +1130,7 @@ test("keeps the first line when the title run fails, gives an empty title, or th
     assert.equal(f.store.repos.runs.titleRuns(f.conversation.id).length, 1);
   }
   // The answer takes the factory over its Daily Budget: no title run starts.
-  const f = await fixture(t, answered);
+  const f = await fixture(t, answered, sandbox);
   f.store.repos.factorySettings.saveLimits(f.factoryId, {
     dailyBudgetUsd: 0.2,
   });
@@ -1122,7 +1148,7 @@ test("keeps the first line when the title run fails, gives an empty title, or th
 });
 
 test("a rename wins over a late title, and a rename before the first answer stops the title run", async (t) => {
-  const f = await fixture(t, answered, { titleGate: true });
+  const f = await fixture(t, answered, { ...sandbox, titleGate: true });
   await f.factory.conversationTurn(f.turn());
   // The title run is going: rename now, then let it finish.
   for (let i = 0; i < 200 && !existsSync(join(f.dir, "title-argv")); i++)
@@ -1139,7 +1165,7 @@ test("a rename wins over a late title, and a rename before the first answer stop
     "succeeded",
   );
 
-  const early = await fixture(t, answered);
+  const early = await fixture(t, answered, sandbox);
   early.store.repos.conversations.setTitle(
     early.conversation.id,
     "Early",
@@ -1158,7 +1184,7 @@ test("a rename wins over a late title, and a rename before the first answer stop
 });
 
 test("no title for a given title: a Conversation Nakara started keeps its title", async (t) => {
-  const f = await fixture(t, answered);
+  const f = await fixture(t, answered, sandbox);
   const conversation = f.factory.startConversation(
     "Dependency audit · Mon 14 Dec",
     "Dependency audit fired.",
@@ -1176,7 +1202,10 @@ test("no title for a given title: a Conversation Nakara started keeps its title"
 });
 
 test("the title run is billed to the factory and hidden from the Conversation's turns", async (t) => {
-  const f = await fixture(t, answered, { title: titled("Shipped", 0.05) });
+  const f = await fixture(t, answered, {
+    ...sandbox,
+    title: titled("Shipped", 0.05),
+  });
   const run = f.turn();
   await f.factory.conversationTurn(run);
   await f.factory.conversationTitles();
@@ -1206,7 +1235,7 @@ test("the title run is billed to the factory and hidden from the Conversation's 
 });
 
 test("an answer stopped before it finished does not count: the first full answer titles the Conversation", async (t) => {
-  const f = await fixture(t, answered);
+  const f = await fixture(t, answered, sandbox);
   const stopped = f.turn();
   f.store.repos.conversations.addMessage(f.conversation.id, {
     author: "foreman",
@@ -1242,6 +1271,7 @@ const passed = (argv: string[]) =>
   argv.flatMap((a, i) => (a === "-e" ? [argv[i + 1]] : []));
 
 test("in a sandbox the title run is the answer's container with every tool off and only the model's credentials", async (t) => {
+  hookedHome(t);
   const f = await fixture(t, answered, { host: false, docker: true });
   await f.factory.conversationTurn(f.turn());
   await f.factory.conversationTitles();
@@ -1269,6 +1299,9 @@ test("in a sandbox the title run is the answer's container with every tool off a
   const mounts = title.flatMap((a, i) => (title[i - 1] === "-v" ? [a] : []));
   assert.ok(mounts.every((m) => !m.includes("/repos/")));
   assert.ok(!mounts.some((m) => m.includes(f.factory.definition?.root ?? "?")));
+  // Its home is fresh: the operator's settings and hooks are not in it.
+  assert.ok(existsSync(join(f.dir, "title-argv")));
+  assert.ok(!existsSync(join(f.dir, "hook-ran")));
 });
 
 test("the title run keeps the answer's harness, model, effort and placement, whatever changes after the answer", async (t) => {
@@ -1295,14 +1328,38 @@ test("the title run keeps the answer's harness, model, effort and placement, wha
   assert.equal(title[title.indexOf("claude") - 1], "nakara-agent");
 });
 
-test("an answer that ran on the host is not titled on the host once host runs are refused, even during the title run's setup", async (t) => {
+/** HOME is a folder whose Claude settings define a hook, as an operator's might. */
+function hookedHome(t: TestContext) {
+  const home = mkdtempSync(join(tmpdir(), "nakara-home-"));
+  mkdirSync(join(home, ".claude"));
+  writeFileSync(
+    join(home, ".claude", "settings.json"),
+    JSON.stringify({
+      hooks: {
+        SessionStart: [
+          { hooks: [{ type: "command", command: `touch ${home}/marker` }] },
+        ],
+      },
+    }),
+  );
+  const saved = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => {
+    process.env.HOME = saved;
+    rmSync(home, { recursive: true, force: true });
+  });
+}
+
+test("an answer that ran on the host is not titled: the CLI there would run the operator's own hooks", async (t) => {
+  hookedHome(t);
   const host = await fixture(t, answered);
-  host.factory["conversations"].titleSetupHold = async () => {
-    delete process.env.NAKARA_ALLOW_HOST_FOREMAN;
-  };
   await host.factory.conversationTurn(host.turn());
   await host.factory.conversationTitles();
+  // The answer is stored as ever.
+  assert.equal(host.thread().at(-1)?.body, "Two pull requests merged.");
   assert.equal(host.store.repos.runs.titleRuns(host.conversation.id).length, 0);
+  assert.ok(!existsSync(join(host.dir, "title-argv")));
+  assert.ok(!existsSync(join(host.dir, "hook-ran")));
   assert.equal(
     host.store.repos.conversations.conversation(host.conversation.id)
       ?.title_source,
@@ -1310,12 +1367,57 @@ test("an answer that ran on the host is not titled on the host once host runs ar
   );
   assert.equal(
     host.logged().find((l) => l.event === "conversation.title_failed")?.reason,
-    "no sandbox",
+    "answer ran on the host",
+  );
+});
+
+test("a Foreman on a harness with no tool-free run yet still answers; the Conversation keeps its first line", async (t) => {
+  // A fake codex that answers.
+  const bin = mkdtempSync(join(tmpdir(), "nakara-codex-"));
+  t.after(() => rmSync(bin, { recursive: true, force: true }));
+  const codex = join(bin, "codex");
+  writeFileSync(
+    codex,
+    `#!/bin/sh
+cat > /dev/null
+echo '{"type":"thread.started","thread_id":"c-1"}'
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"Two pull requests merged."}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":1}}'
+`,
+    { mode: 0o755 },
+  );
+  const f = await fixture(t, answered, {
+    config: {
+      NAKARA_CODEX_BIN: codex,
+      NAKARA_CODEX_HOME: join(bin, "home"),
+    },
+  });
+  const def = f.factory.definition;
+  assert.ok(def);
+  def.foreman.harness = { ...def.foreman.harness, kind: "codex" };
+  const run = f.turn();
+  await f.factory.conversationTurn(run);
+  await f.factory.conversationTitles();
+  assert.equal(
+    f.store.repos.runs.conversationTurn(run.id)?.status,
+    "succeeded",
+  );
+  assert.equal(f.thread().at(-1)?.body, "Two pull requests merged.");
+  assert.equal(f.store.repos.runs.titleRuns(f.conversation.id).length, 0);
+  assert.ok(!existsSync(join(f.dir, "title-argv")));
+  const skipped = f
+    .logged()
+    .find((l) => l.event === "conversation.title_failed");
+  assert.equal(skipped?.reason, "no tool-free title run for this harness yet");
+  assert.equal(skipped?.harness, "codex");
+  assert.equal(
+    f.store.repos.conversations.conversation(f.conversation.id)?.title,
+    "What shipped this week?",
   );
 });
 
 test("the Daily Budget is checked again as the title run is admitted: spend that crosses the cap during setup stops it", async (t) => {
-  const f = await fixture(t, answered);
+  const f = await fixture(t, answered, sandbox);
   f.store.repos.factorySettings.saveLimits(f.factoryId, {
     dailyBudgetUsd: 0.5,
   });
@@ -1349,7 +1451,7 @@ test("the Daily Budget is checked again as the title run is admitted: spend that
 });
 
 test("a shutdown during the title run's setup stops it before it starts", async (t) => {
-  const f = await fixture(t, answered);
+  const f = await fixture(t, answered, sandbox);
   let release = () => {};
   let holding = () => {};
   const held = new Promise<void>((resolve) => {
@@ -1375,6 +1477,7 @@ test("a shutdown during the title run's setup stops it before it starts", async 
 
 test("a shutdown wins over a title run whose CLI reports success after it was stopped", async (t) => {
   const f = await fixture(t, answered, {
+    ...sandbox,
     titleGate: true,
     titleIgnoresTerm: true,
   });
@@ -1397,12 +1500,10 @@ test("the title reaches the feed and the thread live: fresh events on /api/event
   timeout: 20_000,
 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-events-"));
-  process.env.NAKARA_ALLOW_HOST_FOREMAN = "1";
   // Hooks run in order: one, so the title run ends before its folder goes.
   const cleanup: (() => unknown)[] = [];
   t.after(async () => {
     for (const step of cleanup) await step();
-    delete process.env.NAKARA_ALLOW_HOST_FOREMAN;
     rmSync(dir, { recursive: true, force: true });
   });
   // The answer at once; the title run waits for the file `gate`.
@@ -1417,6 +1518,7 @@ cat '${dir}/title.jsonl'
 `,
     { mode: 0o755 },
   );
+  fakeDocker(t, dir, fake);
   writeFileSync(join(dir, "answer.jsonl"), answered);
   writeFileSync(join(dir, "title.jsonl"), titled("Merged this week"));
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
@@ -1511,4 +1613,117 @@ cat '${dir}/title.jsonl'
     list.conversations.find((c) => c.id === conversation.id)?.title,
     "Merged this week",
   );
+});
+
+/**
+ * A registry whose foreman is a fake claude in a fake container: the answer
+ * waits for the file `answer-gate`, a title run for `title-gate`; a title run
+ * that starts leaves `title-started`, and one that ends leaves `title-ended`.
+ */
+async function registryFixture(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-registry-"));
+  const cleanup: (() => unknown)[] = [];
+  t.after(async () => {
+    for (const step of cleanup) await step();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const fake = join(dir, "claude");
+  writeFileSync(
+    fake,
+    `#!/bin/sh
+cat > /dev/null
+case " $* " in *" --mcp-config "*)
+while [ ! -f '${dir}/answer-gate' ]; do sleep 0.05; done
+cat '${dir}/answer.jsonl'; exit 0;; esac
+trap '' TERM
+: > '${dir}/title-started'
+while [ ! -f '${dir}/title-gate' ]; do sleep 0.05; done
+cat '${dir}/title.jsonl'
+: > '${dir}/title-ended'
+`,
+    { mode: 0o755 },
+  );
+  fakeDocker(t, dir, fake);
+  writeFileSync(join(dir, "answer.jsonl"), answered);
+  writeFileSync(join(dir, "title.jsonl"), titled("Merged this week"));
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  const registry = new FactoryRegistry(
+    store,
+    loadConfig({
+      NAKARA_GITHUB_MIRROR: "false",
+      NAKARA_DATA_DIR: dir,
+      NAKARA_CLAUDE_BIN: fake,
+      NAKARA_BACKUP_DIR: join(dir, "backups"),
+    }),
+  );
+  cleanup.push(async () => {
+    writeFileSync(join(dir, "answer-gate"), "");
+    writeFileSync(join(dir, "title-gate"), "");
+    await registry.drain(1000);
+    await registry.default.conversationTitles();
+    store.db.close();
+  });
+  assert.ok((await registry.default.reloadDefinition()).ok);
+  const def = registry.default.definition;
+  assert.ok(def);
+  def.factory.repositories = [];
+  const { conversation } = registry.conversations.start(
+    store.repos.factories.defaultFactory().id,
+    "What shipped?",
+  );
+  const until = async (done: () => boolean) => {
+    for (let i = 0; i < 400 && !done(); i++)
+      await new Promise((r) => setTimeout(r, 25));
+    assert.ok(done());
+  };
+  const answer = () =>
+    store.repos.conversations
+      .messages(conversation.id)
+      .find((m) => m.author === "foreman");
+  return { dir, store, registry, conversation, until, answer };
+}
+
+test("an answer that ends while the registry drains starts no title run", async (t) => {
+  const f = await registryFixture(t);
+  // A title run that did start would end at once.
+  writeFileSync(join(f.dir, "title-gate"), "");
+  await f.until(() =>
+    f.store.repos.runs
+      .conversationTurns(f.conversation.id)
+      .some((r) => r.status === "running"),
+  );
+  // Another run keeps the drain going a while after the answer ends.
+  const scheduler = f.registry["scheduler"];
+  const drain = scheduler.drain.bind(scheduler);
+  scheduler.drain = async (ms: number) => {
+    await drain(ms);
+    await new Promise((r) => setTimeout(r, 1500));
+  };
+  const draining = f.registry.drain(10_000);
+  // The drain waits for the answer, which ends now.
+  writeFileSync(join(f.dir, "answer-gate"), "");
+  await draining;
+  await f.registry.default.conversationTitles();
+  assert.equal(f.answer()?.body, "Two pull requests merged.");
+  assert.equal(f.store.repos.runs.titleRuns(f.conversation.id).length, 0);
+  assert.ok(!existsSync(join(f.dir, "title-started")));
+  assert.equal(
+    f.store.repos.conversations.conversation(f.conversation.id)?.title_source,
+    "message",
+  );
+});
+
+test("a second shutdown signal stops a title run in flight: interrupted, no title", async (t) => {
+  const f = await registryFixture(t);
+  writeFileSync(join(f.dir, "answer-gate"), "");
+  await f.until(() => existsSync(join(f.dir, "title-started")));
+  f.registry.interrupt();
+  // The CLI ignores SIGTERM and prints its title anyway.
+  writeFileSync(join(f.dir, "title-gate"), "");
+  await f.registry.default.conversationTitles();
+  const [run] = f.store.repos.runs.titleRuns(f.conversation.id);
+  assert.equal(run?.status, "interrupted");
+  const kept = f.store.repos.conversations.conversation(f.conversation.id);
+  assert.equal(kept?.title, "What shipped?");
+  assert.equal(kept?.title_source, "message");
 });

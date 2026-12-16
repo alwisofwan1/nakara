@@ -5,7 +5,7 @@
 // none of the factory's external MCP servers. Its cost counts toward the
 // factory's Daily Budget and toward no Work Item.
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -198,8 +198,19 @@ export function titlePrompt(question: string, answer: string): string {
 }
 
 const QUOTES = /^["'`“”‘’«»„‹›「」『』]+|["'`“”‘’«»„‹›「」『』]+$/gu;
-/** Characters that show nothing but keep a marker from matching. */
-const INVISIBLE = /[­​-‏⁠-⁤﻿]/gu;
+/**
+ * Space and invisible padding at the edges (zero-width space, joiners, marks,
+ * BOM), which keep a wrapper from matching. Only edges: inside the text a
+ * joiner is part of a word (به‌روزرسانی) or an emoji (👩‍💻).
+ */
+const PADDING =
+  /^[\s\u00AD\u200B-\u200F\u2060-\u2064\uFEFF]+|[\s\u00AD\u200B-\u200F\u2060-\u2064\uFEFF]+$/gu;
+const unpad = (text: string) => text.replace(PADDING, "");
+/** Graphemes, so a cut never splits an emoji or a letter from its marks. */
+const graphemes = (text: string) =>
+  [
+    ...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text),
+  ].map((g) => g.segment);
 
 /** One pass of unwrapping: Markdown forms, then the wrappers around the whole title. */
 const unwrapOnce = (text: string) =>
@@ -215,16 +226,18 @@ const unwrapOnce = (text: string) =>
     .replace(/[*~`]+/g, "")
     // `_` marks emphasis only at a word's edge: snake_case keeps its own.
     .replace(/(^|[^\p{L}\p{N}])_+|_+(?=[^\p{L}\p{N}]|$)/gu, "$1")
-    .trim()
-    // Block markers: a quote, a heading, a list item.
+    .replace(PADDING, "")
+    // Block markers: a quote, a heading (with its optional closing #s), a list item.
     .replace(/^(?:>\s*)+/, "")
-    .replace(/^#{1,6}(?:\s+|$)/, "")
+    .replace(/^#{1,6}(?:\s+(.*))?$/, (_heading, text: string | undefined) =>
+      (text ?? "").replace(/(?:^|\s+)#+\s*$/, ""),
+    )
     .replace(/^(?:[-*+]|\d+[.)])\s+/, "")
     .replace(/^\[[ xX]\]\s+/, "")
     .replace(/^title\s*:\s*/i, "")
     .replace(QUOTES, "")
     .replace(/(?<!\.)[.。]$/u, "")
-    .trim();
+    .replace(PADDING, "");
 
 /**
  * The title a model wrote, cleaned: its first non-empty line with every
@@ -235,9 +248,8 @@ const unwrapOnce = (text: string) =>
 export function cleanTitle(text: string): string | null {
   let title =
     text
-      .replace(INVISIBLE, "")
       .split("\n")
-      .map((l) => l.trim())
+      .map(unpad)
       .find((l) => l) ?? "";
   for (let previous = ""; previous !== title; ) {
     previous = title;
@@ -245,7 +257,7 @@ export function cleanTitle(text: string): string | null {
   }
   title = title.replace(/\s+/g, " ");
   if (!title) return null;
-  const chars = [...title];
+  const chars = graphemes(title);
   return chars.length > AUTO_TITLE_LENGTH
     ? `${chars
         .slice(0, AUTO_TITLE_LENGTH - 1)
@@ -727,10 +739,18 @@ export class ConversationRunner {
     while (this.titling.size) await Promise.allSettled([...this.titling]);
   }
 
-  /** Shutting down: start no title run and stop those in flight; their Conversations keep the first-line title. */
-  async stopTitles(): Promise<void> {
+  /**
+   * Shutting down: admit no new title run and abort those in flight, now.
+   * Their Conversations keep the first-line title.
+   */
+  abortTitles(): void {
     this.stoppingTitles = true;
     for (const c of this.titleControllers) c.abort();
+  }
+
+  /** abortTitles(), then wait for the title runs to settle. */
+  async stopTitles(): Promise<void> {
+    this.abortTitles();
     await this.titlesSettled();
   }
 
@@ -807,13 +827,15 @@ export class ConversationRunner {
     if (held()) return failed("daily budget");
     if (signal.aborted || this.control.interrupting)
       return failed("shutting down");
-    // Only claude starts with every tool off (runTurn refuses the others).
+    // Nakara starts only claude with every tool off so far (the Operator
+    // approved claude-only titles); other harnesses keep first-line titles.
     if (placement.harness !== "claude")
-      return failed("harness cannot run without tools", {
+      return failed("no tool-free title run for this harness yet", {
         harness: placement.harness,
       });
-    // The answer ran on the host only where that is allowed; it may not be now.
-    if (!placement.docker && !hostForemanAllowed()) return failed("no sandbox");
+    // On the host the CLI would load the operator's own Claude settings,
+    // hooks and context; only a container with a fresh home has none of them.
+    if (!placement.docker) return failed("answer ran on the host");
     const { internal } = conversationDirs(
       this.config.workDir,
       turn.conversation_id,
@@ -823,29 +845,28 @@ export class ConversationRunner {
     const root = join(internal, "title");
     await mkdir(root, { recursive: true });
     await mkdir(join(internal, "logs"), { recursive: true });
-    let docker: DockerSpec | undefined;
-    let env: Record<string, string> | undefined;
+    let docker: DockerSpec;
+    let env: Record<string, string>;
     try {
-      if (placement.docker) {
-        docker = {
-          ...placement.docker,
-          mounts: [root],
-          readOnly: [],
-          home: await containerHome(root),
-        };
-        env = modelCredentials(placement.harness);
-      }
+      // A fresh, empty home: no settings, hooks or memory from an earlier run.
+      await rm(`${root}.home`, { recursive: true, force: true });
+      docker = {
+        ...placement.docker,
+        mounts: [root],
+        readOnly: [],
+        home: await containerHome(root),
+      };
+      env = modelCredentials(placement.harness);
     } catch (error) {
       return failed("no credentials", { error });
     }
     const prompt = titlePrompt(question, answer);
     await this.titleSetupHold?.();
-    // Setup took time: a shutdown, another run's spend or a refusal of host
-    // runs may have come since. Checked again as the run is admitted.
+    // Setup took time: a shutdown or another run's spend may have come
+    // since. Checked again as the run is admitted.
     if (signal.aborted || this.control.interrupting)
       return failed("shutting down");
     if (held()) return failed("daily budget");
-    if (!placement.docker && !hostForemanAllowed()) return failed("no sandbox");
     const run = this.store.repos.runs.createTitleRun({
       conversation_id: turn.conversation_id,
       factory_id: turn.factory_id,
@@ -876,13 +897,11 @@ export class ConversationRunner {
           disallowedTools: NEVER,
           idleTimeoutMs: TITLE_IDLE_MS,
           logPath,
-          ...(docker && {
-            env,
-            docker: {
-              ...docker,
-              labels: runLabels(run.id, this.config.dataDir),
-            },
-          }),
+          env,
+          docker: {
+            ...docker,
+            labels: runLabels(run.id, this.config.dataDir),
+          },
           signal,
         },
         harnessBins(this.config),
