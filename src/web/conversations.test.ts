@@ -1151,3 +1151,64 @@ test("a Conversation shows each Work Item it made live: stage, status, PR, and w
   assert.equal(waiting?.needsYou?.approval?.refUrl, spec);
   assert.equal(waiting?.needsYou?.summary, "Retry twice, then alert.");
 });
+
+test("PATCH renames a Conversation: the title is the Operator's from then on (#183)", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  const started = await f.post(`/f/${f.slug}/conversations`, "halo");
+  const id = started.body.conversation.id;
+  assert.equal(started.body.conversation.titleSource, "message");
+  const patch = (body: unknown, at = id) =>
+    f.call(`/conversations/${at}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+
+  const renamed = await patch({ title: "  Release plan  " });
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.body.conversation.title, "Release plan");
+  assert.equal(renamed.body.conversation.titleSource, "operator");
+  const stored = f.store.repos.conversations.conversation(id);
+  assert.equal(stored?.title, "Release plan");
+  assert.equal(stored?.title_source, "operator");
+  // The feed and the thread show it.
+  const [summary] = (await f.call(`/f/${f.slug}/conversations`)).body
+    .conversations as ConversationSummaryDto[];
+  assert.equal(summary?.title, "Release plan");
+  assert.equal(summary?.titleSource, "operator");
+  // An auto-title that lands later does not replace it.
+  assert.equal(f.store.repos.conversations.setTitle(id, "Late", "auto"), false);
+  assert.equal(
+    f.store.repos.conversations.conversation(id)?.title,
+    "Release plan",
+  );
+
+  // 120 characters is the stored title's limit.
+  assert.equal((await patch({ title: "x".repeat(120) })).status, 200);
+  for (const body of [
+    { title: "" },
+    { title: "   " },
+    { title: "x".repeat(121) },
+    {},
+    { title: 5 },
+  ]) {
+    const refused = await patch(body);
+    assert.equal(refused.status, 400, JSON.stringify(body));
+    assert.equal(refused.body.error.code, "invalid");
+  }
+  assert.equal(
+    f.store.repos.conversations.conversation(id)?.title,
+    "x".repeat(120),
+  );
+  const missing = await patch({ title: "Nope" }, 9999);
+  assert.equal(missing.status, 404);
+  assert.equal(missing.body.error.code, "not_found");
+});
+
+test("a Conversation Nakara started, or a command started, has a given title (#183)", async () => {
+  const f = fixture();
+  const report = await f.post(`/f/${f.slug}/conversations`, "/report");
+  assert.equal(report.body.conversation.titleSource, "given");
+  const inbox = await f.post("/conversations", "/inbox");
+  assert.equal(inbox.body.conversation.titleSource, "given");
+});

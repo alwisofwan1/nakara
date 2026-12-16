@@ -38,6 +38,7 @@ export type {
   ConversationMessage,
   ConversationSummary,
   NewConversationMessage,
+  TitleSource,
 } from "./db/conversations.ts";
 export type { Learning } from "./db/learnings.ts";
 export type { Score, ScorerTotals } from "./db/scores.ts";
@@ -69,6 +70,7 @@ export {
   type ScheduledTurn,
   type RunStatus,
   type ScheduledRun,
+  type TitleRun,
 } from "./db/runs.ts";
 
 /** The repositories of one database, sharing its connection and notifier. */

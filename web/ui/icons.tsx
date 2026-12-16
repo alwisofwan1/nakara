@@ -52,7 +52,8 @@ const PATHS: Record<
   | "chart"
   | "workflow"
   | "zap"
-  | "sliders",
+  | "sliders"
+  | "pencil",
   ReactNode
 > = {
   sparkles: (
@@ -87,6 +88,12 @@ const PATHS: Record<
     </>
   ),
   check: <path d="M20 6 9 17l-5-5" />,
+  pencil: (
+    <>
+      <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+      <path d="m15 5 4 4" />
+    </>
+  ),
   bot: (
     <>
       <path d="M12 8V4H8M2 14h2M20 14h2M15 13v2M9 13v2" />

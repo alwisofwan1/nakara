@@ -13,8 +13,10 @@ import type {
   ConversationSummary,
   RunStatus,
   Store,
+  TitleSource,
   WorkItem,
 } from "../db.ts";
+import { TITLE_LENGTH } from "../db/conversations.ts";
 import { dailySpend } from "../orchestrator/daily-budget.ts";
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
@@ -55,6 +57,8 @@ export interface ConversationSummaryDto {
   /** The factory's slug; null for Home. */
   factory: string | null;
   title: string;
+  /** Where the title came from (#183): the first message, Nakara, the chat model, or a rename. */
+  titleSource: TitleSource;
   createdAt: string;
   updatedAt: string;
   replyCount: number;
@@ -193,6 +197,7 @@ const conversationDto = (
   id: c.id,
   factory: c.factory_id === null ? null : (slugs.get(c.factory_id) ?? null),
   title: c.title,
+  titleSource: c.title_source,
   createdAt: c.created_at,
   updatedAt: c.updated_at,
 });
@@ -302,6 +307,25 @@ const messageBody = validator("json", (value, c) => {
     .safeParse(value);
   if (!parsed.success)
     return c.json(apiError("invalid", "Write a message"), 400);
+  return parsed.data;
+});
+
+/** A rename (#183): the stored title's limit, after trimming. */
+const renameBody = validator("json", (value, c) => {
+  const parsed = z
+    .object({
+      title: z
+        .string()
+        .trim()
+        .min(1, "Write a title.")
+        .max(TITLE_LENGTH, `A title is at most ${TITLE_LENGTH} characters.`),
+    })
+    .safeParse(value);
+  if (!parsed.success)
+    return c.json(
+      apiError("invalid", parsed.error.issues[0]?.message ?? "Write a title."),
+      400,
+    );
   return parsed.data;
 });
 
@@ -485,6 +509,24 @@ export function conversationRoutes(registry: FactoryRegistry) {
         if (!dto)
           return c.json(apiError("not_found", "Conversation not found"), 404);
         return c.json(dto, 200);
+      })
+      // The Operator renames a Conversation (#183); it never gets an auto-title after.
+      .patch("/conversations/:id", idParam, renameBody, (c) => {
+        const { id } = c.req.valid("param");
+        if (!store.repos.conversations.conversation(id))
+          return c.json(apiError("not_found", "Conversation not found"), 404);
+        store.repos.conversations.setTitle(
+          id,
+          c.req.valid("json").title,
+          "operator",
+        );
+        const renamed = store.repos.conversations.conversation(id);
+        if (!renamed)
+          return c.json(apiError("not_found", "Conversation not found"), 404);
+        return c.json(
+          { conversation: conversationDto(renamed, slugsOf(store)) },
+          200,
+        );
       })
       .post("/conversations/:id/messages", idParam, messageBody, (c) => {
         const { id } = c.req.valid("param");

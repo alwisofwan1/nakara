@@ -433,22 +433,29 @@ export async function agentCredentials(
   );
   if (name) env.GIT_AUTHOR_NAME = env.GIT_COMMITTER_NAME = name;
   if (email) env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = email;
+  return { ...env, ...modelCredentials(harness) };
+}
+
+/**
+ * Only what a harness needs to reach its model in a container: no GitHub
+ * token and no git identity. A run that reads nothing but its prompt, such
+ * as a Conversation's title run (#183), gets these alone.
+ */
+export function modelCredentials(harness: string): Record<string, string> {
   // qwen authenticates through its own settings file and codex through CODEX_HOME;
   // an Anthropic token would override qwen's gateway.
-  if (harness === "claude") {
-    const token =
-      process.env.CLAUDE_CODE_OAUTH_TOKEN || process.env.ANTHROPIC_API_KEY;
-    if (!token)
-      throw new Error(
-        "The Docker runner needs CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY in Nakara's environment.",
-      );
-    env[
-      process.env.CLAUDE_CODE_OAUTH_TOKEN
-        ? "CLAUDE_CODE_OAUTH_TOKEN"
-        : "ANTHROPIC_API_KEY"
-    ] = token;
-  }
-  return env;
+  if (harness !== "claude") return {};
+  const token =
+    process.env.CLAUDE_CODE_OAUTH_TOKEN || process.env.ANTHROPIC_API_KEY;
+  if (!token)
+    throw new Error(
+      "The Docker runner needs CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY in Nakara's environment.",
+    );
+  return {
+    [process.env.CLAUDE_CODE_OAUTH_TOKEN
+      ? "CLAUDE_CODE_OAUTH_TOKEN"
+      : "ANTHROPIC_API_KEY"]: token,
+  };
 }
 
 /** Shown in the UI and /healthz while the factory's agents run with the operator's own token. */

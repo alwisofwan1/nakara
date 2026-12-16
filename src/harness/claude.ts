@@ -47,6 +47,13 @@ export interface TurnRequest {
   mcpConfigPath?: string | undefined;
   allowedTools?: string[] | undefined;
   disallowedTools?: string[] | undefined;
+  /**
+   * Run with no tool at all, built-in ones included, whatever settings or
+   * approvals the CLI would inherit: claude gets `--tools ""`. Nakara does
+   * this only for claude so far; any other harness refuses the run before it
+   * starts (pi's `--no-tools` could be wired up later).
+   */
+  noTools?: boolean | undefined;
   /** "bypassPermissions" for agents working in a workspace, "dontAsk" for the allowlisted foreman. */
   permissionMode: "bypassPermissions" | "dontAsk";
   maxBudgetUsd?: number | undefined;
@@ -138,6 +145,7 @@ async function claudeCommand(
   }
   // Never inherit the operator's personal MCP servers into factory runs.
   args.push("--strict-mcp-config", "--permission-mode", req.permissionMode);
+  if (req.noTools) args.push("--tools", "");
   if (req.allowedTools?.length)
     args.push("--allowedTools", ...req.allowedTools);
   if (req.disallowedTools?.length)
@@ -242,6 +250,12 @@ export async function runTurn(
   req: TurnRequest,
   bins: Binaries,
 ): Promise<TurnOutcome> {
+  // Nakara starts only claude with every tool off so far.
+  if (req.noTools && req.harness !== "claude")
+    return failed(
+      `Nakara does not start the ${req.harness} harness with no tools yet.`,
+      0,
+    );
   if (req.harness === "pi") {
     if (req.signal?.aborted) return failed("Cancelled.", 0);
     let home: PiHome;
@@ -347,6 +361,12 @@ async function turn(
         args,
         env: guard ? { ...host, PATH: `${guard}:${host.PATH ?? ""}` } : host,
       };
+  // A stop that came while the log and guard were written: still never spawn.
+  // From here to the abort listener below nothing awaits, so none is missed.
+  if (req.signal?.aborted) {
+    log.end();
+    return failed("Cancelled.", Date.now() - started);
+  }
   const child = spawn(command.cmd, command.args, {
     cwd: req.cwd,
     env: command.env,

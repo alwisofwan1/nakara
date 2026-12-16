@@ -20,7 +20,8 @@ interface RunFields {
   id: number;
   /** The Factory the Run is billed to (its Daily Budget). */
   factory_id: number;
-  role: "foreman" | "agent";
+  /** `title`: the short run that titles a Conversation after its first answer (#183). */
+  role: "foreman" | "agent" | "title";
   agent: string;
   agent_type: AgentType;
   harness: string;
@@ -56,6 +57,7 @@ interface RunFields {
 export interface Run extends RunFields {
   item_id: number;
   conversation_id: null;
+  role: "foreman" | "agent";
 }
 
 /** A Run in which a Foreman answers a Conversation (ADR 0007). */
@@ -65,6 +67,13 @@ export interface ConversationTurn extends RunFields {
   role: "foreman";
 }
 
+/** The run that titles a Conversation after its first answer (#183). */
+export interface TitleRun extends RunFields {
+  item_id: null;
+  conversation_id: number;
+  role: "title";
+}
+
 /** The columns the scheduler reads of a Conversation Turn. */
 export type ScheduledTurn = Pick<
   ConversationTurn,
@@ -72,6 +81,9 @@ export type ScheduledTurn = Pick<
 >;
 
 const SCHEDULED_TURN = "id, conversation_id, factory_id, session_id";
+
+/** Keeps a query to Conversation Turns: a title run shares their Conversation, not their reads. */
+const TURN = "conversation_id IS NOT NULL AND role = 'foreman'";
 
 /** Keeps a query to the Runs of Work Items. */
 const ITEM_RUN = "item_id IS NOT NULL";
@@ -217,9 +229,53 @@ export class RunRepository extends Repository {
     return this.conversationTurn(id)!;
   }
 
+  /**
+   * The run that titles a Conversation (#183): billed to the answering
+   * Foreman's Factory like a turn, running from the start, and never a turn
+   * (TURN keeps it out of every read of Conversation Turns).
+   */
+  createTitleRun(
+    input: Pick<
+      TitleRun,
+      | "conversation_id"
+      | "factory_id"
+      | "agent"
+      | "harness"
+      | "model"
+      | "input"
+      | "log_path"
+    >,
+  ): TitleRun {
+    const id = this.run(
+      `INSERT INTO runs (conversation_id, factory_id, role, agent, agent_type, harness, model, status, input, log_path, started_at, instance_id)
+       VALUES (?, ?, 'title', ?, 'FOREMAN', ?, ?, 'running', ?, ?, ?, ?)`,
+      input.conversation_id,
+      input.factory_id,
+      input.agent,
+      input.harness,
+      input.model,
+      input.input,
+      input.log_path,
+      now(),
+      this.instanceId,
+    );
+    this.changed();
+    this.runChanged(id);
+    // biome-ignore lint/style/noNonNullAssertion: Inserted just above.
+    return this.get<TitleRun>("SELECT * FROM runs WHERE id = ?", id)!;
+  }
+
+  /** The title runs of a Conversation, in order. */
+  titleRuns(conversationId: number): TitleRun[] {
+    return this.all<TitleRun>(
+      "SELECT * FROM runs WHERE conversation_id = ? AND role = 'title' ORDER BY id",
+      conversationId,
+    );
+  }
+
   conversationTurn(id: number): ConversationTurn | undefined {
     return this.get<ConversationTurn>(
-      "SELECT * FROM runs WHERE id = ? AND conversation_id IS NOT NULL",
+      `SELECT * FROM runs WHERE id = ? AND ${TURN}`,
       id,
     );
   }
@@ -227,7 +283,7 @@ export class RunRepository extends Repository {
   /** A Conversation's turns in order. */
   conversationTurns(conversationId: number): ConversationTurn[] {
     return this.all<ConversationTurn>(
-      "SELECT * FROM runs WHERE conversation_id = ? ORDER BY id",
+      `SELECT * FROM runs WHERE conversation_id = ? AND ${TURN} ORDER BY id`,
       conversationId,
     );
   }
@@ -235,20 +291,20 @@ export class RunRepository extends Repository {
   /** Conversation Turns waiting to start, oldest first. */
   queuedConversationTurns(): ScheduledTurn[] {
     return this.all<ScheduledTurn>(
-      `SELECT ${SCHEDULED_TURN} FROM runs WHERE conversation_id IS NOT NULL AND status = 'queued' ORDER BY id`,
+      `SELECT ${SCHEDULED_TURN} FROM runs WHERE ${TURN} AND status = 'queued' ORDER BY id`,
     );
   }
 
   /** Conversation Turns running now. */
   runningConversationTurns(): ScheduledTurn[] {
     return this.all<ScheduledTurn>(
-      `SELECT ${SCHEDULED_TURN} FROM runs WHERE conversation_id IS NOT NULL AND status = 'running' ORDER BY id`,
+      `SELECT ${SCHEDULED_TURN} FROM runs WHERE ${TURN} AND status = 'running' ORDER BY id`,
     );
   }
 
   /** A Run of either kind, for what works on any Run (Stop, its log). */
-  anyRun(id: number): Run | ConversationTurn | undefined {
-    return this.get<Run | ConversationTurn>(
+  anyRun(id: number): Run | ConversationTurn | TitleRun | undefined {
+    return this.get<Run | ConversationTurn | TitleRun>(
       "SELECT * FROM runs WHERE id = ?",
       id,
     );
@@ -260,7 +316,7 @@ export class RunRepository extends Repository {
     factoryId: number,
   ): string | undefined {
     return this.get<{ session_id: string }>(
-      "SELECT session_id FROM runs WHERE conversation_id = ? AND factory_id = ? AND session_id IS NOT NULL ORDER BY id DESC LIMIT 1",
+      `SELECT session_id FROM runs WHERE conversation_id = ? AND factory_id = ? AND ${TURN} AND session_id IS NOT NULL ORDER BY id DESC LIMIT 1`,
       conversationId,
       factoryId,
     )?.session_id;

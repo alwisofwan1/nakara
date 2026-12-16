@@ -11,7 +11,20 @@ export interface Conversation {
   updated_at: string;
   /** Its newest Message; the feeds are ordered by it. */
   last_message_id: number;
+  /** Where its title came from (migration 031); only `message` gets an auto-title. */
+  title_source: TitleSource;
+  /** When it was archived; null while it is in the feed. */
+  archived_at: string | null;
+  /** The newest Message the Operator has read. */
+  read_message_id: number;
 }
+
+/**
+ * Where a Conversation's title came from: the first line of the first
+ * message, Nakara (digest, `/report`, Automation), the chat model, or the
+ * Operator's rename.
+ */
+export type TitleSource = "message" | "given" | "auto" | "operator";
 
 export type ConversationAuthor = "operator" | "foreman" | "nakara";
 
@@ -76,9 +89,10 @@ export class ConversationRepository extends Repository {
     const result = transaction(this.db, () => {
       const at = now();
       const id = this.run(
-        "INSERT INTO conversations (factory_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+        "INSERT INTO conversations (factory_id, title, title_source, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
         factoryId,
         title ?? conversationTitle(text),
+        title === undefined ? "message" : "given",
         at,
         at,
       );
@@ -100,6 +114,26 @@ export class ConversationRepository extends Repository {
       "SELECT * FROM conversations WHERE id = ?",
       id,
     );
+  }
+
+  /**
+   * Set a Conversation's title. An auto-title lands only while the title is
+   * still the first message's, so a rename made during the title run wins.
+   * Returns whether the title changed hands.
+   */
+  setTitle(
+    id: number,
+    title: string,
+    source: Exclude<TitleSource, "message">,
+  ): boolean {
+    const { changes } = this.db
+      .prepare(
+        `UPDATE conversations SET title = ?, title_source = ?
+         WHERE id = ?${source === "auto" ? " AND title_source = 'message'" : ""}`,
+      )
+      .run(title, source, id);
+    if (changes) this.changed(id);
+    return changes > 0;
   }
 
   /** Add a Message and move the Conversation to the top of its feed. */
@@ -126,7 +160,7 @@ export class ConversationRepository extends Repository {
     const result = transaction(this.db, () => {
       const at = now();
       const id = this.run(
-        "INSERT INTO conversations (factory_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+        "INSERT INTO conversations (factory_id, title, title_source, created_at, updated_at) VALUES (?, ?, 'given', ?, ?)",
         factoryId,
         title,
         at,
