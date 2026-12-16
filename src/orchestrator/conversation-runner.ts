@@ -691,7 +691,12 @@ export class ConversationRunner {
     );
     if (conversation?.title_source !== "message") return;
     const messages = this.store.repos.conversations.messages(conversation.id);
-    const first = messages.find((m) => m.author === "foreman");
+    // A stopped answer's kept text is no answer: the first full one titles it.
+    const first = messages.find(
+      (m) =>
+        m.author === "foreman" &&
+        !(JSON.parse(m.meta ?? "{}") as { stopped?: boolean }).stopped,
+    );
     const question = messages.find((m) => m.author === "operator");
     if (first?.id !== answer.id || !question) return;
     const running = this.title(turn, question.body, answer.body)

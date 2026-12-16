@@ -430,6 +430,9 @@ test("Stop while an answer streams keeps what was written, marked stopped, and b
     costUsd: ended?.cost_usd,
     stopped: true,
   });
+  // A stopped answer is no answer to title the Conversation by (#183).
+  await f.factory.conversationTitles();
+  assert.equal(f.store.repos.runs.titleRuns(run.conversation_id).length, 0);
   assert.equal(
     f.factory.conversationLive.streaming(run.conversation_id),
     undefined,
@@ -672,7 +675,8 @@ test("posting in a Conversation runs one Foreman Turn through the scheduler and 
   const fake = join(dir, "claude");
   writeFileSync(
     fake,
-    `#!/bin/sh\necho x >> '${dir}/calls'\nprintf '%s\\n' "$@" > '${dir}/argv'\ncat > /dev/null\ncat '${out}'\n`,
+    // A title run (no MCP config) is not a call of the turn's.
+    `#!/bin/sh\ncase " $* " in *" --mcp-config "*) ;; *) cat > /dev/null; exit 1;; esac\necho x >> '${dir}/calls'\nprintf '%s\\n' "$@" > '${dir}/argv'\ncat > /dev/null\ncat '${out}'\n`,
     { mode: 0o755 },
   );
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
@@ -1122,4 +1126,33 @@ test("the title run is billed to the factory and hidden from the Conversation's 
   );
   // The Runs page still lists it.
   assert.ok(f.store.recentRuns({}).some((r) => r.id === title?.id));
+});
+
+test("an answer stopped before it finished does not count: the first full answer titles the Conversation", async (t) => {
+  const f = await fixture(t, answered);
+  const stopped = f.turn();
+  f.store.repos.conversations.addMessage(f.conversation.id, {
+    author: "foreman",
+    factoryId: f.factoryId,
+    runId: stopped.id,
+    body: "Two pull",
+    meta: { tools: {}, costUsd: 0, stopped: true },
+  });
+  f.store.repos.runs.finishRun(stopped.id, {
+    status: "cancelled",
+    result: null,
+    error: null,
+    cost_usd: 0,
+    num_turns: null,
+    duration_ms: null,
+    session_id: null,
+    log_path: null,
+  });
+  await f.factory.conversationTurn(f.turn());
+  await f.factory.conversationTitles();
+  assert.equal(f.store.repos.runs.titleRuns(f.conversation.id).length, 1);
+  assert.equal(
+    f.store.repos.conversations.conversation(f.conversation.id)?.title,
+    "Weekly shipping report",
+  );
 });
