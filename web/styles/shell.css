@@ -87,6 +87,10 @@
     @apply absolute top-0.5 right-0.5 size-2 rounded-full bg-attn-dot;
     box-shadow: 0 0 0 var(--stroke-indicator) var(--color-chrome);
   }
+  /* Unread at Home (#183): a violet dot, beside the word in its description. */
+  .rail-dot-unread {
+    @apply bg-accent;
+  }
   .rail-button {
     @apply flex size-tile shrink-0 items-center justify-center rounded-full border border-line bg-bg text-muted;
   }
@@ -181,7 +185,9 @@
   .sidebar-row:hover {
     @apply bg-hover text-text;
   }
-  .sidebar-row[data-waiting] {
+  /* Waiting or unread (#183): bold, as Slack marks a channel with news. */
+  .sidebar-row[data-waiting],
+  .sidebar-row[data-unread] {
     @apply font-bold text-text;
   }
   .sidebar-row[aria-current] {

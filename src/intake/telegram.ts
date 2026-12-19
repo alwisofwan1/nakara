@@ -783,6 +783,8 @@ export class TelegramBridge {
             delivered = sent.message_id;
           }
           this.link(delivered, { conversation: id });
+          // Delivered into the chat, it counts as read (#183, Q9).
+          store.repos.conversations.markRead(id, m.id);
         }
         bound[id] = m.id;
         store.setKv(BOUND, JSON.stringify(bound));

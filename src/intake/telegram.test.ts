@@ -543,6 +543,11 @@ test("a later message in a bound Conversation, asked from the web, reaches the c
     .filter(([m]) => m === "sendMessage")
     .map(([, b]) => b.text);
   assert.equal(sent.at(-1), "None stuck.");
+  // Delivered into the chat, the answers count as read (#183).
+  assert.deepEqual(
+    store.repos.conversations.unreadCounts([conversation.id]),
+    new Map(),
+  );
   // A reply to it goes on in the same Conversation.
   await bridge.handle(msg("Thanks", 42, 100 + calls.length - 1));
   assert.equal(conversations(store)[0]?.said.at(-1), "Thanks");

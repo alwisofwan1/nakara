@@ -355,3 +355,58 @@ test("search finds titles in every factory and Home, archived ones included, wit
   assert.equal(conversations.search("Release", 1).length, 1);
   store.close();
 });
+
+test("unread: the Foreman's and Nakara's messages past the read mark, per Conversation and per factory, archived ones not counted (#183)", () => {
+  const { store, docs, conversations } = setup();
+  const a = conversations.start(docs.id, "First").conversation;
+  const b = conversations.start(docs.id, "Second").conversation;
+  const home = conversations.post(null, "Daily digest", { body: "Digest" });
+  // The Operator's own first message is no news.
+  assert.deepEqual(conversations.unreadCounts([a.id, b.id]), new Map());
+  const answer = (id: number) =>
+    conversations.addMessage(id, {
+      author: "foreman",
+      factoryId: docs.id,
+      runId: turn(store, id, docs.id).id,
+      body: "An answer.",
+    });
+  const first = answer(a.id);
+  const second = answer(a.id);
+  answer(b.id);
+  assert.deepEqual(
+    conversations.unreadCounts([a.id, b.id, home.conversation.id]),
+    new Map([
+      [a.id, 2],
+      [b.id, 1],
+      [home.conversation.id, 1],
+    ]),
+  );
+  assert.deepEqual(
+    conversations
+      .unreadByFactory()
+      .map((r) => ({ ...r }))
+      .sort((x, y) => (x.factory_id ?? 0) - (y.factory_id ?? 0)),
+    [
+      { factory_id: null, conversations: 1 },
+      { factory_id: docs.id, conversations: 2 },
+    ],
+  );
+
+  // The mark moves forward only, and never past the last message.
+  assert.equal(conversations.markRead(a.id, first.id), true);
+  assert.equal(conversations.unreadCounts([a.id]).get(a.id), 1);
+  assert.equal(conversations.markRead(a.id, 0), false);
+  assert.equal(conversations.markRead(a.id, second.id + 100), true);
+  assert.equal(conversations.conversation(a.id)?.read_message_id, second.id);
+  assert.equal(conversations.unreadCounts([a.id]).get(a.id), undefined);
+
+  // An Operator message reads everything before it.
+  answer(b.id);
+  conversations.addMessage(b.id, { author: "operator", body: "Thanks" });
+  assert.equal(conversations.unreadCounts([b.id]).get(b.id), undefined);
+
+  // Archived: no count.
+  conversations.archive(home.conversation.id);
+  assert.deepEqual(conversations.unreadByFactory(), []);
+  store.close();
+});

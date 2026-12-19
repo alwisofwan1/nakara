@@ -869,6 +869,11 @@ test("the answer streams into the thread's one message, at most every 1.5 s, the
     new RegExp(`"action_id":"make".*?"value":"${answered.id}"`),
   );
   assert.doesNotMatch(blocks, /"action_id":"stop"/);
+  // Delivered into the thread, the answer counts as read (#183).
+  assert.equal(
+    store.repos.conversations.conversation(conversation.id)?.read_message_id,
+    answered.id,
+  );
   await bridge.flush();
   assert.equal(updates.length, 3);
 });

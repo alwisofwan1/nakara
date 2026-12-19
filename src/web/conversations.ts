@@ -61,6 +61,8 @@ export interface ConversationSummaryDto {
   titleSource: TitleSource;
   /** When it was archived (#183); null while it is in the feed. */
   archivedAt: string | null;
+  /** The newest message the Operator has read (#183): the "New" line goes after it. */
+  readMessageId: number;
   createdAt: string;
   updatedAt: string;
   replyCount: number;
@@ -71,6 +73,8 @@ export interface ConversationSummaryDto {
   workItems: number[];
   /** An answer offers a Work Item and none was made after it (#183). */
   offerWaiting: boolean;
+  /** Messages from the Foreman or Nakara past the Operator's read mark (#183). */
+  unread: number;
   /** Its report card, when it began with `/report` (#146): the feed shows it as the post. */
   report: ReportDto | null;
 }
@@ -109,6 +113,7 @@ export interface ConversationDetailDto {
     | "workItems"
     | "report"
     | "offerWaiting"
+    | "unread"
   >;
   messages: ConversationMessageDto[];
   turns: ConversationTurnDto[];
@@ -208,6 +213,7 @@ const conversationDto = (
   title: c.title,
   titleSource: c.title_source,
   archivedAt: c.archived_at,
+  readMessageId: c.read_message_id,
   createdAt: c.created_at,
   updatedAt: c.updated_at,
 });
@@ -232,6 +238,7 @@ export function readFeed(
   const made = store.repos.items.itemsOfConversations(feed.map((c) => c.id));
   const reports = store.repos.conversations.reportsOf(feed.map((c) => c.id));
   const offers = store.repos.conversations.offersWaiting(feed.map((c) => c.id));
+  const unread = store.repos.conversations.unreadCounts(feed.map((c) => c.id));
   return feed.map((c) => {
     const message = last.get(c.last_message_id);
     return {
@@ -241,6 +248,7 @@ export function readFeed(
       foremen: (foremen.get(c.id) ?? []).map((f) => slugs.get(f) ?? ""),
       workItems: (made.get(c.id) ?? []).map((i) => i.id),
       offerWaiting: offers.has(c.id),
+      unread: unread.get(c.id) ?? 0,
       report: (reports.get(c.id) as ReportDto | undefined) ?? null,
     };
   });
@@ -367,6 +375,23 @@ const searchQuery = validator("query", (value, c) => {
     return c.json(apiError("invalid", "Search with ?q=<text>"), 400);
   return parsed.data;
 });
+
+/** The Operator read up to a message (#183). */
+const readBody = validator("json", (value, c) => {
+  const parsed = z
+    .object({ messageId: z.number().int().nonnegative() })
+    .strict()
+    .safeParse(value);
+  if (!parsed.success)
+    return c.json(apiError("invalid", "Send { messageId }"), 400);
+  return parsed.data;
+});
+
+/** Unread Conversations per factory slug, and at Home (#183): the sidebar and rail. */
+export interface UnreadDto {
+  factories: Record<string, number>;
+  home: number;
+}
 
 /** A Conversation ⌘K found: enough to name it and open it in its feed. */
 export interface ConversationHitDto {
@@ -555,6 +580,19 @@ export function conversationRoutes(registry: FactoryRegistry) {
           200,
         );
       })
+      // Unread Conversations per factory and at Home (#183), archived ones not counted.
+      .get("/conversations/unread", (c) => {
+        const slugs = slugsOf(store);
+        const unread: UnreadDto = { factories: {}, home: 0 };
+        for (const row of store.repos.conversations.unreadByFactory()) {
+          if (row.factory_id === null) unread.home = row.conversations;
+          else {
+            const slug = slugs.get(row.factory_id);
+            if (slug) unread.factories[slug] = row.conversations;
+          }
+        }
+        return c.json(unread, 200);
+      })
       // ⌘K (#183): titles in every factory and Home, archived ones included.
       .get("/conversations/search", searchQuery, (c) => {
         const { q } = c.req.valid("query");
@@ -599,6 +637,20 @@ export function conversationRoutes(registry: FactoryRegistry) {
           return c.json(apiError("not_found", "Conversation not found"), 404);
         return c.json(
           { conversation: conversationDto(renamed, slugsOf(store)) },
+          200,
+        );
+      })
+      // The Operator read up to a message (#183); the mark only moves forward.
+      .post("/conversations/:id/read", idParam, readBody, (c) => {
+        const { id } = c.req.valid("param");
+        if (!store.repos.conversations.conversation(id))
+          return c.json(apiError("not_found", "Conversation not found"), 404);
+        store.repos.conversations.markRead(id, c.req.valid("json").messageId);
+        const read = store.repos.conversations.conversation(id);
+        if (!read)
+          return c.json(apiError("not_found", "Conversation not found"), 404);
+        return c.json(
+          { conversation: conversationDto(read, slugsOf(store)) },
           200,
         );
       })

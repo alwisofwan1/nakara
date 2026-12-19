@@ -842,6 +842,63 @@ test("Archive and Unarchive move a Conversation between the feed and the Archive
     );
 });
 
+test("read marks: the feed counts what is new, /unread sums it per factory and Home, and a read mark clears it (#183)", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  const factory = f.store.repos.factories.defaultFactory();
+  const started = await f.post(`/f/${f.slug}/conversations`, "What is open?");
+  const id = started.body.conversation.id as number;
+  const answer = f.store.repos.conversations.addMessage(id, {
+    author: "foreman",
+    factoryId: factory.id,
+    runId: started.body.turns[0],
+    body: "Two items.",
+  });
+  const row = async () =>
+    (
+      (await f.call(`/f/${f.slug}/conversations`)).body
+        .conversations as ConversationSummaryDto[]
+    ).find((c) => c.id === id);
+  assert.equal((await row())?.unread, 1);
+  assert.deepEqual((await f.call("/conversations/unread")).body, {
+    factories: { [f.slug]: 1 },
+    home: 0,
+  });
+  const detail = (await f.call(`/conversations/${id}`))
+    .body as ConversationDetailDto;
+  assert.equal(detail.conversation.readMessageId, started.body.message.id);
+
+  const read = await f.call(`/conversations/${id}/read`, {
+    method: "POST",
+    body: JSON.stringify({ messageId: answer.id }),
+  });
+  assert.equal(read.status, 200);
+  assert.equal(read.body.conversation.readMessageId, answer.id);
+  assert.equal((await row())?.unread, 0);
+  assert.deepEqual((await f.call("/conversations/unread")).body, {
+    factories: {},
+    home: 0,
+  });
+  assert.equal(
+    (
+      await f.call(`/conversations/${id}/read`, {
+        method: "POST",
+        body: JSON.stringify({ messageId: "x" }),
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await f.call("/conversations/9999/read", {
+        method: "POST",
+        body: JSON.stringify({ messageId: 1 }),
+      })
+    ).status,
+    404,
+  );
+});
+
 test("a Work Item the factory would refuse is not made, and nothing is left behind", async () => {
   const f = fixture();
   f.registry.holdReason = () => null;

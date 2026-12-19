@@ -120,6 +120,8 @@
   --text-stat-lg--line-height: 1.2;
   --text-stat-lg--letter-spacing: -0.03em;
   --text-stat-lg--font-weight: 700;
+  /* Unread row titles only (DESIGN.md Typography; #183). */
+  --font-weight-unread: 750;
   --text-mono: 12.5px;
   --text-mono--line-height: 1.7;
   --text-log: 12px;

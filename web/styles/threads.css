@@ -50,10 +50,6 @@
   .thread-done-row[aria-expanded="true"] > .thread-done-chevron {
     @apply rotate-0;
   }
-  .thread-tag-offer {
-    @apply text-attn;
-    border-color: var(--color-attn-line);
-  }
   .thread-post {
     @apply relative flex gap-3 rounded-control px-3 py-3;
     /* Clear of the sticky top bar and the docked composer. */
@@ -105,6 +101,14 @@
   .thread-title {
     @apply text-title text-text;
   }
+  /* An unread Conversation (#183): its title bolder, a violet dot at the
+     post's edge and "<n> new" in its tags, as the mockup's unread row. */
+  .thread-post[data-unread] .thread-title {
+    @apply font-unread;
+  }
+  .thread-unread-dot {
+    @apply absolute top-4 right-3 size-2 rounded-full bg-accent;
+  }
   /* The title's link covers the post; the post shows its focus. */
   .thread-title a::after {
     content: "";
@@ -125,6 +129,15 @@
   }
   .thread-tag {
     @apply inline-flex items-center gap-1.5 rounded-chip border border-line px-inset-tag text-caption text-muted;
+  }
+  /* After the base tag, so their colours win. */
+  .thread-tag-new {
+    @apply font-semibold text-accent;
+    border-color: currentColor;
+  }
+  .thread-tag-offer {
+    @apply text-attn;
+    border-color: var(--color-attn-line);
   }
   .thread-stage-dot {
     @apply size-dot-sm shrink-0 rounded-full;
@@ -250,6 +263,15 @@
   }
   .conversation-rename-input {
     @apply text-title;
+  }
+  /* Above the first message the Operator has not read (#183): the mockup's
+     red "New" line, its rule on the left and the word at the right. */
+  .conversation-new-line {
+    @apply my-2 flex items-center gap-2.5 font-bold text-label text-bad uppercase;
+  }
+  .conversation-new-line::before {
+    content: "";
+    @apply h-px flex-1 bg-bad opacity-50;
   }
   .conversation-pills {
     @apply flex flex-wrap gap-1.5;
