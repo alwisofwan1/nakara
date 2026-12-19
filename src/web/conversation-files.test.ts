@@ -1,0 +1,199 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { HttpBindings } from "@hono/node-server";
+
+import { loadConfig } from "../config.ts";
+import { Store } from "../db.ts";
+import { GithubPoller } from "../intake/github.ts";
+import { FactoryRegistry } from "../orchestrator/registry.ts";
+import {
+  FILE_MAX_BYTES,
+  fileName,
+  filesDir,
+  sweepPendingFiles,
+} from "../runner/attachments.ts";
+import { createApp } from "./test-support.ts";
+
+// biome-ignore lint/suspicious/noExplicitAny: JSON read field by field in assertions.
+type Body = any;
+
+const bindings = () =>
+  ({ incoming: { socket: { remoteAddress: "127.0.0.1" } } }) as HttpBindings;
+
+const PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13,
+]);
+
+async function fixture() {
+  const dataDir = await mkdtemp(join(tmpdir(), "nakara-files-"));
+  const config = loadConfig({
+    NAKARA_DATA_DIR: dataDir,
+    NAKARA_BACKUP_DIR: join(dataDir, "backups"),
+  });
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  const registry = new FactoryRegistry(store, config);
+  registry.pump = async () => {};
+  registry.holdReason = () => null;
+  const app = createApp(
+    registry,
+    new GithubPoller(registry.default),
+    config,
+    "token",
+  );
+  const request = (path: string, init: RequestInit = {}) =>
+    app.request(`/api${path}`, init, bindings());
+  const call = async (path: string, init: RequestInit = {}) => {
+    const response = await request(path, {
+      ...init,
+      headers: { "content-type": "application/json", ...init.headers },
+    });
+    return { status: response.status, body: (await response.json()) as Body };
+  };
+  const upload = async (name: string, bytes: Uint8Array | string) => {
+    const form = new FormData();
+    form.append("file", new File([bytes], name));
+    const response = await request("/conversation-files", {
+      method: "POST",
+      body: form,
+    });
+    return { status: response.status, body: (await response.json()) as Body };
+  };
+  const slug = store.repos.factories.defaultFactory().slug;
+  return { config, store, request, call, upload, slug };
+}
+
+test("an uploaded screenshot is checked by content, sent with a message, shown in the thread and served as its type", async () => {
+  const f = await fixture();
+  const up = await f.upload("Screen Shot.png", PNG);
+  assert.equal(up.status, 201);
+  assert.deepEqual(
+    { ...up.body.file, id: undefined },
+    {
+      id: undefined,
+      name: "Screen Shot.png",
+      kind: "image",
+      mime: "image/png",
+      bytes: PNG.byteLength,
+    },
+  );
+  const started = await f.call(`/f/${f.slug}/conversations`, {
+    method: "POST",
+    body: JSON.stringify({ message: "fix this", files: [up.body.file.id] }),
+  });
+  assert.equal(started.status, 201);
+  assert.equal(started.body.message.files[0].name, "Screen Shot.png");
+  assert.equal(started.body.turns.length, 1);
+
+  const thread = await f.call(`/conversations/${started.body.conversation.id}`);
+  assert.equal(thread.body.messages[0].files[0].kind, "image");
+  const feed = await f.call(`/f/${f.slug}/conversations`);
+  assert.equal(feed.body.conversations[0].files, 1);
+
+  const served = await f.request(`/conversation-files/${up.body.file.id}`);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get("content-type"), "image/png");
+  assert.equal(served.headers.get("x-content-type-options"), "nosniff");
+  assert.deepEqual(new Uint8Array(await served.arrayBuffer()), PNG);
+
+  // A file already sent cannot be attached again.
+  const again = await f.call(
+    `/conversations/${started.body.conversation.id}/messages`,
+    {
+      method: "POST",
+      body: JSON.stringify({ message: "and this", files: [up.body.file.id] }),
+    },
+  );
+  assert.equal(again.status, 400);
+});
+
+test("a message of files only is titled by its first file; a text file is served as plain text", async () => {
+  const f = await fixture();
+  const up = await f.upload("error.log", "TypeError: x is undefined\n");
+  assert.equal(up.body.file.kind, "text");
+  const started = await f.call("/conversations", {
+    method: "POST",
+    body: JSON.stringify({ message: "", files: [up.body.file.id] }),
+  });
+  assert.equal(started.status, 201);
+  assert.equal(started.body.conversation.title, "error.log");
+  assert.equal(started.body.conversation.titleSource, "message");
+  const served = await f.request(`/conversation-files/${up.body.file.id}`);
+  assert.equal(served.headers.get("content-type"), "text/plain; charset=utf-8");
+});
+
+test("SVG, PDF, a binary named .txt, an empty file and an oversized file are refused by name and reason, and nothing is stored", async () => {
+  const f = await fixture();
+  const refused = [
+    [
+      "logo.svg",
+      '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      /logo\.svg: SVG images are not supported/,
+    ],
+    ["design.pdf", "%PDF-1.7", /design\.pdf: PDFs are not supported yet/],
+    [
+      "notes.txt",
+      new Uint8Array([0x41, 0, 0x42]),
+      /notes\.txt: only images and text files/,
+    ],
+    ["empty.txt", "", /empty\.txt: the file is empty/],
+  ] as const;
+  for (const [name, bytes, reason] of refused) {
+    const up = await f.upload(name, bytes);
+    assert.equal(up.status, 400, name);
+    assert.match(up.body.error.message, reason);
+  }
+  const large = await f.upload(
+    "big.png",
+    new Uint8Array(FILE_MAX_BYTES + 200 * 1024),
+  );
+  assert.equal(large.status, 413);
+  assert.equal(
+    f.store.repos.conversationFiles.pending([1, 2, 3, 4, 5]).length,
+    0,
+  );
+});
+
+test("a message naming an unknown file or more than ten is refused; an empty message with no file still is", async () => {
+  const f = await fixture();
+  const post = (body: unknown) =>
+    f.call(`/f/${f.slug}/conversations`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  assert.equal((await post({ message: "hi", files: [999] })).status, 400);
+  assert.equal(
+    (await post({ message: "hi", files: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }))
+      .status,
+    400,
+  );
+  assert.equal((await post({ message: "  " })).status, 400);
+  assert.equal((await post({ message: "", files: [] })).status, 400);
+});
+
+test("files uploaded and never sent are swept after a day, rows and bytes", async () => {
+  const f = await fixture();
+  const up = await f.upload("shot.png", PNG);
+  const path = join(
+    filesDir(f.config.workDir),
+    fileName(up.body.file.id, "shot.png"),
+  );
+  assert.ok(existsSync(path));
+  assert.equal(await sweepPendingFiles(f.store, f.config.workDir), 0);
+  assert.equal(
+    await sweepPendingFiles(
+      f.store,
+      f.config.workDir,
+      Date.now() + 25 * 60 * 60 * 1000,
+    ),
+    1,
+  );
+  assert.equal(existsSync(path), false);
+  assert.equal(
+    f.store.repos.conversationFiles.file(up.body.file.id),
+    undefined,
+  );
+});

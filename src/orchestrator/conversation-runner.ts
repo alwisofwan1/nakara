@@ -5,7 +5,7 @@
 // none of the factory's external MCP servers. Its cost counts toward the
 // factory's Daily Budget and toward no Work Item.
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { copyFile, link, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,7 +16,8 @@ import type {
   ScheduledTurn,
   Store,
 } from "../db.ts";
-import type { Definition } from "../definition/load.ts";
+import type { Definition, HarnessKind } from "../definition/load.ts";
+import { type FileKind, fileName, filesDir } from "../runner/attachments.ts";
 import { runTurn } from "../harness/claude.ts";
 import type { ConversationSnapshot, WorkItemOffer } from "../mcp/types.ts";
 import { openPrsModel } from "../intake/pull-request-sweep.ts";
@@ -85,6 +86,8 @@ export function conversationPrompt(
   slugs: ReadonlyMap<number, string>,
   factoryId: number,
   resumed: boolean,
+  /** The files each message carries, where the turn reads them (#182). */
+  files: ReadonlyMap<number, readonly TurnFile[]> = new Map(),
 ): string {
   // A resumed session already holds everything up to its own last reply.
   const lastOwn = resumed
@@ -121,7 +124,10 @@ export function conversationPrompt(
     last?.author === "operator" ? WORK_COMMAND.exec(last.body.trim()) : null;
   return [
     ...(skipped > 0 ? [`[${skipped} earlier messages are not shown.]`] : []),
-    ...shown.map((m) => `${who(m)}:\n${cut(m.body)}`),
+    ...shown.map(
+      (m) =>
+        `${who(m)}:\n${[cut(m.body), ...attached(files.get(m.id))].filter(Boolean).join("\n")}`,
+    ),
     work
       ? `The Operator asks to make this whole thread a Work Item (/work)${work[1] ? `, and adds: ${work[1]}` : ""}. Read the whole thread, not only the last answer, and offer it now with offer_work_item: a short title, the repository if it is clear, and as its request every point that was decided or agreed, with who decided it, plus what is still open. Set \`spec: true\` when the scope is large (several parts, a design choice, or a change others depend on); work across repositories is Linked Work Items. Then say in two or three lines what you offered.`
       : automated
@@ -130,9 +136,44 @@ export function conversationPrompt(
   ].join("\n\n");
 }
 
+/** A file of a message, as a turn reads it (#182). */
+export interface TurnFile {
+  path: string;
+  kind: FileKind;
+  mime: string;
+  bytes: number;
+}
+
+const size = (bytes: number) =>
+  bytes < 1024
+    ? `${bytes} B`
+    : bytes < 1024 * 1024
+      ? `${Math.round(bytes / 1024)} KB`
+      : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+/** A message's files, one line each, under its text. */
+const attached = (files: readonly TurnFile[] = []) =>
+  files.map(
+    (f) =>
+      `[Attached ${f.kind === "image" ? "image" : "file"}: ${f.path} (${f.mime.split(";")[0]}, ${size(f.bytes)})]`,
+  );
+
+/** How a Foreman on this harness reads attached files (#182, Q3). */
+export function attachmentsContract(harness: HarnessKind): string {
+  const images =
+    harness === "claude"
+      ? "Open an attached image with Read: you see it."
+      : harness === "codex"
+        ? "Open an attached image with `view_image`: you see it."
+        : "You cannot see images: when an answer needs what an attached image shows, say so and ask the Operator to describe it.";
+  return `- The Operator may attach images and text files to a message; each is named under its message as \`[Attached …: path (type, size)]\`, read-only. Read a text file with Read. ${images} A screenshot of a broken screen usually names the page or component to look for in the checkouts.`;
+}
+
 /** The runtime contract of a Foreman in a Conversation. */
 export function conversationSystemPrompt(
-  def: Definition,
+  def: Pick<Definition, "factory"> & {
+    foreman: { harness: { kind: HarnessKind } };
+  },
   repos: readonly Pick<
     Workspace["repos"][number],
     "slug" | "path" | "defaultBranch"
@@ -154,6 +195,7 @@ You are the foreman of the software factory "${def.factory.name}". The Operator 
 - For more on one issue or pull request, use \`gh issue view|list\` and \`gh pr view|diff|checks|list\`: one \`gh\` command per Bash call, with no \`;\`, \`&&\`, pipes or redirects, or it is refused.
 - Read the code with Read, Grep and Glob in these read-only checkouts of the default branch:
 ${checkouts}
+${attachmentsContract(def.foreman.harness.kind)}
 
 ## What you cannot do here
 - You cannot change anything: no agent is dispatched, no Work Item is created or changed, nothing is written to GitHub.
@@ -428,6 +470,48 @@ export class ConversationRunner {
     });
   }
 
+  /**
+   * Link every file of a Conversation into `<internal>/files` (#182), the one
+   * folder of them the turn's container gets, read-only. A file whose bytes
+   * are gone is left out and logged.
+   */
+  private async turnFiles(
+    conversationId: number,
+    internal: string,
+    log: Telemetry["log"],
+  ): Promise<{
+    dir: string | undefined;
+    byMessage: Map<number, TurnFile[]>;
+  }> {
+    const rows =
+      this.store.repos.conversationFiles.ofConversation(conversationId);
+    const byMessage = new Map<number, TurnFile[]>();
+    if (!rows.length) return { dir: undefined, byMessage };
+    const dir = join(internal, "files");
+    await mkdir(dir, { recursive: true });
+    for (const row of rows) {
+      const name = fileName(row.id, row.name);
+      const path = join(dir, name);
+      if (!existsSync(path))
+        try {
+          await link(join(filesDir(this.config.workDir), name), path);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EXDEV") {
+            log.warn("conversation.file_missing", { file_id: row.id, error });
+            continue;
+          }
+          await copyFile(join(filesDir(this.config.workDir), name), path);
+        }
+      // biome-ignore lint/style/noNonNullAssertion: ofConversation selects attached files.
+      const id = row.message_id!;
+      byMessage.set(id, [
+        ...(byMessage.get(id) ?? []),
+        { path, kind: row.kind, mime: row.mime, bytes: row.bytes },
+      ]);
+    }
+    return { dir, byMessage };
+  }
+
   /** Run a queued turn to its end; it settles in the database whatever happens. */
   async run(scheduled: ScheduledTurn): Promise<void> {
     const turn = this.store.repos.runs.conversationTurn(scheduled.id);
@@ -473,6 +557,9 @@ export class ConversationRunner {
     const checkoutMs = Date.now() - checkoutAt;
     const sandboxAt = Date.now();
 
+    // The Conversation's files (#182), linked into a folder the turn reads only.
+    const files = await this.turnFiles(turn.conversation_id, internal, log);
+
     const home = join(internal, "foreman-home");
     const fresh = !existsSync(home);
     let sandbox:
@@ -493,7 +580,12 @@ export class ConversationRunner {
           docker: {
             ...spec,
             mounts: [turnDir],
-            readOnly: [root, ...(spec.readOnly ?? []), ...MCP_CODE],
+            readOnly: [
+              root,
+              ...(files.dir ? [files.dir] : []),
+              ...(spec.readOnly ?? []),
+              ...MCP_CODE,
+            ],
             home,
           },
           env: await agentCredentials(
@@ -545,6 +637,7 @@ export class ConversationRunner {
       slugs,
       turn.factory_id,
       resumeSession !== undefined,
+      files.byMessage,
     );
     // Shutting down: the turn stays queued for after the restart.
     if (this.control.interrupting) return;

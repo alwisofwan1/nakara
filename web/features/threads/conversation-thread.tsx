@@ -44,6 +44,12 @@ import { newLineBefore, readUpTo } from "./unread";
 import { WorkItemCards } from "./work-item-cards";
 
 import { conversationPostId } from "./feed";
+import {
+  AttachButton,
+  ComposerFiles,
+  MessageFiles,
+  useAttachments,
+} from "./composer-files";
 
 export { conversationPostId };
 
@@ -258,12 +264,22 @@ export function ConversationPost({
         </h3>
         {(conversation.offerWaiting ||
           conversation.workItems.length > 0 ||
+          conversation.files > 0 ||
           unread) && (
           <ul className="thread-tags" aria-label="Status">
             {conversation.offerWaiting && (
               <li className="thread-tag thread-tag-offer">
                 <Icon name="sparkles" className="size-icon-sm" />
                 Offer waiting
+              </li>
+            )}
+            {conversation.files > 0 && (
+              <li className="thread-tag tabular-nums">
+                <Icon name="paperclip" className="size-icon-sm" />
+                {conversation.files}
+                <span className="sr-only">
+                  {conversation.files === 1 ? " file" : " files"}
+                </span>
               </li>
             )}
             {conversation.workItems.map((itemId) => (
@@ -824,9 +840,12 @@ function MessageRow({
           {foreman ? (
             <MarkdownText text={message.body} />
           ) : (
-            <p className="whitespace-pre-wrap">{message.body}</p>
+            message.body && (
+              <p className="whitespace-pre-wrap">{message.body}</p>
+            )
           )}
         </div>
+        <MessageFiles files={message.files} />
         {tools.length > 0 && (
           <ul className="tool-chips" aria-label="Tools used">
             {tools.map((tool) => (
@@ -1090,11 +1109,14 @@ function ReplyComposer({
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const mention = useFactoryMention({ text, setText, input });
+  const attachments = useAttachments();
   const client = useQueryClient();
   const reply = useMutation({
-    mutationFn: (message: string) => replyInConversation(id, message),
+    mutationFn: (message: string) =>
+      replyInConversation(id, message, attachments.ids),
     onSuccess: () => {
       setText("");
+      attachments.clear();
       void client.invalidateQueries({ queryKey: ["conversation", id] });
     },
   });
@@ -1106,11 +1128,12 @@ function ReplyComposer({
   const value = text.trim();
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (value && !reply.isPending) reply.mutate(value);
+    if (attachments.canSend(text) && !reply.isPending) reply.mutate(value);
   };
   return (
     <form
       className="thread-composer conversation-reply"
+      {...attachments.dropProps}
       onSubmit={submit}
       onChange={() => reply.error && reply.reset()}
     >
@@ -1118,7 +1141,9 @@ function ReplyComposer({
         {slug === null ? "Reply in Home" : `Reply to the Foreman of #${slug}`}
       </label>
       {mention.list}
+      <ComposerFiles attachments={attachments} />
       <textarea
+        onPaste={attachments.onPaste}
         ref={input}
         id={field}
         rows={2}
@@ -1154,6 +1179,7 @@ function ReplyComposer({
         }}
       />
       <div className="thread-composer-bar">
+        <AttachButton attachments={attachments} />
         <span className="thread-composer-hint">Read-only · Enter to send</span>
         {answering ? (
           <button
@@ -1172,7 +1198,7 @@ function ReplyComposer({
             className="thread-send"
             aria-label="Send reply"
             title="Send reply"
-            disabled={!value || reply.isPending}
+            disabled={!attachments.canSend(text) || reply.isPending}
           >
             <Icon name="send" className="size-icon" />
           </button>

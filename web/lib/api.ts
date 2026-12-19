@@ -11,7 +11,11 @@ import {
   type InferRequestType,
   type parseResponse,
 } from "hono/client";
-import type { AppType, RunStatus } from "../../src/web/api.ts";
+import type {
+  AppType,
+  ConversationFileDto,
+  RunStatus,
+} from "../../src/web/api.ts";
 import { factories, serverUrl } from "../app/runtime";
 
 const client = hc<AppType>(serverUrl("/api"));
@@ -302,9 +306,16 @@ export const conversationQuery = (id: number) =>
   });
 
 /** Ask the factory's Foreman: starts a Conversation with the first message. */
-export const startConversation = (slug: string, message: string) =>
+export const startConversation = (
+  slug: string,
+  message: string,
+  files: number[] = [],
+) =>
   body(
-    factoryApi.conversations.$post({ param: { slug }, json: { message } }),
+    factoryApi.conversations.$post({
+      param: { slug },
+      json: { message, files },
+    }),
     "Unable to ask the Foreman",
   );
 
@@ -320,11 +331,38 @@ export const homeConversationsQuery = () =>
   });
 
 /** Start a Conversation in Home; its @mentions name the Foremen who answer. */
-export const startHomeConversation = (message: string) =>
+export const startHomeConversation = (message: string, files: number[] = []) =>
   body(
-    client.conversations.$post({ json: { message } }),
+    client.conversations.$post({ json: { message, files } }),
     "Unable to ask in Home",
   );
+
+/**
+ * Upload one file for a message still being written (#182); it is pending
+ * until a message names it. A refusal throws with the server's reason.
+ */
+export async function uploadConversationFile(file: File, signal?: AbortSignal) {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await fetch(serverUrl("/api/conversation-files"), {
+    method: "POST",
+    body: form,
+    credentials: "same-origin",
+    signal,
+  });
+  if (!response.ok)
+    throw await failure(
+      response,
+      response.status === 413
+        ? `${file.name}: it is larger than 10 MB.`
+        : `${file.name}: unable to upload`,
+    );
+  return ((await response.json()) as { file: ConversationFileDto }).file;
+}
+
+/** Where a Conversation file's bytes are served. */
+export const conversationFileUrl = (id: number) =>
+  serverUrl(`/api/conversation-files/${id}`);
 
 export interface WorkItemDraft {
   title: string;
@@ -419,11 +457,15 @@ export const stopConversation = (id: number) =>
     "Unable to stop the answer",
   );
 
-export const replyInConversation = (id: number, message: string) =>
+export const replyInConversation = (
+  id: number,
+  message: string,
+  files: number[] = [],
+) =>
   body(
     client.conversations[":id"].messages.$post({
       param: { id: String(id) },
-      json: { message },
+      json: { message, files },
     }),
     "Unable to send the message",
   );

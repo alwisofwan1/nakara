@@ -79,10 +79,11 @@ CREATE INDEX conversation_files_message ON conversation_files(message_id);
 - A file uploaded from the web but not yet sent has `conversation_id` and
   `message_id` NULL (pending, Q8). A sweep deletes pending files older than
   24 hours, rows and bytes.
-- The bytes live at `<workDir>/conversation-files/<conversation_id>/<id>-<name>`
-  (pending: `<workDir>/conversation-files/pending/<id>-<name>`), outside every
-  workspace, owned by Nakara. Deleting a Conversation (factory deletion)
-  deletes its folder.
+- The bytes live at `<workDir>/conversation-files/<id>-<name>`, one folder
+  for every file, outside every workspace, owned by Nakara. A turn gets its
+  Conversation's files hard-linked (a copy across filesystems) into
+  `<conversation internal>/files/`, and only that folder is mounted,
+  read-only.
 
 ## Limits (Q1, Q2)
 
@@ -149,8 +150,8 @@ any turn.
     max-age=31536000, immutable`.
   - `ConversationMessageDto` gains `files: { id, name, kind, mime, bytes }[]`;
     `ConversationSummaryDto` gains `files: number`.
-- Turn (`conversation-runner.ts`): mount
-  `<workDir>/conversation-files/<id>` read-only; `conversationPrompt` adds
+- Turn (`conversation-runner.ts`): link the Conversation's files into
+  `<internal>/files` and mount that folder read-only; `conversationPrompt` adds
   the `Attached:` lines; `conversationSystemPrompt` adds one line per
   harness kind (behavior 6).
 - Client: `useAttachments()` (upload queue, paste, drop, picker) in

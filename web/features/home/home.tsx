@@ -18,6 +18,11 @@ import {
 } from "../threads/conversation-thread";
 import { useFactoryMention } from "../threads/factory-mention";
 import { feedSections } from "../threads/feed";
+import {
+  AttachButton,
+  ComposerFiles,
+  useAttachments,
+} from "../threads/composer-files";
 
 /**
  * Home (#147): the Conversations that span factories and the daily digest.
@@ -163,12 +168,15 @@ function HomeComposer() {
   const input = useRef<HTMLTextAreaElement>(null);
   const mention = useFactoryMention({ text, setText, input });
   const factories = useFactories() ?? [];
+  const attachments = useAttachments();
   const client = useQueryClient();
   const navigate = useNavigate();
   const ask = useMutation({
-    mutationFn: startHomeConversation,
+    mutationFn: (message: string) =>
+      startHomeConversation(message, attachments.ids),
     onSuccess: ({ conversation }) => {
       setText("");
+      attachments.clear();
       void client.invalidateQueries({ queryKey: ["conversations"] });
       void navigate({
         to: "/home",
@@ -180,7 +188,7 @@ function HomeComposer() {
   const value = text.trim();
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (value && !ask.isPending) ask.mutate(value);
+    if (attachments.canSend(text) && !ask.isPending) ask.mutate(value);
   };
   const names = factories.slice(0, 3).map((f) => `@${f.slug}`);
   const placeholder = names.length
@@ -190,6 +198,7 @@ function HomeComposer() {
     <div className="thread-composer-dock">
       <form
         className="thread-composer"
+        {...attachments.dropProps}
         onSubmit={submit}
         onChange={() => ask.error && ask.reset()}
       >
@@ -197,7 +206,9 @@ function HomeComposer() {
           Ask in Home
         </label>
         {mention.list}
+        <ComposerFiles attachments={attachments} />
         <textarea
+          onPaste={attachments.onPaste}
           ref={input}
           id={id}
           rows={2}
@@ -229,6 +240,7 @@ function HomeComposer() {
           }}
         />
         <div className="thread-composer-bar">
+          <AttachButton attachments={attachments} />
           <span className="thread-composer-hint">
             Each Foreman you mention answers in turn · read-only · Enter to send
           </span>
@@ -237,7 +249,7 @@ function HomeComposer() {
             className="thread-send"
             aria-label="Ask"
             title="Ask"
-            disabled={!value || ask.isPending}
+            disabled={!attachments.canSend(text) || ask.isPending}
           >
             <Icon name="send" className="size-icon" />
           </button>

@@ -83,16 +83,25 @@ export class ConversationRepository extends Repository {
     body: string,
     /** Its title; the first line of the body when omitted. */
     title?: string,
+    /**
+     * Where `title` came from: Nakara gave it (the default), or it stands in
+     * for the first line, as a file's name does for a message of files only
+     * (#182), so it still gets an auto-title.
+     */
+    source: "given" | "message" = "given",
   ): { conversation: Conversation; message: ConversationMessage } {
     const text = body.trim();
-    if (!text) throw new Error("A Conversation starts with a message.");
+    if (!text && title === undefined)
+      throw new Error("A Conversation starts with a message.");
     const result = transaction(this.db, () => {
       const at = now();
       const id = this.run(
         "INSERT INTO conversations (factory_id, title, title_source, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
         factoryId,
-        title ?? conversationTitle(text),
-        title === undefined ? "message" : "given",
+        title === undefined
+          ? conversationTitle(text)
+          : title.slice(0, TITLE_LENGTH),
+        title === undefined ? "message" : source,
         at,
         at,
       );

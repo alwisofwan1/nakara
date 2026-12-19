@@ -5,6 +5,7 @@ import { loadConfig } from "./config.ts";
 import { Store } from "./db.ts";
 import { DatabaseLocked } from "./db/instance.ts";
 import { archiveIdleConversations } from "./db/instance-settings.ts";
+import { sweepPendingFiles } from "./runner/attachments.ts";
 import { lazyFactorySeed } from "./definition/seed.ts";
 import { GithubApp } from "./intake/github-app.ts";
 import { GithubPoller } from "./intake/github.ts";
@@ -88,6 +89,11 @@ const archiveSweep = () => {
   } catch (error) {
     log.warn("conversations.archive_failed", { error });
   }
+  // Files uploaded and never sent (#182) go after a day.
+  sweepPendingFiles(registry.store, config.workDir).then(
+    (count) => count && log.info("conversation_files.swept", { count }),
+    (error) => log.warn("conversation_files.sweep_failed", { error }),
+  );
 };
 archiveSweep();
 const archiveTimer = setInterval(archiveSweep, ARCHIVE_SWEEP_MS);
