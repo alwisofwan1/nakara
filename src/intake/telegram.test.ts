@@ -1,5 +1,8 @@
 import { type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { loadConfig } from "../config.ts";
 import { Store, stubFactorySeed } from "../db.ts";
@@ -8,6 +11,9 @@ import { FactoryRegistry } from "../orchestrator/registry.ts";
 import { envSecrets, Logger } from "../telemetry/log.ts";
 import { Metrics } from "../telemetry/metrics.ts";
 import { type TelegramApi, TelegramBridge, telegramHtml } from "./telegram.ts";
+
+/** The first bytes of a JPEG: enough for the content check. */
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16]);
 
 /** A bridge over the in-memory default factory and, with `docs`, a second factory "Docs" (@docs). */
 function setup(env: NodeJS.ProcessEnv = {}, { docs = false } = {}) {
@@ -823,34 +829,101 @@ test("a Markdown table goes as a monospace block, its columns lined up, since Te
   );
 });
 
-test("a photo with a caption asks with the caption and says files are not read; a photo alone asks nothing (#179)", async () => {
-  const { store, calls, bridge } = setup();
+test("a photo with a caption attaches its largest size to the question; a photo alone asks titled by it; a voice note is not supported (#182)", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "nakara-tg-files-"));
+  const { store, calls, bridge } = setup({ NAKARA_DATA_DIR: dataDir });
+  const asked: string[] = [];
+  const api = bridge.api;
+  bridge.api = async (method, body) => {
+    if (method === "getFile") {
+      asked.push(String(body.file_id));
+      return { file_path: "photos/file_1.jpg" };
+    }
+    return api(method, body);
+  };
+  bridge.download = async (path) => {
+    assert.equal(path, "photos/file_1.jpg");
+    return JPEG;
+  };
   const photo = (caption?: string) => ({
     update_id: 1,
     message: {
       message_id: 7,
       chat: { id: 42 },
-      photo: [{ file_id: "p" }],
+      photo: [
+        { file_id: "small", file_size: 10 },
+        { file_id: "large", file_size: 40 },
+      ],
       ...(caption ? { caption } : {}),
     },
   });
   await bridge.handle(photo("explain this?"));
-  assert.match(
-    conversations(store)[0]?.said[0] ?? "",
-    /^explain this\?\n\n\(The Operator attached an image or file here/,
+  assert.deepEqual(asked, ["large"]);
+  const [first] = conversations(store);
+  assert.equal(first?.said[0], "explain this?");
+  const files = store.repos.conversationFiles.ofConversation(first?.id ?? 0);
+  assert.deepEqual(
+    files.map((f) => [f.name, f.kind, f.source]),
+    [["photo-7.jpg", "image", "telegram"]],
   );
-  assert.ok(
-    calls.some(([, b]) =>
-      /can't read images or files yet/.test(String(b.text)),
-    ),
-  );
-  const sent = calls.length;
+  // A photo alone goes on in the same Conversation.
   await bridge.handle(photo());
   assert.equal(conversations(store).length, 1);
-  assert.equal(calls.length, sent + 1);
+  assert.equal(
+    store.repos.conversationFiles.ofConversation(first?.id ?? 0).length,
+    2,
+  );
+
+  await bridge.handle({
+    update_id: 2,
+    message: { message_id: 8, chat: { id: 42 }, voice: {} },
+  });
   assert.match(
     String(calls.at(-1)?.[1].text),
-    /can't read images or files yet/,
+    /Voice notes, video and audio are not supported/,
+  );
+  assert.equal(conversations(store).length, 1);
+});
+
+test("a document Telegram will not serve or Nakara refuses is said by name and reason; the caption still asks (#182)", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "nakara-tg-files-"));
+  const { store, calls, bridge } = setup({ NAKARA_DATA_DIR: dataDir });
+  const api = bridge.api;
+  bridge.api = async (method, body) =>
+    method === "getFile" ? { file_path: "docs/a.pdf" } : api(method, body);
+  bridge.download = async () => new TextEncoder().encode("%PDF-1.7");
+  await bridge.handle({
+    update_id: 1,
+    message: {
+      message_id: 7,
+      chat: { id: 42 },
+      caption: "what does this say?",
+      document: { file_id: "d", file_name: "design.pdf", file_size: 9 },
+    },
+  });
+  assert.ok(
+    calls.some(([, b]) =>
+      /Not attached:\n• design\.pdf: PDFs are not supported yet/.test(
+        String(b.text),
+      ),
+    ),
+  );
+  assert.equal(conversations(store)[0]?.said[0], "what does this say?");
+  await bridge.handle({
+    update_id: 2,
+    message: {
+      message_id: 9,
+      chat: { id: 42 },
+      document: {
+        file_id: "e",
+        file_name: "huge.log",
+        file_size: 30 * 1024 * 1024,
+      },
+    },
+  });
+  assert.match(
+    String(calls.at(-1)?.[1].text),
+    /huge\.log: it is larger than 10 MB/,
   );
 });
 

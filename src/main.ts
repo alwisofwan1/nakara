@@ -12,7 +12,11 @@ import { GithubPoller } from "./intake/github.ts";
 import { Scheduler } from "./intake/schedule.ts";
 import { slackBridge } from "./intake/slack.ts";
 import { EvidencePublisher } from "./orchestrator/evidence-publisher.ts";
-import { TelegramBridge, telegramApi } from "./intake/telegram.ts";
+import {
+  TelegramBridge,
+  telegramApi,
+  telegramDownload,
+} from "./intake/telegram.ts";
 import { FactoryRegistry } from "./orchestrator/registry.ts";
 import { readSecrets } from "./secrets.ts";
 import { Logger } from "./telemetry/log.ts";
@@ -138,6 +142,7 @@ const telegram = config.telegram.token
       registry,
       telegramApi(config.telegram.token),
       config.telegram.chatId,
+      telegramDownload(config.telegram.token),
     )
   : null;
 telegram?.start();

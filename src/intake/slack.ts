@@ -37,13 +37,15 @@ import {
   parseCommand,
 } from "../web/commands.ts";
 import {
-  FILES_UNREAD,
+  ChatFileError,
+  type ChatFile,
   followAnswers,
+  keepChatFiles,
   makeOfferedWorkItems,
   offerLabel,
   offerOf,
+  refusedFiles,
   stopAnswering,
-  withUnreadFiles,
 } from "./chat-answers.ts";
 import {
   HANDLE,
@@ -94,6 +96,38 @@ export function slackApi(botToken: string, appToken: string): SlackApi {
       throw new Error(`slack ${method}: ${String(json.error ?? res.status)}`);
     return json;
   };
+}
+
+/** Fetches a file the Operator shared, by its url_private_download (#182). */
+export type SlackDownload = (url: string) => Promise<Uint8Array>;
+
+/** Said once per thread when the bot cannot download files (#182, Q6). */
+export const FILES_SCOPE =
+  "Nakara needs the files:read scope to read files: add it to the Slack app and reinstall it. The text was sent.";
+
+export function slackDownload(botToken: string): SlackDownload {
+  return async (url) => {
+    const res = await fetch(url, {
+      headers: { authorization: `Bearer ${botToken}` },
+    });
+    // Without files:read Slack answers with its sign-in page, not the file.
+    if (
+      res.status === 403 ||
+      (res.headers.get("content-type") ?? "").includes("text/html")
+    )
+      throw new ChatFileError(FILES_SCOPE);
+    if (!res.ok) throw new Error(`slack file download: ${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
+  };
+}
+
+/** A shared file as the event carries it. */
+interface SlackFile {
+  name?: string;
+  title?: string;
+  size?: number;
+  mode?: string;
+  url_private_download?: string;
 }
 
 const slackUpload: SlackUpload = async (url, bytes) => {
@@ -239,7 +273,13 @@ export function slackBridge(
   const bot = secrets.NAKARA_SLACK_BOT_TOKEN;
   const app = secrets.NAKARA_SLACK_APP_TOKEN;
   if (!config.slack.enabled || !bot || !app) return null;
-  return new SlackBridge(factories, slackApi(bot, app));
+  return new SlackBridge(
+    factories,
+    slackApi(bot, app),
+    undefined,
+    undefined,
+    slackDownload(bot),
+  );
 }
 
 export class SlackBridge implements SlackChannels {
@@ -251,17 +291,61 @@ export class SlackBridge implements SlackChannels {
   readonly api: SlackApi;
   readonly connect: (url: string) => SlackSocket;
   readonly upload: SlackUpload;
+  /** Replaceable in tests, as Slack serves a shared file. */
+  download: SlackDownload;
   constructor(
     factories: TelegramRegistry,
     api: SlackApi,
     connect: (url: string) => SlackSocket = (url) =>
       new WebSocket(url) as unknown as SlackSocket,
     upload: SlackUpload = slackUpload,
+    download: SlackDownload = async () => {
+      throw new ChatFileError(FILES_SCOPE);
+    },
   ) {
     this.factories = factories;
     this.api = api;
     this.connect = connect;
     this.upload = upload;
+    this.download = download;
+  }
+
+  /**
+   * Download a message's files and keep them for it (#182); what could not
+   * be read is said in the thread, the missing scope once per thread.
+   */
+  private async keepFiles(
+    thread: Thread,
+    e: SlackEvent,
+  ): Promise<{ id: number; name: string }[]> {
+    const shared = (e.files ?? []) as SlackFile[];
+    if (!shared.length) return [];
+    const files: ChatFile[] = shared.map((f) => {
+      const name = f.name ?? f.title ?? "file";
+      const url = f.url_private_download;
+      return {
+        name,
+        size: f.size,
+        fetch: () => {
+          if (!url || f.mode === "external" || f.mode === "tombstone")
+            throw new ChatFileError("it is not stored in Slack.");
+          return this.download(url);
+        },
+      };
+    });
+    const kept = await keepChatFiles(this.factories, "slack", files);
+    const scope = kept.refusals.some((r) => r.endsWith(FILES_SCOPE));
+    const store = this.factory.store;
+    const said = `slack:files-scope:${thread.channel}:${thread.ts}`;
+    if (scope && !store.getKv(said)) {
+      store.setKv(said, "1");
+      await this.post(thread, FILES_SCOPE);
+    }
+    const refused = refusedFiles(
+      kept.refusals.filter((r) => !r.endsWith(FILES_SCOPE)),
+    );
+    if (refused) await this.post(thread, refused);
+    return kept.files;
   }
 
   /** The default factory; the store is shared, and actions go to the item's own factory. */
@@ -809,17 +893,20 @@ export class SlackBridge implements SlackChannels {
     if (!factory?.record)
       return this.post(thread, unknownHandle(this.factories, addressed?.[1]));
     if (!this.allowed(factory, e.user)) return this.ignored(e);
-    if (e.files?.length) await this.post(thread, FILES_UNREAD);
-    if (!text) return;
-    const question = addressed ? addressed[2] : text;
-    if (!question)
-      return this.post(
-        thread,
-        `Ask after the handle: "@${addressed?.[1]} <question>".`,
-      );
+    const files = await this.keepFiles(thread, e);
+    const question = (addressed ? addressed[2] : text) ?? "";
+    if (!question && !files.length)
+      return addressed
+        ? this.post(
+            thread,
+            `Ask after the handle: "@${addressed[1]} <question>".`,
+          )
+        : undefined;
     const started = this.factories.conversations.start(
       factory.record.id,
-      withUnreadFiles(question, e.files?.length ?? 0),
+      question,
+      undefined,
+      files,
     );
     const id = started.conversation.id;
     const store = this.factory.store;
@@ -843,11 +930,13 @@ export class SlackBridge implements SlackChannels {
         ? this.factory
         : (this.factories.byFactoryId(conversation.factory_id) ?? this.factory);
     if (!this.allowed(factory, e.user)) return this.ignored(e);
-    if (e.files?.length) await this.post(thread, FILES_UNREAD);
-    if (!text) return;
+    const files = await this.keepFiles(thread, e);
+    if (!text && !files.length) return;
     const asked = this.factories.conversations.reply(
       conversationId,
-      withUnreadFiles(text, e.files?.length ?? 0),
+      text,
+      undefined,
+      files.map((f) => f.id),
     );
     if (!asked) return;
     await this.answering(
