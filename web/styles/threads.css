@@ -216,6 +216,20 @@
   }
   .conversation-title {
     @apply text-title text-text;
+    overflow-wrap: anywhere;
+  }
+  /* The title and its Rename button (#183); the field takes the title's place. */
+  .conversation-title-row {
+    @apply flex items-start gap-1;
+  }
+  .conversation-title-row > .conversation-title {
+    @apply min-w-0 flex-1;
+  }
+  .conversation-rename {
+    @apply grid min-w-0 flex-1 gap-1;
+  }
+  .conversation-rename-input {
+    @apply text-title;
   }
   .conversation-pills {
     @apply flex flex-wrap gap-1.5;

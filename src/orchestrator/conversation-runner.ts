@@ -5,7 +5,7 @@
 // none of the factory's external MCP servers. Its cost counts toward the
 // factory's Daily Budget and toward no Work Item.
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,7 +20,13 @@ import type { Definition } from "../definition/load.ts";
 import { runTurn } from "../harness/claude.ts";
 import type { ConversationSnapshot, WorkItemOffer } from "../mcp/types.ts";
 import { openPrsModel } from "../intake/pull-request-sweep.ts";
-import { agentCredentials, runLabels } from "../runner/docker.ts";
+import {
+  agentCredentials,
+  containerHome,
+  type DockerSpec,
+  modelCredentials,
+  runLabels,
+} from "../runner/docker.ts";
 import {
   conversationDirs,
   dockerSpec,
@@ -29,7 +35,7 @@ import {
   writeInternal,
 } from "../runner/workspace.ts";
 import { quietTelemetry, type Telemetry } from "../telemetry/metrics.ts";
-import { dailySpend } from "./daily-budget.ts";
+import { dailyBudgetHeld, dailySpend } from "./daily-budget.ts";
 import { hostForemanAllowed } from "./foreman-runner.ts";
 import {
   harnessBins,
@@ -159,6 +165,121 @@ ${checkouts}
 `;
 }
 
+/** An auto-title is at most this many characters (#183, A2). */
+export const AUTO_TITLE_LENGTH = 60;
+/** The title run reads each message cut to this many characters. */
+const TITLE_SOURCE_CHARS = 2000;
+/** A title run that writes nothing for this long is stopped. */
+const TITLE_IDLE_MS = 60_000;
+
+/** The fixed contract of a title run: no tools, one line out. */
+export const TITLE_SYSTEM_PROMPT = `# Nakara runtime contract (conversation title)
+
+You name a chat between the Operator and the Foreman of a software factory. You get the Operator's first message and the Foreman's first answer.
+
+- Reply with the title only: one line, at most ${AUTO_TITLE_LENGTH} characters.
+- Write it in the language of the Operator's first message.
+- Say what the chat is about, so the Operator can find it in a list by its title alone.
+- No quotes, no Markdown, no final period, no "Title:" prefix.
+- Use no tools. Read only the text you are given.
+`;
+
+/** What a title run reads: the Operator's first message and the first answer. */
+export function titlePrompt(question: string, answer: string): string {
+  const cut = (text: string) =>
+    text.length > TITLE_SOURCE_CHARS
+      ? `${text.slice(0, TITLE_SOURCE_CHARS)}\n[… cut]`
+      : text;
+  return [
+    `The Operator's first message:\n${cut(question.trim())}`,
+    `The Foreman's first answer:\n${cut(answer.trim())}`,
+    "Write the title of this chat.",
+  ].join("\n\n");
+}
+
+const QUOTES = /^["'`“”‘’«»„‹›「」『』]+|["'`“”‘’«»„‹›「」『』]+$/gu;
+/**
+ * Space and invisible padding at the edges (zero-width space, joiners, marks,
+ * BOM), which keep a wrapper from matching. Only edges: inside the text a
+ * joiner is part of a word (به‌روزرسانی) or an emoji (👩‍💻).
+ */
+const PADDING =
+  /^[\s\u00AD\u200B-\u200F\u2060-\u2064\uFEFF]+|[\s\u00AD\u200B-\u200F\u2060-\u2064\uFEFF]+$/gu;
+const unpad = (text: string) => text.replace(PADDING, "");
+/** Graphemes, so a cut never splits an emoji or a letter from its marks. */
+const graphemes = (text: string) =>
+  [
+    ...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text),
+  ].map((g) => g.segment);
+
+/** One pass of unwrapping: Markdown forms, then the wrappers around the whole title. */
+const unwrapOnce = (text: string) =>
+  text
+    // Links and images keep their text: [Release plan](https://…), ![logo](…), [text][ref].
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/!?\[([^\]]*)\]\[[^\]]*\]/g, "$1")
+    // Autolinks keep their URL; HTML tags go.
+    .replace(/<((?:https?|mailto):[^>\s]+)>/gi, "$1")
+    .replace(/<\/?[a-z][^>]*>/gi, "")
+    // An escaped mark is a mark like any other here.
+    .replace(/\\([\\`*_{}[\]()#+\-.!>~|])/g, "$1")
+    .replace(/[*~`]+/g, "")
+    // `_` marks emphasis only at a word's edge: snake_case keeps its own.
+    .replace(/(^|[^\p{L}\p{N}])_+|_+(?=[^\p{L}\p{N}]|$)/gu, "$1")
+    .replace(PADDING, "")
+    // Block markers: a quote, a heading (with its optional closing #s), a list item.
+    .replace(/^(?:>\s*)+/, "")
+    .replace(/^#{1,6}(?:\s+(.*))?$/, (_heading, text: string | undefined) =>
+      (text ?? "").replace(/(?:^|\s+)#+\s*$/, ""),
+    )
+    .replace(/^(?:[-*+]|\d+[.)])\s+/, "")
+    .replace(/^\[[ xX]\]\s+/, "")
+    .replace(/^title\s*:\s*/i, "")
+    .replace(QUOTES, "")
+    .replace(/(?<!\.)[.。]$/u, "")
+    .replace(PADDING, "");
+
+/**
+ * The title a model wrote, cleaned: its first non-empty line with every
+ * wrapper unwrapped, in whatever order the model nested them (quotes,
+ * Markdown headings, emphasis, links, a "Title:" prefix, a final period),
+ * then cut to AUTO_TITLE_LENGTH with an ellipsis; null when nothing is left.
+ */
+export function cleanTitle(text: string): string | null {
+  let title =
+    text
+      .split("\n")
+      .map(unpad)
+      .find((l) => l) ?? "";
+  for (let previous = ""; previous !== title; ) {
+    previous = title;
+    title = unwrapOnce(title);
+  }
+  title = title.replace(/\s+/g, " ");
+  if (!title) return null;
+  const chars = graphemes(title);
+  return chars.length > AUTO_TITLE_LENGTH
+    ? `${chars
+        .slice(0, AUTO_TITLE_LENGTH - 1)
+        .join("")
+        .trimEnd()}…`
+    : title;
+}
+
+/**
+ * What a title run inherits from the answer it titles (#183): the same
+ * harness, model and effort, and the same placement, a container of the same
+ * image or the host, resolved when the answer ran.
+ */
+export interface TitlePlacement {
+  agent: string;
+  harness: Definition["foreman"]["harness"]["kind"];
+  model: string | undefined;
+  effort: string | undefined;
+  /** The answer's container, without its mounts; null when it ran on the host. */
+  docker: Pick<DockerSpec, "image" | "shape" | "egress"> | null;
+}
+
 /** Runs Conversation Turns for one factory. */
 export class ConversationRunner {
   private readonly store: Store;
@@ -170,6 +291,11 @@ export class ConversationRunner {
     | (() => { slug: string; repositories: string[] }[])
     | undefined;
   private readonly telemetry: Telemetry;
+  /** Title runs in flight (#183): run() starts them and does not wait. */
+  private readonly titling = new Set<Promise<void>>();
+  /** Their aborts; only a shutdown stops a title run. */
+  private readonly titleControllers = new Set<AbortController>();
+  private stoppingTitles = false;
 
   constructor(
     store: Store,
@@ -424,6 +550,10 @@ export class ConversationRunner {
     if (this.control.interrupting) return;
 
     const logPath = join(internal, "logs", `run-${turn.id}.jsonl`);
+    // Chat answers with the Foreman's conversation model and effort (#168).
+    const model = def.foreman.conversation?.model ?? def.foreman.harness.model;
+    const effort =
+      def.foreman.conversation?.effort ?? def.foreman.harness.effort;
     this.store.markRunStarted(turn.id, logPath);
     const startedAt = Date.now();
     const sandboxMs = startedAt - sandboxAt;
@@ -444,8 +574,8 @@ export class ConversationRunner {
       {
         harness: def.foreman.harness.kind,
         // Chat answers with the Foreman's conversation model and effort (#168).
-        model: def.foreman.conversation?.model ?? def.foreman.harness.model,
-        effort: def.foreman.conversation?.effort ?? def.foreman.harness.effort,
+        model,
+        effort,
         cwd: root,
         prompt,
         systemPromptFile,
@@ -526,14 +656,14 @@ export class ConversationRunner {
       sandbox_ms: sandboxMs,
       first_token_ms: firstTokenMs,
       total_ms: Date.now() - checkoutAt + queuedMs,
-      model: def.foreman.conversation?.model ?? def.foreman.harness.model,
+      model,
     });
     const written = live.written(turn.id).trim();
     const offer = readOffer(offerPath);
     // What streamed ends before the stored answer replaces it, so no late
     // delta follows the answer.
     live.end(turn.id);
-    this.store.transaction(() => {
+    const added = this.store.transaction(() => {
       this.store.repos.runs.finishRun(turn.id, {
         status,
         result: outcome.result,
@@ -544,7 +674,7 @@ export class ConversationRunner {
         session_id: outcome.sessionId,
         log_path: logPath,
       });
-      this.store.repos.conversations.addMessage(
+      return this.store.repos.conversations.addMessage(
         turn.conversation_id,
         stopped && written
           ? {
@@ -586,6 +716,232 @@ export class ConversationRunner {
       costUsd: outcome.costUsd,
       error,
     });
+    // The first successful answer titles a Conversation still named by its
+    // first message (#183); the answer is already stored, so it waits for nothing.
+    if (added.author === "foreman" && status === "succeeded" && !stopped)
+      this.titleAfter(turn, added, {
+        agent: def.foreman.name,
+        harness: def.foreman.harness.kind,
+        model,
+        effort,
+        docker: sandbox
+          ? {
+              image: sandbox.docker.image,
+              shape: sandbox.docker.shape,
+              egress: sandbox.docker.egress,
+            }
+          : null,
+      });
+  }
+
+  /** Every title run in flight, settled. */
+  async titlesSettled(): Promise<void> {
+    while (this.titling.size) await Promise.allSettled([...this.titling]);
+  }
+
+  /**
+   * Shutting down: admit no new title run and abort those in flight, now.
+   * Their Conversations keep the first-line title.
+   */
+  abortTitles(): void {
+    this.stoppingTitles = true;
+    for (const c of this.titleControllers) c.abort();
+  }
+
+  /** abortTitles(), then wait for the title runs to settle. */
+  async stopTitles(): Promise<void> {
+    this.abortTitles();
+    await this.titlesSettled();
+  }
+
+  /** Start the title run when `answer` is the first one in a Conversation named by its first message. */
+  private titleAfter(
+    turn: ConversationTurn,
+    answer: ConversationMessage,
+    placement: TitlePlacement,
+  ): void {
+    const conversation = this.store.repos.conversations.conversation(
+      turn.conversation_id,
+    );
+    if (conversation?.title_source !== "message") return;
+    const messages = this.store.repos.conversations.messages(conversation.id);
+    // A stopped answer's kept text is no answer: the first full one titles it.
+    const first = messages.find(
+      (m) =>
+        m.author === "foreman" &&
+        !(JSON.parse(m.meta ?? "{}") as { stopped?: boolean }).stopped,
+    );
+    const question = messages.find((m) => m.author === "operator");
+    if (first?.id !== answer.id || !question) return;
+    // Registered before any setup, so a shutdown that comes during it stops it too.
+    const controller = new AbortController();
+    if (this.stoppingTitles) controller.abort();
+    this.titleControllers.add(controller);
+    const running = this.title(
+      turn,
+      question.body,
+      answer.body,
+      placement,
+      controller.signal,
+    )
+      .catch((error: unknown) => {
+        this.telemetry.log.warn("conversation.title_failed", {
+          conversation_id: turn.conversation_id,
+          error,
+        });
+      })
+      .finally(() => {
+        this.titleControllers.delete(controller);
+        this.titling.delete(running);
+      });
+    this.titling.add(running);
+  }
+
+  /**
+   * A test seam: awaited at the end of a title run's setup, just before the
+   * run is admitted, so a test can hold setup open.
+   */
+  titleSetupHold: (() => Promise<void>) | undefined;
+
+  /**
+   * Title a Conversation after its first answer (#183): a short run with the
+   * harness, model, effort and placement its answer ran with, no tool at all
+   * and only the model's credentials, billed to the answering Foreman's
+   * factory. Any failure keeps the first-line title and says nothing in the
+   * thread.
+   */
+  async title(
+    turn: Pick<ConversationTurn, "conversation_id" | "factory_id">,
+    question: string,
+    answer: string,
+    placement: TitlePlacement,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const log = this.telemetry.log.child({
+      conversation_id: turn.conversation_id,
+      agent: placement.agent,
+    });
+    const failed = (reason: string, fields: Record<string, unknown> = {}) =>
+      log.warn("conversation.title_failed", { reason, ...fields });
+    const held = () => dailyBudgetHeld(this.store, turn.factory_id, new Date());
+    if (held()) return failed("daily budget");
+    if (signal.aborted || this.control.interrupting)
+      return failed("shutting down");
+    // Nakara starts only claude with every tool off so far (the Operator
+    // approved claude-only titles); other harnesses keep first-line titles.
+    if (placement.harness !== "claude")
+      return failed("no tool-free title run for this harness yet", {
+        harness: placement.harness,
+      });
+    // On the host the CLI would load the operator's own Claude settings,
+    // hooks and context; only a container with a fresh home has none of them.
+    if (!placement.docker) return failed("answer ran on the host");
+    const { internal } = conversationDirs(
+      this.config.workDir,
+      turn.conversation_id,
+      turn.factory_id,
+    );
+    // An empty folder of its own: a title run has nothing to read but its prompt.
+    const root = join(internal, "title");
+    await mkdir(root, { recursive: true });
+    await mkdir(join(internal, "logs"), { recursive: true });
+    let docker: DockerSpec;
+    let env: Record<string, string>;
+    try {
+      // A fresh, empty home: no settings, hooks or memory from an earlier run.
+      await rm(`${root}.home`, { recursive: true, force: true });
+      docker = {
+        ...placement.docker,
+        mounts: [root],
+        readOnly: [],
+        home: await containerHome(root),
+      };
+      env = modelCredentials(placement.harness);
+    } catch (error) {
+      return failed("no credentials", { error });
+    }
+    const prompt = titlePrompt(question, answer);
+    await this.titleSetupHold?.();
+    // Setup took time: a shutdown or another run's spend may have come
+    // since. Checked again as the run is admitted.
+    if (signal.aborted || this.control.interrupting)
+      return failed("shutting down");
+    if (held()) return failed("daily budget");
+    const run = this.store.repos.runs.createTitleRun({
+      conversation_id: turn.conversation_id,
+      factory_id: turn.factory_id,
+      agent: placement.agent,
+      harness: placement.harness,
+      model: placement.model ?? null,
+      input: prompt,
+      log_path: null,
+    });
+    const logPath = join(internal, "logs", `run-${run.id}.jsonl`);
+    // Named like a turn's, so the Runs page shows it.
+    const systemPromptFile = join(internal, `turn-${run.id}.system.md`);
+    let outcome: Awaited<ReturnType<typeof runTurn>> | undefined;
+    try {
+      await writeInternal(systemPromptFile, TITLE_SYSTEM_PROMPT);
+      this.store.markRunStarted(run.id, logPath);
+      outcome = await runTurn(
+        {
+          harness: placement.harness,
+          model: placement.model,
+          effort: placement.effort,
+          cwd: root,
+          prompt,
+          systemPromptFile,
+          permissionMode: "dontAsk",
+          noTools: true,
+          allowedTools: [],
+          disallowedTools: NEVER,
+          idleTimeoutMs: TITLE_IDLE_MS,
+          logPath,
+          env,
+          docker: {
+            ...docker,
+            labels: runLabels(run.id, this.config.dataDir),
+          },
+          signal,
+        },
+        harnessBins(this.config),
+      );
+    } finally {
+      // A shutdown wins over a CLI that reported success anyway.
+      const aborted = signal.aborted;
+      const ok = Boolean(outcome?.ok) && !aborted;
+      this.store.repos.runs.finishRun(run.id, {
+        status: ok ? "succeeded" : aborted ? "interrupted" : "failed",
+        result: outcome?.result ?? null,
+        error: ok
+          ? null
+          : aborted
+            ? SHUT_DOWN
+            : (outcome?.error ?? "The title run did not finish."),
+        cost_usd: outcome?.costUsd ?? 0,
+        num_turns: outcome?.numTurns ?? null,
+        duration_ms: outcome?.durationMs ?? null,
+        session_id: outcome?.sessionId ?? null,
+        log_path: logPath,
+      });
+    }
+    if (signal.aborted) return failed("shutting down", { run_id: run.id });
+    if (!outcome.ok)
+      return failed("run failed", {
+        run_id: run.id,
+        error: outcome.error?.slice(0, 500),
+      });
+    const title = cleanTitle(outcome.result ?? "");
+    if (!title) return failed("empty title", { run_id: run.id });
+    // A rename that landed during the run wins.
+    if (
+      !this.store.repos.conversations.setTitle(
+        turn.conversation_id,
+        title,
+        "auto",
+      )
+    )
+      log.info("conversation.title_skipped", { run_id: run.id });
   }
 }
 

@@ -396,13 +396,33 @@ export class Factory {
    * ones in flight up to `ms` to finish. Whatever still runs then is
    * interrupted, and the next start resumes it. Resolves once nothing runs.
    */
-  drain(ms: number): Promise<void> {
-    return this.scheduler.drain(ms);
+  async drain(ms: number): Promise<void> {
+    // No title run starts once the drain begins, even for an answer that
+    // ends during it; those in flight stop now (#183).
+    this.abortConversationTitles();
+    await this.scheduler.drain(ms);
+    await this.stopConversationTitles();
   }
 
   /** Interrupt every run in flight now; a second shutdown signal skips the rest of the drain. */
   interrupt(): void {
+    this.abortConversationTitles();
     this.scheduler.interrupt();
+  }
+
+  /** Admit no new title run and abort those in flight (#183). */
+  abortConversationTitles(): void {
+    this.conversations.abortTitles();
+  }
+
+  /** The title runs of this factory's Conversations, settled (#183). */
+  conversationTitles(): Promise<void> {
+    return this.conversations.titlesSettled();
+  }
+
+  /** Stop this factory's title runs for a shutdown, and wait for them to settle. */
+  stopConversationTitles(): Promise<void> {
+    return this.conversations.stopTitles();
   }
 
   /** The number of foreman turns and agent runs in flight. */

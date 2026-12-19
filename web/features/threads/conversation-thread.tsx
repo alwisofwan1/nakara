@@ -35,6 +35,7 @@ import { MarkdownText } from "../../ui/markdown";
 import { money } from "../item/item-cards";
 import { FactoryAvatar, useFactories } from "../../app/factory";
 import { useFactoryMention } from "./factory-mention";
+import { ConversationTitle } from "./conversation-title-view";
 import { ReportCard, reportOf } from "./report-card";
 import { WorkItemCards } from "./work-item-cards";
 
@@ -384,7 +385,11 @@ export function ConversationPanel({
         ) : (
           <>
             <header className="conversation-head">
-              <h1 className="conversation-title">{data.conversation.title}</h1>
+              <ConversationTitle
+                key={id}
+                id={id}
+                title={data.conversation.title}
+              />
               <ul className="conversation-pills" aria-label="About">
                 <li className="conversation-pill">
                   <Icon name="eye" className="size-icon-sm" />

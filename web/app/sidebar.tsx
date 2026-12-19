@@ -135,7 +135,12 @@ function AgentsAtWork({ onNavigate }: { onNavigate?: () => void }) {
               <span className="min-w-0 flex-1 truncate">
                 {run.agent}{" "}
                 <span className="text-faint">
-                  · {run.itemId !== null ? `#${run.itemId}` : "Conversation"}
+                  ·{" "}
+                  {run.itemId !== null
+                    ? `#${run.itemId}`
+                    : run.role === "title"
+                      ? "Conversation title"
+                      : "Conversation"}
                 </span>
               </span>
               <span className="sidebar-presence">

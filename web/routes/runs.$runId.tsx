@@ -44,7 +44,7 @@ const runName = (run: {
   harness: string;
   model: string | null;
 }) =>
-  `${run.role === "foreman" ? "Foreman turn" : run.agent} · ${run.harness}${run.model ? `:${run.model}` : ""}`;
+  `${run.role === "foreman" ? "Foreman turn" : run.role === "title" ? "Title run" : run.agent} · ${run.harness}${run.model ? `:${run.model}` : ""}`;
 const shortId = (id: string) =>
   id.length > 12 ? `${id.slice(0, 4)}…${id.slice(-3)}` : id;
 
@@ -105,11 +105,13 @@ function RunDetailView({ run }: { run: RunDetail }) {
           <p className="text-meta text-muted">
             {run.role === "foreman"
               ? `Turn ${run.attempt}`
-              : run.fallback
-                ? `Fallback for run #${run.fallback.runId}`
-                : run.attempt > 1
-                  ? `Follow-up ${run.attempt - 1}`
-                  : "First run"}
+              : run.role === "title"
+                ? "Titles its Conversation"
+                : run.fallback
+                  ? `Fallback for run #${run.fallback.runId}`
+                  : run.attempt > 1
+                    ? `Follow-up ${run.attempt - 1}`
+                    : "First run"}
             {run.sessionId ? ` · session ${shortId(run.sessionId)}` : ""}
           </p>
         </div>
@@ -318,7 +320,7 @@ function RunTabs({ run, log }: { run: RunDetail; log: LogState }) {
       </Tabs.Content>
       <Tabs.Content value="prompt" className="flex flex-col gap-3">
         <Section
-          title={run.role === "foreman" ? "Turn input" : "Message"}
+          title={run.role === "agent" ? "Message" : "Turn input"}
           text={run.input}
         />
         {run.systemPrompt && (

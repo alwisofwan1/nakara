@@ -329,6 +329,16 @@ export const makeWorkItem = (id: number, draft: WorkItemDraft) =>
     "Unable to create the Work Item",
   );
 
+/** Rename a Conversation (#183); it gets no auto-title after. */
+export const renameConversation = (id: number, title: string) =>
+  body(
+    client.conversations[":id"].$patch({
+      param: { id: String(id) },
+      json: { title },
+    }),
+    "Unable to rename the conversation",
+  );
+
 /** Stop the turn answering in a Conversation; what it wrote is kept. */
 export const stopConversation = (id: number) =>
   body(
