@@ -1,9 +1,9 @@
 # Images and files in Conversations (#182)
 
-> **Status: DRAFT. The Operator has not approved it.** The open questions are
-> listed in [Open questions](#open-questions). Each one has a proposed answer.
-> The spec uses the proposed answer until the Operator decides. The
-> implementer must not start until the Operator approves this file.
+> **Status: APPROVED by the Operator (2026-12-20).** The proposed answer to
+> each [open question](#open-questions) (Q1–Q8) stands as the decision:
+> images and text files only, a note for harnesses that cannot see images,
+> every file of the Conversation carried to its Work Item.
 
 ## Summary
 
