@@ -183,6 +183,73 @@
   .thread-composer-hint {
     @apply min-w-0 flex-1 truncate text-caption text-faint;
   }
+  /* Files (#182): the paperclip, the composer's chips, and a message's files. */
+  .thread-attach {
+    @apply flex size-icon-button shrink-0 items-center justify-center rounded-control-sm text-muted;
+  }
+  .thread-attach:hover {
+    @apply bg-hover text-text;
+  }
+  .thread-composer[data-dragging] {
+    @apply border-accent border-dashed bg-accent-soft;
+  }
+  .composer-files {
+    @apply flex flex-wrap gap-2;
+  }
+  .composer-file {
+    @apply flex max-w-file-chip items-center gap-2 rounded-control-sm border border-line bg-soft py-1 pr-1 pl-1 text-caption;
+  }
+  .composer-file[data-state="uploading"] {
+    @apply opacity-60;
+  }
+  .composer-file[data-state="refused"] {
+    @apply border-bad-line bg-bad-soft text-bad;
+  }
+  .composer-file-thumb {
+    @apply size-file-thumb shrink-0 rounded-control-sm object-cover;
+  }
+  .composer-file-icon {
+    @apply flex size-file-thumb shrink-0 items-center justify-center rounded-control-sm bg-bg text-muted;
+  }
+  .composer-file-text {
+    @apply grid min-w-0 flex-1;
+  }
+  .composer-file-name {
+    @apply truncate text-text;
+  }
+  .composer-file-meta {
+    @apply truncate text-faint;
+  }
+  .composer-file[data-state="refused"] .composer-file-meta {
+    @apply whitespace-normal text-bad;
+  }
+  .composer-file-remove {
+    @apply flex size-icon-button-sm shrink-0 items-center justify-center rounded-control-sm text-muted;
+  }
+  .composer-file-remove:hover {
+    @apply bg-hover text-text;
+  }
+  .message-files {
+    @apply mt-2 grid gap-2;
+  }
+  .message-images {
+    @apply flex flex-wrap gap-2;
+  }
+  .message-image {
+    @apply block overflow-hidden rounded-card border border-line;
+  }
+  .message-image img {
+    @apply block max-h-message-image w-auto max-w-full object-contain;
+  }
+  .message-docs {
+    @apply flex flex-wrap gap-2;
+  }
+  .message-doc {
+    @apply pr-inset-tag;
+  }
+  .message-doc:hover {
+    @apply bg-hover;
+  }
   .thread-send {
     @apply flex size-icon-button shrink-0 items-center justify-center rounded-control-sm bg-accent-btn text-on-accent;
   }

@@ -340,3 +340,77 @@ test("the filter starts over in another factory", async ({ page }) => {
   ).conversations as Summary[];
   expect(summaries.length).toBeGreaterThan(0);
 });
+
+test("a pasted screenshot and a picked log go with the question: chips while writing, a thumbnail and a chip in the thread, a paperclip on the row (#182)", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name === "dev", "Shares the root server");
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("./f/default/threads");
+  const composer = page.getByLabel("Ask the Foreman of #default");
+  await composer.click();
+  // A 1×1 PNG pasted from the clipboard, as a screenshot tool leaves it.
+  await composer.evaluate((input) => {
+    const png = Uint8Array.from(
+      atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      ),
+      (c) => c.charCodeAt(0),
+    );
+    const data = new DataTransfer();
+    data.items.add(new File([png], "image.png", { type: "image/png" }));
+    input.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  const chips = page.getByRole("list", { name: "Files to send" });
+  await expect(chips.getByText(/^Pasted .*\.png$/)).toBeVisible();
+  await expect(chips.locator("img")).toHaveCount(1);
+  // The paperclip picks a text file; an SVG is refused in its chip.
+  const picker = page.locator('.thread-composer input[type="file"]');
+  await picker.setInputFiles([
+    {
+      name: "error.log",
+      mimeType: "text/plain",
+      buffer: Buffer.from("TypeError: x is undefined\n"),
+    },
+    {
+      name: "logo.svg",
+      mimeType: "image/svg+xml",
+      buffer: Buffer.from("<svg/>"),
+    },
+  ]);
+  await expect(chips.locator('[data-state="refused"]')).toContainText(
+    "SVG images are not supported",
+  );
+  await expect(chips.locator('[data-state="ready"]')).toHaveCount(2);
+  await page.screenshot({ path: testInfo.outputPath("composer-files.png") });
+  await page.getByRole("button", { name: "Remove logo.svg" }).click();
+
+  const title = `The page is broken (${testInfo.project.name})`;
+  await composer.fill(title);
+  await page.getByRole("button", { name: "Ask the Foreman" }).click();
+  await expect(page).toHaveURL(/conversation=\d+/);
+  await expect(chips).toHaveCount(0);
+  const id = Number(new URL(page.url()).searchParams.get("conversation"));
+  const panel = page.getByRole("complementary", {
+    name: `Conversation #${id}`,
+  });
+  const image = panel
+    .getByRole("list", { name: "Attached images" })
+    .locator("img");
+  await expect(image).toBeVisible();
+  await expect
+    .poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBe(1);
+  await expect(panel.getByRole("link", { name: /error\.log/ })).toBeVisible();
+  await expect(page.locator(`#conversation-${id}`)).toContainText("2 files");
+  await page.screenshot({ path: testInfo.outputPath("thread-files.png") });
+  expect(errors).toEqual([]);
+});

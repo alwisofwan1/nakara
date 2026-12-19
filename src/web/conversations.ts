@@ -17,11 +17,25 @@ import type {
   WorkItem,
 } from "../db.ts";
 import { TITLE_LENGTH } from "../db/conversations.ts";
+import type { ConversationFile } from "../db/conversation-files.ts";
 import { dailySpend } from "../orchestrator/daily-budget.ts";
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { answerCommand, type Command, parseCommand } from "./commands.ts";
 import { makeConversationWorkItems } from "./conversation-work.ts";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { bodyLimit } from "hono/body-limit";
+import {
+  FILE_MAX_BYTES,
+  FILES_PER_MESSAGE,
+  classify,
+  cleanName,
+  fileName,
+  filesDir,
+  sha256,
+  writeWhole,
+} from "../runner/attachments.ts";
 import { type InboxEntryDto, inboxEntry } from "./inbox.ts";
 import { linkOf } from "./items.ts";
 import { parseMentions } from "../domain/mentions.ts";
@@ -46,8 +60,27 @@ export interface ConversationMessageDto {
   body: string;
   /** What it carries beside its text: tools used and cost, or a held notice. */
   meta: unknown;
+  /** The images and text files attached to it (#182). */
+  files: ConversationFileDto[];
   createdAt: string;
 }
+
+/** A file attached to a message (#182); its bytes at /api/conversation-files/:id. */
+export interface ConversationFileDto {
+  id: number;
+  name: string;
+  kind: "image" | "text";
+  mime: string;
+  bytes: number;
+}
+
+export const fileDto = (f: ConversationFile): ConversationFileDto => ({
+  id: f.id,
+  name: f.name,
+  kind: f.kind,
+  mime: f.mime,
+  bytes: f.bytes,
+});
 
 /** A `conversation_delta` event: what a turn has written so far, and the tools it started. */
 export type ConversationDeltaDto = Streaming;
@@ -75,6 +108,8 @@ export interface ConversationSummaryDto {
   offerWaiting: boolean;
   /** Messages from the Foreman or Nakara past the Operator's read mark (#183). */
   unread: number;
+  /** How many files its messages carry (#182). */
+  files: number;
   /** Its report card, when it began with `/report` (#146): the feed shows it as the post. */
   report: ReportDto | null;
 }
@@ -114,6 +149,7 @@ export interface ConversationDetailDto {
     | "report"
     | "offerWaiting"
     | "unread"
+    | "files"
   >;
   messages: ConversationMessageDto[];
   turns: ConversationTurnDto[];
@@ -192,6 +228,8 @@ const slugsOf = (store: Store) =>
 export function messageDto(
   m: ConversationMessage,
   slugs: ReadonlyMap<number, string>,
+  /** Its files; only the Operator's messages carry any. */
+  files: readonly ConversationFile[] = [],
 ): ConversationMessageDto {
   return {
     id: m.id,
@@ -200,8 +238,25 @@ export function messageDto(
     runId: m.run_id,
     body: m.body,
     meta: m.meta === null ? null : JSON.parse(m.meta),
+    files: files.map(fileDto),
     createdAt: m.created_at,
   };
+}
+
+/** One message's files (#182). */
+const filesOf = (store: Store, messageId: number) =>
+  store.repos.conversationFiles.ofMessages([messageId]).get(messageId);
+
+/** Messages with their files, read in one query (#182). */
+export function messageDtos(
+  store: Store,
+  messages: readonly ConversationMessage[],
+  slugs: ReadonlyMap<number, string>,
+): ConversationMessageDto[] {
+  const files = store.repos.conversationFiles.ofMessages(
+    messages.filter((m) => m.author === "operator").map((m) => m.id),
+  );
+  return messages.map((m) => messageDto(m, slugs, files.get(m.id)));
 }
 
 const conversationDto = (
@@ -239,6 +294,9 @@ export function readFeed(
   const reports = store.repos.conversations.reportsOf(feed.map((c) => c.id));
   const offers = store.repos.conversations.offersWaiting(feed.map((c) => c.id));
   const unread = store.repos.conversations.unreadCounts(feed.map((c) => c.id));
+  const fileCounts = store.repos.conversationFiles.countByConversation(
+    feed.map((c) => c.id),
+  );
   return feed.map((c) => {
     const message = last.get(c.last_message_id);
     return {
@@ -249,6 +307,7 @@ export function readFeed(
       workItems: (made.get(c.id) ?? []).map((i) => i.id),
       offerWaiting: offers.has(c.id),
       unread: unread.get(c.id) ?? 0,
+      files: fileCounts.get(c.id) ?? 0,
       report: (reports.get(c.id) as ReportDto | undefined) ?? null,
     };
   });
@@ -265,9 +324,7 @@ export function readConversation(
   const slugs = slugsOf(store);
   return {
     conversation: conversationDto(conversation, slugs),
-    messages: store.repos.conversations
-      .messages(id)
-      .map((m) => messageDto(m, slugs)),
+    messages: messageDtos(store, store.repos.conversations.messages(id), slugs),
     turns: store.repos.runs.conversationTurns(id).map((t) => ({
       id: t.id,
       factory: slugs.get(t.factory_id) ?? "",
@@ -319,17 +376,36 @@ export function readConversation(
   };
 }
 
+/** Said when a message names a file that is not waiting to be sent. */
+const FILE_GONE = "A file is no longer waiting to be sent: attach it again.";
+
 const apiError = (code: string, message: string) => ({
   error: { code, message },
 });
 
+/** A message: its text, and the pending files it attaches (#182); one of them at least. */
 const messageBody = validator("json", (value, c) => {
   const parsed = z
-    .object({ message: z.string().trim().min(1).max(20_000) })
+    .object({
+      message: z.string().trim().max(20_000),
+      files: z
+        .array(z.number().int().positive())
+        .max(
+          FILES_PER_MESSAGE,
+          `A message carries at most ${FILES_PER_MESSAGE} files.`,
+        )
+        .optional(),
+    })
+    .refine((m) => m.message.length > 0 || (m.files?.length ?? 0) > 0, {
+      message: "Write a message",
+    })
     .safeParse(value);
   if (!parsed.success)
-    return c.json(apiError("invalid", "Write a message"), 400);
-  return parsed.data;
+    return c.json(
+      apiError("invalid", parsed.error.issues[0]?.message ?? "Write a message"),
+      400,
+    );
+  return { message: parsed.data.message, files: parsed.data.files ?? [] };
 });
 
 /** A rename (#183): the stored title's limit, after trimming. */
@@ -448,7 +524,11 @@ export function conversationRoutes(registry: FactoryRegistry) {
     const slugs = slugsOf(store);
     return {
       conversation: conversationDto(result.conversation, slugs),
-      message: messageDto(result.message, slugs),
+      message: messageDto(
+        result.message,
+        slugs,
+        filesOf(store, result.message.id),
+      ),
       turns: result.turns.map((t) => t.id),
     };
   };
@@ -519,8 +599,22 @@ export function conversationRoutes(registry: FactoryRegistry) {
       meta: { command: command.name },
     });
 
-  const start = (factory: number | null, message: string) => {
-    const command = parseCommand(message);
+  /** The pending files a message names, or why one cannot be attached (#182). */
+  const pendingFiles = (ids: readonly number[]) => {
+    const pending = store.repos.conversationFiles.pending(ids);
+    if (pending.length !== new Set(ids).size) return undefined;
+    return pending.flatMap((id) => {
+      const file = store.repos.conversationFiles.file(id);
+      return file ? [{ id, name: file.name }] : [];
+    });
+  };
+
+  const start = (
+    factory: number | null,
+    message: string,
+    files: readonly { id: number; name: string }[] = [],
+  ) => {
+    const command = message ? parseCommand(message) : undefined;
     if (command && command.name !== "report") {
       const { conversation, message: asked } = store.repos.conversations.start(
         factory,
@@ -535,9 +629,9 @@ export function conversationRoutes(registry: FactoryRegistry) {
         turns: [] as number[],
       };
     }
-    if (!isReportCommand(message)) {
+    if (!message || !isReportCommand(message)) {
       const { answering, after } = plan(factory, undefined, message);
-      const result = service.start(factory, message, answering);
+      const result = service.start(factory, message, answering, files);
       after(result.conversation);
       return started(result);
     }
@@ -571,7 +665,10 @@ export function conversationRoutes(registry: FactoryRegistry) {
         const id = factoryId(c.req.param("slug"));
         if (id === undefined)
           return c.json(apiError("not_found", "Factory not found"), 404);
-        return c.json(start(id, c.req.valid("json").message), 201);
+        const { message, files } = c.req.valid("json");
+        const pending = pendingFiles(files);
+        if (!pending) return c.json(apiError("invalid", FILE_GONE), 400);
+        return c.json(start(id, message, pending), 201);
       })
       .get("/conversations", homeQuery, (c) => {
         const archived = c.req.valid("query").archived === "1";
@@ -579,6 +676,75 @@ export function conversationRoutes(registry: FactoryRegistry) {
           { conversations: readFeed(store, null, FEED_LIMIT, { archived }) },
           200,
         );
+      })
+      // Upload one file for a message still being written (#182): checked by
+      // its content, stored, and pending until a message names it.
+      .post(
+        "/conversation-files",
+        bodyLimit({
+          maxSize: FILE_MAX_BYTES + 64 * 1024,
+          onError: (c) =>
+            c.json(
+              apiError(
+                "too_large",
+                `A file is at most ${FILE_MAX_BYTES / 1024 / 1024} MB.`,
+              ),
+              413,
+            ),
+        }),
+        async (c) => {
+          const form = await c.req.parseBody().catch(() => undefined);
+          const file = form?.file;
+          if (!(file instanceof File))
+            return c.json(apiError("invalid", "Send one file as `file`."), 400);
+          const name = cleanName(file.name);
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const kind = classify(name, bytes);
+          if ("refused" in kind)
+            return c.json(
+              apiError("refused", `${name}: ${kind.refused}.`),
+              400,
+            );
+          const row = store.repos.conversationFiles.addPending({
+            name,
+            kind: kind.kind,
+            mime: kind.mime,
+            bytes: bytes.byteLength,
+            sha256: sha256(bytes),
+            source: "web",
+          });
+          try {
+            await writeWhole(
+              join(filesDir(registry.config.workDir), fileName(row.id, name)),
+              bytes,
+            );
+          } catch (error) {
+            store.repos.conversationFiles.sweepPending(
+              new Date(Date.now() + 1000).toISOString(),
+            );
+            throw error;
+          }
+          return c.json({ file: fileDto(row) }, 201);
+        },
+      )
+      // A file's bytes (#182), as the type its content was checked to be.
+      .get("/conversation-files/:id", idParam, async (c) => {
+        const file = store.repos.conversationFiles.file(
+          c.req.valid("param").id,
+        );
+        if (!file) return c.json(apiError("not_found", "File not found"), 404);
+        const bytes = await readFile(
+          join(filesDir(registry.config.workDir), fileName(file.id, file.name)),
+        ).catch(() => undefined);
+        if (!bytes) return c.json(apiError("not_found", "File not found"), 404);
+        return c.body(new Uint8Array(bytes), 200, {
+          "Content-Type": file.mime,
+          "X-Content-Type-Options": "nosniff",
+          "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+          "Content-Security-Policy":
+            "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
+          "Cache-Control": "private, max-age=31536000, immutable",
+        });
       })
       // Unread Conversations per factory and at Home (#183), archived ones not counted.
       .get("/conversations/unread", (c) => {
@@ -612,7 +778,12 @@ export function conversationRoutes(registry: FactoryRegistry) {
         return c.json({ conversations }, 200);
       })
       .post("/conversations", messageBody, (c) =>
-        c.json(start(null, c.req.valid("json").message), 201),
+        (() => {
+          const { message, files } = c.req.valid("json");
+          const pending = pendingFiles(files);
+          if (!pending) return c.json(apiError("invalid", FILE_GONE), 400);
+          return c.json(start(null, message, pending), 201);
+        })(),
       )
       .get("/conversations/:id", idParam, (c) => {
         const dto = readConversation(store, c.req.valid("param").id, (conv) =>
@@ -679,7 +850,9 @@ export function conversationRoutes(registry: FactoryRegistry) {
       })
       .post("/conversations/:id/messages", idParam, messageBody, (c) => {
         const { id } = c.req.valid("param");
-        const { message } = c.req.valid("json");
+        const { message, files } = c.req.valid("json");
+        const pending = pendingFiles(files);
+        if (!pending) return c.json(apiError("invalid", FILE_GONE), 400);
         const conversation = store.repos.conversations.conversation(id);
         const command = parseCommand(message);
         // A command answers from data (#181): no Foreman is asked.
@@ -708,13 +881,22 @@ export function conversationRoutes(registry: FactoryRegistry) {
         }
         const planned =
           conversation && plan(conversation.factory_id, conversation, message);
-        const asked = service.reply(id, message, planned?.answering);
+        const asked = service.reply(
+          id,
+          message,
+          planned?.answering,
+          pending.map((f) => f.id),
+        );
         if (asked && conversation) planned?.after(conversation);
         if (!asked)
           return c.json(apiError("not_found", "Conversation not found"), 404);
         return c.json(
           {
-            message: messageDto(asked.message, slugsOf(store)),
+            message: messageDto(
+              asked.message,
+              slugsOf(store),
+              filesOf(store, asked.message.id),
+            ),
             turns: asked.turns.map((t) => t.id),
           },
           201,
@@ -787,11 +969,15 @@ export function conversationRoutes(registry: FactoryRegistry) {
             while (!stream.aborted) {
               dirty = false;
               const slugs = slugsOf(store);
-              for (const m of store.repos.conversations.messages(id, after)) {
+              for (const m of messageDtos(
+                store,
+                store.repos.conversations.messages(id, after),
+                slugs,
+              )) {
                 await stream.writeSSE({
                   event: "conversation_message",
                   id: String(m.id),
-                  data: JSON.stringify(messageDto(m, slugs)),
+                  data: JSON.stringify(m),
                 });
                 after = m.id;
               }

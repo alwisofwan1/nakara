@@ -50,6 +50,7 @@ import {
   feedSections,
   postId,
 } from "./feed";
+import { AttachButton, ComposerFiles, useAttachments } from "./composer-files";
 
 const INTAKE: Record<ItemViewDto["source"], string> = {
   github: "GitHub",
@@ -627,6 +628,8 @@ function ThreadComposer({ slug }: { slug: string }) {
   const input = useRef<HTMLTextAreaElement>(null);
   // @factory mentions ask other factories' Foremen too (#147).
   const mention = useFactoryMention({ text, setText, input });
+  // Files go with a question (#182); New work takes text only.
+  const attachments = useAttachments();
   const [dialog, setDialog] = useState(false);
   const { data: options } = useQuery(newWorkQuery(slug));
   const client = useQueryClient();
@@ -647,9 +650,11 @@ function ThreadComposer({ slug }: { slug: string }) {
     },
   });
   const ask = useMutation({
-    mutationFn: (message: string) => startConversation(slug, message),
+    mutationFn: (message: string) =>
+      startConversation(slug, message, attachments.ids),
     onSuccess: ({ conversation }) => {
       setText("");
+      attachments.clear();
       void client.invalidateQueries({ queryKey: ["conversations"] });
       open({ conversation: conversation.id });
     },
@@ -661,7 +666,9 @@ function ThreadComposer({ slug }: { slug: string }) {
   const pending = asking ? ask : create;
   const ready = options?.ready ?? false;
   // Asking needs no definition: a held factory answers once it can start.
-  const canSend = value !== "" && !pending.isPending && (asking || ready);
+  const canSend =
+    !pending.isPending &&
+    (asking ? attachments.canSend(text) : value !== "" && ready);
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     if (!canSend) return;
@@ -691,6 +698,7 @@ function ThreadComposer({ slug }: { slug: string }) {
       <form
         className="thread-composer"
         data-mode={mode}
+        {...(mode === "ask" && attachments.dropProps)}
         onSubmit={submit}
         // A refusal belongs to the submitted text; editing clears it.
         onChange={() => pending.error && pending.reset()}
@@ -729,7 +737,9 @@ function ThreadComposer({ slug }: { slug: string }) {
             : `New work for #${slug}`}
         </label>
         {mode === "ask" && mention.list}
+        {mode === "ask" && <ComposerFiles attachments={attachments} />}
         <textarea
+          onPaste={mode === "ask" ? attachments.onPaste : undefined}
           ref={input}
           id={id}
           rows={2}
@@ -767,6 +777,7 @@ function ThreadComposer({ slug }: { slug: string }) {
           }}
         />
         <div className="thread-composer-bar">
+          {mode === "ask" && <AttachButton attachments={attachments} />}
           {mode === "work" && (
             <button
               type="button"

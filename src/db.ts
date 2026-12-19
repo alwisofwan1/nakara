@@ -9,6 +9,7 @@ import {
   type PolicyState,
 } from "./domain/policy.ts";
 import { ApprovalRepository } from "./db/approvals.ts";
+import { ConversationFileRepository } from "./db/conversation-files.ts";
 import { ConversationRepository } from "./db/conversations.ts";
 import { EventRepository } from "./db/events.ts";
 import { EvidenceRepository } from "./db/evidence.ts";
@@ -82,6 +83,7 @@ export interface Repositories {
   runs: RunRepository;
   messages: MessageRepository;
   conversations: ConversationRepository;
+  conversationFiles: ConversationFileRepository;
   approvals: ApprovalRepository;
   evidence: EvidenceRepository;
   learnings: LearningRepository;
@@ -223,6 +225,7 @@ export class Store {
       runs: new RunRepository(db, this.notifier, this.instance.id, items),
       messages: new MessageRepository(db, this.notifier),
       conversations: new ConversationRepository(db, this.notifier),
+      conversationFiles: new ConversationFileRepository(db, this.notifier),
       approvals: new ApprovalRepository(db, this.notifier),
       evidence: new EvidenceRepository(db, this.notifier),
       learnings: new LearningRepository(db, this.notifier),

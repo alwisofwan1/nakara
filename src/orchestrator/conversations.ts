@@ -44,11 +44,21 @@ export class ConversationService {
     factoryId: number | null,
     body: string,
     answering?: readonly number[],
+    /** Pending files to attach to the first message (#182). */
+    files: readonly { id: number; name: string }[] = [],
   ): Asked & { conversation: Conversation } {
     const started = this.store.transaction(() => {
+      // A message of files only is titled by its first file (#182).
       const { conversation, message } = this.store.repos.conversations.start(
         factoryId,
         body,
+        body.trim() || !files[0] ? undefined : files[0].name,
+        "message",
+      );
+      this.store.repos.conversationFiles.attach(
+        files.map((f) => f.id),
+        conversation.id,
+        message.id,
       );
       return {
         conversation,
@@ -83,16 +93,23 @@ export class ConversationService {
     conversationId: number,
     body: string,
     answering?: readonly number[],
+    /** Pending files to attach to the message (#182). */
+    files: readonly number[] = [],
   ): Asked | undefined {
     const conversation =
       this.store.repos.conversations.conversation(conversationId);
     if (!conversation) return undefined;
     const text = body.trim();
-    if (!text) throw new Error("A message needs text.");
+    if (!text && !files.length) throw new Error("A message needs text.");
     const asked = this.store.transaction(() => {
       const message = this.store.repos.conversations.addMessage(
         conversationId,
         { author: "operator", body: text },
+      );
+      this.store.repos.conversationFiles.attach(
+        files,
+        conversationId,
+        message.id,
       );
       return { message, turns: this.ask(conversation, message, answering) };
     });

@@ -24,6 +24,7 @@ import { Factory } from "./factory.ts";
 import { FactoryRegistry } from "./registry.ts";
 import {
   AUTO_TITLE_LENGTH,
+  attachmentsContract,
   CONVERSATION_TOOLS,
   cleanTitle,
   conversationPrompt,
@@ -31,6 +32,7 @@ import {
   TRANSCRIPT_MESSAGES,
 } from "./conversation-runner.ts";
 import { dailySpend } from "./daily-budget.ts";
+import { fileName, filesDir, sha256 } from "../runner/attachments.ts";
 
 const message = (
   id: number,
@@ -1726,4 +1728,61 @@ test("a second shutdown signal stops a title run in flight: interrupted, no titl
   const kept = f.store.repos.conversations.conversation(f.conversation.id);
   assert.equal(kept?.title, "What shipped?");
   assert.equal(kept?.title_source, "message");
+});
+
+test("an attached file reaches the turn: linked into its files folder, mounted read-only, named under its message (#182)", async (t) => {
+  const f = await fixture(t, answered, { host: false, docker: true });
+  const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const file = f.store.repos.conversationFiles.addPending({
+    name: "broken.png",
+    kind: "image",
+    mime: "image/png",
+    bytes: bytes.byteLength,
+    sha256: sha256(bytes),
+    source: "web",
+  });
+  const stored = join(
+    filesDir(join(f.dir, "work")),
+    fileName(file.id, "broken.png"),
+  );
+  mkdirSync(filesDir(join(f.dir, "work")), { recursive: true });
+  writeFileSync(stored, bytes);
+  const [first] = f.thread();
+  assert.ok(first);
+  f.store.repos.conversationFiles.attach(
+    [file.id],
+    f.conversation.id,
+    first.id,
+  );
+
+  await f.factory.conversationTurn(f.turn());
+  const argv = dockerArgv(f.dir, "turn");
+  const mounts = argv.flatMap((a, i) => (argv[i - 1] === "-v" ? [a] : []));
+  const files = mounts.find(
+    (m) =>
+      m.includes(`/conversations/${f.conversation.id}-`) &&
+      m.includes("/files:"),
+  );
+  assert.ok(
+    files?.endsWith(":ro"),
+    `files mounted read-only: ${mounts.join(" ")}`,
+  );
+  const named = /\[Attached image: (\S+) \(image\/png, 7 B\)\]/.exec(f.stdin());
+  assert.ok(named?.[1], f.stdin());
+  assert.match(f.stdin(), /What shipped this week\?\n\[Attached image: /);
+  assert.deepEqual(new Uint8Array(readFileSync(named[1])), bytes);
+  assert.ok(files?.startsWith(join(named[1], "..")));
+  // The system prompt tells a claude Foreman to open it with Read.
+  const system = readFileSync(
+    argv[argv.indexOf("--append-system-prompt-file") + 1] ?? "",
+    "utf8",
+  );
+  assert.match(system, /Open an attached image with Read/);
+});
+
+test("each harness is told how it reads attached images, and pi and qwen that they cannot (#182, Q3)", () => {
+  assert.match(attachmentsContract("claude"), /with Read: you see it/);
+  assert.match(attachmentsContract("codex"), /`view_image`/);
+  for (const kind of ["pi", "qwen"] as const)
+    assert.match(attachmentsContract(kind), /cannot see images.*describe it/);
 });

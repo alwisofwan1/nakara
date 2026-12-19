@@ -206,6 +206,7 @@ export type { RepoDiffDto, RunDiffDto } from "./run-diff.ts";
 export type { RunDetailDto, RunRowDto, RunsDto } from "./runs.ts";
 export type {
   ConversationDeltaDto,
+  ConversationFileDto,
   ConversationHitDto,
   ConversationDetailDto,
   ConversationMessageDto,
