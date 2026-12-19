@@ -291,6 +291,11 @@ for (const { name, setup, expected } of cases) {
       expected.needsYou,
     );
     assert.equal(view.actionCard, expected.actionCard);
+    // A closed item says when it closed (#183); an open one has no such time.
+    assert.equal(
+      view.closedAt,
+      expected.group === "complete" ? item.updated_at : null,
+    );
     assert.deepEqual(
       view.chips.map((chip) => chip.label),
       expected.chips,

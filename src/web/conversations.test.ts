@@ -727,6 +727,54 @@ test("making a Work Item from a Conversation creates exactly one, linked both wa
   assert.deepEqual(feed[0]?.workItems, [itemId]);
 });
 
+test("the feed says an offer waits until a Work Item is made after it (#183)", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  assert.ok((await f.registry.default.reloadDefinition()).ok);
+  const factory = f.store.repos.factories.defaultFactory();
+  const started = await f.post(`/f/${f.slug}/conversations`, "Imports fail");
+  const id = started.body.conversation.id;
+  const feed = async () =>
+    (
+      (await f.call(`/f/${f.slug}/conversations`)).body
+        .conversations as ConversationSummaryDto[]
+    ).find((c) => c.id === id);
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const answer = (meta: unknown) =>
+    f.store.repos.conversations.addMessage(id, {
+      author: "foreman",
+      factoryId: factory.id,
+      runId: started.body.turns[0],
+      body: "An answer.",
+      meta,
+    });
+
+  // An answer without an offer waits for nothing.
+  answer({ costUsd: 0.1 });
+  assert.equal((await feed())?.offerWaiting, false);
+  // An offer waits.
+  await tick();
+  answer({ offer: { title: "Retry failed imports", summary: "Retry twice." } });
+  assert.equal((await feed())?.offerWaiting, true);
+  // A Work Item made after it answers it.
+  await tick();
+  const made = await f.call(`/conversations/${id}/work-items`, {
+    method: "POST",
+    body: JSON.stringify({
+      title: "Retry failed imports",
+      request: "Retry them twice.",
+      repo: null,
+      spec: false,
+    }),
+  });
+  assert.equal(made.status, 201);
+  assert.equal((await feed())?.offerWaiting, false);
+  // A newer offer waits again.
+  await tick();
+  answer({ offer: { title: "Alert on failures", summary: "Page someone." } });
+  assert.equal((await feed())?.offerWaiting, true);
+});
+
 test("a Work Item the factory would refuse is not made, and nothing is left behind", async () => {
   const f = fixture();
   f.registry.holdReason = () => null;

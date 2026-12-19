@@ -39,7 +39,9 @@ import { ConversationTitle } from "./conversation-title-view";
 import { ReportCard, reportOf } from "./report-card";
 import { WorkItemCards } from "./work-item-cards";
 
-export const conversationPostId = (id: number) => `conversation-${id}`;
+import { conversationPostId } from "./feed";
+
+export { conversationPostId };
 
 /** A factory's avatar colour, by slug; undefined for none. */
 const useFactoryColor = (slug: string | null | undefined) =>
@@ -156,17 +158,21 @@ export function ConversationPost({
             {conversation.title}
           </FeedLink>
         </h3>
-        <ul className="thread-tags" aria-label="Kind">
-          <li className="thread-tag">
-            <Icon name="message-square" className="size-icon-sm" />
-            Conversation · read-only
-          </li>
-          {conversation.workItems.map((itemId) => (
-            <li key={itemId} className="thread-tag tabular-nums">
-              → #{itemId}
-            </li>
-          ))}
-        </ul>
+        {(conversation.offerWaiting || conversation.workItems.length > 0) && (
+          <ul className="thread-tags" aria-label="Status">
+            {conversation.offerWaiting && (
+              <li className="thread-tag thread-tag-offer">
+                <Icon name="sparkles" className="size-icon-sm" />
+                Offer waiting
+              </li>
+            )}
+            {conversation.workItems.map((itemId) => (
+              <li key={itemId} className="thread-tag tabular-nums">
+                → #{itemId}
+              </li>
+            ))}
+          </ul>
+        )}
         {conversation.replyCount > 0 && (
           <p className="thread-replies">
             {conversation.foremen.length > 0 && (

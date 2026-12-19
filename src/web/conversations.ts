@@ -67,6 +67,8 @@ export interface ConversationSummaryDto {
   foremen: string[];
   /** The Work Items made from it (#145), oldest first. */
   workItems: number[];
+  /** An answer offers a Work Item and none was made after it (#183). */
+  offerWaiting: boolean;
   /** Its report card, when it began with `/report` (#146): the feed shows it as the post. */
   report: ReportDto | null;
 }
@@ -99,7 +101,12 @@ export interface ConversationWorkItemDto {
 export interface ConversationDetailDto {
   conversation: Omit<
     ConversationSummaryDto,
-    "lastMessage" | "replyCount" | "foremen" | "workItems" | "report"
+    | "lastMessage"
+    | "replyCount"
+    | "foremen"
+    | "workItems"
+    | "report"
+    | "offerWaiting"
   >;
   messages: ConversationMessageDto[];
   turns: ConversationTurnDto[];
@@ -219,6 +226,7 @@ export function readFeed(
   const foremen = store.repos.conversations.foremenOf(feed.map((c) => c.id));
   const made = store.repos.items.itemsOfConversations(feed.map((c) => c.id));
   const reports = store.repos.conversations.reportsOf(feed.map((c) => c.id));
+  const offers = store.repos.conversations.offersWaiting(feed.map((c) => c.id));
   return feed.map((c) => {
     const message = last.get(c.last_message_id);
     return {
@@ -227,6 +235,7 @@ export function readFeed(
       lastMessage: message ? messageDto(message, slugs) : null,
       foremen: (foremen.get(c.id) ?? []).map((f) => slugs.get(f) ?? ""),
       workItems: (made.get(c.id) ?? []).map((i) => i.id),
+      offerWaiting: offers.has(c.id),
       report: (reports.get(c.id) as ReportDto | undefined) ?? null,
     };
   });

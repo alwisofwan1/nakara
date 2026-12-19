@@ -198,6 +198,28 @@ export class ConversationRepository extends Repository {
     return reports;
   }
 
+  /**
+   * Which of these Conversations have an offer waiting (#183): the newest
+   * Foreman answer that offers a Work Item came after the newest Work Item
+   * made from the Conversation, or none was made.
+   */
+  offersWaiting(ids: readonly number[]): Set<number> {
+    if (!ids.length) return new Set();
+    return new Set(
+      this.all<{ conversation_id: number }>(
+        `SELECT o.conversation_id FROM (
+           SELECT conversation_id, MAX(created_at) AS at FROM conversation_messages
+           WHERE author = 'foreman' AND conversation_id IN (SELECT value FROM json_each(?))
+             AND json_valid(meta) AND json_extract(meta, '$.offer.title') IS NOT NULL
+           GROUP BY conversation_id) o
+         WHERE o.at > COALESCE(
+           (SELECT MAX(w.created_at) FROM work_items w WHERE w.conversation_id = o.conversation_id),
+           '')`,
+        JSON.stringify(ids),
+      ).map((r) => r.conversation_id),
+    );
+  }
+
   /** A Conversation's Messages in order, after a cursor when given. */
   messages(conversationId: number, afterId = 0): ConversationMessage[] {
     return this.all<ConversationMessage>(

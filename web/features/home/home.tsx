@@ -3,7 +3,6 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useFactories } from "../../app/factory";
 import { homeConversationsQuery, startHomeConversation } from "../../lib/api";
-import { dayLabel } from "../../lib/format";
 import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icons";
 import { useNow } from "../item/item-cards";
@@ -13,6 +12,7 @@ import {
   conversationPostId,
 } from "../threads/conversation-thread";
 import { useFactoryMention } from "../threads/factory-mention";
+import { feedSections } from "../threads/feed";
 
 /**
  * Home (#147): the Conversations that span factories and the daily digest.
@@ -22,17 +22,8 @@ export function Home({ selected }: { selected: number | undefined }) {
   const { data, error } = useQuery(homeConversationsQuery());
   const now = useNow(60_000);
   const talks = data?.conversations ?? [];
-  // Oldest first, so the newest sits by the composer, as in Threads.
-  const ordered = [...talks].sort((a, b) =>
-    a.updatedAt.localeCompare(b.updatedAt),
-  );
-  const days: { label: string; talks: typeof talks }[] = [];
-  for (const talk of ordered) {
-    const label = dayLabel(talk.updatedAt, now);
-    const day = days.at(-1);
-    if (day?.label === label) day.talks.push(talk);
-    else days.push({ label, talks: [talk] });
-  }
+  // Newest activity first, top-down, as the Threads feed's Active (#183).
+  const days = feedSections([], talks, "conversations", now).active;
   const anchor =
     selected === undefined ? undefined : conversationPostId(selected);
 
@@ -40,12 +31,9 @@ export function Home({ selected }: { selected: number | undefined }) {
   const loaded = data !== undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: placed again when the posts or the selection change.
   useEffect(() => {
-    if (!loaded) return;
-    const place = () => {
-      if (anchor !== undefined)
-        document.getElementById(anchor)?.scrollIntoView({ block: "nearest" });
-      else window.scrollTo({ top: document.documentElement.scrollHeight });
-    };
+    if (!loaded || anchor === undefined) return;
+    const place = () =>
+      document.getElementById(anchor)?.scrollIntoView({ block: "nearest" });
     const frame = requestAnimationFrame(place);
     const stop = router.subscribe("onRendered", () =>
       requestAnimationFrame(place),
@@ -90,15 +78,18 @@ export function Home({ selected }: { selected: number | undefined }) {
               <h2 className="thread-day-label">
                 <span>{day.label}</span>
               </h2>
-              {day.talks.map((talk) => (
-                <ConversationPost
-                  key={talk.id}
-                  slug={null}
-                  conversation={talk}
-                  selected={talk.id === selected}
-                  now={now}
-                />
-              ))}
+              {day.entries.map(
+                (entry) =>
+                  entry.kind === "conversation" && (
+                    <ConversationPost
+                      key={entry.key}
+                      slug={null}
+                      conversation={entry.conversation}
+                      selected={entry.conversation.id === selected}
+                      now={now}
+                    />
+                  ),
+              )}
             </section>
           ))}
         </div>
