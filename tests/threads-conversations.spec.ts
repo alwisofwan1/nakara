@@ -52,9 +52,8 @@ test("Threads: Ask the Foreman by default, a Conversation post, its panel and a 
   // The filter shows one kind at a time, each with its count.
   // Done Work Items count in the filter but sit collapsed by day (#183).
   const counts = async () => {
-    const all = (
-      await (await page.request.get("./api/f/default/items")).json()
-    ).items as { group: string }[];
+    const all = (await (await page.request.get("./api/f/default/items")).json())
+      .items as { group: string }[];
     const talks = (
       await (await page.request.get("./api/f/default/conversations")).json()
     ).conversations.length as number;
