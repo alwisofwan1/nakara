@@ -82,6 +82,8 @@ export interface ItemViewDto {
   /** Runs started of the item's limit: foreman turns and agent runs, failed ones included. */
   runLimit: { used: number; max: number; exhausted: boolean };
   updatedAt: string;
+  /** When it closed (#183): its last update once complete or cancelled; null while open. */
+  closedAt: string | null;
 }
 
 const GROUP: Record<Stage, StageGroup> = {
@@ -289,6 +291,7 @@ export function itemView(
       exhausted: runsExhausted,
     },
     updatedAt: item.updated_at,
+    closedAt: GROUP[item.stage] === "complete" ? item.updated_at : null,
   };
 }
 

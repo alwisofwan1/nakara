@@ -907,6 +907,7 @@ test("threads: feed, panel, composer and one at a time on a phone", async ({
     id: number;
     title: string;
     source: string;
+    group: string;
     needsYou: { kind: string };
     thread: { replies: number; poster: string };
   };
@@ -925,7 +926,9 @@ test("threads: feed, panel, composer and one at a time on a phone", async ({
   await expect(tabs.getByRole("tab").first()).toHaveText(/^Threads/);
 
   // One post per work item, with its poster, intake, number and replies.
-  const replied = items.find((item) => item.thread.replies > 1);
+  // Done Work Items sit collapsed by day (#183), so the open ones are posts.
+  const open = items.filter((item) => item.group !== "complete");
+  const replied = open.find((item) => item.thread.replies > 1);
   if (!replied) throw new Error("The fixture has an item with replies");
   const post = page.locator(`#thread-${replied.id}`);
   await expect(post).toContainText(replied.title);
@@ -935,7 +938,7 @@ test("threads: feed, panel, composer and one at a time on a phone", async ({
   await expect(post).toContainText("Last reply");
   await expect(
     page.locator(".thread-post:not(.thread-post-conversation)"),
-  ).toHaveCount(items.length);
+  ).toHaveCount(open.length);
   await expect(page.locator(".thread-day-label").first()).toBeVisible();
   // Items waiting for the Operator are tinted and tagged "Needs you" (D4).
   const waiting = items.filter((item) => item.needsYou.kind !== "none");
@@ -946,9 +949,24 @@ test("threads: feed, panel, composer and one at a time on a phone", async ({
   await expect(
     page.locator(".thread-post .tag-attention", { hasText: "Needs you" }),
   ).toHaveCount(waiting.length);
-  // It opens on the newest post, by the composer.
-  await expect(page.locator(".thread-post").last()).toBeInViewport();
+  // It opens at the top, on Needs you, pinned above the rest (#183).
+  const needsYou = page.getByRole("region", { name: /^Needs you/ });
+  await expect(needsYou.locator(".thread-post")).toHaveCount(waiting.length);
+  await expect(needsYou).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await page.screenshot({ path: testInfo.outputPath("threads-feed.png") });
+  // Done Work Items are one collapsed row per day; a row opens its day.
+  const done = items.length - open.length;
+  if (done > 0) {
+    const rows = page.locator(".thread-done-row");
+    await expect(rows.first()).toHaveAttribute("aria-expanded", "false");
+    await rows.first().click();
+    await expect(rows.first()).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      page.locator(".thread-done-day .thread-post").first(),
+    ).toBeVisible();
+    await rows.first().click();
+  }
 
   // Selecting a post opens it beside the feed; a reload keeps it.
   await post.getByRole("link", { name: replied.title }).click();

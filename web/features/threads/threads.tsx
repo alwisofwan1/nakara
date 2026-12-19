@@ -4,6 +4,7 @@ import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
   useEffect,
   useId,
   useRef,
@@ -26,7 +27,7 @@ import {
   newWorkQuery,
   startConversation,
 } from "../../lib/api";
-import { dayLabel, relativeTime, timeOfDay } from "../../lib/format";
+import { relativeTime, timeOfDay } from "../../lib/format";
 import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icons";
 import { Segmented } from "../../ui/segmented";
@@ -40,6 +41,14 @@ import {
   conversationPostId,
 } from "./conversation-thread";
 import { useFactoryMention } from "./factory-mention";
+import {
+  type Day,
+  type Entry,
+  type Filter,
+  doneDayOf,
+  feedSections,
+  postId,
+} from "./feed";
 
 const INTAKE: Record<ItemViewDto["source"], string> = {
   github: "GitHub",
@@ -82,47 +91,6 @@ const titleOf = (text: string) =>
     .trim()
     .slice(0, 200);
 
-const postId = (id: number) => `thread-${id}`;
-
-type Filter = "all" | "items" | "conversations";
-type Entry =
-  | { kind: "item"; at: string; key: string; item: ThreadItemDto }
-  | {
-      kind: "conversation";
-      at: string;
-      key: string;
-      conversation: ConversationSummaryDto;
-    };
-
-/** The feed's posts, oldest first: work items and Conversations by when they began. */
-export function feedEntries(
-  items: readonly ThreadItemDto[],
-  conversations: readonly ConversationSummaryDto[],
-  filter: Filter,
-): Entry[] {
-  const entries: Entry[] = [
-    ...(filter === "conversations" ? [] : items).map(
-      (item): Entry => ({
-        kind: "item",
-        at: item.thread.createdAt,
-        key: postId(item.id),
-        item,
-      }),
-    ),
-    ...(filter === "items" ? [] : conversations).map(
-      (conversation): Entry => ({
-        kind: "conversation",
-        at: conversation.createdAt,
-        key: conversationPostId(conversation.id),
-        conversation,
-      }),
-    ),
-  ];
-  return entries.sort(
-    (a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key),
-  );
-}
-
 /** A request's first line without its Markdown marks, for the post. */
 export const plainLine = (line: string) =>
   line
@@ -152,37 +120,44 @@ export function Threads({
   const [filter, setFilter] = useState<Filter>("all");
   const allItems = data?.items ?? [];
   const allTalks = talks ?? [];
-  const entries = feedEntries(allItems, allTalks, filter);
-  const days: { label: string; entries: Entry[] }[] = [];
-  for (const entry of entries) {
-    const label = dayLabel(entry.at, now);
-    const day = days.at(-1);
-    if (day?.label === label) day.entries.push(entry);
-    else days.push({ label, entries: [entry] });
-  }
+  const sections = feedSections(allItems, allTalks, filter, now);
+  const count =
+    sections.needsYou.length +
+    [...sections.active, ...sections.done].reduce(
+      (n, day) => n + day.entries.length,
+      0,
+    );
   const anchor =
     selected !== undefined
       ? postId(selected)
       : selectedConversation !== undefined
         ? conversationPostId(selectedConversation)
         : undefined;
+  // Done days start collapsed; the one holding the selected post opens.
+  const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(
+    () => new Map(),
+  );
+  const selectedDay = doneDayOf(sections.done, anchor);
+  const isOpen = (label: string) => toggled.get(label) ?? label === selectedDay;
+  const toggle = (label: string) =>
+    setToggled((was) => new Map(was).set(label, !isOpen(label)));
+  // A day a selection opened stays open once the panel closes, so focus can
+  // return to its post.
+  useEffect(() => {
+    if (selectedDay !== undefined)
+      setToggled((was) => new Map(was).set(selectedDay, true));
+  }, [selectedDay]);
 
-  // The newest post sits by the composer; a selected one is brought into
-  // view. The router puts a newly rendered page at the top, a redirect
-  // twice, so this runs again once it has.
+  // The feed reads top-down from Needs you, so the page opens at the top; a
+  // selected post is brought into view. The router puts a newly rendered
+  // page at the top, a redirect twice, so this runs again once it has.
   const router = useRouter();
-  const placed = useRef(false);
   const loaded = data !== undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: placed again whenever the posts change (data, talks), as well as on a new selection.
   useEffect(() => {
-    if (!loaded) return;
-    const place = () => {
-      if (anchor !== undefined)
-        document.getElementById(anchor)?.scrollIntoView({ block: "nearest" });
-      else if (!placed.current || window.scrollY === 0)
-        window.scrollTo({ top: document.documentElement.scrollHeight });
-      placed.current = true;
-    };
+    if (!loaded || anchor === undefined) return;
+    const place = () =>
+      document.getElementById(anchor)?.scrollIntoView({ block: "nearest" });
     const frame = requestAnimationFrame(place);
     const stop = router.subscribe("onRendered", () =>
       requestAnimationFrame(place),
@@ -217,6 +192,26 @@ export function Threads({
       text: "Ask the Foreman below: it answers from the factory and its code, read-only.",
     },
   };
+
+  const renderEntry = (entry: Entry) =>
+    entry.kind === "item" ? (
+      <Post
+        key={entry.key}
+        slug={slug}
+        item={entry.item}
+        selected={entry.item.id === selected}
+        you={(poster) => poster === "You" || poster === operator}
+        now={now}
+      />
+    ) : (
+      <ConversationPost
+        key={entry.key}
+        slug={slug}
+        conversation={entry.conversation}
+        selected={entry.conversation.id === selectedConversation}
+        now={now}
+      />
+    );
 
   return (
     <div className="threads" data-selected={anchor ? "" : undefined}>
@@ -253,12 +248,27 @@ export function Threads({
               {error ? error.message : "Loading threads…"}
             </p>
           )}
-          {data && entries.length === 0 && (
+          {data && count === 0 && (
             <EmptyState icon="message-square" title={empty[filter].title}>
               {empty[filter].text}
             </EmptyState>
           )}
-          {days.map((day) => (
+          {sections.needsYou.length > 0 && (
+            <section
+              className="thread-section"
+              aria-labelledby={`${slug}-needs-you`}
+            >
+              <h2 id={`${slug}-needs-you`} className="thread-section-label">
+                <Icon name="circle-alert" className="size-icon-sm" />
+                Needs you
+                <span className="segmented-count">
+                  {sections.needsYou.length}
+                </span>
+              </h2>
+              {sections.needsYou.map(renderEntry)}
+            </section>
+          )}
+          {sections.active.map((day) => (
             <section
               key={day.label}
               className="thread-day"
@@ -267,28 +277,29 @@ export function Threads({
               <h2 className="thread-day-label">
                 <span>{day.label}</span>
               </h2>
-              {day.entries.map((entry) =>
-                entry.kind === "item" ? (
-                  <Post
-                    key={entry.key}
-                    slug={slug}
-                    item={entry.item}
-                    selected={entry.item.id === selected}
-                    you={(poster) => poster === "You" || poster === operator}
-                    now={now}
-                  />
-                ) : (
-                  <ConversationPost
-                    key={entry.key}
-                    slug={slug}
-                    conversation={entry.conversation}
-                    selected={entry.conversation.id === selectedConversation}
-                    now={now}
-                  />
-                ),
-              )}
+              {day.entries.map(renderEntry)}
             </section>
           ))}
+          {sections.done.length > 0 && (
+            <section
+              className="thread-section"
+              aria-labelledby={`${slug}-done`}
+            >
+              <h2 id={`${slug}-done`} className="thread-section-label">
+                Done
+              </h2>
+              {sections.done.map((day) => (
+                <DoneDay
+                  key={day.label}
+                  day={day}
+                  open={isOpen(day.label)}
+                  onToggle={() => toggle(day.label)}
+                >
+                  {day.entries.map(renderEntry)}
+                </DoneDay>
+              ))}
+            </section>
+          )}
         </div>
         <ThreadComposer slug={slug} />
       </section>
@@ -303,6 +314,41 @@ export function Threads({
           />
         )
       )}
+    </div>
+  );
+}
+
+/** A day of Done Work Items: one row that opens to show its posts. */
+function DoneDay({
+  day,
+  open,
+  onToggle,
+  children,
+}: {
+  day: Day;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className="thread-done-day">
+      <button
+        type="button"
+        className="thread-done-row"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={onToggle}
+      >
+        <Icon
+          name="chevron-down"
+          className="thread-done-chevron size-icon-sm"
+        />
+        {day.label} · {day.entries.length} done
+      </button>
+      <div id={id} hidden={!open}>
+        {open && children}
+      </div>
     </div>
   );
 }

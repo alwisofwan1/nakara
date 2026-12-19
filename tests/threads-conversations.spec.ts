@@ -44,21 +44,26 @@ test("Threads: Ask the Foreman by default, a Conversation post, its panel and a 
   const seeded = page.locator(".thread-post-conversation", {
     hasText: "What is blocked right now?",
   });
-  await expect(seeded).toContainText("Conversation · read-only");
+  // Read-only is said once, in the thread header, not on every row (#183).
+  await expect(seeded).not.toContainText("read-only");
   await expect(seeded).toContainText("1 reply");
   await expect(seeded).toContainText("Foreman of #default");
 
   // The filter shows one kind at a time, each with its count.
+  // Done Work Items count in the filter but sit collapsed by day (#183).
   const counts = async () => {
-    const items = (
-      await (await page.request.get("./api/f/default/items")).json()
-    ).items.length as number;
+    const all = (await (await page.request.get("./api/f/default/items")).json())
+      .items as { group: string }[];
     const talks = (
       await (await page.request.get("./api/f/default/conversations")).json()
     ).conversations.length as number;
-    return { items, talks };
+    return {
+      items: all.length,
+      open: all.filter((item) => item.group !== "complete").length,
+      talks,
+    };
   };
-  const { items, talks } = await counts();
+  const { items, open, talks } = await counts();
   const filter = page.getByRole("radiogroup", { name: "Show" });
   await expect(
     filter.getByRole("radio", { name: `All, ${items + talks}` }),
@@ -67,10 +72,10 @@ test("Threads: Ask the Foreman by default, a Conversation post, its panel and a 
   await expect(page.locator(".thread-post")).toHaveCount(talks);
   await expect(page.locator(".thread-post-conversation")).toHaveCount(talks);
   await filter.getByRole("radio", { name: `Work Items, ${items}` }).click();
-  await expect(page.locator(".thread-post")).toHaveCount(items);
+  await expect(page.locator(".thread-post")).toHaveCount(open);
   await expect(page.locator(".thread-post-conversation")).toHaveCount(0);
   await filter.getByRole("radio", { name: /^All/ }).click();
-  await expect(page.locator(".thread-post")).toHaveCount(items + talks);
+  await expect(page.locator(".thread-post")).toHaveCount(open + talks);
 
   // Asking starts a Conversation, opens it, and the answer arrives live.
   let loads = 0;

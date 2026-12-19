@@ -34,6 +34,26 @@
   .thread-day-label > span {
     @apply rounded-full border border-line px-inset-tag py-0.5;
   }
+  /* Needs you and Done (#183): the feed's pinned top and closed bottom. */
+  .thread-section {
+    @apply flex flex-col;
+  }
+  .thread-section-label {
+    @apply my-2 flex items-center gap-1.5 px-3 font-semibold text-caption text-muted;
+  }
+  .thread-done-row {
+    @apply flex w-full items-center gap-1.5 rounded-control px-3 py-2 text-left text-caption text-muted hover:bg-hover hover:text-text;
+  }
+  .thread-done-chevron {
+    @apply shrink-0 -rotate-90 transition-transform;
+  }
+  .thread-done-row[aria-expanded="true"] > .thread-done-chevron {
+    @apply rotate-0;
+  }
+  .thread-tag-offer {
+    @apply text-attn;
+    border-color: var(--color-attn-line);
+  }
   .thread-post {
     @apply relative flex gap-3 rounded-control px-3 py-3;
     /* Clear of the sticky top bar and the docked composer. */
