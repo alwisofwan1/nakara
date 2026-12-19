@@ -17,9 +17,13 @@ import { z } from "zod";
 import type { Config } from "../config.ts";
 import type { ChangeEvent } from "../db.ts";
 import {
+  ARCHIVE_DAYS_MAX,
+  ARCHIVE_DAYS_MIN,
+  archiveDaysSetting,
   CONCURRENCY_MAX,
   CONCURRENCY_MIN,
   concurrencySetting,
+  saveArchiveDays,
   saveConcurrency,
 } from "../db/instance-settings.ts";
 import {
@@ -202,6 +206,7 @@ export type { RepoDiffDto, RunDiffDto } from "./run-diff.ts";
 export type { RunDetailDto, RunRowDto, RunsDto } from "./runs.ts";
 export type {
   ConversationDeltaDto,
+  ConversationHitDto,
   ConversationDetailDto,
   ConversationMessageDto,
   ConversationSummaryDto,
@@ -330,6 +335,17 @@ const concurrencyBody = jsonBody(
       .nullable(),
   }),
   "Invalid concurrency",
+);
+const archiveDaysBody = jsonBody(
+  z.strictObject({
+    days: z
+      .number()
+      .int("must be a whole number")
+      .min(ARCHIVE_DAYS_MIN, `must be at least ${ARCHIVE_DAYS_MIN}`)
+      .max(ARCHIVE_DAYS_MAX, `must be at most ${ARCHIVE_DAYS_MAX}`)
+      .nullable(),
+  }),
+  "Invalid number of days",
 );
 const notificationsBody = jsonBody(
   notificationsInput,
@@ -1058,8 +1074,17 @@ export function createApi(
     )
     // The instance's settings, which span factories; the Settings page.
     .get("/settings", (c) =>
-      c.json({ concurrency: concurrencySetting(store, config.concurrency) }),
+      c.json({
+        concurrency: concurrencySetting(store, config.concurrency),
+        archiveDays: archiveDaysSetting(store),
+      }),
     )
+    // After how many idle days a Conversation is archived (#183); 0 never.
+    // The hourly sweep reads it each time.
+    .put("/settings/conversation-archive-days", archiveDaysBody, (c) => {
+      saveArchiveDays(store, c.req.valid("json").days);
+      return c.json({ archiveDays: archiveDaysSetting(store) }, 200);
+    })
     // How many agent runs Nakara starts at once. The scheduler reads it on
     // every pass; a lower value stops no run, it only starts nothing new.
     .put("/settings/concurrency", concurrencyBody, (c) => {
@@ -1069,7 +1094,10 @@ export function createApi(
       // pump that tests and the smoke server replace.
       void registry.default.pump().catch(() => {});
       return c.json(
-        { concurrency: concurrencySetting(store, config.concurrency) },
+        {
+          concurrency: concurrencySetting(store, config.concurrency),
+          archiveDays: archiveDaysSetting(store),
+        },
         200,
       );
     })

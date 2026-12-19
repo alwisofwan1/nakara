@@ -4,6 +4,7 @@ import { Backups } from "./backup.ts";
 import { loadConfig } from "./config.ts";
 import { Store } from "./db.ts";
 import { DatabaseLocked } from "./db/instance.ts";
+import { archiveIdleConversations } from "./db/instance-settings.ts";
 import { lazyFactorySeed } from "./definition/seed.ts";
 import { GithubApp } from "./intake/github-app.ts";
 import { GithubPoller } from "./intake/github.ts";
@@ -77,6 +78,19 @@ for (const factory of registry.factories) {
 }
 
 void registry.checkRepositories();
+// Idle Conversations leave the feed (#183): once at start, then every hour.
+const ARCHIVE_SWEEP_MS = 60 * 60 * 1000;
+const archiveSweep = () => {
+  try {
+    const archived = archiveIdleConversations(registry.store);
+    if (archived.length)
+      log.info("conversations.archived", { count: archived.length });
+  } catch (error) {
+    log.warn("conversations.archive_failed", { error });
+  }
+};
+archiveSweep();
+const archiveTimer = setInterval(archiveSweep, ARCHIVE_SWEEP_MS);
 const repoTimer = setInterval(
   () => void registry.checkRepositories(),
   REPO_CHECK_MS,
@@ -162,6 +176,7 @@ const shutdown = async () => {
   poller.stop();
   backups.stop();
   clearInterval(repoTimer);
+  clearInterval(archiveTimer);
   for (const scheduler of schedulers) scheduler.stop();
   telegram?.stop();
   slack?.stop();

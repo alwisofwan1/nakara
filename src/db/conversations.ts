@@ -145,6 +145,12 @@ export class ConversationRepository extends Repository {
       const at = now();
       const row = this.insertMessage(conversationId, message, at);
       this.touch(conversationId, row, at);
+      // The Operator writing in an archived Conversation brings it back (#183, Q7).
+      if (message.author === "operator")
+        this.run(
+          "UPDATE conversations SET archived_at = NULL WHERE id = ?",
+          conversationId,
+        );
       return row;
     });
     this.changed(conversationId);
@@ -260,11 +266,88 @@ export class ConversationRepository extends Repository {
    * A feed: the Conversations of a Factory (null: Home), newest activity
    * first, `limit` at most, each with its reply count.
    */
-  feed(factoryId: number | null, limit = 100): ConversationSummary[] {
+  feed(
+    factoryId: number | null,
+    limit = 100,
+    { archived = false }: { archived?: boolean } = {},
+  ): ConversationSummary[] {
+    // The feed holds what is not archived; the Archived filter, newest archive first (#183).
     return this.all<ConversationSummary>(
       `SELECT c.*, (SELECT COUNT(*) - 1 FROM conversation_messages m WHERE m.conversation_id = c.id) AS reply_count
-       FROM conversations c WHERE c.factory_id IS ? ORDER BY c.last_message_id DESC LIMIT ?`,
+       FROM conversations c WHERE c.factory_id IS ? AND ${
+         archived
+           ? "c.archived_at IS NOT NULL ORDER BY c.archived_at DESC, c.id DESC"
+           : "c.archived_at IS NULL ORDER BY c.last_message_id DESC"
+       } LIMIT ?`,
       factoryId,
+      limit,
+    );
+  }
+
+  /** Archive a Conversation (#183): it leaves the feed. Returns whether it changed. */
+  archive(id: number): boolean {
+    const { changes } = this.db
+      .prepare(
+        "UPDATE conversations SET archived_at = ? WHERE id = ? AND archived_at IS NULL",
+      )
+      .run(now(), id);
+    if (changes) this.changed(id);
+    return changes > 0;
+  }
+
+  /** Bring an archived Conversation back to the feed. Returns whether it changed. */
+  unarchive(id: number): boolean {
+    const { changes } = this.db
+      .prepare(
+        "UPDATE conversations SET archived_at = NULL WHERE id = ? AND archived_at IS NOT NULL",
+      )
+      .run(id);
+    if (changes) this.changed(id);
+    return changes > 0;
+  }
+
+  /**
+   * Archive every idle Conversation (#183): not archived, its last message
+   * before `before`, no Work Item made from it, no answer that ever offered
+   * one (Q6), and no turn queued or running. Returns the ids it archived.
+   */
+  archiveIdle(before: string): number[] {
+    const ids = transaction(this.db, () => {
+      const rows = this.all<{ id: number }>(
+        `SELECT c.id FROM conversations c
+         JOIN conversation_messages last ON last.id = c.last_message_id
+         WHERE c.archived_at IS NULL AND last.created_at < ?
+           AND NOT EXISTS (SELECT 1 FROM work_items w WHERE w.conversation_id = c.id)
+           AND NOT EXISTS (SELECT 1 FROM conversation_messages m
+                           WHERE m.conversation_id = c.id AND m.author = 'foreman'
+                             AND json_valid(m.meta) AND json_extract(m.meta, '$.offer.title') IS NOT NULL)
+           AND NOT EXISTS (SELECT 1 FROM runs r
+                           WHERE r.conversation_id = c.id AND r.status IN ('queued', 'running'))`,
+        before,
+      );
+      const at = now();
+      for (const { id } of rows)
+        this.run(
+          "UPDATE conversations SET archived_at = ? WHERE id = ?",
+          at,
+          id,
+        );
+      return rows.map((r) => r.id);
+    });
+    for (const id of ids) this.changed(id);
+    return ids;
+  }
+
+  /**
+   * Conversations whose title holds `q`, case ignored, in every factory and
+   * Home, archived ones included; the newest activity first (#183, for ⌘K).
+   */
+  search(q: string, limit = 20): Conversation[] {
+    const escaped = q.replace(/[\\%_]/g, (c) => `\\${c}`);
+    return this.all<Conversation>(
+      `SELECT * FROM conversations WHERE title LIKE '%' || ? || '%' ESCAPE '\\'
+       ORDER BY last_message_id DESC LIMIT ?`,
+      escaped,
       limit,
     );
   }

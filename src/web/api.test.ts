@@ -1203,6 +1203,7 @@ test("instance concurrency: the env default until saved, a saved value in range 
   // No saved value: NAKARA_CONCURRENCY (2).
   assert.deepEqual((await call("GET", "settings")).body, {
     concurrency: { concurrency: 2, saved: null, default: 2 },
+    archiveDays: { days: 7, saved: null, default: 7 },
   });
   assert.equal(await total(), 2);
 
@@ -1210,7 +1211,10 @@ test("instance concurrency: the env default until saved, a saved value in range 
     await call("PUT", "settings/concurrency", { concurrency: 3 }),
     {
       status: 200,
-      body: { concurrency: { concurrency: 3, saved: 3, default: 2 } },
+      body: {
+        concurrency: { concurrency: 3, saved: 3, default: 2 },
+        archiveDays: { days: 7, saved: null, default: 7 },
+      },
     },
   );
   assert.equal(await total(), 3);
@@ -1239,7 +1243,10 @@ test("instance concurrency: the env default until saved, a saved value in range 
   // Clearing the field returns to the env default.
   assert.deepEqual(
     (await call("PUT", "settings/concurrency", { concurrency: null })).body,
-    { concurrency: { concurrency: 2, saved: null, default: 2 } },
+    {
+      concurrency: { concurrency: 2, saved: null, default: 2 },
+      archiveDays: { days: 7, saved: null, default: 7 },
+    },
   );
   assert.equal(await total(), 2);
 
@@ -1255,5 +1262,35 @@ test("instance concurrency: the env default until saved, a saved value in range 
   );
   assert.equal(remote.status, 401);
   assert.equal(await total(), 2);
+  store.db.close();
+});
+
+test("the auto-archive days (#183): a default of 7, saved from 0 to 365, cleared back to the default", async () => {
+  const { app, store } = fixture();
+  const put = async (days: unknown) => {
+    const response = await app.request(
+      "/api/settings/conversation-archive-days",
+      {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ days }),
+      },
+      bindings(),
+    );
+    return {
+      status: response.status,
+      body: (await response.json()) as {
+        archiveDays: { days: number; saved: number | null; default: number };
+      },
+    };
+  };
+  assert.deepEqual(await put(0), {
+    status: 200,
+    body: { archiveDays: { days: 0, saved: 0, default: 7 } },
+  });
+  assert.equal((await put(365)).body.archiveDays.days, 365);
+  for (const days of [-1, 366, 2.5, "7"])
+    assert.equal((await put(days)).status, 400, JSON.stringify(days));
+  assert.equal((await put(null)).body.archiveDays.days, 7);
   store.db.close();
 });

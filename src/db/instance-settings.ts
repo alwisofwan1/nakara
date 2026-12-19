@@ -46,3 +46,56 @@ export function saveConcurrency(store: Store, value: number | null): void {
     store.notify({ type: "status", id: "global" });
   } else store.setKv(CONCURRENCY_KEY, String(value));
 }
+
+/** Where the Operator's auto-archive days live in kv (#183); absent means the default. */
+export const ARCHIVE_DAYS_KEY = "settings:conversation-archive-days";
+/** Idle Conversations are archived after this many days unless the Operator says otherwise. */
+export const ARCHIVE_DAYS_DEFAULT = 7;
+/** The range the Operator may save; 0 turns auto-archive off. */
+export const ARCHIVE_DAYS_MIN = 0;
+export const ARCHIVE_DAYS_MAX = 365;
+
+/** After how many idle days a Conversation is archived: the effective value, the saved one, the default. */
+export interface ArchiveDaysSetting {
+  days: number;
+  /** The Operator's value; null uses the default. */
+  saved: number | null;
+  default: number;
+}
+
+export function archiveDaysSetting(store: Store): ArchiveDaysSetting {
+  const raw = store.getKv(ARCHIVE_DAYS_KEY);
+  const value = raw === undefined ? Number.NaN : Number(raw);
+  const saved =
+    Number.isInteger(value) &&
+    value >= ARCHIVE_DAYS_MIN &&
+    value <= ARCHIVE_DAYS_MAX
+      ? value
+      : null;
+  return {
+    days: saved ?? ARCHIVE_DAYS_DEFAULT,
+    saved,
+    default: ARCHIVE_DAYS_DEFAULT,
+  };
+}
+
+/** Save the auto-archive days; null returns to the default. */
+export function saveArchiveDays(store: Store, value: number | null): void {
+  if (value === null) store.repos.kv.deleteKv(ARCHIVE_DAYS_KEY);
+  else store.setKv(ARCHIVE_DAYS_KEY, String(value));
+}
+
+/**
+ * Archive the Conversations idle longer than the setting (#183); 0 days
+ * archives none. Returns the ids it archived.
+ */
+export function archiveIdleConversations(
+  store: Store,
+  at: Date = new Date(),
+): number[] {
+  const { days } = archiveDaysSetting(store);
+  if (days === 0) return [];
+  return store.repos.conversations.archiveIdle(
+    new Date(at.getTime() - days * 86_400_000).toISOString(),
+  );
+}

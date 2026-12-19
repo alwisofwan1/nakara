@@ -59,6 +59,8 @@ export interface ConversationSummaryDto {
   title: string;
   /** Where the title came from (#183): the first message, Nakara, the chat model, or a rename. */
   titleSource: TitleSource;
+  /** When it was archived (#183); null while it is in the feed. */
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
   replyCount: number;
@@ -205,6 +207,7 @@ const conversationDto = (
   factory: c.factory_id === null ? null : (slugs.get(c.factory_id) ?? null),
   title: c.title,
   titleSource: c.title_source,
+  archivedAt: c.archived_at,
   createdAt: c.created_at,
   updatedAt: c.updated_at,
 });
@@ -214,11 +217,13 @@ export function readFeed(
   store: Store,
   factoryId: number | null,
   limit = FEED_LIMIT,
+  { archived = false }: { archived?: boolean } = {},
 ): ConversationSummaryDto[] {
   const slugs = slugsOf(store);
   const feed: ConversationSummary[] = store.repos.conversations.feed(
     factoryId,
     limit,
+    { archived },
   );
   const last = store.repos.conversations.messagesById(
     feed.map((c) => c.last_message_id),
@@ -338,6 +343,40 @@ const renameBody = validator("json", (value, c) => {
   return parsed.data;
 });
 
+/** A factory's feed, or with `?archived=1` its archived Conversations (#183). */
+const feedQuery = validator("query", (value, c) => {
+  const parsed = z
+    .object({ archived: z.literal("1").optional() })
+    .strict()
+    .safeParse(value);
+  if (!parsed.success)
+    return c.json(
+      apiError("invalid", "List archived Conversations with ?archived=1"),
+      400,
+    );
+  return parsed.data;
+});
+
+/** ⌘K's Conversation search (#183): a query of 2 or more characters finds anything. */
+const searchQuery = validator("query", (value, c) => {
+  const parsed = z
+    .object({ q: z.string().trim().max(200) })
+    .strict()
+    .safeParse(value);
+  if (!parsed.success)
+    return c.json(apiError("invalid", "Search with ?q=<text>"), 400);
+  return parsed.data;
+});
+
+/** A Conversation ⌘K found: enough to name it and open it in its feed. */
+export interface ConversationHitDto {
+  id: number;
+  /** The factory's slug; null for Home. */
+  factory: string | null;
+  title: string;
+  archived: boolean;
+}
+
 const idParam = validator("param", (value, c) => {
   const parsed = z.coerce.number().int().positive().safeParse(value.id);
   if (!parsed.success)
@@ -347,7 +386,7 @@ const idParam = validator("param", (value, c) => {
 
 const homeQuery = validator("query", (value, c) => {
   const parsed = z
-    .object({ home: z.literal("1") })
+    .object({ home: z.literal("1"), archived: z.literal("1").optional() })
     .strict()
     .safeParse(value);
   if (!parsed.success)
@@ -493,11 +532,15 @@ export function conversationRoutes(registry: FactoryRegistry) {
 
   return (
     new Hono()
-      .get("/f/:slug/conversations", (c) => {
+      .get("/f/:slug/conversations", feedQuery, (c) => {
         const id = factoryId(c.req.param("slug"));
         if (id === undefined)
           return c.json(apiError("not_found", "Factory not found"), 404);
-        return c.json({ conversations: readFeed(store, id) }, 200);
+        const archived = c.req.valid("query").archived === "1";
+        return c.json(
+          { conversations: readFeed(store, id, FEED_LIMIT, { archived }) },
+          200,
+        );
       })
       .post("/f/:slug/conversations", messageBody, (c) => {
         const id = factoryId(c.req.param("slug"));
@@ -505,9 +548,31 @@ export function conversationRoutes(registry: FactoryRegistry) {
           return c.json(apiError("not_found", "Factory not found"), 404);
         return c.json(start(id, c.req.valid("json").message), 201);
       })
-      .get("/conversations", homeQuery, (c) =>
-        c.json({ conversations: readFeed(store, null) }, 200),
-      )
+      .get("/conversations", homeQuery, (c) => {
+        const archived = c.req.valid("query").archived === "1";
+        return c.json(
+          { conversations: readFeed(store, null, FEED_LIMIT, { archived }) },
+          200,
+        );
+      })
+      // ⌘K (#183): titles in every factory and Home, archived ones included.
+      .get("/conversations/search", searchQuery, (c) => {
+        const { q } = c.req.valid("query");
+        const slugs = slugsOf(store);
+        const conversations: ConversationHitDto[] =
+          q.length < 2
+            ? []
+            : store.repos.conversations.search(q, 20).map((hit) => ({
+                id: hit.id,
+                factory:
+                  hit.factory_id === null
+                    ? null
+                    : (slugs.get(hit.factory_id) ?? null),
+                title: hit.title,
+                archived: hit.archived_at !== null,
+              }));
+        return c.json({ conversations }, 200);
+      })
       .post("/conversations", messageBody, (c) =>
         c.json(start(null, c.req.valid("json").message), 201),
       )
@@ -534,6 +599,29 @@ export function conversationRoutes(registry: FactoryRegistry) {
           return c.json(apiError("not_found", "Conversation not found"), 404);
         return c.json(
           { conversation: conversationDto(renamed, slugsOf(store)) },
+          200,
+        );
+      })
+      // Archive a Conversation, or bring it back to the feed (#183).
+      .post("/conversations/:id/archive", idParam, (c) => {
+        const { id } = c.req.valid("param");
+        store.repos.conversations.archive(id);
+        const archived = store.repos.conversations.conversation(id);
+        if (!archived)
+          return c.json(apiError("not_found", "Conversation not found"), 404);
+        return c.json(
+          { conversation: conversationDto(archived, slugsOf(store)) },
+          200,
+        );
+      })
+      .post("/conversations/:id/unarchive", idParam, (c) => {
+        const { id } = c.req.valid("param");
+        store.repos.conversations.unarchive(id);
+        const back = store.repos.conversations.conversation(id);
+        if (!back)
+          return c.json(apiError("not_found", "Conversation not found"), 404);
+        return c.json(
+          { conversation: conversationDto(back, slugsOf(store)) },
           200,
         );
       })

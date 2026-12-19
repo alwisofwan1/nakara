@@ -2,9 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useFactories } from "../../app/factory";
-import { homeConversationsQuery, startHomeConversation } from "../../lib/api";
+import {
+  archivedHomeConversationsQuery,
+  homeConversationsQuery,
+  startHomeConversation,
+} from "../../lib/api";
 import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icons";
+import { Segmented } from "../../ui/segmented";
 import { useNow } from "../item/item-cards";
 import {
   ConversationPanel,
@@ -22,8 +27,27 @@ export function Home({ selected }: { selected: number | undefined }) {
   const { data, error } = useQuery(homeConversationsQuery());
   const now = useNow(60_000);
   const talks = data?.conversations ?? [];
+  const archived =
+    useQuery(archivedHomeConversationsQuery()).data?.conversations ?? [];
+  // The feed, or the archived Conversations, newest archive first (#183).
+  const [view, setView] = useState<"feed" | "archived">("feed");
   // Newest activity first, top-down, as the Threads feed's Active (#183).
-  const days = feedSections([], talks, "conversations", now).active;
+  const days =
+    view === "archived"
+      ? archived.length
+        ? [
+            {
+              label: "Archived",
+              entries: archived.map((conversation) => ({
+                kind: "conversation" as const,
+                at: conversation.archivedAt ?? conversation.createdAt,
+                key: conversationPostId(conversation.id),
+                conversation,
+              })),
+            },
+          ]
+        : []
+      : feedSections([], talks, "conversations", now).active;
   const anchor =
     selected === undefined ? undefined : conversationPostId(selected);
 
@@ -56,13 +80,43 @@ export function Home({ selected }: { selected: number | undefined }) {
             Ask across factories: @mention a factory's Foreman, or type /report.
           </p>
         </header>
+        {(view === "archived" || archived.length > 0) && (
+          <div className="thread-filter">
+            <Segmented<"feed" | "archived">
+              label="Show"
+              value={view}
+              onChange={setView}
+              options={(
+                [
+                  ["feed", "Conversations", talks.length],
+                  ["archived", "Archived", archived.length],
+                ] as const
+              ).map(([value, label, count]) => ({
+                value,
+                name: `${label}, ${count}`,
+                label: (
+                  <>
+                    {label}
+                    <span className="segmented-count">{count}</span>
+                  </>
+                ),
+              }))}
+            />
+          </div>
+        )}
         <div className="thread-feed">
           {!data && (
             <p className="text-meta text-muted" role="status">
               {error ? error.message : "Loading Home…"}
             </p>
           )}
-          {data && talks.length === 0 && (
+          {view === "archived" && archived.length === 0 && (
+            <EmptyState icon="home" title="Nothing archived">
+              Archive a Conversation from its panel; idle ones are archived
+              after the days set in Settings.
+            </EmptyState>
+          )}
+          {view === "feed" && data && talks.length === 0 && (
             <EmptyState icon="home" title="Nothing in Home yet">
               Mention a factory's Foreman below, like @harbor, and it answers
               here. The daily digest posts here too, once you enable it in
