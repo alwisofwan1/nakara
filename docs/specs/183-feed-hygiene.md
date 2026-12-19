@@ -1,9 +1,10 @@
 # Feed hygiene: auto-title, archive, unread, Needs you first (#183)
 
-> **Status: DRAFT. The Operator has not approved it.** The open questions are
-> listed in [Open questions](#open-questions). Each one has a proposed answer.
-> The spec uses the proposed answer until the Operator decides. The
-> implementer must not start until the Operator approves this file.
+> **Status: APPROVED by the Operator (2026-12-19).** The proposed answer to
+> each [open question](#open-questions) (Q1–Q12) stands as the decision.
+> Slice 1 is narrowed (see [Slice 1](#slice-1-auto-title-and-rename)): the
+> auto-title runs only for a Foreman on the claude harness whose answer ran
+> in a container.
 
 ## Summary
 
@@ -155,6 +156,11 @@ ALTER TABLE conversations ADD COLUMN read_message_id INTEGER NOT NULL DEFAULT 0;
   1 to 120 characters). It sets `title_source = 'operator'` and returns the
   Conversation. 404 when there is no such Conversation; 400 for an invalid
   title.
+- **Narrowed scope (approved by the Operator):** the title run starts only
+  for a Foreman on the claude harness (with `--tools ""`), and only when the
+  answer ran in a container, with a fresh, empty home and only the model's
+  credentials. Other harnesses, and answers that ran on the host, keep the
+  first-line title. pi's `--no-tools` makes pi support possible later.
 
 ## Slice 2: feed order and rows
 
