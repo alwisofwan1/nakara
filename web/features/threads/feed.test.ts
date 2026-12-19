@@ -130,4 +130,14 @@ describe("the Threads feed's sections (#183)", () => {
       "thread-3",
     ]);
   });
+
+  it("shows no section under Archived: the archived list takes their place", () => {
+    const sections = feedSections(
+      [item(1, { needsYou: "spec" }), item(2)],
+      [talk(5, today(4))],
+      "archived",
+      NOW,
+    );
+    expect(sections).toEqual({ needsYou: [], active: [], done: [] });
+  });
 });

@@ -206,6 +206,59 @@ test("Threads: Ask the Foreman by default, a Conversation post, its panel and a 
   expect(errors).toEqual([]);
 });
 
+test("Archive takes a Conversation out of the feed; Archived, ⌘K and Unarchive bring it back (#183)", async ({
+  page,
+}, testInfo) => {
+  const title = `Archive me (${testInfo.project.name})`;
+  const started = await (
+    await page.request.post("./api/f/default/conversations", {
+      data: { message: title },
+    })
+  ).json();
+  const id = started.conversation.id as number;
+  await page.goto(`./f/default/threads?conversation=${id}`);
+  const panel = page.getByRole("complementary", {
+    name: `Conversation #${id}`,
+  });
+  const post = page.locator(`#conversation-${id}`);
+  await expect(post).toBeVisible();
+
+  await panel.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(panel.getByRole("list", { name: "About" })).toContainText(
+    "Archived",
+  );
+  await expect(post).toHaveCount(0);
+  // The Archived filter lists it.
+  const filter = page.getByRole("radiogroup", { name: "Show" });
+  await filter.getByRole("radio", { name: /^Archived/ }).click();
+  await expect(
+    page.getByRole("region", { name: "Archived" }).locator(post),
+  ).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("threads-archived.png") });
+
+  // ⌘K finds it by title, archived, and opens it.
+  await panel.getByRole("link", { name: "Close thread" }).click();
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog");
+  await palette.getByRole("combobox").fill("Archive me");
+  const hit = palette.getByRole("option", {
+    name: new RegExp(title.replace(/[()]/g, "\\$&")),
+  });
+  await expect(hit).toContainText("Archived");
+  await hit.click();
+  await expect(page).toHaveURL(
+    new RegExp(`/f/default/threads\\?conversation=${id}$`),
+  );
+
+  // Unarchive brings it back to the feed.
+  await panel.getByRole("button", { name: "Unarchive" }).click();
+  await expect(panel.getByRole("list", { name: "About" })).not.toContainText(
+    "Archived",
+  );
+  await filter.getByRole("radio", { name: /^All/ }).click();
+  await expect(post).toBeVisible();
+});
+
 test("the filter starts over in another factory", async ({ page }) => {
   await page.goto("./f/default/threads");
   const filter = page.getByRole("radiogroup", { name: "Show" });

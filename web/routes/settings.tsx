@@ -11,6 +11,7 @@ import { HarnessLoginsSection } from "../features/settings/harness-logins";
 import {
   instanceSettingsQuery,
   loadPage,
+  saveArchiveDays,
   saveConcurrency,
   statusQuery,
 } from "../lib/api";
@@ -36,6 +37,7 @@ function InstanceSettings() {
         </p>
       </div>
       <Runs />
+      <ConversationsArchive />
       <HarnessLoginsSection />
     </section>
   );
@@ -155,6 +157,107 @@ function Runs() {
           </dd>
         </div>
       </dl>
+    </section>
+  );
+}
+
+/** The range the server accepts for auto-archive days (#183). */
+const ARCHIVE_MIN = 0;
+const ARCHIVE_MAX = 365;
+
+/** After how many idle days Nakara archives a Conversation (#183); 0 never. */
+function ConversationsArchive() {
+  const { data } = useSuspenseQuery(instanceSettingsQuery);
+  const { archiveDays } = data;
+  const client = useQueryClient();
+  const toast = useToast();
+  const saved = archiveDays.saved === null ? "" : String(archiveDays.saved);
+  const [value, setValue] = useState(saved);
+  const [invalid, setInvalid] = useState<string | null>(null);
+  // The text last saved or sent: Enter then blur saves once.
+  const committed = useRef(saved);
+  useEffect(() => {
+    committed.current = saved;
+    setValue(saved);
+  }, [saved]);
+  const save = useMutation({
+    mutationFn: saveArchiveDays,
+    onSuccess: (result, next) => {
+      client.setQueryData(instanceSettingsQuery.queryKey, (old) =>
+        old ? { ...old, ...result } : old,
+      );
+      const days = next ?? archiveDays.default;
+      toast({
+        title: "Settings saved",
+        description:
+          days === 0
+            ? "Idle conversations are never archived."
+            : `Idle conversations are archived after ${days} ${days === 1 ? "day" : "days"}${next === null ? " (default)" : ""}.`,
+        tone: "ok",
+      });
+    },
+  });
+  const commit = (input: HTMLInputElement) => {
+    const text = input.value.trim();
+    if (!input.checkValidity()) {
+      setInvalid(input.validationMessage);
+      return;
+    }
+    if (text === committed.current) return;
+    committed.current = text;
+    save.mutate(text === "" ? null : Number(text), {
+      onError: () => {
+        committed.current = saved;
+      },
+    });
+  };
+  return (
+    <section className="box" aria-labelledby="settings-conversations">
+      <h2 id="settings-conversations" className="box-row font-semibold">
+        Conversations
+      </h2>
+      <div className="box-row grid gap-1">
+        <div className="limit-row">
+          <label htmlFor="settings-archive-days" className="field-label">
+            Archive idle conversations after
+            <span className="field-hint">days, in every factory and Home</span>
+          </label>
+          <span className="limit-input">
+            <input
+              id="settings-archive-days"
+              className="input input-narrow"
+              type="number"
+              inputMode="numeric"
+              min={ARCHIVE_MIN}
+              max={ARCHIVE_MAX}
+              step={1}
+              placeholder={`Default: ${archiveDays.default}`}
+              value={value}
+              aria-invalid={invalid ? true : undefined}
+              aria-describedby="settings-archive-days-help"
+              onChange={(event) => {
+                setValue(event.target.value);
+                setInvalid(null);
+                save.reset();
+              }}
+              onBlur={(event) => commit(event.currentTarget)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") commit(event.currentTarget);
+              }}
+            />
+          </span>
+        </div>
+        <p id="settings-archive-days-help" className="text-muted">
+          {ARCHIVE_MIN} to {ARCHIVE_MAX}; 0 never archives. A conversation with
+          a Work Item made from it, or an answer that offered one, is never
+          archived on its own. Archived ones stay in ⌘K and the Archived filter.
+        </p>
+        {(invalid ?? save.error) && (
+          <p className="form-error" role="alert">
+            {invalid ?? save.error?.message}
+          </p>
+        )}
+      </div>
     </section>
   );
 }

@@ -775,6 +775,73 @@ test("the feed says an offer waits until a Work Item is made after it (#183)", a
   assert.equal((await feed())?.offerWaiting, true);
 });
 
+test("Archive and Unarchive move a Conversation between the feed and the Archived list; ⌘K finds both (#183)", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  const started = await f.post(`/f/${f.slug}/conversations`, "Release plan");
+  const id = started.body.conversation.id as number;
+  const home = await f.post("/conversations", "Release notes for Home");
+  const homeId = home.body.conversation.id as number;
+  const feed = async (query = "") =>
+    (
+      (await f.call(`/f/${f.slug}/conversations${query}`)).body
+        .conversations as ConversationSummaryDto[]
+    ).map((c) => c.id);
+
+  const archived = await f.call(`/conversations/${id}/archive`, {
+    method: "POST",
+  });
+  assert.equal(archived.status, 200);
+  assert.ok(archived.body.conversation.archivedAt);
+  assert.deepEqual(await feed(), []);
+  assert.deepEqual(await feed("?archived=1"), [id]);
+  assert.equal(
+    (await f.call(`/conversations/${id}`)).body.conversation.archivedAt,
+    archived.body.conversation.archivedAt,
+  );
+  assert.equal(
+    (await f.call(`/f/${f.slug}/conversations?archived=yes`)).status,
+    400,
+  );
+
+  // Home has its own Archived list.
+  await f.call(`/conversations/${homeId}/archive`, { method: "POST" });
+  const homeArchived = (await f.call("/conversations?home=1&archived=1")).body
+    .conversations as ConversationSummaryDto[];
+  assert.deepEqual(
+    homeArchived.map((c) => c.id),
+    [homeId],
+  );
+
+  // ⌘K: titles in every factory and Home, archived ones included.
+  const search = await f.call("/conversations/search?q=release");
+  assert.deepEqual(search.body.conversations, [
+    {
+      id: homeId,
+      factory: null,
+      title: "Release notes for Home",
+      archived: true,
+    },
+    { id, factory: f.slug, title: "Release plan", archived: true },
+  ]);
+  assert.deepEqual(
+    (await f.call("/conversations/search?q=r")).body.conversations,
+    [],
+  );
+
+  const back = await f.call(`/conversations/${id}/unarchive`, {
+    method: "POST",
+  });
+  assert.equal(back.body.conversation.archivedAt, null);
+  assert.deepEqual(await feed(), [id]);
+  for (const action of ["archive", "unarchive"])
+    assert.equal(
+      (await f.call(`/conversations/9999/${action}`, { method: "POST" }))
+        .status,
+      404,
+    );
+});
+
 test("a Work Item the factory would refuse is not made, and nothing is left behind", async () => {
   const f = fixture();
   f.registry.holdReason = () => null;

@@ -516,8 +516,10 @@
     .thread-composer-hint {
       display: none;
     }
+    /* Four filters (#183) are wider than a phone: they scroll, the page does not. */
     .thread-filter {
-      @apply px-3;
+      @apply overflow-x-auto px-3;
+      scrollbar-width: none;
     }
     .conversation-reply {
       @apply sticky bottom-0 mx-3 mb-3;

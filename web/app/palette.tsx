@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   createContext,
@@ -12,7 +12,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { activityQuery, agentsQuery } from "../lib/api";
+import { activityQuery, agentsQuery, searchConversations } from "../lib/api";
 import { Icon, type IconName } from "../ui/icons";
 import { useFactories } from "./factory";
 
@@ -30,7 +30,7 @@ export const PALETTE_KEY =
 
 interface Result {
   key: string;
-  group: "Factories" | "Work items" | "Agents" | "Pages";
+  group: "Factories" | "Work items" | "Conversations" | "Agents" | "Pages";
   icon: IconName;
   label: string;
   detail?: string;
@@ -38,6 +38,10 @@ interface Result {
   href: string;
   /** Extra text matched by the query. */
   terms?: string;
+  /** The search params `href` opens with, such as the Conversation to show. */
+  search?: Record<string, number>;
+  /** Found by the server already: shown whatever the query (#183). */
+  found?: boolean;
 }
 
 const PAGES: Result[] = [
@@ -56,6 +60,49 @@ const PAGES: Result[] = [
 
 const GROUP_LIMIT = 6;
 
+/** The query once it has stood still for `ms`. */
+function useSettled(value: string, ms: number): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return settled;
+}
+
+/**
+ * Conversation titles that hold the query, in every factory and Home,
+ * archived ones included (#183): asked of the server once 2 characters
+ * stand still for 150 ms.
+ */
+function useConversationHits(open: boolean, query: string): Result[] {
+  const q = useSettled(query.trim(), 150);
+  const { data } = useQuery({
+    queryKey: ["conversation-search", q],
+    queryFn: () => searchConversations(q),
+    enabled: open && q.length >= 2,
+    staleTime: 10_000,
+  });
+  return useMemo(
+    () =>
+      q.length < 2 || q !== query.trim()
+        ? []
+        : (data?.conversations ?? []).map((hit) => ({
+            key: `conversation:${hit.id}`,
+            group: "Conversations" as const,
+            icon: "message-square" as const,
+            label: hit.title,
+            detail: [hit.factory === null ? "Home" : hit.factory]
+              .concat(hit.archived ? ["Archived"] : [])
+              .join(" · "),
+            href: hit.factory === null ? "/home" : `/f/${hit.factory}/threads`,
+            search: { conversation: hit.id },
+            found: true,
+          })),
+    [data, q, query],
+  );
+}
+
 function useResults(open: boolean, query: string): Result[] {
   const factories = useFactories();
   // Loaded once the palette opens, from the pages' own queries.
@@ -68,6 +115,7 @@ function useResults(open: boolean, query: string): Result[] {
   const agents = useQueries({
     queries: factories.map((f) => ({ ...agentsQuery(f.slug), enabled: open })),
   });
+  const conversations = useConversationHits(open, query);
   return useMemo(() => {
     const all: Result[] = [];
     for (const f of factories)
@@ -101,6 +149,7 @@ function useResults(open: boolean, query: string): Result[] {
         });
     });
     all.push(...PAGES);
+    all.push(...conversations);
 
     const q = query.trim().toLowerCase();
     // A number ("#" optional) means that one item, not every id containing it.
@@ -108,8 +157,12 @@ function useResults(open: boolean, query: string): Result[] {
     const matches = id
       ? all.filter((r) => r.terms === `#${id}`)
       : q
-        ? all.filter((r) =>
-            [r.label, r.detail].some((text) => text?.toLowerCase().includes(q)),
+        ? all.filter(
+            (r) =>
+              r.found ||
+              [r.label, r.detail].some((text) =>
+                text?.toLowerCase().includes(q),
+              ),
           )
         : all;
     const counts = new Map<string, number>();
@@ -127,11 +180,17 @@ function useResults(open: boolean, query: string): Result[] {
         label: `Open work item #${id}`,
         href: `/items/${id}`,
       });
-    const order = ["Factories", "Work items", "Agents", "Pages"];
+    const order = [
+      "Factories",
+      "Work items",
+      "Conversations",
+      "Agents",
+      "Pages",
+    ];
     return shown.sort(
       (a, b) => order.indexOf(a.group) - order.indexOf(b.group),
     );
-  }, [factories, items, agents, query]);
+  }, [factories, items, agents, conversations, query]);
 }
 
 function Palette({
@@ -154,7 +213,10 @@ function Palette({
   const choose = (result: Result | undefined) => {
     if (!result) return;
     onOpenChange(false);
-    void navigate({ to: result.href });
+    void navigate({
+      to: result.href,
+      ...(result.search && { search: result.search }),
+    });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];

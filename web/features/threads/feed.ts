@@ -6,7 +6,8 @@ import type {
 } from "../../../src/web/api.ts";
 import { dayLabel } from "../../lib/format";
 
-export type Filter = "all" | "items" | "conversations";
+/** What the feed shows; Archived lists archived Conversations instead of the sections (#183). */
+export type Filter = "all" | "items" | "conversations" | "archived";
 
 export type Entry =
   | { kind: "item"; at: string; key: string; item: ThreadItemDto }
@@ -75,8 +76,10 @@ export function feedSections(
   filter: Filter,
   now: number,
 ): FeedSections {
-  const shownItems = filter === "conversations" ? [] : items;
-  const shownTalks = filter === "items" ? [] : conversations;
+  const shownItems =
+    filter === "conversations" || filter === "archived" ? [] : items;
+  const shownTalks =
+    filter === "items" || filter === "archived" ? [] : conversations;
   const needsYou: Entry[] = [];
   const active: Entry[] = [];
   const done: Entry[] = [];

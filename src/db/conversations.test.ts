@@ -263,3 +263,95 @@ test("deleting a factory takes its Conversations and its Foreman's part in Home 
   assert.deepEqual(store.db.prepare("PRAGMA foreign_key_check").all(), []);
   store.close();
 });
+
+test("an archived Conversation leaves the feed for the archived one, and an Operator message brings it back (#183)", () => {
+  const { store, docs, conversations } = setup();
+  const a = conversations.start(docs.id, "First").conversation;
+  const b = conversations.start(docs.id, "Second").conversation;
+  assert.equal(conversations.archive(a.id), true);
+  assert.equal(conversations.archive(a.id), false);
+  assert.deepEqual(
+    conversations.feed(docs.id).map((c) => c.id),
+    [b.id],
+  );
+  conversations.archive(b.id);
+  // Newest archive first; ids break a tie in the same millisecond.
+  assert.deepEqual(
+    conversations.feed(docs.id, 100, { archived: true }).map((c) => c.id),
+    [b.id, a.id],
+  );
+  // A Foreman or Nakara message leaves it archived; the Operator's does not.
+  conversations.addMessage(a.id, { author: "nakara", body: "Digest." });
+  assert.notEqual(conversations.conversation(a.id)?.archived_at, null);
+  conversations.addMessage(a.id, { author: "operator", body: "Again?" });
+  assert.equal(conversations.conversation(a.id)?.archived_at, null);
+  assert.equal(conversations.unarchive(b.id), true);
+  assert.equal(conversations.unarchive(b.id), false);
+  assert.deepEqual(conversations.feed(docs.id, 100, { archived: true }), []);
+  store.close();
+});
+
+test("the sweep archives only idle Conversations with no Work Item, no offer and no turn in flight (#183)", () => {
+  const { store, docs, conversations } = setup();
+  const idle = conversations.start(docs.id, "Idle").conversation;
+  const made = conversations.start(docs.id, "Made a Work Item").conversation;
+  store.createItem({
+    title: "T",
+    request: "R",
+    source: "conversation",
+    factoryId: docs.id,
+    conversationId: made.id,
+  });
+  const offered = conversations.start(docs.id, "Offered").conversation;
+  conversations.addMessage(offered.id, {
+    author: "foreman",
+    factoryId: docs.id,
+    runId: turn(store, offered.id, docs.id).id,
+    body: "Make it a Work Item?",
+    meta: { offer: { title: "Old offer", summary: "Ignored." } },
+  });
+  const answering = conversations.start(docs.id, "Answering").conversation;
+  turn(store, answering.id, docs.id);
+  const report = conversations.post(null, "Daily digest", {
+    body: "Digest",
+    meta: { report: {} },
+  }).conversation;
+  const archived = conversations.start(
+    docs.id,
+    "Already archived",
+  ).conversation;
+  conversations.archive(archived.id);
+
+  // Nothing is idle before every message.
+  assert.deepEqual(conversations.archiveIdle("2000-01-01T00:00:00.000Z"), []);
+  const later = new Date(Date.now() + 60_000).toISOString();
+  assert.deepEqual(
+    conversations.archiveIdle(later).sort((x, y) => x - y),
+    [idle.id, report.id],
+  );
+  assert.deepEqual(conversations.archiveIdle(later), []);
+  store.close();
+});
+
+test("search finds titles in every factory and Home, archived ones included, with % and _ taken as text (#183)", () => {
+  const { store, docs, conversations } = setup();
+  const release = conversations.start(docs.id, "Release plan").conversation;
+  const home = conversations.start(null, "release notes").conversation;
+  conversations.archive(home.id);
+  conversations.start(docs.id, "100% done");
+  conversations.start(docs.id, "snake_case names");
+  assert.deepEqual(
+    conversations.search("RELEASE").map((c) => c.id),
+    [home.id, release.id],
+  );
+  assert.deepEqual(
+    conversations.search("%").map((c) => c.title),
+    ["100% done"],
+  );
+  assert.deepEqual(
+    conversations.search("e_c").map((c) => c.title),
+    ["snake_case names"],
+  );
+  assert.equal(conversations.search("Release", 1).length, 1);
+  store.close();
+});

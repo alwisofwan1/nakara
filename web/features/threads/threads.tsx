@@ -20,6 +20,7 @@ import type {
 import { AGENT_TILE } from "../../app/sidebar";
 import {
   activityQuery,
+  archivedConversationsQuery,
   conversationsQuery,
   createWork,
   itemQuery,
@@ -114,6 +115,8 @@ export function Threads({
 }) {
   const { data, error } = useQuery(activityQuery(slug));
   const talks = useQuery(conversationsQuery(slug)).data?.conversations;
+  const archived =
+    useQuery(archivedConversationsQuery(slug)).data?.conversations ?? [];
   // New work from this page is requested in the Operator's name.
   const operator = useQuery(newWorkQuery(slug)).data?.defaults.requester;
   const now = useNow(60_000);
@@ -122,11 +125,13 @@ export function Threads({
   const allTalks = talks ?? [];
   const sections = feedSections(allItems, allTalks, filter, now);
   const count =
-    sections.needsYou.length +
-    [...sections.active, ...sections.done].reduce(
-      (n, day) => n + day.entries.length,
-      0,
-    );
+    filter === "archived"
+      ? archived.length
+      : sections.needsYou.length +
+        [...sections.active, ...sections.done].reduce(
+          (n, day) => n + day.entries.length,
+          0,
+        );
   const anchor =
     selected !== undefined
       ? postId(selected)
@@ -187,6 +192,10 @@ export function Threads({
       title: "No work items yet",
       text: "Switch the composer to New work, and the factory starts it as a thread.",
     },
+    archived: {
+      title: "Nothing archived",
+      text: "Archive a Conversation from its panel; idle ones are archived after the days set in Settings.",
+    },
     conversations: {
       title: "No conversations yet",
       text: "Ask the Foreman below: it answers from the factory and its code, read-only.",
@@ -219,29 +228,33 @@ export function Threads({
         <h1 id={`${slug}-threads`} className="sr-only">
           Threads
         </h1>
-        {loaded && (allItems.length > 0 || allTalks.length > 0) && (
-          <div className="thread-filter">
-            <Segmented<Filter>
-              label="Show"
-              value={filter}
-              onChange={setFilter}
-              options={[
-                ["all", "All", allItems.length + allTalks.length],
-                ["items", "Work Items", allItems.length],
-                ["conversations", "Conversations", allTalks.length],
-              ].map(([value, label, count]) => ({
-                value: value as Filter,
-                name: `${label}, ${count}`,
-                label: (
-                  <>
-                    {label}
-                    <span className="segmented-count">{count}</span>
-                  </>
-                ),
-              }))}
-            />
-          </div>
-        )}
+        {loaded &&
+          (allItems.length > 0 ||
+            allTalks.length > 0 ||
+            archived.length > 0) && (
+            <div className="thread-filter">
+              <Segmented<Filter>
+                label="Show"
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  ["all", "All", allItems.length + allTalks.length],
+                  ["items", "Work Items", allItems.length],
+                  ["conversations", "Conversations", allTalks.length],
+                  ["archived", "Archived", archived.length],
+                ].map(([value, label, count]) => ({
+                  value: value as Filter,
+                  name: `${label}, ${count}`,
+                  label: (
+                    <>
+                      {label}
+                      <span className="segmented-count">{count}</span>
+                    </>
+                  ),
+                }))}
+              />
+            </div>
+          )}
         <div className="thread-feed">
           {!data && (
             <p className="text-meta text-muted" role="status">
@@ -252,6 +265,26 @@ export function Threads({
             <EmptyState icon="message-square" title={empty[filter].title}>
               {empty[filter].text}
             </EmptyState>
+          )}
+          {filter === "archived" && archived.length > 0 && (
+            <section
+              className="thread-section"
+              aria-labelledby={`${slug}-archived`}
+            >
+              <h2 id={`${slug}-archived`} className="thread-section-label">
+                <Icon name="archive" className="size-icon-sm" />
+                Archived
+              </h2>
+              {archived.map((conversation) => (
+                <ConversationPost
+                  key={conversation.id}
+                  slug={slug}
+                  conversation={conversation}
+                  selected={conversation.id === selectedConversation}
+                  now={now}
+                />
+              ))}
+            </section>
           )}
           {sections.needsYou.length > 0 && (
             <section

@@ -102,6 +102,13 @@ export const saveConcurrency = (concurrency: number | null) =>
     "Unable to save the concurrency",
   );
 
+/** After how many idle days a Conversation is archived (#183); null: the default. */
+export const saveArchiveDays = (days: number | null) =>
+  body(
+    client.settings["conversation-archive-days"].$put({ json: { days } }),
+    "Unable to save the archive setting",
+  );
+
 /** Whether each harness's login works, and Codex's device login (#88). */
 export const harnessLoginsQuery = queryOptions({
   queryKey: ["harness-logins"],
@@ -265,8 +272,22 @@ export const conversationsQuery = (slug: string) =>
     queryKey: ["conversations", { factory: slug }],
     queryFn: () =>
       body(
-        factoryApi.conversations.$get({ param: { slug } }),
+        factoryApi.conversations.$get({ param: { slug }, query: {} }),
         "Unable to load conversations",
+      ),
+  });
+
+/** A factory's archived Conversations, newest archive first (#183). */
+export const archivedConversationsQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["conversations", { factory: slug, archived: true }],
+    queryFn: () =>
+      body(
+        factoryApi.conversations.$get({
+          param: { slug },
+          query: { archived: "1" },
+        }),
+        "Unable to load archived conversations",
       ),
   });
 
@@ -337,6 +358,38 @@ export const renameConversation = (id: number, title: string) =>
       json: { title },
     }),
     "Unable to rename the conversation",
+  );
+
+/** Stop the turn answering in a Conversation; what it wrote is kept. */
+/** Home's archived Conversations (#183). */
+export const archivedHomeConversationsQuery = () =>
+  queryOptions({
+    queryKey: ["conversations", { home: true, archived: true }],
+    queryFn: () =>
+      body(
+        client.conversations.$get({ query: { home: "1", archived: "1" } }),
+        "Unable to load archived conversations",
+      ),
+  });
+
+/** Archive a Conversation, or bring it back to the feed (#183). */
+export const archiveConversation = (id: number, archived: boolean) =>
+  body(
+    archived
+      ? client.conversations[":id"].archive.$post({ param: { id: String(id) } })
+      : client.conversations[":id"].unarchive.$post({
+          param: { id: String(id) },
+        }),
+    archived
+      ? "Unable to archive the conversation"
+      : "Unable to unarchive the conversation",
+  );
+
+/** Conversation titles for ⌘K (#183), archived ones included. */
+export const searchConversations = (q: string) =>
+  body(
+    client.conversations.search.$get({ query: { q } }),
+    "Unable to search conversations",
   );
 
 /** Stop the turn answering in a Conversation; what it wrote is kept. */

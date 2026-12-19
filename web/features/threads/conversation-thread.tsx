@@ -20,8 +20,10 @@ import type {
   ReportDto,
 } from "../../../src/web/api.ts";
 import { AGENT_TILE } from "../../app/sidebar";
+import { useToast } from "../../app/toast";
 import { useConversationDeltas } from "../../app/live-events";
 import {
+  archiveConversation,
   conversationQuery,
   makeWorkItem,
   newWorkQuery,
@@ -104,6 +106,43 @@ function ForemanFace({
     >
       F
     </span>
+  );
+}
+
+/**
+ * Archive the Conversation, or bring it back (#183). Archived, it leaves the
+ * feed; the panel stays open on it.
+ */
+function ArchiveButton({ id, archived }: { id: number; archived: boolean }) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const change = useMutation({
+    mutationFn: () => archiveConversation(id, !archived),
+    onSuccess: ({ conversation }) => {
+      client.setQueryData<ConversationDetailDto>(["conversation", id], (old) =>
+        old
+          ? { ...old, conversation: { ...old.conversation, ...conversation } }
+          : old,
+      );
+      void client.invalidateQueries({ queryKey: ["conversations"] });
+    },
+    onError: (error) => toast({ title: error.message, tone: "bad" }),
+  });
+  const label = archived ? "Unarchive" : "Archive";
+  return (
+    <button
+      type="button"
+      className="channel-icon"
+      aria-label={label}
+      title={label}
+      disabled={change.isPending}
+      onClick={() => change.mutate()}
+    >
+      <Icon
+        name={archived ? "archive-restore" : "archive"}
+        className="size-icon"
+      />
+    </button>
   );
 }
 
@@ -374,6 +413,12 @@ export function ConversationPanel({
             </>
           )}
         </span>
+        {data && (
+          <ArchiveButton
+            id={id}
+            archived={data.conversation.archivedAt !== null}
+          />
+        )}
         <FeedLink
           slug={slug}
           className="channel-icon thread-close"
@@ -401,6 +446,12 @@ export function ConversationPanel({
                   <Icon name="eye" className="size-icon-sm" />
                   Read-only
                 </li>
+                {data.conversation.archivedAt !== null && (
+                  <li className="conversation-pill">
+                    <Icon name="archive" className="size-icon-sm" />
+                    Archived
+                  </li>
+                )}
                 {budget && (
                   <li className="conversation-pill tabular-nums">
                     {budget.capUsd === null
