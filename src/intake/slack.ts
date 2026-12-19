@@ -986,6 +986,8 @@ export class SlackBridge implements SlackChannels {
             });
             store.setKv(`slack:answer:${id}`, "");
           } else await this.post(thread, message);
+          // Delivered into the thread, it counts as read (#183, Q9).
+          store.repos.conversations.markRead(id, m.id);
         }
         bound[id] = m.id;
         store.setKv(TALKS, JSON.stringify(bound));

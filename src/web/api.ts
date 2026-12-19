@@ -212,6 +212,7 @@ export type {
   ConversationSummaryDto,
   ConversationTurnDto,
   ConversationWorkItemDto,
+  UnreadDto,
 } from "./conversations.ts";
 export type { ReportDto } from "./report.ts";
 export type { TemplateAgent, TemplateInfo } from "../definition/scaffold.ts";

@@ -372,6 +372,26 @@ export const archivedHomeConversationsQuery = () =>
       ),
   });
 
+/**
+ * Unread Conversations per factory and at Home (#183). Under the
+ * `conversations` key, so every Conversation change refetches it.
+ */
+export const unreadQuery = queryOptions({
+  queryKey: ["conversations", "unread"],
+  queryFn: () =>
+    body(client.conversations.unread.$get(), "Unable to load unread counts"),
+});
+
+/** The Operator read a Conversation up to a message (#183). */
+export const markConversationRead = (id: number, messageId: number) =>
+  body(
+    client.conversations[":id"].read.$post({
+      param: { id: String(id) },
+      json: { messageId },
+    }),
+    "Unable to mark the conversation read",
+  );
+
 /** Archive a Conversation, or bring it back to the feed (#183). */
 export const archiveConversation = (id: number, archived: boolean) =>
   body(

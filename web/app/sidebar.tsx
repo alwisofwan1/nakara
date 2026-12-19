@@ -3,7 +3,13 @@ import { useLiveState } from "./live-events";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import type { AgentType } from "../../src/web/api.ts";
-import { inboxQuery, pollGithub, runsQuery, statusQuery } from "../lib/api";
+import {
+  inboxQuery,
+  pollGithub,
+  runsQuery,
+  statusQuery,
+  unreadQuery,
+} from "../lib/api";
 import { backupStale, relativeTime } from "../lib/format";
 import { Icon } from "../ui/icons";
 import { useFactories } from "./factory";
@@ -44,6 +50,7 @@ function FactoryRow({
   paused,
   broken,
   waiting,
+  unread,
   current,
   onNavigate,
 }: {
@@ -52,6 +59,8 @@ function FactoryRow({
   paused: boolean;
   broken: boolean;
   waiting: number;
+  /** Its unread Conversations (#183): the name turns bold, as in Slack. */
+  unread: number;
   current: boolean;
   onNavigate?: (() => void) | undefined;
 }) {
@@ -60,6 +69,7 @@ function FactoryRow({
     paused && "Paused",
     broken && "No valid definition is loaded",
     waiting > 0 && `${waiting} waiting`,
+    unread > 0 && `${unread} unread`,
   ].filter(Boolean);
   return (
     <li>
@@ -70,6 +80,7 @@ function FactoryRow({
         title={name}
         data-current={current || undefined}
         data-waiting={waiting > 0 || undefined}
+        data-unread={unread > 0 || undefined}
         aria-current={current ? "true" : undefined}
         aria-describedby={notes.length ? noteId : undefined}
         onClick={onNavigate}
@@ -318,6 +329,7 @@ export function Sidebar({
   onNavigate?: () => void;
 }) {
   const { data } = useQuery(statusQuery);
+  const unread = useQuery(unreadQuery).data;
   const factories = useFactories();
   const waiting = useWaiting();
   const headingId = useId();
@@ -384,6 +396,7 @@ export function Sidebar({
                 paused={paused}
                 broken={Boolean(problems && !problems.loaded)}
                 waiting={waiting.get(slug) ?? 0}
+                unread={unread?.factories[slug] ?? 0}
                 current={slug === current}
                 onNavigate={onNavigate}
               />

@@ -26,6 +26,7 @@ import {
   archiveConversation,
   conversationQuery,
   makeWorkItem,
+  markConversationRead,
   newWorkQuery,
   replyInConversation,
   stopConversation,
@@ -39,6 +40,7 @@ import { FactoryAvatar, useFactories } from "../../app/factory";
 import { useFactoryMention } from "./factory-mention";
 import { ConversationTitle } from "./conversation-title-view";
 import { ReportCard, reportOf } from "./report-card";
+import { newLineBefore, readUpTo } from "./unread";
 import { WorkItemCards } from "./work-item-cards";
 
 import { conversationPostId } from "./feed";
@@ -110,6 +112,55 @@ function ForemanFace({
 }
 
 /**
+ * Mark the open Conversation read up to its last message while the tab is
+ * visible (#183); a message that comes while the tab is hidden is read once
+ * it shows again.
+ */
+function useMarkRead(
+  id: number,
+  messages: readonly ConversationMessageDto[] | undefined,
+  readMessageId: number | undefined,
+) {
+  const client = useQueryClient();
+  const upTo =
+    messages && readMessageId !== undefined
+      ? readUpTo(messages, readMessageId)
+      : undefined;
+  const [visible, setVisible] = useState(
+    () => document.visibilityState === "visible",
+  );
+  useEffect(() => {
+    const changed = () => setVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", changed);
+    return () => document.removeEventListener("visibilitychange", changed);
+  }, []);
+  const sent = useRef(0);
+  useEffect(() => {
+    if (!visible || upTo === undefined || upTo <= sent.current) return;
+    sent.current = upTo;
+    markConversationRead(id, upTo).then(
+      ({ conversation }) => {
+        client.setQueryData<ConversationDetailDto>(
+          ["conversation", id],
+          (old) =>
+            old
+              ? {
+                  ...old,
+                  conversation: { ...old.conversation, ...conversation },
+                }
+              : old,
+        );
+        void client.invalidateQueries({ queryKey: ["conversations"] });
+      },
+      () => {
+        // Tried again with the next message or visibility change.
+        sent.current = 0;
+      },
+    );
+  }, [id, upTo, visible, client]);
+}
+
+/**
  * Archive the Conversation, or bring it back (#183). Archived, it leaves the
  * feed; the panel stays open on it.
  */
@@ -159,6 +210,9 @@ export function ConversationPost({
   now: number;
 }) {
   const last = conversation.lastMessage;
+  // Unread while the Foreman or Nakara wrote past the read mark (#183); the
+  // open one is being read.
+  const unread = conversation.unread > 0 && !selected;
   if (conversation.report)
     return (
       <ReportPost
@@ -166,6 +220,7 @@ export function ConversationPost({
         conversation={conversation}
         report={conversation.report}
         selected={selected}
+        unread={unread}
       />
     );
   return (
@@ -173,10 +228,14 @@ export function ConversationPost({
       id={conversationPostId(conversation.id)}
       className="thread-post thread-post-conversation"
       data-selected={selected || undefined}
+      data-unread={unread || undefined}
     >
       <span className="thread-avatar thread-avatar-you" aria-hidden="true">
         OP
       </span>
+      {unread && (
+        <span className="thread-unread-dot" role="img" aria-label="Unread" />
+      )}
       <div className="thread-post-body">
         <p className="thread-meta">
           <span className="thread-poster">You</span>
@@ -197,7 +256,9 @@ export function ConversationPost({
             {conversation.title}
           </FeedLink>
         </h3>
-        {(conversation.offerWaiting || conversation.workItems.length > 0) && (
+        {(conversation.offerWaiting ||
+          conversation.workItems.length > 0 ||
+          unread) && (
           <ul className="thread-tags" aria-label="Status">
             {conversation.offerWaiting && (
               <li className="thread-tag thread-tag-offer">
@@ -210,6 +271,11 @@ export function ConversationPost({
                 → #{itemId}
               </li>
             ))}
+            {unread && (
+              <li className="thread-tag thread-tag-new tabular-nums">
+                {conversation.unread} new
+              </li>
+            )}
           </ul>
         )}
         {conversation.replyCount > 0 && (
@@ -256,18 +322,24 @@ function ReportPost({
   conversation,
   report,
   selected,
+  unread,
 }: {
   slug: string | null;
   conversation: ConversationSummaryDto;
   report: ReportDto;
   selected: boolean;
+  unread: boolean;
 }) {
   return (
     <article
       id={conversationPostId(conversation.id)}
       className="thread-post thread-post-conversation"
       data-selected={selected || undefined}
+      data-unread={unread || undefined}
     >
+      {unread && (
+        <span className="thread-unread-dot" role="img" aria-label="Unread" />
+      )}
       <span className="thread-avatar thread-avatar-clock" aria-hidden="true">
         <Icon name="chart" className="size-icon" />
       </span>
@@ -380,6 +452,16 @@ export function ConversationPanel({
   // A turn answers from its start until its message arrives.
   const answering = waiting || streaming !== null;
   const budget = data?.dailyBudget;
+  // The read mark the panel opened with (#183): the "New" line stays above
+  // what came after it until the panel closes or shows another Conversation.
+  const [readAtOpen, setReadAtOpen] = useState<number | undefined>(undefined);
+  const openedRead = data?.conversation.readMessageId;
+  useEffect(() => {
+    if (openedRead !== undefined)
+      setReadAtOpen((was) => (was === undefined ? openedRead : was));
+  }, [openedRead]);
+  const newLine = newLineBefore(data?.messages ?? [], readAtOpen);
+  useMarkRead(id, data?.messages, openedRead);
   return (
     <aside
       className="thread-panel"
@@ -466,6 +548,11 @@ export function ConversationPanel({
             <ol className="conversation-messages" aria-label="Messages">
               {data.messages.map((message) => (
                 <li key={message.id}>
+                  {message.id === newLine && (
+                    <p className="conversation-new-line">
+                      New<span className="sr-only"> messages from here</span>
+                    </p>
+                  )}
                   <MessageRow
                     message={message}
                     home={slug === null}

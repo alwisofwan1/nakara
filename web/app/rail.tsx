@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
-import { runsQuery, setupQuery, statusQuery } from "../lib/api";
+import { runsQuery, setupQuery, statusQuery, unreadQuery } from "../lib/api";
 import { Icon, type IconName } from "../ui/icons";
 import { useTheme } from "./theme";
 
@@ -88,6 +88,7 @@ export function Rail({
     refetchOnWindowFocus: false,
   }).data;
   const waiting = status?.inbox ?? 0;
+  const unreadHome = useQuery(unreadQuery).data?.home ?? 0;
   const running = live?.runs.length ?? 0;
   const failing = setup?.counts.fail ?? 0;
   return (
@@ -101,7 +102,18 @@ export function Rail({
       >
         <Icon name="logo" className="size-icon-rail" />
       </Link>
-      <RailLink to="/home" icon="home" label="Home" onNavigate={onNavigate} />
+      <RailLink
+        to="/home"
+        icon="home"
+        label="Home"
+        note={
+          unreadHome
+            ? `${unreadHome} unread ${unreadHome === 1 ? "conversation" : "conversations"}`
+            : undefined
+        }
+        mark={<span className="rail-dot rail-dot-unread" aria-hidden="true" />}
+        onNavigate={onNavigate}
+      />
       <RailLink
         to="/inbox"
         icon="inbox"

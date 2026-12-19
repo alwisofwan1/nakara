@@ -102,6 +102,12 @@ export class ConversationRepository extends Repository {
         at,
       );
       this.touch(id, message, at);
+      // The Operator has read their own first message (#183).
+      this.run(
+        "UPDATE conversations SET read_message_id = ? WHERE id = ?",
+        message.id,
+        id,
+      );
       // biome-ignore lint/style/noNonNullAssertion: Inserted just above in this transaction.
       return { conversation: this.conversation(id)!, message };
     });
@@ -145,10 +151,12 @@ export class ConversationRepository extends Repository {
       const at = now();
       const row = this.insertMessage(conversationId, message, at);
       this.touch(conversationId, row, at);
-      // The Operator writing in an archived Conversation brings it back (#183, Q7).
+      // The Operator writing in an archived Conversation brings it back
+      // (#183, Q7), and has read everything up to their own message.
       if (message.author === "operator")
         this.run(
-          "UPDATE conversations SET archived_at = NULL WHERE id = ?",
+          "UPDATE conversations SET archived_at = NULL, read_message_id = ? WHERE id = ?",
+          row.id,
           conversationId,
         );
       return row;
@@ -281,6 +289,50 @@ export class ConversationRepository extends Repository {
        } LIMIT ?`,
       factoryId,
       limit,
+    );
+  }
+
+  /**
+   * The Operator has read a Conversation up to `messageId` (#183): the mark
+   * only moves forward and never past the last message. Returns whether it moved.
+   */
+  markRead(id: number, messageId: number): boolean {
+    const { changes } = this.db
+      .prepare(
+        `UPDATE conversations SET read_message_id = MIN(last_message_id, MAX(read_message_id, ?))
+         WHERE id = ? AND read_message_id < MIN(last_message_id, ?)`,
+      )
+      .run(messageId, id, messageId);
+    if (changes) this.changed(id);
+    return changes > 0;
+  }
+
+  /** How many messages from the Foreman or Nakara each of these Conversations has past its read mark (#183). */
+  unreadCounts(ids: readonly number[]): Map<number, number> {
+    if (!ids.length) return new Map();
+    return new Map(
+      this.all<{ id: number; n: number }>(
+        `SELECT c.id, COUNT(m.id) AS n FROM conversations c
+         JOIN conversation_messages m ON m.conversation_id = c.id
+           AND m.id > c.read_message_id AND m.author != 'operator'
+         WHERE c.id IN (SELECT value FROM json_each(?))
+         GROUP BY c.id`,
+        JSON.stringify(ids),
+      ).map((r) => [r.id, r.n]),
+    );
+  }
+
+  /**
+   * How many unread Conversations each factory has, and Home (factory null);
+   * archived ones never count (#183). Only those with any are listed.
+   */
+  unreadByFactory(): { factory_id: number | null; conversations: number }[] {
+    return this.all<{ factory_id: number | null; conversations: number }>(
+      `SELECT c.factory_id, COUNT(*) AS conversations FROM conversations c
+       WHERE c.archived_at IS NULL AND EXISTS (
+         SELECT 1 FROM conversation_messages m
+         WHERE m.conversation_id = c.id AND m.id > c.read_message_id AND m.author != 'operator')
+       GROUP BY c.factory_id`,
     );
   }
 

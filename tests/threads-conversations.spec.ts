@@ -259,6 +259,66 @@ test("Archive takes a Conversation out of the feed; Archived, ⌘K and Unarchive
   await expect(post).toBeVisible();
 });
 
+test("an answer arrives unread: a bold row with a dot and 1 new, a bold factory, then a New line that opening reads (#183)", async ({
+  page,
+}, testInfo) => {
+  const title = `Unread answer (${testInfo.project.name})`;
+  const started = await (
+    await page.request.post("./api/f/default/conversations", {
+      data: { message: title },
+    })
+  ).json();
+  const id = started.conversation.id as number;
+  // The fake Foreman answers on its own; wait for the stored answer.
+  await expect
+    .poll(
+      async () =>
+        (await (await page.request.get(`./api/conversations/${id}`)).json())
+          .messages.length,
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThan(1);
+
+  await page.goto("./f/default/threads");
+  const post = page.locator(`#conversation-${id}`);
+  await expect(post).toHaveAttribute("data-unread");
+  await expect(post.getByRole("img", { name: "Unread" })).toBeVisible();
+  await expect(post.getByRole("list", { name: "Status" })).toContainText(
+    "1 new",
+  );
+  await expect(
+    page.getByRole("link", { name: "default", exact: true }),
+  ).toHaveAttribute("data-unread");
+  await page.screenshot({ path: testInfo.outputPath("threads-unread.png") });
+
+  // Opening it shows the New line above the answer, and reads it.
+  await post.getByRole("link", { name: title }).click();
+  const panel = page.getByRole("complementary", {
+    name: `Conversation #${id}`,
+  });
+  const line = panel.locator(".conversation-new-line");
+  await expect(line).toHaveText(/^New/);
+  await page.screenshot({
+    path: testInfo.outputPath("conversation-new-line.png"),
+  });
+  await expect
+    .poll(
+      async () =>
+        (await (await page.request.get(`./api/conversations/${id}`)).json())
+          .conversation.readMessageId,
+    )
+    .toBe(
+      (
+        await (await page.request.get(`./api/conversations/${id}`)).json()
+      ).messages.at(-1).id,
+    );
+  // The line stays while the panel shows it; the row is read.
+  await expect(line).toBeVisible();
+  await panel.getByRole("link", { name: "Close thread" }).click();
+  await expect(post).not.toHaveAttribute("data-unread");
+  await expect(post).not.toContainText("1 new");
+});
+
 test("the filter starts over in another factory", async ({ page }) => {
   await page.goto("./f/default/threads");
   const filter = page.getByRole("radiogroup", { name: "Show" });
