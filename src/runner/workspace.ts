@@ -326,6 +326,8 @@ export async function dockerSpec(
   def: Definition,
   runner: string | undefined,
   ws: Workspace,
+  /** Hosts this run may reach beyond the runner's list: a Conversation's Connectors (#188). */
+  extraAllow: readonly string[] = [],
 ): Promise<DockerSpec | undefined> {
   const r = runner ? def.runners.get(runner) : undefined;
   const image = r?.platform?.linux?.dockerImage;
@@ -338,7 +340,15 @@ export async function dockerSpec(
     readOnly: [def.root, ...ws.repos.map((x) => x.bare)],
     shape: r.instanceShape,
     home: await containerHome(ws.root),
-    egress: await ensureEgress(r.egress?.allow ?? DEFAULT_EGRESS_ALLOW, image),
+    egress: await ensureEgress(
+      [
+        ...new Set([
+          ...(r.egress?.allow ?? DEFAULT_EGRESS_ALLOW),
+          ...extraAllow,
+        ]),
+      ],
+      image,
+    ),
   };
 }
 

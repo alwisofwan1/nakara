@@ -1,5 +1,6 @@
 // What a definition lets its agents reach, as readable lines. A reload whose
 // lines are not all approved waits for the operator (ADR 0005).
+import { connectorsOf } from "./connectors.ts";
 import { writesLike } from "../domain/write-tools.ts";
 import { DEFAULT_EGRESS_ALLOW, harnessHosts } from "../runner/docker.ts";
 import { allowedHost } from "../runner/egress-proxy.ts";
@@ -91,6 +92,22 @@ export function reachOf(def: Definition): string[] {
       for (const tool of s.tools ?? ["*"])
         server(`tool ${tool}${writesLike(tool) ? " (write)" : ""}`);
     }
+  }
+  // A Connector (#188) is the Conversation's own reach: marking a server for
+  // it waits for approval even when agents already had the server.
+  for (const c of connectorsOf(def)) {
+    const add = (what: string) =>
+      lines.add(`conversation · ${c.name} · ${what}`);
+    const s = c.server;
+    if ("command" in s) {
+      add(`command ${[s.command, ...(s.args ?? [])].join(" ")}`);
+      for (const k of Object.keys(s.env ?? {})) add(`env ${k}`);
+    } else {
+      add(`url ${s.url}`);
+      for (const k of Object.keys(s.headers ?? {})) add(`header ${k}`);
+    }
+    for (const tool of c.tools) add(`tool ${tool}`);
+    for (const host of c.hosts) lines.add(`conversation · egress ${host}`);
   }
   return [...lines].sort();
 }

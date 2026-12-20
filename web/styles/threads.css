@@ -381,6 +381,9 @@
   .tool-chip {
     @apply rounded-chip bg-soft px-inset-badge font-mono text-caption text-muted;
   }
+  .connector-problems {
+    @apply mt-1 grid gap-0.5;
+  }
   .conversation-thinking {
     @apply flex items-center gap-2 px-2 py-2 text-meta text-muted;
   }

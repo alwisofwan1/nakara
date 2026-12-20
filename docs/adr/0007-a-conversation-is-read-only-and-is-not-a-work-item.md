@@ -63,3 +63,7 @@ A **Conversation** is a new thing beside the **Work Item**, not a kind of one. I
   - a **Conversation**'s live line names what the **Foreman** is doing ("Reading run #212") and shows the tools it used, never a vague "AI is thinking" (`PRODUCT.md`, Exact);
   - answers stream and can be stopped.
 - **`PRODUCT.md`** records the ask-first composer and the change from one voice to agents speaking as themselves inside Nakara.
+
+## Amendment: Connectors are read through a gate (#188)
+
+A **Conversation Turn** may read the systems a team works in through the factory's **Connectors**: factory MCP servers marked `conversation: true`, whose reach waits for the Operator's approval as any Definition change (ADR 0005). A Connector reaches the turn only through Nakara's read-only gate, inside the turn's sandbox (ADR 0003). The gate lists the server's tools, offers back only those the Operator listed **and** the server itself annotates `readOnlyHint: true`, and refuses any other name. A tool name that looks like a write is refused at load. A tool the server does not annotate is not offered, even when listed. The server's word decides, every turn, so an upgrade that turns a tool into a write loses it. Without the Foreman's sandbox, a turn gets no Connector. Rule 1 stands: what a Conversation can call is fixed by code (the constant tool list and the gate), never by the Foreman's instructions.
