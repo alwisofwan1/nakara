@@ -1,9 +1,10 @@
 # The Foreman remembers: earlier Conversations and learnings (#184)
 
-> **Status: DRAFT. The Operator has not approved it.** The open questions are
-> listed in [Open questions](#open-questions). Each one has a proposed answer.
-> The spec uses the proposed answer until the Operator decides. The
-> implementer must not start until the Operator approves this file.
+> **Status: APPROVED by the Operator (2026-12-20).** The proposed answer to
+> each [open question](#open-questions) (Q1–Q5) stands as the decision: a
+> factory's own and its Home Conversations, every word must match, the latest
+> 300 indexed, every approved lesson in the system prompt, and a `c#12`
+> transcript in the prompt.
 
 ## Summary
 
