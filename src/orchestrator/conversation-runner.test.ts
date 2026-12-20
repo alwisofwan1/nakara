@@ -26,6 +26,8 @@ import {
   AUTO_TITLE_LENGTH,
   attachmentsContract,
   CONVERSATION_TOOLS,
+  conversationSystemPrompt,
+  readLearnings,
   cleanTitle,
   conversationPrompt,
   TITLE_SYSTEM_PROMPT,
@@ -1785,4 +1787,88 @@ test("each harness is told how it reads attached images, and pi and qwen that th
   assert.match(attachmentsContract("codex"), /`view_image`/);
   for (const kind of ["pi", "qwen"] as const)
     assert.match(attachmentsContract(kind), /cannot see images.*describe it/);
+});
+
+test("a turn's index holds the Conversations its Foreman may read, never its own; the system prompt says how to use it (#184)", async (t) => {
+  const f = await fixture(t, answered);
+  const conversations = f.store.repos.conversations;
+  const other = f.store.repos.factories.createFactory({
+    ...stubFactorySeed(),
+    slug: "harbor",
+    name: "Harbor",
+    foreman_handle: "harbor",
+    definition_dir: "harbor",
+  });
+  const own = conversations.start(
+    f.factoryId,
+    "Onboarding brainstorm",
+  ).conversation;
+  conversations.archive(own.id);
+  conversations.start(other.id, "Harbor only").conversation;
+  const homeAnswered = conversations.start(
+    null,
+    "Home, answered here",
+  ).conversation;
+  const answeredTurn = f.store.repos.runs.createConversationTurn({
+    conversation_id: homeAnswered.id,
+    factory_id: f.factoryId,
+    agent: "foreman",
+    harness: "claude",
+    model: null,
+    input: "",
+    session_id: null,
+  });
+  conversations.addMessage(homeAnswered.id, {
+    author: "foreman",
+    factoryId: f.factoryId,
+    runId: answeredTurn.id,
+    body: "On it.",
+  });
+  conversations.start(null, "Home, not answered here");
+  await f.factory.conversationTurn(f.turn());
+  const cfg = JSON.parse(
+    readFileSync(f.argv()[f.argv().indexOf("--mcp-config") + 1] ?? "", "utf8"),
+  );
+  const index = JSON.parse(
+    readFileSync(cfg.mcpServers.nakara.env.NAKARA_CONVERSATIONS, "utf8"),
+  ) as { id: number; title: string; archived: boolean; transcript: string }[];
+  assert.deepEqual(
+    index.map((c) => c.title),
+    ["Home, answered here", "Onboarding brainstorm"],
+  );
+  assert.equal(index.find((c) => c.id === own.id)?.archived, true);
+  assert.ok(!index.some((c) => c.id === f.conversation.id));
+  const system = readFileSync(
+    f.argv()[f.argv().indexOf("--append-system-prompt-file") + 1] ?? "",
+    "utf8",
+  );
+  assert.match(system, /search_conversations/);
+});
+
+test("the factory's approved lessons are read from its learnings skill and listed in the system prompt; none without the file (#184, Q4)", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "nakara-learnings-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.deepEqual(await readLearnings(root), []);
+  mkdirSync(join(root, "skills", "learnings"), { recursive: true });
+  writeFileSync(
+    join(root, "skills", "learnings", "SKILL.md"),
+    "---\nname: learnings\n---\n\n# Learnings\n\nEach line is a lesson.\n\n- Run the migration test before a schema change.\n- Name the file in every offer.\n",
+  );
+  const lessons = await readLearnings(root);
+  assert.deepEqual(lessons, [
+    "Run the migration test before a schema change.",
+    "Name the file in every offer.",
+  ]);
+  const def = {
+    factory: { name: "Nakara" },
+    foreman: { harness: { kind: "claude" as const } },
+  } as Parameters<typeof conversationSystemPrompt>[0];
+  assert.match(
+    conversationSystemPrompt(def, [], lessons),
+    /## Lessons this factory learned\n.*\n- Run the migration test before a schema change\.\n- Name the file in every offer\./,
+  );
+  assert.doesNotMatch(
+    conversationSystemPrompt(def, []),
+    /Lessons this factory learned/,
+  );
 });

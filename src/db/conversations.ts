@@ -302,6 +302,33 @@ export class ConversationRepository extends Repository {
   }
 
   /**
+   * The Conversations a Foreman may read from a turn (#184, Q1), newest
+   * activity first, archived ones too: at Home (`factoryId` null) every one;
+   * in a factory, its own and the Home ones its Foreman answered in. Never
+   * `except`, the turn's own.
+   */
+  readable(
+    factoryId: number | null,
+    except: number,
+    limit = 300,
+  ): (Conversation & { work_items: string | null })[] {
+    return this.all<Conversation & { work_items: string | null }>(
+      `SELECT c.*, (SELECT json_group_array(w.id) FROM work_items w WHERE w.conversation_id = c.id) AS work_items
+       FROM conversations c
+       WHERE c.id != ? AND (
+         ? IS NULL OR c.factory_id = ? OR (c.factory_id IS NULL AND EXISTS (
+           SELECT 1 FROM conversation_messages m
+           WHERE m.conversation_id = c.id AND m.author = 'foreman' AND m.factory_id = ?)))
+       ORDER BY c.last_message_id DESC LIMIT ?`,
+      except,
+      factoryId,
+      factoryId,
+      factoryId,
+      limit,
+    );
+  }
+
+  /**
    * The Operator has read a Conversation up to `messageId` (#183): the mark
    * only moves forward and never past the last message. Returns whether it moved.
    */
