@@ -260,6 +260,12 @@ export class ActionApplier {
           // Policy counted this review, dispatched or sent as a follow_up; the
           // run gives it back if it ends without a verdict.
           counts_review: action.agentType === "REVIEW" ? 1 : 0,
+          // After a Best-of-N pick (#23) the implement works in the picked
+          // attempt's clone, where its session and branch are.
+          attempt:
+            action.agentType === "IMPLEMENT"
+              ? (this.store.repos.attempts.picked(item.id)?.attempt ?? null)
+              : null,
         });
         // It takes the PR feedback the policy required, until the run ends.
         if (

@@ -1313,26 +1313,137 @@ test("Best-of-N (#23): an attempt works in its own clone, pushes its branch with
     { item_id: f.item.id, attempt: 2 },
     { status: "out", reason: "it pushed no branch" },
   );
-  const events = f.store.pendingEvents(f.item.id);
-  assert.deepEqual(
-    events.map((e) => e.kind),
-    ["attempts_done"],
-  );
-  const text = renderEvent(
-    // biome-ignore lint/style/noNonNullAssertion: Checked above.
-    events[0]!,
-    // biome-ignore lint/style/noNonNullAssertion: The item exists.
-    f.store.item(f.item.id)!,
-    f.def,
-  );
+  // The only attempt with work is picked; its agent opens the PR next.
+  assert.deepEqual(f.store.pendingEvents(f.item.id), []);
+  assert.equal(f.store.repos.attempts.picked(f.item.id)?.attempt, 1);
+  const next = f.store.runs(f.item.id).at(-1);
+  assert.equal(next?.attempt, 1);
+  assert.equal(next?.session_id, "s-1");
+  assert.match(next?.input ?? "", /Open a \*\*draft\*\* PR from your branch/);
+});
+
+test("Best-of-N (#23): the PICK run compares the attempts read-only as the REVIEW agent; the winner continues in its own clone and the losers are deleted", async (t) => {
+  const f = await attemptFixture(t);
+  const report = (k: number) => {
+    const run = f.store.createRun({
+      item_id: f.item.id,
+      role: "agent",
+      agent: "implement",
+      agent_type: "IMPLEMENT",
+      harness: "claude",
+      model: null,
+      session_id: null,
+      status: "queued",
+      input: "Build it",
+      attempt: k,
+    });
+    f.store.finishRun(run.id, {
+      status: "succeeded",
+      result: `Report of attempt ${k}`,
+      error: null,
+      cost_usd: 1,
+      num_turns: 1,
+      duration_ms: 1,
+      session_id: `s-${k}`,
+      log_path: null,
+    });
+    endAttempt(
+      f.store,
+      { item_id: f.item.id, attempt: k },
+      {
+        status: "reported",
+        repo: "acme/widgets",
+        head: `head${k}`,
+        verify: null,
+      },
+    );
+  };
+  f.store.finishRun(f.queued.id, {
+    status: "failed",
+    result: null,
+    error: "x",
+    cost_usd: 0,
+    num_turns: null,
+    duration_ms: 0,
+    session_id: null,
+    log_path: null,
+  });
+  report(1);
+  report(2);
+  const pick = f.store.runs(f.item.id).find((r) => r.agent_type === "PICK");
+  assert.ok(pick);
+  // On the host, like the fixture's implement agent.
+  const review = f.def.agents.get("review");
+  assert.ok(review);
+  review.runner = undefined;
+  const deleted: string[] = [];
+  const pr: PrIO = {
+    readPrHead: async () => assert.fail("no PR yet"),
+    onPr: async () => assert.fail("no PR yet"),
+    deleteBranch: async (repo, branch) => {
+      deleted.push(`${repo} ${branch}`);
+    },
+  };
+  const runner = (turn: typeof runTurn) =>
+    new AgentRunner(
+      f.store,
+      f.config,
+      new RunControl(),
+      () => f.def,
+      undefined,
+      turn,
+      pr,
+    );
+  let prompt = "";
+  let disallowed: readonly string[] = [];
+  await runner(async (req) => {
+    prompt = readFileSync(req.systemPromptFile ?? "", "utf8");
+    disallowed = req.disallowedTools ?? [];
+    return { ...succeeded, result: "Pick: a2\nSmaller and tested." };
+  }).run(pick);
   assert.match(
-    text,
-    new RegExp(
-      `Attempt 1 \\(run #${f.queued.id}\\): pushed \`${branch}\` on acme/widgets at abc1234, verify passed`,
+    prompt,
+    /agent of the software factory .*, picking one of 2 attempts/,
+  );
+  assert.match(prompt, /\(review, PICK\)/);
+  assert.match(prompt, /## Attempt 1: `nakara\/\d+-snapshots-a1`/);
+  assert.match(prompt, /Report of attempt 2/);
+  assert.match(prompt, /Nakara could not read the diff/);
+  assert.ok(disallowed.length > 3, "read-only");
+  assert.equal(f.store.runById(pick.id)?.review_verdict, null);
+  assert.equal(f.store.repos.attempts.picked(f.item.id)?.attempt, 2);
+  assert.deepEqual(f.store.pendingEvents(f.item.id), []);
+
+  // The winner's follow-up: the loser goes first, then it works in its own clone.
+  const loserDir = join(f.config.workDir, `item-${f.item.id}.a1`);
+  mkdirSync(join(loserDir, "widgets"), { recursive: true });
+  const follow = f.store.runs(f.item.id).at(-1);
+  assert.ok(follow?.attempt === 2);
+  let cwd = "";
+  await runner(async (req) => {
+    prompt = readFileSync(req.systemPromptFile ?? "", "utf8");
+    cwd = req.cwd;
+    assert.equal(req.resumeSession, "s-2");
+    return succeeded;
+  }).run(follow);
+  assert.deepEqual(deleted, [`acme/widgets ${attemptBranch(f.item, 1)}`]);
+  assert.ok(!existsSync(loserDir));
+  assert.deepEqual(
+    f.store.repos.attempts.of(f.item.id).map((a) => a.status),
+    ["discarded", "picked"],
+  );
+  assert.equal(cwd, join(f.config.workDir, `item-${f.item.id}.a2`));
+  assert.ok(
+    prompt.includes(
+      `create or reuse the branch \`${attemptBranch(f.item, 2)}\``,
     ),
   );
-  assert.match(text, /Attempt 2: out: it pushed no branch/);
-  assert.match(text, /Do not dispatch or follow up the implementation agent/);
+  assert.doesNotMatch(prompt, /You are attempt/);
+  // It reports to the Foreman like any implement run.
+  assert.deepEqual(
+    f.store.pendingEvents(f.item.id).map((e) => e.kind),
+    ["agent_report"],
+  );
 });
 
 test("Best-of-N (#23): an attempt that pushed no branch, or failed, is out without waking the Foreman", async (t) => {
@@ -1355,6 +1466,7 @@ test("Best-of-N (#23): an attempt that pushed no branch, or failed, is out witho
       agent: "implement",
       role: "agent",
       attempt: 2,
+      agent_type: "IMPLEMENT",
     },
     "agent_report",
     { status: "failed", error: "boom" },

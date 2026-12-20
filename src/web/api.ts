@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { MAX_ATTEMPTS } from "../db/attempts.ts";
+import { pickAttempt } from "../orchestrator/attempts.ts";
 import { open, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CliLogin } from "../harness/cli-login.ts";
@@ -1446,6 +1448,35 @@ export function createApi(
       void registry.pump();
       return c.json({ item: { id, waitsFor: null } }, 200);
     })
+    // The Operator picks one of the item's Best-of-N attempts (#23, Q3),
+    // instead of the pick run, until the picked attempt's agent continues.
+    .post(
+      "/items/:id/attempts/:attempt/pick",
+      validator("param", (value, c) => {
+        const id = Number(value.id);
+        const attempt = Number(value.attempt);
+        if (
+          !Number.isSafeInteger(id) ||
+          id < 1 ||
+          !Number.isInteger(attempt) ||
+          attempt < 1 ||
+          attempt > MAX_ATTEMPTS
+        )
+          return c.json(apiError("invalid_input", "Invalid attempt"), 400);
+        return { id, attempt };
+      }),
+      (c) => {
+        const { id, attempt } = c.req.valid("param");
+        if (!store.item(id))
+          return c.json(apiError("not_found", "Work item not found"), 404);
+        const refused = store.transaction(() =>
+          pickAttempt(store, id, attempt, "operator", "the Operator picked it"),
+        );
+        if (refused) return c.json(apiError("policy", refused), 409);
+        void registry.pump();
+        return c.json({ picked: attempt }, 200);
+      },
+    )
     .post("/items/:id/raise-budget", itemParam, (c) => {
       const { id } = c.req.valid("param");
       const result = orchestrator(id).raiseBudget(id);

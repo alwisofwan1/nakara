@@ -538,7 +538,10 @@ export class RunRepository extends Repository {
     beforeRunId = Number.MAX_SAFE_INTEGER,
   ): string | undefined {
     return this.get<{ session_id: string }>(
-      "SELECT session_id FROM runs WHERE item_id = ? AND agent = ? AND role = 'agent' AND session_id IS NOT NULL AND id < ? ORDER BY id DESC LIMIT 1",
+      // A Best-of-N attempt's session counts only once it is picked (#23).
+      `SELECT session_id FROM runs WHERE item_id = ? AND agent = ? AND role = 'agent' AND session_id IS NOT NULL AND id < ?
+         AND (attempt IS NULL OR attempt IN (SELECT attempt FROM item_attempts WHERE item_id = runs.item_id AND status = 'picked'))
+       ORDER BY id DESC LIMIT 1`,
       itemId,
       agent,
       beforeRunId,

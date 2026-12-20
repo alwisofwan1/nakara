@@ -26,6 +26,7 @@ export const AGENT_TILE: Record<AgentType, string> = {
   CUSTOM: "bg-agent-custom",
   REFLECT: "bg-agent-custom",
   SCORE: "bg-agent-custom",
+  PICK: "bg-agent-review",
 };
 
 /** What waits for the Operator in each factory, as the Inbox counts it. */

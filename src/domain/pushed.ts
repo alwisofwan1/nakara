@@ -29,6 +29,8 @@ export interface PrIO {
    * and open no PR.
    */
   readBranchHead?(repo: string, branch: string): Promise<string | null>;
+  /** Delete a branch of `repo` on GitHub; one that is gone already is no error (#23). */
+  deleteBranch?(repo: string, branch: string): Promise<void>;
 }
 
 function parsePrUrl(prUrl: string) {
@@ -87,6 +89,23 @@ export const GH_PR: PrIO = {
       throw error;
     }
   },
+  async deleteBranch(repo, branch) {
+    try {
+      await exec(
+        "gh",
+        [
+          "api",
+          "-X",
+          "DELETE",
+          `repos/${repo}/git/refs/heads/${branch.split("/").map(encodeURIComponent).join("/")}`,
+        ],
+        { timeout: 60_000 },
+      );
+    } catch (error) {
+      if (/HTTP (404|422)\b/.test(String((error as Error).message))) return;
+      throw error;
+    }
+  },
 };
 
 /** A worktree whose HEAD is not on the PR. */
@@ -110,6 +129,8 @@ export async function findUnpushed(
   itemId: number,
   prUrl: string,
   head: PrHead,
+  /** The picked Best-of-N attempt (#23), whose clone the implement works in. */
+  attempt: number | null = null,
 ): Promise<Unpushed | null> {
   const { owner, name } = parsePrUrl(prUrl);
   const repo = def.factory.repositories.find(
@@ -118,7 +139,11 @@ export async function findUnpushed(
       r.name.toLowerCase() === name?.toLowerCase(),
   );
   if (!repo) return null;
-  const worktree = join(workDir, `item-${itemId}`, repo.name);
+  const worktree = join(
+    workDir,
+    attempt ? `item-${itemId}.a${attempt}` : `item-${itemId}`,
+    repo.name,
+  );
   const slug = `${repo.owner}/${repo.name}`;
   const local = await worktreeHead(worktree);
   if (local === null)

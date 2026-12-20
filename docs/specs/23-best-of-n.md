@@ -112,46 +112,74 @@ Three slices, three PRs:
 
 ### Behavior
 
-1. When every attempt has ended, Nakara queues one **PICK** run: the factory's
-   REVIEW agent, read-only, with a compare brief. The brief holds:
-   - the request and the spec, if any;
-   - each attempt's report, verify result and diff
-     (`git diff origin/<default>...<branch>`, the same read-only tools as a
-     review).
+1. When every attempt has ended and two or more have work, Nakara queues one
+   **PICK** run. It runs as the factory's first REVIEW agent, read-only, with
+   a compare prompt holding:
+   - the request;
+   - each attempt's report, verify result and cost;
+   - each attempt's diff, read from its own clone (`git diff --stat` and
+     `git diff origin/<default>...<head>`, clipped).
 
-   The pick answers `Pick: a<k>` with a reason per attempt. A PICK run counts
-   toward `maxRuns` and the budget, **not** toward `maxReviews` (Q2).
-2. An attempt whose verify failed can be picked only if every attempt failed.
-   When none pushed anything, the item pauses for the Operator ("No attempt
-   produced a change").
-3. **The winner continues.** Nakara sends a `follow_up` to the winning run's
-   session ("You were picked; open the draft PR from your branch as the
-   agent instructions say"). Its clone becomes the item's workspace (moved to
-   `item-<id>/<repo>`), so revisions, verify and review work as today.
-   `latestAgentSession` returns the winner's session from then on.
-4. **The others are discarded.** Their remote branches are deleted with the
-   agent token, and their clones removed. Their runs, logs, reports and costs
-   stay.
-5. **The Operator can pick instead** (Q3). Until the winner's follow-up
-   starts, the Attempts card has **Pick this one** on each attempt that is not
-   out. Picking skips or overrides the PICK run.
-6. Only then is the Foreman woken, with one `attempt_picked` event, and it
-   carries on as with a single implement report.
+   The pick answers `Pick: a<k>`, then gives its reasons. A PICK run counts
+   toward `maxRuns` and the budget, **not** toward `maxReviews` (Q2), and
+   records no review verdict.
+2. **Who picks in the other cases:**
+   - One attempt with work: it is picked without a PICK run.
+   - None: the Foreman gets `attempts_done` and the item pauses for the
+     Operator ("No attempt produced a change"). After the Operator resumes,
+     the implement may be dispatched again, as one run.
+3. **What can be picked.** An attempt whose verify failed can be picked only
+   if every attempt with work failed. A PICK run that fails, is stopped, or
+   names an attempt it cannot pick falls back to the first eligible attempt,
+   and the reason says so. The item never waits on a broken pick.
+4. **The winner continues.** Nakara queues a follow-up in the winning run's
+   session: "open a draft PR from your branch". When the winner has no
+   session, the brief is included instead.
+   - The winner keeps working in its own clone `item-<id>.a<k>`, because a
+     harness session is tied to its working directory. Later IMPLEMENT
+     dispatches and follow-ups carry the picked attempt, and the
+     work-on-the-PR check reads that clone. Its prompt names the attempt's
+     branch as the item's.
+   - `latestAgentSession` skips the sessions of attempts that were not picked.
+   - The thread gets a message: "<who> picked attempt k of N: <reason>".
+5. **The others are discarded when the winner's follow-up starts.**
+   - Their branches are deleted on GitHub with Nakara's `gh`. A branch that is
+     already gone is not an error.
+   - Their clones, homes and verify checkouts are removed.
+   - Their runs, logs, reports and costs stay.
+6. **The Operator can pick instead** (Q3), with
+   `POST /api/items/:id/attempts/:k/pick`, until the winner's follow-up
+   starts.
+   - A later pick cancels the queued follow-up and picks again.
+   - Once the follow-up has started, the pick is final.
+   - The **Pick this one** button on the Attempts card comes in slice 3.
+7. The Foreman is not woken by the pick. It hears the winner's report (the
+   PR URL) as an ordinary `agent_report`, and carries on as after a single
+   implement.
 
 ### Technical design
 
-- A `PICK` role in Policy: Nakara queues it, never the Foreman; read-only like
-  REVIEW and SCORE. `parsePick` reads `Pick: a<k>` and a reason per attempt.
-- `pickAttempt(item, k, by: "pick" | "operator")` moves the clone, deletes the
-  others' branches (`gh api -X DELETE repos/<r>/git/refs/heads/<b>`), marks
-  attempts and queues the winner's follow-up.
+- Agent type `PICK`, like `SCORE`: no agent.md declares it, and Policy
+  refuses it from the Foreman. Its run is recorded under the agent name
+  `pick`.
+- `src/orchestrator/attempts.ts`:
+  - `endAttempt` queues the pick;
+  - `pickAttempt(store, item, k, by)`, `applyPick`, `parsePick`, `eligible`;
+  - `reportRun` sends a PICK run that ended early to `applyPick`.
+- `AgentRunner`:
+  - `pickEntries` and `pickSystemPrompt` build the PICK run's prompt;
+  - `discardLosers` runs before the winner's run starts;
+  - `racing()` separates an attempt that is still running from the picked
+    one.
+- `PrIO.deleteBranch` uses `gh api -X DELETE repos/<r>/git/refs/heads/<b>`.
 
 ## Slice 3: seen and measured
 
 1. **Item page: an Attempts card** above Runs. Each attempt has a row:
    - status (running, out and why, picked, discarded);
    - verify, cost and diff stat (files, +/-);
-   - the pick's reason, and *Pick this one* while picking is open (slice 2).
+   - the pick's reason, and *Pick this one* while picking is open (the
+     slice 2 API).
 2. **Activity:** outcomes split into **Single attempt** and **Best of N**:
    merge rate, revisions per item, cost per merged PR and median cycle time,
    each with the count of items behind it.
@@ -216,7 +244,7 @@ Three slices, three PRs:
 
 ### Slice 2
 - The PICK run sees the three diffs and verify results. `Pick: a2` sends the
-  follow-up to a2's session and moves its clone into the item's workspace.
+  follow-up to a2's session, which keeps working in a2's clone.
 - a1's and a3's branches are deleted and their clones removed.
 - A failed-verify attempt loses to a passing one. When none pushed, the item
   pauses.

@@ -23,7 +23,7 @@ const TYPES = {
   REVIEW: "Review",
   VERIFY: "Verify",
   REFLECT: "Reflect",
-} satisfies Record<Exclude<AgentType, "FOREMAN" | "SCORE">, string>;
+} satisfies Record<Exclude<AgentType, "FOREMAN" | "SCORE" | "PICK">, string>;
 
 function NewAgentPage() {
   const { slug } = Route.useParams();
