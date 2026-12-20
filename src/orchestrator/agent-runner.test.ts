@@ -1,3 +1,9 @@
+import { internalDir } from "../runner/workspace.ts";
+import {
+  ATTACHMENTS_DIR,
+  fileName,
+  itemFilesDir,
+} from "../runner/attachments.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
@@ -1196,4 +1202,38 @@ test("a PR recorded after the run that opened it is verified once due, and the f
   assert.equal(runner.verifyDue(v.item.id), null);
   assert.equal(verifyDueFor(v.store, v.item.id), null);
   assert.equal(jobs.length, 1);
+});
+
+test("every agent of a Work Item made from a Conversation gets its files, read-only, outside the repositories, listed in its prompt (#182)", async (t) => {
+  const { store, item, config, worktree, run } = await fixture(t);
+  const file = store.repos.conversationFiles.addPending({
+    name: "broken.png",
+    kind: "image",
+    mime: "image/png",
+    bytes: 3,
+    sha256: "x",
+    source: "web",
+  });
+  const kept = itemFilesDir(internalDir(config.workDir, item.id));
+  mkdirSync(kept, { recursive: true });
+  writeFileSync(join(kept, fileName(file.id, "broken.png")), "png");
+  store.repos.conversationFiles.addToItem(item.id, file);
+  let staged: string[] = [];
+  let mode = 0;
+  let prompt = "";
+  await run(async (req) => {
+    const dir = join(worktree, "..", ATTACHMENTS_DIR);
+    staged = readdirSync(dir);
+    mode = statSync(join(dir, staged[0] ?? "")).mode & 0o777;
+    prompt = readFileSync(req.systemPromptFile ?? "", "utf8");
+    return succeeded;
+  });
+  assert.deepEqual(staged, [fileName(file.id, "broken.png")]);
+  assert.equal(mode, 0o444);
+  assert.match(prompt, /## Attached files/);
+  assert.match(
+    prompt,
+    new RegExp(`\`\\.nakara-attachments/${file.id}-broken\\.png\``),
+  );
+  assert.equal(git(worktree, "status", "--porcelain"), "");
 });

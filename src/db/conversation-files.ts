@@ -147,4 +147,34 @@ export class ConversationFileRepository extends Repository {
     );
     return ids.filter((id) => !known.has(id));
   }
+
+  /** Record a Work Item's copy of a Conversation's file (slice 3); a second copy changes nothing. */
+  addToItem(itemId: number, file: ConversationFile): void {
+    this.run(
+      `INSERT OR IGNORE INTO work_item_files (item_id, file_id, name, kind, mime, bytes)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      itemId,
+      file.id,
+      file.name,
+      file.kind,
+      file.mime,
+      file.bytes,
+    );
+  }
+
+  /** A Work Item's files, in the order they came. */
+  ofItem(itemId: number): WorkItemFile[] {
+    return this.all<WorkItemFile>(
+      "SELECT * FROM work_item_files WHERE item_id = ? ORDER BY file_id",
+      itemId,
+    );
+  }
+
+  itemFile(itemId: number, fileId: number): WorkItemFile | undefined {
+    return this.get<WorkItemFile>(
+      "SELECT * FROM work_item_files WHERE item_id = ? AND file_id = ?",
+      itemId,
+      fileId,
+    );
+  }
 }
