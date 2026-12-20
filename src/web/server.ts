@@ -20,6 +20,7 @@ import {
   type FactoryRegistry,
 } from "../orchestrator/registry.ts";
 import { createApi } from "./api.ts";
+import { webhookRoutes } from "./webhooks.ts";
 import { accessVerifier } from "./cf-access.ts";
 import { securityWarnings } from "./definition.ts";
 import { readFactories, type SlackChannels } from "./factories.ts";
@@ -116,6 +117,18 @@ export function createApp(
       xFrameOptions: "DENY",
       // Served over plain HTTP on loopback, or behind a proxy that owns HTTPS for its host.
       strictTransportSecurity: false,
+    }),
+  );
+
+  // GitHub's webhook (#187) is proved by its HMAC alone, so it sits before
+  // the token check (ADR 0004, amendment); off by default, it is a 404.
+  app.route(
+    "/",
+    webhookRoutes({
+      store,
+      secret: () => githubApp?.credentials()?.webhookSecret ?? "",
+      wake: () => poller.wake(),
+      allowedHosts: allowedHostSet(config),
     }),
   );
 

@@ -4,7 +4,11 @@ import { Backups } from "./backup.ts";
 import { loadConfig } from "./config.ts";
 import { Store } from "./db.ts";
 import { DatabaseLocked } from "./db/instance.ts";
-import { archiveIdleConversations } from "./db/instance-settings.ts";
+import {
+  archiveIdleConversations,
+  pollInterval,
+} from "./db/instance-settings.ts";
+import { sweepDeliveries } from "./web/webhooks.ts";
 import { sweepPendingFiles } from "./runner/attachments.ts";
 import { lazyFactorySeed } from "./definition/seed.ts";
 import { GithubApp } from "./intake/github-app.ts";
@@ -93,6 +97,12 @@ const archiveSweep = () => {
   } catch (error) {
     log.warn("conversations.archive_failed", { error });
   }
+  // Webhook deliveries are remembered a week, for their ids (#187).
+  try {
+    sweepDeliveries(registry.store);
+  } catch (error) {
+    log.warn("github.deliveries_sweep_failed", { error });
+  }
   // Files uploaded and never sent (#182) go after a day.
   sweepPendingFiles(registry.store, config.workDir).then(
     (count) => count && log.info("conversation_files.swept", { count }),
@@ -114,7 +124,8 @@ const repoTimer = setInterval(
 // where it is installed, and Setup reads and makes it through the same one.
 const githubApp = new GithubApp(config.dataDir);
 const poller = new GithubPoller(registry.factories, undefined, { githubApp });
-poller.start(config.pollSeconds);
+// With webhooks on, the poll only reconciles (#187).
+poller.start(pollInterval(registry.store, config.pollSeconds));
 // The daily digest and other report Automations read every factory.
 const report = (now: Date) => readReport(registry.store, {}, now);
 const schedulers = registry.factories.map(

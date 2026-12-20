@@ -99,3 +99,19 @@ export function archiveIdleConversations(
     new Date(at.getTime() - days * 86_400_000).toISOString(),
   );
 }
+
+/** Whether GitHub webhooks are on (#187): off unless the Operator turns them on. */
+export const WEBHOOKS_KEY = "settings:github-webhooks";
+/** With webhooks on, the poll only reconciles, this often (#187, Q2). */
+export const WEBHOOK_POLL_SECONDS = 600;
+
+export const webhooksOn = (store: Store) => store.getKv(WEBHOOKS_KEY) === "1";
+
+export function saveWebhooks(store: Store, on: boolean): void {
+  if (on) store.setKv(WEBHOOKS_KEY, "1");
+  else store.repos.kv.deleteKv(WEBHOOKS_KEY);
+}
+
+/** How often the GitHub poll runs: every `pollSeconds`, or only to reconcile with webhooks on. */
+export const pollInterval = (store: Store, pollSeconds: number) =>
+  webhooksOn(store) ? Math.max(pollSeconds, WEBHOOK_POLL_SECONDS) : pollSeconds;
