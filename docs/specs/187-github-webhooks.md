@@ -1,9 +1,9 @@
 # GitHub webhooks, when a public URL can reach Nakara (#187, part B)
 
-> **Status: DRAFT. The Operator has not approved it.** The open questions are
-> listed in [Open questions](#open-questions). Each one has a proposed answer.
-> The spec uses the proposed answer until the Operator decides. The
-> implementer must not start until the Operator approves this file.
+> **Status: APPROVED by the Operator (2026-12-20).** The proposed answer to
+> each [open question](#open-questions) (Q1–Q4) stands as the decision: a
+> valid delivery wakes the poll, reconciliation every 10 minutes, no
+> redelivery, and Setup lists the events an existing App needs ticked.
 
 ## Summary
 
