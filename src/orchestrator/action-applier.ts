@@ -7,7 +7,7 @@ import {
   hasVerifyAgent,
 } from "../definition/load.ts";
 import { escapeTrigger } from "../domain/nakara-trigger.ts";
-import { type Action, check, runsUsed } from "../domain/policy.ts";
+import { type Action, attemptRuns, check, runsUsed } from "../domain/policy.ts";
 import { pushOnlyPrompt, short } from "../domain/pushed.ts";
 import type { RecordedAction } from "../mcp/types.ts";
 import { agentGhEnv } from "../runner/agent-token.ts";
@@ -24,6 +24,7 @@ import {
   type PullRequestPort,
 } from "./pull-request-gate.ts";
 import { answerPrFeedback } from "./pr-feedback.ts";
+import { attemptBranch } from "./prompts.ts";
 import {
   pauseItem,
   RunControl,
@@ -215,6 +216,32 @@ export class ActionApplier {
           action.type === "follow_up" && action.pushOnly
             ? this.gate.takePushOnly(item)
             : null;
+        // The item's first implement runs as its Best-of-N attempts (#23):
+        // the same brief N times, each on its own branch.
+        const attempts =
+          action.type === "dispatch_agent"
+            ? attemptRuns(this.gate.policyFor(item), action)
+            : 1;
+        if (attempts > 1 && action.type === "dispatch_agent") {
+          const branches = Array.from({ length: attempts }, (_, i) =>
+            attemptBranch(item, i + 1),
+          );
+          this.store.repos.attempts.open(item.id, branches);
+          for (let k = 1; k <= attempts; k++)
+            this.store.createRun({
+              item_id: item.id,
+              role: "agent",
+              agent: action.agent,
+              agent_type: agent?.type ?? action.agentType,
+              harness: agent?.harness.kind ?? "none",
+              model: agent?.harness.model ?? null,
+              session_id: null,
+              status: "queued",
+              input: action.brief,
+              attempt: k,
+            });
+          return;
+        }
         const run = this.store.createRun({
           item_id: item.id,
           role: "agent",

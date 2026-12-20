@@ -499,6 +499,7 @@ test("item detail: properties carry links, budget and counters", () => {
   assert.deepEqual(dto.counters, {
     reviews: { used: 0, max: 1 },
     revisions: { used: 0, max: 2 },
+    attempts: 1,
   });
   assert.equal(dto.request, "Support JAN–DEC");
   assert.equal(dto.closed, false);

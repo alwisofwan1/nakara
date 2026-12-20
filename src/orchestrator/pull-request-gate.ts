@@ -5,6 +5,7 @@
 // handoff refused for unpushed work until a push-only follow_up uses it, then
 // "used" until the next handoff gets the work there) and
 // `pr-closed:<item>:<url>` (a closed PR is reported once).
+import { attemptsState } from "../db/attempts.ts";
 import { policyState, type Store, type WorkItem } from "../db.ts";
 import type { Definition } from "../definition/load.ts";
 import {
@@ -85,6 +86,7 @@ export function policyFor(store: Store, item: WorkItem): PolicyState {
       : null,
     prFeedback: prFeedbackOpen(store, item.id),
     waitsFor: linkState(store, item),
+    attemptsState: attemptsState(store.repos.attempts.of(item.id)),
   };
 }
 

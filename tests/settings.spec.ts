@@ -271,7 +271,7 @@ async function expectLimitsBesideLabels(page: Page) {
         };
       }),
     );
-  expect(rows).toHaveLength(4);
+  expect(rows).toHaveLength(5);
   const right = rows[0]?.input?.right;
   for (const { label, input } of rows) {
     if (!label || !input)

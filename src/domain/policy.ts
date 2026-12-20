@@ -142,6 +142,16 @@ export interface PolicyState {
   maxReviews: number;
   /** The work item's own cap on revisionCount. */
   maxRevisions: number;
+  /**
+   * How many Best-of-N attempts the item's first implement runs (#23);
+   * absent or 1 is one run.
+   */
+  attempts?: number;
+  /**
+   * The item's attempts: none yet, running or waiting for the pick (open),
+   * or one picked (done). Absent is none; filled by the caller.
+   */
+  attemptsState?: "none" | "open" | "done";
   /** The Spec rule the work item snapshotted from its factory. */
   specRule: SpecRule;
   /** Whether the work item asked for a Spec; only possible under `when_asked`. */
@@ -236,6 +246,27 @@ const refuse = (reason: string): Verdict => ({ ok: false, reason });
 // Agent types whose work changes code and therefore must wait for an approved spec.
 const BUILDS_CODE: ReadonlySet<AgentType> = new Set(["IMPLEMENT", "CUSTOM"]);
 
+/**
+ * How many runs an accepted action queues: the item's Best-of-N attempts
+ * (#23) for its first implement dispatch, before any PR, review or failure;
+ * one otherwise. An item with a Spec runs one: its implement works on the
+ * Spec's branch and PR.
+ */
+export function attemptRuns(state: PolicyState, action: Action): number {
+  const n = state.attempts ?? 1;
+  return n > 1 &&
+    action.type === "dispatch_agent" &&
+    action.agentType === "IMPLEMENT" &&
+    (state.attemptsState ?? "none") === "none" &&
+    state.specState === "none" &&
+    !state.prUrl &&
+    state.reviewCount === 0 &&
+    !state.ciFailed &&
+    !state.verifyFailed
+    ? n
+    : 1;
+}
+
 /** Whether the work item must have an approved Spec before code is built. */
 export const specRequired = (
   state: Pick<PolicyState, "specRule" | "specRequested">,
@@ -306,12 +337,21 @@ export function check(
   switch (action.type) {
     case "dispatch_agent":
     case "follow_up": {
+      if (state.attemptsState === "open" && action.agentType === "IMPLEMENT")
+        return refuse(
+          "The attempts of this work item are still running or wait for Nakara's pick. Nakara reports the picked attempt; wait for it.",
+        );
+      const runs = attemptRuns(state, action);
+      if (state.runCount + runs > state.maxRuns)
+        return refuse(
+          `This work item runs ${runs} attempts of its implement, and ${runs} runs would pass the run limit (${state.runCount} of ${state.maxRuns} used). Tell the user the work waits until they press Raise run limit on the work item, or cancel it.`,
+        );
       const verdict = checkAgentWork(state, action);
-      // The run it queues counts at once, so one turn cannot queue past the limit.
+      // The runs it queues count at once, so one turn cannot queue past the limit.
       return verdict.ok
         ? {
             ok: true,
-            next: { ...verdict.next, runCount: state.runCount + 1 },
+            next: { ...verdict.next, runCount: state.runCount + runs },
           }
         : verdict;
     }

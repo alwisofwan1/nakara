@@ -65,6 +65,7 @@ test("options list the definition's repositories, enabled automations and known 
     automation: null,
     budgetUsd: 15,
     requester: "operator",
+    attempts: 1,
   });
   assert.deepEqual(options.requesters, ["operator", "zoe"]);
   assert.equal(options.specRule, "when_asked");

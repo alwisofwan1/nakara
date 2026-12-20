@@ -185,6 +185,9 @@ function Properties({ item, now: page }: { item: Item; now: number }) {
               {item.runLimit.used} of {item.runLimit.max}
             </span>
           </Prop>
+          {counters.attempts > 1 && (
+            <Prop label="Attempts">Best of {counters.attempts}</Prop>
+          )}
         </dl>
       </section>
       {item.handoffGate.length > 0 && (

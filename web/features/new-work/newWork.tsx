@@ -79,6 +79,7 @@ function NewWorkForm({
   const [automation, setAutomation] = useState(initial.automation);
   const [budget, setBudget] = useState(options.defaults.budgetUsd.toFixed(2));
   const [requester, setRequester] = useState(options.defaults.requester);
+  const [attempts, setAttempts] = useState(String(options.defaults.attempts));
   // Only a `when_asked` factory lets the item choose; `always` asks for it anyway.
   const [spec, setSpec] = useState(false);
   const navigate = useNavigate();
@@ -106,6 +107,7 @@ function NewWorkForm({
       budgetUsd: Number(budget),
       requester,
       spec: options.specRule === "when_asked" && spec,
+      attempts: Number(attempts),
     });
   };
   const shortcut = (event: KeyboardEvent<HTMLFormElement>) => {
@@ -210,6 +212,23 @@ function NewWorkForm({
               value={budget}
               onChange={(e) => setBudget(e.target.value)}
             />
+          </label>
+          <label className="field">
+            <span className="field-label">
+              Attempts<span className="field-hint">best of N</span>
+            </span>
+            <select
+              className="input"
+              value={attempts}
+              onChange={(e) => setAttempts(e.target.value)}
+              title="The first implement runs this many times side by side; Nakara picks one."
+            >
+              {[1, 2, 3, 4].map((n) => (
+                <option key={n} value={n}>
+                  {n === 1 ? "1 (no best of N)" : n}
+                </option>
+              ))}
+            </select>
           </label>
           <label className="field">
             <span className="field-label">Requester</span>

@@ -365,9 +365,14 @@ const contents = (db: DatabaseSync) =>
             automation_instructions,
             automation_display_name,
             gate_checks,
+            attempts,
+            attempt,
             ...row
           }) => {
             assert.equal(instance_id ?? null, null);
+            // Migration 034: older items run one implement, and no older run is an attempt.
+            if (t === "work_items") assert.equal(attempts ?? 1, 1);
+            assert.equal(attempt ?? null, null);
             // Migration 027: every run before it belongs to a Work Item.
             assert.equal(conversation_id ?? null, null);
             // Migration 029: no older item waits for another.
@@ -588,10 +593,13 @@ test("migration 005 assigns every item to the first factory, once, and leaves or
             automation_instructions,
             automation_display_name,
             gate_checks,
+            attempts,
             ...row
           }) => {
             assert.equal(conversation_id, null);
             assert.equal(waits_for, null);
+            // Migration 034: one implement run, as before.
+            assert.equal(attempts, 1);
             return row;
           },
         ),
@@ -1662,8 +1670,8 @@ function withFreedRows(path: string) {
   return db;
 }
 
-// The runs columns migration 027 adds, and the messages column 030 adds,
-// are left out: they have their own tests.
+// The runs columns migrations 027 and 034 add, and the messages column 030
+// adds, are left out: they have their own tests.
 const freedRows = (db: DatabaseSync) =>
   Object.fromEntries(
     ["messages", "approvals", "evidence", "runs", "events", "learnings"].map(
@@ -1679,7 +1687,12 @@ const freedRows = (db: DatabaseSync) =>
               return kept;
             }
             if (t !== "runs") return row;
-            const { conversation_id: _c, factory_id: _f, ...kept } = row;
+            const {
+              conversation_id: _c,
+              factory_id: _f,
+              attempt: _a,
+              ...kept
+            } = row;
             return kept;
           }),
       ],

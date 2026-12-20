@@ -48,6 +48,8 @@ export interface WorkItem {
   max_reviews: number;
   /** How many revisions the item may take, copied from its factory when it was created. */
   max_revisions: number;
+  /** How many Best-of-N attempts its first implement runs (#23), copied from its factory or set for it. */
+  attempts: number;
   /** Whether the item needs a Spec, copied from its factory when it was created. */
   spec_rule: SpecRule;
   /** 1 when the item asked for a Spec, which only the `when_asked` rule allows. */
@@ -108,6 +110,7 @@ export function policyState(item: WorkItem): PolicyState {
     maxRuns: item.max_runs,
     maxReviews: item.max_reviews,
     maxRevisions: item.max_revisions,
+    attempts: item.attempts,
     specRule: item.spec_rule,
     specRequested: item.spec_requested === 1,
     gateChecks: parseGateChecks(item.gate_checks),
@@ -158,6 +161,8 @@ export class ItemRepository extends Repository {
     specRequested?: boolean;
     /** Overrides the factory's Budget per Work Item. */
     budgetUsd?: number;
+    /** Overrides the factory's Best-of-N attempts (#23). */
+    attempts?: number;
     /** The owning factory; the first factory when omitted. */
     factoryId?: number;
     /** The Conversation it is made from. */
@@ -179,8 +184,8 @@ export class ItemRepository extends Repository {
     if (input.specRequested && limits.specRule !== "when_asked")
       throw new SpecRequestRefused(limits.specRule);
     const id = this.run(
-      `INSERT INTO work_items (title, request, requester, source, source_ref, source_url, repo, automation, automation_instructions, automation_display_name, issue_url, request_edited, budget_usd, max_runs, max_reviews, max_revisions, spec_rule, spec_requested, gate_checks, factory_id, conversation_id, waits_for, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO work_items (title, request, requester, source, source_ref, source_url, repo, automation, automation_instructions, automation_display_name, issue_url, request_edited, budget_usd, max_runs, max_reviews, max_revisions, attempts, spec_rule, spec_requested, gate_checks, factory_id, conversation_id, waits_for, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       input.title,
       input.request,
       input.requester ?? null,
@@ -197,6 +202,7 @@ export class ItemRepository extends Repository {
       limits.maxRuns,
       limits.maxReviews,
       limits.maxRevisions,
+      input.attempts ?? limits.attempts,
       limits.specRule,
       input.specRequested ? 1 : 0,
       JSON.stringify(limits.gateChecks),

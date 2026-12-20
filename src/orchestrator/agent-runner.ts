@@ -9,7 +9,13 @@ import { mcpTool, writesLike } from "../domain/write-tools.ts";
 import { join } from "node:path";
 
 import type { Config } from "../config.ts";
-import { policyState, type Run, type ScheduledRun, type Store } from "../db.ts";
+import {
+  policyState,
+  type Run,
+  type ScheduledRun,
+  type Store,
+  type WorkItem,
+} from "../db.ts";
 import type {
   AgentDef,
   Definition,
@@ -52,6 +58,12 @@ import {
   writeInternal,
 } from "../runner/workspace.ts";
 import { quietTelemetry, type Telemetry } from "../telemetry/metrics.ts";
+import {
+  type AttemptEnd,
+  budgetCap,
+  endAttempt,
+  reportRun,
+} from "./attempts.ts";
 import { agentSystemPrompt } from "./prompts.ts";
 import {
   type FallbackOf,
@@ -81,6 +93,7 @@ import {
   latestVerify,
   recordVerify,
   type VerifyResult,
+  currentRepoVerify,
   currentVerify,
   verifyLogPath,
   verifyDueFor,
@@ -371,7 +384,7 @@ export class AgentRunner {
         log_path: logPath,
       });
       if (reports)
-        this.store.addEvent(item.id, "agent_report", {
+        reportRun(this.store, queued, "agent_report", {
           runId: String(queued.id),
           agent: queued.agent,
           status: "failed",
@@ -406,6 +419,7 @@ export class AgentRunner {
         this.config,
         item.repo,
         this.config.claudeBin,
+        queued.attempt,
       );
     } catch (error) {
       return fail(
@@ -474,8 +488,20 @@ export class AgentRunner {
       ];
     await writeInternal(
       systemPromptFile,
-      agentSystemPrompt(def, agent, ws, item, evidence, attachments) +
-        agent.instructions,
+      agentSystemPrompt(
+        def,
+        agent,
+        ws,
+        item,
+        evidence,
+        attachments,
+        queued.attempt
+          ? {
+              k: queued.attempt,
+              of: this.store.repos.attempts.of(item.id).length,
+            }
+          : null,
+      ) + agent.instructions,
     );
     // Recorded before the harness starts: the run page diffs a live run against it.
     const started = await startSnapshots(ws.repos);
@@ -484,10 +510,13 @@ export class AgentRunner {
       agent.type === "REVIEW" ||
       agent.type === "REFLECT" ||
       agent.type === "SCORE";
-    // A follow-up queued behind a running turn resumes the session that turn left behind.
+    // A follow-up queued behind a running turn resumes the session that turn
+    // left behind; an attempt's run only ever its own (#23).
     const session = queued.session_id
-      ? (this.store.latestAgentSession(item.id, agent.name, queued.id) ??
-        queued.session_id)
+      ? queued.attempt
+        ? queued.session_id
+        : (this.store.latestAgentSession(item.id, agent.name, queued.id) ??
+          queued.session_id)
       : undefined;
     const outcome = await this.turn(
       {
@@ -514,7 +543,7 @@ export class AgentRunner {
         piSessions: join(ws.internal, "pi-sessions"),
         permissionMode: "bypassPermissions",
         disallowedTools: readOnly ? [...NEVER, ...READ_ONLY_EXTRA] : NEVER,
-        maxBudgetUsd: item.budget_usd - item.cost_usd,
+        maxBudgetUsd: budgetCap(this.store, item, queued),
         idleTimeoutMs: agent.idleTimeoutMinutes * 60_000,
         logPath,
         // Its gh refuses a body starting with /nakara, the Operator's trigger.
@@ -534,8 +563,23 @@ export class AgentRunner {
       // Written before the run ends: the page of an ended run reads this file.
       await recordDiff(logPath, snapshots, ws.repos).catch(() => undefined);
     }
+    // An attempt pushes a branch and opens no PR (#23): Nakara checks and
+    // verifies that branch instead.
+    const attemptEnd =
+      queued.attempt && outcome.ok
+        ? await this.attemptEnd(
+            def,
+            item,
+            queued,
+            agent,
+            ws,
+            logPath,
+            controller.signal,
+            log,
+          )
+        : null;
     const pushed =
-      outcome.ok && agent.type === "IMPLEMENT"
+      outcome.ok && agent.type === "IMPLEMENT" && !queued.attempt
         ? await this.unpushed(item.id, log)
         : null;
     const notOnPr = pushed && "notOnPr" in pushed ? pushed.notOnPr : null;
@@ -553,8 +597,10 @@ export class AgentRunner {
             log,
           )
         : null;
+    // An attempt's screenshots would reach the reviewer even if it loses: the
+    // picked attempt proves its work again when it opens the PR.
     const proof =
-      outcome.ok && agent.type === "IMPLEMENT"
+      outcome.ok && agent.type === "IMPLEMENT" && !queued.attempt
         ? await this.proof(ws, queued.id, startedAt, log)
         : null;
     this.control.controllers.delete(queued.id);
@@ -575,7 +621,7 @@ export class AgentRunner {
           SHUT_DOWN,
         );
         if (status === "failed" && reports)
-          this.store.addEvent(item.id, "agent_report", {
+          reportRun(this.store, queued, "agent_report", {
             runId: String(queued.id),
             agent: agent.name,
             status,
@@ -696,6 +742,18 @@ export class AgentRunner {
           });
         }
       } else if (stopped) reportStopped(this.store, queued);
+      else if (queued.attempt)
+        endAttempt(
+          this.store,
+          queued,
+          attemptEnd ?? {
+            status: "out",
+            reason:
+              status === "cancelled"
+                ? "its run was cancelled"
+                : `its run failed: ${(outcome.error ?? status).slice(0, 500)}`,
+          },
+        );
       else if (status !== "cancelled")
         this.store.addEvent(item.id, "agent_report", {
           runId: String(queued.id),
@@ -708,7 +766,8 @@ export class AgentRunner {
           proof: proof?.summary,
         });
       // A sampled report is judged; the foreman does not wait for it.
-      if (reports && status === "succeeded") {
+      // An attempt's report is judged once it is picked (#23, slice 3).
+      if (reports && status === "succeeded" && !queued.attempt) {
         const finished = this.store.runById(queued.id);
         if (finished) queueScores(this.store, def, item, finished);
       }
@@ -756,6 +815,7 @@ export class AgentRunner {
       status: "queued",
       input: queued.input,
       counts_review: queued.counts_review,
+      attempt: queued.attempt,
     });
     this.store.finishRun(queued.id, {
       status: "failed",
@@ -834,11 +894,24 @@ export class AgentRunner {
     if (!canRun) {
       // At the run limit nothing more starts: the foreman hears of the failure and pauses there.
       finish(outcome.error ?? "Rate or usage limit.");
-      this.store.addEvent(item.id, "agent_report", {
+      reportRun(this.store, queued, "agent_report", {
         runId: String(queued.id),
         agent: agent.name,
         status: "failed",
         error: outcome.error ?? undefined,
+      });
+      return;
+    }
+    // An attempt does not hold its item up waiting for a reset (#23): it is out.
+    if (queued.attempt) {
+      finish(outcome.error ?? "Rate or usage limit.");
+      endAttempt(this.store, queued, {
+        status: "out",
+        reason:
+          `it hit the ${harness.kind} rate or usage limit: ${limit.message}`.slice(
+            0,
+            600,
+          ),
       });
       return;
     }
@@ -975,6 +1048,96 @@ export class AgentRunner {
       log.warn("run.push_check_failed", { pr_url: prUrl, error });
       return null;
     }
+  }
+
+  /**
+   * Where a Best-of-N attempt's run left its work (#23): its branch on
+   * GitHub, verified on its head when the repository lists verify commands;
+   * or why it is out. Null when the run was stopped meanwhile.
+   */
+  private async attemptEnd(
+    def: Definition,
+    item: WorkItem,
+    queued: Run,
+    agent: AgentDef,
+    ws: Workspace,
+    logPath: string,
+    signal: AbortSignal,
+    log: Telemetry["log"],
+  ): Promise<AttemptEnd | null> {
+    const attempt = queued.attempt
+      ? this.store.repos.attempts.one(item.id, queued.attempt)
+      : undefined;
+    if (!attempt) return null;
+    const readBranch = this.pr.readBranchHead?.bind(this.pr);
+    if (!readBranch)
+      return {
+        status: "out",
+        reason: "Nakara cannot read branches on GitHub.",
+      };
+    let found: { repo: string; head: string } | null = null;
+    for (const repo of ws.repos) {
+      try {
+        const head = await readBranch(repo.slug, attempt.branch);
+        if (head) {
+          found = { repo: repo.slug, head };
+          break;
+        }
+      } catch (error) {
+        log.warn("attempt.branch_check_failed", { repo: repo.slug, error });
+        return {
+          status: "out",
+          reason: `Nakara could not read its branch on ${repo.slug}: ${String(error).slice(0, 300)}`,
+        };
+      }
+    }
+    if (!found)
+      return {
+        status: "out",
+        reason: `it pushed no branch \`${attempt.branch}\``,
+      };
+    const [owner = "", name = ""] = found.repo.split("/");
+    const plan = currentRepoVerify(this.liveDefinition(), def, { owner, name });
+    if (!plan) return { status: "reported", ...found, verify: null };
+    const { config } = plan;
+    const outcome = await this.verifier({
+      def: plan.def,
+      itemId: item.id,
+      runId: queued.id,
+      owner: config.owner,
+      name: config.name,
+      head: found.head,
+      commands: config.commands,
+      runner: config.runner ?? agent.runner,
+      timeoutMs: config.timeoutMs,
+      dirs: this.config,
+      logPath: verifyLogPath(logPath),
+      signal,
+      attempt: attempt.attempt,
+    }).catch(
+      (error: unknown): Awaited<ReturnType<Verifier>> => ({
+        status: "error",
+        commands: [],
+        reason: `Nakara error: ${String(error).slice(0, 1000)}`,
+      }),
+    );
+    if (signal.aborted) return null;
+    log.info("verify.done", {
+      status: outcome.status,
+      failed: outcome.failed,
+      reason: outcome.reason,
+      attempt: attempt.attempt,
+    });
+    return {
+      status: "reported",
+      ...found,
+      verify: {
+        ...outcome,
+        repo: found.repo,
+        head: found.head,
+        runId: queued.id,
+      },
+    };
   }
 
   /**

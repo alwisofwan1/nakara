@@ -395,6 +395,15 @@ const LIMIT_ROWS: {
     step: 1,
   },
   {
+    key: "attempts",
+    label: "Implement attempts",
+    hint: "per Work Item",
+    help: "Best of N: the first implement runs this many times side by side, each on its own branch. Nakara verifies each, picks one to open the PR and deletes the rest. Each attempt costs a full run.",
+    min: 1,
+    max: 4,
+    step: 1,
+  },
+  {
     key: "maxRuns",
     label: "Run limit",
     hint: "per Work Item",

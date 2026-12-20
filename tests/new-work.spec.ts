@@ -56,6 +56,7 @@ test("New work modal creates an item, imports issues and closes on Esc", async (
     budgetUsd: 7.5,
     requester: "alwi",
     spec: false,
+    attempts: 1,
   });
   await page.waitForURL(/\/items\/\d+$/);
   const id = page.url().split("/").pop();

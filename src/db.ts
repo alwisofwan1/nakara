@@ -26,6 +26,7 @@ import { ItemRepository, policyState, type WorkItem } from "./db/items.ts";
 import { KvRepository } from "./db/kv.ts";
 import { LearningRepository } from "./db/learnings.ts";
 import { ScoreRepository } from "./db/scores.ts";
+import { AttemptRepository } from "./db/attempts.ts";
 import { MessageRepository } from "./db/messages.ts";
 import { migrate } from "./db/migrate.ts";
 import { type ChangeEvent, type NeedsYou, Notifier } from "./db/notifier.ts";
@@ -88,6 +89,7 @@ export interface Repositories {
   evidence: EvidenceRepository;
   learnings: LearningRepository;
   scores: ScoreRepository;
+  attempts: AttemptRepository;
   kv: KvRepository;
 }
 
@@ -213,6 +215,7 @@ export class Store {
         maxReviews: this.defaultMaxReviews,
         maxRevisions: this.defaultMaxRevisions,
         maxRuns: this.defaultMaxRuns,
+        attempts: 1,
       },
       options.defaultDailyBudgetUsd ?? null,
     );
@@ -230,6 +233,7 @@ export class Store {
       evidence: new EvidenceRepository(db, this.notifier),
       learnings: new LearningRepository(db, this.notifier),
       scores: new ScoreRepository(db, this.notifier),
+      attempts: new AttemptRepository(db, this.notifier),
       kv: new KvRepository(db, this.notifier),
     };
   }

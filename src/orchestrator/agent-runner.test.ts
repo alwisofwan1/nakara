@@ -34,7 +34,8 @@ import { diffFile, type RepoSnapshot } from "../runner/snapshot.ts";
 import type { Verifier, VerifyJob } from "../runner/verify.ts";
 import { readRunDiff } from "../web/run-diff.ts";
 import { AgentRunner } from "./agent-runner.ts";
-import { renderEvent } from "./prompts.ts";
+import { endAttempt, reportRun } from "./attempts.ts";
+import { attemptBranch, renderEvent } from "./prompts.ts";
 import { policyFor } from "./pull-request-gate.ts";
 import { RunControl } from "./run-support.ts";
 import {
@@ -1236,4 +1237,133 @@ test("every agent of a Work Item made from a Conversation gets its files, read-o
     new RegExp(`\`\\.nakara-attachments/${file.id}-broken\\.png\``),
   );
   assert.equal(git(worktree, "status", "--porcelain"), "");
+});
+
+/** Attempt 1 of 2 of the fixture's item (#23): its run is the fixture's queued one. */
+async function attemptFixture(t: TestContext) {
+  const f = await fixture(t);
+  f.store.updateItem(f.item.id, { attempts: 2 });
+  f.store.repos.attempts.open(f.item.id, [
+    attemptBranch(f.item, 1),
+    attemptBranch(f.item, 2),
+  ]);
+  f.store.db
+    .prepare("UPDATE runs SET attempt = 1 WHERE id = ?")
+    .run(f.queued.id);
+  return f;
+}
+
+test("Best-of-N (#23): an attempt works in its own clone, pushes its branch without a PR, and is verified on that branch's head", async (t) => {
+  const f = await attemptFixture(t);
+  f.def.factory.repositories = [
+    { owner: "acme", name: "widgets", verify: ["npm test"] },
+  ];
+  let prompt = "";
+  let cwd = "";
+  let cap = 0;
+  const jobs: VerifyJob[] = [];
+  const asked: string[] = [];
+  await f.run(
+    async (req) => {
+      prompt = readFileSync(req.systemPromptFile ?? "", "utf8");
+      cwd = req.cwd;
+      cap = req.maxBudgetUsd ?? 0;
+      return succeeded;
+    },
+    {
+      readPrHead: async () => assert.fail("an attempt has no PR"),
+      onPr: async () => assert.fail("an attempt has no PR"),
+      readBranchHead: async (repo, branch) => {
+        asked.push(`${repo} ${branch}`);
+        return "abc1234def";
+      },
+    },
+    async (job) => {
+      jobs.push(job);
+      return {
+        status: "passed",
+        commands: [{ command: "npm test", ok: true, durationMs: 1 }],
+      };
+    },
+  );
+  const branch = attemptBranch(f.item, 1);
+  assert.equal(cwd, join(f.config.workDir, `item-${f.item.id}.a1`));
+  assert.ok(existsSync(join(cwd, "widgets", "README.md")));
+  assert.ok(!existsSync(f.worktree), "the item's own clone is not made");
+  assert.match(prompt, /You are attempt 1 of 2/);
+  assert.ok(prompt.includes(`\`${branch}\``));
+  assert.match(prompt, /\*\*Do not open a PR\*\*/);
+  assert.doesNotMatch(prompt, /gh pr create/);
+  // The budget left is shared by the attempts still running.
+  assert.equal(cap, 7.5);
+  assert.deepEqual(asked, [`acme/widgets ${branch}`]);
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0]?.head, "abc1234def");
+  assert.equal(jobs[0]?.attempt, 1);
+  const [a1, a2] = f.store.repos.attempts.of(f.item.id);
+  assert.equal(a1?.status, "reported");
+  assert.equal(a1?.repo, "acme/widgets");
+  assert.equal(a1?.head, "abc1234def");
+  assert.equal(JSON.parse(a1?.verify ?? "{}").status, "passed");
+  assert.equal(a2?.status, "running");
+  // The Foreman hears nothing until every attempt ended.
+  assert.deepEqual(f.store.pendingEvents(f.item.id), []);
+  endAttempt(
+    f.store,
+    { item_id: f.item.id, attempt: 2 },
+    { status: "out", reason: "it pushed no branch" },
+  );
+  const events = f.store.pendingEvents(f.item.id);
+  assert.deepEqual(
+    events.map((e) => e.kind),
+    ["attempts_done"],
+  );
+  const text = renderEvent(
+    // biome-ignore lint/style/noNonNullAssertion: Checked above.
+    events[0]!,
+    // biome-ignore lint/style/noNonNullAssertion: The item exists.
+    f.store.item(f.item.id)!,
+    f.def,
+  );
+  assert.match(
+    text,
+    new RegExp(
+      `Attempt 1 \\(run #${f.queued.id}\\): pushed \`${branch}\` on acme/widgets at abc1234, verify passed`,
+    ),
+  );
+  assert.match(text, /Attempt 2: out: it pushed no branch/);
+  assert.match(text, /Do not dispatch or follow up the implementation agent/);
+});
+
+test("Best-of-N (#23): an attempt that pushed no branch, or failed, is out without waking the Foreman", async (t) => {
+  const f = await attemptFixture(t);
+  await f.run(async () => succeeded, {
+    readPrHead: async () => assert.fail("an attempt has no PR"),
+    onPr: async () => assert.fail("an attempt has no PR"),
+    readBranchHead: async () => null,
+  });
+  const [a1] = f.store.repos.attempts.of(f.item.id);
+  assert.equal(a1?.status, "out");
+  assert.match(a1?.reason ?? "", /pushed no branch/);
+  assert.deepEqual(f.store.pendingEvents(f.item.id), []);
+  // A failed run of the other attempt is the last to end.
+  reportRun(
+    f.store,
+    {
+      id: 99,
+      item_id: f.item.id,
+      agent: "implement",
+      role: "agent",
+      attempt: 2,
+    },
+    "agent_report",
+    { status: "failed", error: "boom" },
+  );
+  const [, a2] = f.store.repos.attempts.of(f.item.id);
+  assert.equal(a2?.status, "out");
+  assert.equal(a2?.reason, "its run failed: boom");
+  assert.deepEqual(
+    f.store.pendingEvents(f.item.id).map((e) => e.kind),
+    ["attempts_done"],
+  );
 });

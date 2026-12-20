@@ -1031,3 +1031,38 @@ test("a recorded PR whose repository has verify commands waits for Nakara's veri
   assert.deepEqual(await other.apply(record, review), [record, review]);
   assert.equal(verifyDueFor(other.store, other.item.id), null);
 });
+
+test("Best-of-N (#23): the first implement dispatch queues one run per attempt, each on its own branch", async (t) => {
+  const { store, item, apply } = setup(t);
+  store.updateItem(item.id, { attempts: 3 });
+  const dispatch: Action = {
+    type: "dispatch_agent",
+    agent: "implement",
+    agentType: "IMPLEMENT",
+    brief: "Build it",
+  };
+  assert.equal((await apply(dispatch)).length, 1);
+  const runs = store.runs(item.id).filter((r) => r.role === "agent");
+  assert.deepEqual(
+    runs.map((r) => [r.attempt, r.input, r.status]),
+    [
+      [1, "Build it", "queued"],
+      [2, "Build it", "queued"],
+      [3, "Build it", "queued"],
+    ],
+  );
+  assert.deepEqual(
+    store.repos.attempts
+      .of(item.id)
+      .map((a) => [a.attempt, a.branch, a.status]),
+    [
+      [1, `nakara/${item.id}-t-a1`, "running"],
+      [2, `nakara/${item.id}-t-a2`, "running"],
+      [3, `nakara/${item.id}-t-a3`, "running"],
+    ],
+  );
+  // biome-ignore lint/style/noNonNullAssertion: The item exists.
+  assert.equal(store.item(item.id)!.run_count, 3);
+  // While they run, no implement goes out.
+  assert.deepEqual(await apply(dispatch), []);
+});

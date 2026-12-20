@@ -79,7 +79,10 @@ export async function readRunDiff(
   if (run.status === "running") {
     const repos = snapshots.map(({ slug }) => {
       const [owner = "", name = ""] = slug.split("/");
-      return { slug, ...repoPaths(dirs, run.item_id, owner, name) };
+      return {
+        slug,
+        ...repoPaths(dirs, run.item_id, owner, name, run.attempt),
+      };
     });
     const compute = () => diffRepos(snapshots, repos, options.maxBytes);
     return {
