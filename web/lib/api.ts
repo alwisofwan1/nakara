@@ -95,6 +95,13 @@ export const githubAppManifest = (organization: string | null) =>
     "Unable to start the GitHub App",
   );
 
+/** Turns GitHub webhooks on or off: on points the App's webhook at Nakara (#187). */
+export const setGithubWebhooks = (on: boolean) =>
+  body(
+    client["github-app"].webhooks.$put({ json: { on } }),
+    on ? "Unable to turn webhooks on" : "Unable to turn webhooks off",
+  );
+
 /** Polls GitHub now: the status bar's Retry (#178). */
 export const pollGithub = () =>
   body(client.github.poll.$post(), "Unable to poll GitHub");

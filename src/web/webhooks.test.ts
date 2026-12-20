@@ -190,3 +190,26 @@ test("a wake polls once after the quiet period, however many came within it", as
   t.mock.timers.tick(1);
   assert.equal(polls, 1);
 });
+
+test("retime moves the poll to the pace the settings say, without polling (#187)", async (t) => {
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  t.after(() => store.close());
+  const registry = new FactoryRegistry(
+    store,
+    loadConfig({ NAKARA_GITHUB_MIRROR: "false" }),
+  );
+  const poller = new GithubPoller(registry.default, undefined, {
+    interval: () => pollInterval(store, 60),
+  });
+  t.after(() => poller.stop());
+  let polls = 0;
+  poller.poll = async () => void polls++;
+  poller.every(60);
+  saveWebhooks(store, true);
+  poller.retime();
+  assert.equal(poller.intervalSeconds, WEBHOOK_POLL_SECONDS);
+  saveWebhooks(store, false);
+  poller.retime();
+  assert.equal(poller.intervalSeconds, 60);
+  assert.equal(polls, 0);
+});

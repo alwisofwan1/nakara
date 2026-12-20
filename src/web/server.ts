@@ -230,6 +230,8 @@ export function createApp(
         return poller.lastPoll;
       },
       githubApp,
+      undefined,
+      () => poller.retime(),
     ),
   );
   app.all("/api/*", (c) =>

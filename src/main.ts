@@ -123,7 +123,10 @@ const repoTimer = setInterval(
 // Nakara's GitHub App (#187), made in Setup: the poll reads with its token
 // where it is installed, and Setup reads and makes it through the same one.
 const githubApp = new GithubApp(config.dataDir);
-const poller = new GithubPoller(registry.factories, undefined, { githubApp });
+const poller = new GithubPoller(registry.factories, undefined, {
+  githubApp,
+  interval: () => pollInterval(registry.store, config.pollSeconds),
+});
 // With webhooks on, the poll only reconciles (#187).
 poller.start(pollInterval(registry.store, config.pollSeconds));
 // The daily digest and other report Automations read every factory.
