@@ -1,0 +1,262 @@
+import assert from "node:assert/strict";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type TestContext, test } from "node:test";
+import type { HttpBindings } from "@hono/node-server";
+
+import { loadConfig } from "../config.ts";
+import { Store, stubFactorySeed } from "../db.ts";
+import { serializeConnector } from "../definition/write.ts";
+import { GithubPoller } from "../intake/github.ts";
+import { connectorReadKey } from "../orchestrator/conversation-connectors.ts";
+import { FactoryRegistry } from "../orchestrator/registry.ts";
+import { createApp } from "./test-support.ts";
+
+/** Harbor, a managed factory from the bundled definition, and a secrets file holding SENTRY_AUTH_TOKEN. */
+async function setup(t: TestContext) {
+  const dataDir = await mkdtemp(join(tmpdir(), "nakara-connectors-"));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const defaultDir = join(dataDir, "default");
+  const harborDir = join(dataDir, "factories", "harbor");
+  await cp("factory", defaultDir, { recursive: true });
+  await cp("factory", harborDir, { recursive: true });
+  const yaml = join(harborDir, "factory.yaml");
+  await writeFile(
+    yaml,
+    (await readFile(yaml, "utf8")).replace(
+      /repositories:\n(?: {2}- owner: .*\n {4}name: .*\n)+/,
+      "repositories:\n  - owner: acme\n    name: harbor\n",
+    ),
+  );
+  const secretsPath = join(dataDir, "secrets.env");
+  await writeFile(secretsPath, "SENTRY_AUTH_TOKEN=sntryu_secret\n", {
+    mode: 0o600,
+  });
+  const config = loadConfig({
+    NAKARA_DATA_DIR: dataDir,
+    NAKARA_DEFINITION_DIR: defaultDir,
+    NAKARA_GITHUB_MIRROR: "false",
+    NAKARA_SECRETS_FILE: secretsPath,
+  });
+  const store = new Store(":memory:", {
+    defaultBudgetUsd: 15,
+    factory: () => ({ ...stubFactorySeed(), definition_dir: defaultDir }),
+  });
+  t.after(() => store.close());
+  store.repos.factories.createFactory({
+    ...stubFactorySeed(),
+    slug: "harbor",
+    name: "Harbor",
+    avatar_color: "#0e7490",
+    foreman_handle: "harbor",
+    definition_dir: harborDir,
+    definition_mode: "managed",
+  });
+  const registry = new FactoryRegistry(store, config);
+  for (const factory of registry.factories) {
+    factory.pump = async () => {};
+    factory.checkRepositories = async () => {};
+    assert.ok((await factory.reloadDefinition()).ok);
+  }
+  const app = createApp(
+    registry,
+    new GithubPoller(registry.factories),
+    config,
+    "token",
+  );
+  const call = async (method: string, path: string, json?: unknown) => {
+    const response = await app.request(
+      `http://localhost/api/${path}`,
+      {
+        method,
+        ...(json !== undefined && {
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(json),
+        }),
+      },
+      { incoming: { socket: { remoteAddress: "127.0.0.1" } } } as HttpBindings,
+    );
+    // biome-ignore lint/suspicious/noExplicitAny: Asserted field by field below.
+    return { status: response.status, body: (await response.json()) as any };
+  };
+  return { call, yaml, store, registry };
+}
+
+test("adding Sentry from the catalog writes factory.yaml and waits for approval in the tab; approving applies it (#188)", async (t) => {
+  const { call, yaml, registry } = await setup(t);
+  const before = await call("GET", "f/harbor/connectors");
+  assert.equal(before.status, 200);
+  assert.equal(before.body.editable, true);
+  assert.equal(before.body.catalog.length, 8);
+  assert.deepEqual(before.body.servers, []);
+
+  const added = await call("PUT", "f/harbor/connectors/sentry", {
+    revision: before.body.revision,
+    catalog: "sentry",
+    conversation: true,
+    agents: false,
+  });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  assert.ok(
+    added.body.pending.includes("conversation · sentry · tool search_issues"),
+  );
+  const text = await readFile(yaml, "utf8");
+  assert.match(text, /sentry:\n\s+command: npx/);
+  assert.match(
+    text,
+    /SENTRY_AUTH_TOKEN: "\{\{SENTRY_AUTH_TOKEN\}\}"|SENTRY_AUTH_TOKEN: "{{SENTRY_AUTH_TOKEN}}"/,
+  );
+  assert.match(text, /secrets:[\s\S]*SENTRY_AUTH_TOKEN/);
+
+  const waiting = await call("GET", "f/harbor/connectors");
+  const sentry = waiting.body.servers[0];
+  assert.equal(sentry.title, "Sentry");
+  assert.equal(sentry.catalog, "sentry");
+  assert.equal(sentry.status, "waiting");
+  assert.equal(sentry.conversation, true);
+  assert.equal(sentry.agents, false);
+  assert.deepEqual(sentry.missingSecrets, []);
+  assert.ok(sentry.hosts.includes("sentry.io"));
+  // Never the args or env values, nor the secret.
+  assert.doesNotMatch(
+    JSON.stringify(waiting.body.servers),
+    /sntryu|mcp-server@/,
+  );
+
+  assert.equal(
+    (await call("POST", "f/harbor/definition/reach/approve")).status,
+    200,
+  );
+  const applied = await call("GET", "f/harbor/connectors");
+  assert.equal(applied.body.servers[0].status, "applied");
+  assert.equal(applied.body.pending, null);
+  const harbor = registry.get("harbor");
+  assert.deepEqual(Object.keys(harbor?.definition?.factory.mcpServers ?? {}), [
+    "sentry",
+  ]);
+});
+
+test("a custom Connector names its missing secrets; tools and scope edit in place; remove takes it out (#188)", async (t) => {
+  const { call, yaml, store, registry } = await setup(t);
+  let revision = (await call("GET", "f/harbor/connectors")).body.revision;
+  const added = await call("PUT", "f/harbor/connectors/tracker", {
+    revision,
+    server: {
+      url: "https://mcp.tracker.test/mcp",
+      headers: { Authorization: "Bearer {{TRACKER_KEY}}" },
+    },
+    tools: ["list_issues"],
+    conversation: true,
+    agents: false,
+  });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  revision = added.body.revision;
+  const listed = await call("GET", "f/harbor/connectors");
+  assert.deepEqual(listed.body.servers[0].missingSecrets, ["TRACKER_KEY"]);
+  assert.equal(listed.body.servers[0].target, "mcp.tracker.test");
+
+  const edited = await call("PUT", "f/harbor/connectors/tracker", {
+    revision,
+    tools: ["list_issues", "get_issue"],
+  });
+  assert.equal(edited.status, 200);
+  assert.match(
+    await readFile(yaml, "utf8"),
+    /tools:\s*\n?\s*-? ?\[?list_issues/,
+  );
+  const harbor = registry.get("harbor");
+  const factoryId = harbor?.record?.id ?? 0;
+  store.setKv(
+    connectorReadKey(factoryId, "tracker"),
+    JSON.stringify({
+      connector: "tracker",
+      offered: ["list_issues"],
+      withheld: [{ tool: "get_issue", why: "not read-only" }],
+      at: "2026-12-20T00:00:00.000Z",
+    }),
+  );
+  const read = await call("GET", "f/harbor/connectors");
+  assert.deepEqual(read.body.servers[0].tools, ["list_issues", "get_issue"]);
+  assert.deepEqual(read.body.servers[0].lastRead.offered, ["list_issues"]);
+
+  const removed = await call("DELETE", "f/harbor/connectors/tracker", {
+    revision: edited.body.revision,
+  });
+  assert.equal(removed.status, 200);
+  assert.deepEqual((await call("GET", "f/harbor/connectors")).body.servers, []);
+});
+
+test("a write tool, a stale revision, a bad name and a repo-mode factory are refused, writing nothing (#188)", async (t) => {
+  const { call, yaml, registry } = await setup(t);
+  const { revision } = (await call("GET", "f/harbor/connectors")).body;
+  const original = await readFile(yaml, "utf8");
+  const write = await call("PUT", "f/harbor/connectors/sentry", {
+    revision,
+    catalog: "sentry",
+    tools: ["search_issues", "update_issue"],
+    conversation: true,
+    agents: false,
+  });
+  assert.equal(write.status, 422);
+  assert.match(
+    write.body.error.message,
+    /update_issue looks like a write tool/,
+  );
+  assert.equal(
+    (
+      await call("PUT", "f/harbor/connectors/sentry", {
+        revision: "stale",
+        catalog: "sentry",
+      })
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await call("PUT", "f/harbor/connectors/nakara", {
+        revision,
+        catalog: "sentry",
+      })
+    ).status,
+    400,
+  );
+  assert.equal(await readFile(yaml, "utf8"), original);
+  // A factory whose definition lives in its repository.
+  const record = registry.get("harbor")?.record;
+  assert.ok(record);
+  record.definition_mode = "repo";
+  const readOnly = await call("PUT", "f/harbor/connectors/sentry", {
+    revision,
+    catalog: "sentry",
+  });
+  assert.equal(readOnly.status, 409);
+  assert.equal((await call("GET", "f/harbor/connectors")).body.editable, false);
+});
+
+test("serializeConnector keeps the file's comments and other servers (#188)", () => {
+  const text = `# The factory
+name: t
+mcpServers:
+  # Ours
+  other: { url: "https://o.test" }
+secrets: [A]
+`;
+  const out = serializeConnector(text, "sentry", {
+    server: { url: "https://mcp.sentry.test", headers: {} },
+    tools: ["search_issues"],
+    conversation: true,
+    agents: false,
+    secrets: ["A", "B"],
+  });
+  assert.match(out, /^# The factory/);
+  assert.match(out, /# Ours\n {2}other: \{ url: "https:\/\/o.test" \}/);
+  assert.match(out, /sentry:\n {4}url: https:\/\/mcp.sentry.test/);
+  assert.match(out, /agents: false/);
+  assert.doesNotMatch(out, /headers/);
+  assert.match(out, /secrets: \[ ?A, B ?\]|secrets:\n {2}- A\n {2}- B/);
+  assert.equal(
+    serializeConnector(out, "sentry", null).includes("sentry"),
+    false,
+  );
+});

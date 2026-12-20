@@ -5,6 +5,7 @@ import {
   activityQuery,
   agentsQuery,
   automationsQuery,
+  connectorsQuery,
   definitionQuery,
 } from "../lib/api";
 import { Icon, type IconName } from "../ui/icons";
@@ -17,6 +18,7 @@ type TabRoute =
   | "/f/$slug/blueprint"
   | "/f/$slug/agents"
   | "/f/$slug/automations"
+  | "/f/$slug/connectors"
   | "/f/$slug/definition"
   | "/f/$slug/settings";
 
@@ -70,6 +72,9 @@ export function ChannelHeader({ factory }: { factory: FactoryDto }) {
   const agents = useQuery(agentsQuery(slug)).data;
   const automations = useQuery(automationsQuery(slug)).data;
   const definition = useQuery(definitionQuery(slug)).data;
+  const connectors = useQuery(connectorsQuery(slug)).data?.servers.filter(
+    (s) => s.conversation,
+  ).length;
   const problems = definition
     ? definition.errors.length + definition.warnings.length
     : 0;
@@ -140,6 +145,13 @@ export function ChannelHeader({ factory }: { factory: FactoryDto }) {
           icon="zap"
           label="Automations"
           count={automations?.length}
+        />
+        <Tab
+          slug={slug}
+          to="/f/$slug/connectors"
+          icon="plug"
+          label="Connectors"
+          count={connectors}
         />
         <Tab
           slug={slug}

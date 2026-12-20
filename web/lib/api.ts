@@ -204,6 +204,37 @@ export const reloadDefinition = (slug: string) =>
     "Unable to reload the definition",
   );
 
+/** A factory's MCP servers, its Connectors and the catalog (#188). */
+export const connectorsQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["connectors", slug],
+    queryFn: () =>
+      body(
+        factoryApi.connectors.$get({ param: { slug } }),
+        "Unable to load the connectors",
+      ),
+  });
+
+export type ConnectorPut = Parameters<
+  (typeof factoryApi.connectors)[":name"]["$put"]
+>[0]["json"];
+
+/** Add or change one server of factory.yaml; a widening waits for approval. */
+export const saveConnector = (slug: string, name: string, json: ConnectorPut) =>
+  body(
+    factoryApi.connectors[":name"].$put({ param: { slug, name }, json }),
+    "Unable to save the connector",
+  );
+
+export const removeConnector = (slug: string, name: string, revision: string) =>
+  body(
+    factoryApi.connectors[":name"].$delete({
+      param: { slug, name },
+      json: { revision },
+    }),
+    "Unable to remove the connector",
+  );
+
 export const decideReach = (
   slug: string,
   approve: boolean,

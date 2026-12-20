@@ -53,6 +53,7 @@ import {
 } from "./run-support.ts";
 
 import {
+  connectorReadKey,
   connectorStatuses,
   turnConnectors,
 } from "./conversation-connectors.ts";
@@ -874,6 +875,11 @@ export class ConversationRunner {
     const connectorStatus = sandbox
       ? await connectorStatuses(connectors, turnDir)
       : [];
+    for (const c of connectorStatus)
+      this.store.repos.kv.setKv(
+        connectorReadKey(turn.factory_id, c.connector),
+        JSON.stringify({ ...c, at: new Date().toISOString() }),
+      );
     for (const c of connectorStatus)
       if (c.error)
         log.warn("conversation.connector_failed", {

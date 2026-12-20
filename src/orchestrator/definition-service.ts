@@ -28,6 +28,8 @@ import {
   writeAgent,
   writeAutomation,
   writeFactoryFile,
+  writeConnector,
+  type ConnectorEdit,
 } from "../definition/write.ts";
 import { commitDefinition, ensureHistory } from "../definition/history.ts";
 import {
@@ -228,6 +230,25 @@ export class DefinitionService {
         { models },
       );
     });
+  }
+
+  /** Write or remove one factory MCP server (#188: a Connector), then reload; widening waits for approval. */
+  saveConnector(
+    name: string,
+    edit: ConnectorEdit | null,
+    revision: string,
+  ): Promise<DefinitionWrite> {
+    return this.writeDefinition(
+      edit === null ? `Remove connector ${name}` : `Edit connector ${name}`,
+      () =>
+        writeConnector(
+          this.config.definitionDir,
+          name,
+          edit,
+          revision,
+          HARNESS_DEFAULT,
+        ),
+    );
   }
 
   /**

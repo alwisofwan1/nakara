@@ -112,6 +112,7 @@ import {
 import { definitionHistory } from "../definition/history.ts";
 import { FactorySettings } from "../orchestrator/settings.ts";
 import { readStatus } from "./status.ts";
+import { connectorRoutes } from "./connectors.ts";
 import { githubAppRoutes } from "./github-app.ts";
 import { GithubApp } from "../intake/github-app.ts";
 import {
@@ -747,6 +748,8 @@ function createFactoryApi(
               404,
             ),
       )
+      // A factory's MCP servers and the Connectors Conversations read (#188).
+      .route("/connectors", connectorRoutes())
       .get("/items", (c) =>
         c.json(readThreads(store, c.var.factory.record?.id)),
       )

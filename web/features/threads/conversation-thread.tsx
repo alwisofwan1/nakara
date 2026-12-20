@@ -36,7 +36,7 @@ import { relativeTime, timeOfDay } from "../../lib/format";
 import { Icon } from "../../ui/icons";
 import { MarkdownText, RefText } from "../../ui/markdown";
 import { money } from "../item/item-cards";
-import { FactoryAvatar, useFactories } from "../../app/factory";
+import { useFactories } from "../../app/factory";
 import { useFactoryMention } from "./factory-mention";
 import { ConversationTitle } from "./conversation-title-view";
 import { ReportCard, reportOf } from "./report-card";

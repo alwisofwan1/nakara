@@ -468,6 +468,112 @@ export function serializeFactory(text: string, edit: FactoryEdit): string {
   return eol === "\n" ? out : out.replaceAll("\n", eol);
 }
 
+/** A Connector's transport, as the catalog or the custom form gives it (#188). */
+export type ConnectorServer =
+  | { command: string; args: string[]; env: Record<string, string> }
+  | { url: string; headers: Record<string, string> };
+
+/** A change to one factory MCP server (#188); an omitted key keeps its value. */
+export interface ConnectorEdit {
+  /** A new or replaced transport; its old command, args, env, url and headers go. */
+  server?: ConnectorServer | undefined;
+  tools?: readonly string[] | undefined;
+  conversation?: boolean | undefined;
+  /** False keeps it out of agent runs; true removes the key (the default). */
+  agents?: boolean | undefined;
+  /** Empty removes the key. */
+  egress?: readonly string[] | undefined;
+  /** Secret names to declare in the factory's `secrets`, if missing. */
+  secrets?: readonly string[] | undefined;
+}
+
+const TRANSPORT_KEYS = ["command", "args", "env", "url", "headers"] as const;
+
+/**
+ * Write one `mcpServers.<name>` of factory.yaml (#188), keeping comments and
+ * the other servers; null removes it. A new server needs a transport.
+ */
+export function serializeConnector(
+  text: string,
+  name: string,
+  edit: ConnectorEdit | null,
+): string {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lf = text.replaceAll("\r\n", "\n");
+  const doc = parseDocument(lf, { intAsBigInt: true });
+  if (doc.errors[0]) throw new Error(doc.errors[0].message);
+  const keepFlows = flowText(doc, lf);
+  const at = ["mcpServers", name];
+  if (edit === null) {
+    if (!doc.hasIn(at)) throw new Error(`mcpServers.${name}: no such server`);
+    doc.deleteIn(at);
+  } else {
+    if (!doc.hasIn(at) && !edit.server)
+      throw new Error(
+        `mcpServers.${name}: a new server needs a command or a url`,
+      );
+    if (!isMap(doc.getIn(["mcpServers"], true)))
+      doc.setIn(["mcpServers"], doc.createNode({}));
+    if (!isMap(doc.getIn(at, true))) doc.setIn(at, doc.createNode({}));
+    if (edit.server) {
+      for (const key of TRANSPORT_KEYS) doc.deleteIn([...at, key]);
+      for (const [key, value] of Object.entries(edit.server))
+        if (
+          !(Array.isArray(value)
+            ? value.length === 0
+            : typeof value === "object" && Object.keys(value).length === 0)
+        )
+          doc.setIn([...at, key], doc.createNode(value));
+    }
+    if (edit.tools)
+      doc.setIn([...at, "tools"], doc.createNode([...edit.tools]));
+    if (edit.conversation !== undefined) {
+      if (edit.conversation) doc.setIn([...at, "conversation"], true);
+      else doc.deleteIn([...at, "conversation"]);
+    }
+    if (edit.agents !== undefined) {
+      if (edit.agents) doc.deleteIn([...at, "agents"]);
+      else doc.setIn([...at, "agents"], false);
+    }
+    if (edit.egress !== undefined) {
+      if (edit.egress.length)
+        doc.setIn([...at, "egress"], doc.createNode([...edit.egress]));
+      else doc.deleteIn([...at, "egress"]);
+    }
+    const missing = (edit.secrets ?? []).filter((secret) => {
+      const list = doc.get("secrets", true);
+      return !(
+        isSeq(list) && list.items.some((i) => isScalar(i) && i.value === secret)
+      );
+    });
+    if (missing.length) {
+      const list = doc.get("secrets", true);
+      if (isSeq(list))
+        for (const secret of missing) list.add(doc.createNode(secret));
+      else doc.set("secrets", doc.createNode(missing));
+    }
+  }
+  const out = keepFlows(doc.toString({ lineWidth: 0 }));
+  return eol === "\n" ? out : out.replaceAll("\n", eol);
+}
+
+/** Write or remove one factory MCP server, as writeFactoryFile writes (#188). */
+export function writeConnector(
+  root: string,
+  name: string,
+  edit: ConnectorEdit | null,
+  revision: string,
+  defaults: ResolvedHarness,
+): Promise<WriteResult> {
+  return writeTextFile(
+    root,
+    FACTORY_FILE,
+    (text) => serializeConnector(text, name, edit),
+    revision,
+    defaults,
+  );
+}
+
 /** One flow collection as the yaml library writes it, without its comments. */
 const flowString = (node: YAMLMap | YAMLSeq) => {
   const bare = node.clone();

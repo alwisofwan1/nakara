@@ -93,6 +93,13 @@ export async function turnConnectors(
   return out;
 }
 
+/** The kv key of a Connector's last read in a factory, for its tab (#188). */
+export const connectorReadKey = (factoryId: number, name: string) =>
+  `connector:${factoryId}:${name}:last`;
+
+/** A Connector's last read: when, and what the gate offered or why it could not. */
+export type ConnectorRead = GateStatus & { at: string };
+
 /** What each Connector offered in the turn, or why it could not; empty without Connectors. */
 export async function connectorStatuses(
   prepared: TurnConnectors,

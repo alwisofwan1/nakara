@@ -24,6 +24,7 @@ import { Route as FSlugIndexRouteImport } from './routes/f.$slug.index'
 import { Route as FSlugActivityRouteImport } from './routes/f.$slug.activity'
 import { Route as FSlugAutomationsRouteImport } from './routes/f.$slug.automations'
 import { Route as FSlugBlueprintRouteImport } from './routes/f.$slug.blueprint'
+import { Route as FSlugConnectorsRouteImport } from './routes/f.$slug.connectors'
 import { Route as FSlugDefinitionRouteImport } from './routes/f.$slug.definition'
 import { Route as FSlugSettingsRouteImport } from './routes/f.$slug.settings'
 import { Route as FSlugThreadsRouteImport } from './routes/f.$slug.threads'
@@ -106,6 +107,11 @@ const FSlugBlueprintRoute = FSlugBlueprintRouteImport.update({
   path: '/f/$slug/blueprint',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FSlugConnectorsRoute = FSlugConnectorsRouteImport.update({
+  id: '/f/$slug/connectors',
+  path: '/f/$slug/connectors',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FSlugDefinitionRoute = FSlugDefinitionRouteImport.update({
   id: '/f/$slug/definition',
   path: '/f/$slug/definition',
@@ -152,6 +158,7 @@ export interface FileRoutesByFullPath {
   '/f/$slug/activity': typeof FSlugActivityRoute
   '/f/$slug/automations': typeof FSlugAutomationsRoute
   '/f/$slug/blueprint': typeof FSlugBlueprintRoute
+  '/f/$slug/connectors': typeof FSlugConnectorsRoute
   '/f/$slug/definition': typeof FSlugDefinitionRoute
   '/f/$slug/settings': typeof FSlugSettingsRoute
   '/f/$slug/threads': typeof FSlugThreadsRoute
@@ -175,6 +182,7 @@ export interface FileRoutesByTo {
   '/f/$slug/activity': typeof FSlugActivityRoute
   '/f/$slug/automations': typeof FSlugAutomationsRoute
   '/f/$slug/blueprint': typeof FSlugBlueprintRoute
+  '/f/$slug/connectors': typeof FSlugConnectorsRoute
   '/f/$slug/definition': typeof FSlugDefinitionRoute
   '/f/$slug/settings': typeof FSlugSettingsRoute
   '/f/$slug/threads': typeof FSlugThreadsRoute
@@ -199,6 +207,7 @@ export interface FileRoutesById {
   '/f/$slug/activity': typeof FSlugActivityRoute
   '/f/$slug/automations': typeof FSlugAutomationsRoute
   '/f/$slug/blueprint': typeof FSlugBlueprintRoute
+  '/f/$slug/connectors': typeof FSlugConnectorsRoute
   '/f/$slug/definition': typeof FSlugDefinitionRoute
   '/f/$slug/settings': typeof FSlugSettingsRoute
   '/f/$slug/threads': typeof FSlugThreadsRoute
@@ -224,6 +233,7 @@ export interface FileRouteTypes {
     | '/f/$slug/activity'
     | '/f/$slug/automations'
     | '/f/$slug/blueprint'
+    | '/f/$slug/connectors'
     | '/f/$slug/definition'
     | '/f/$slug/settings'
     | '/f/$slug/threads'
@@ -247,6 +257,7 @@ export interface FileRouteTypes {
     | '/f/$slug/activity'
     | '/f/$slug/automations'
     | '/f/$slug/blueprint'
+    | '/f/$slug/connectors'
     | '/f/$slug/definition'
     | '/f/$slug/settings'
     | '/f/$slug/threads'
@@ -270,6 +281,7 @@ export interface FileRouteTypes {
     | '/f/$slug/activity'
     | '/f/$slug/automations'
     | '/f/$slug/blueprint'
+    | '/f/$slug/connectors'
     | '/f/$slug/definition'
     | '/f/$slug/settings'
     | '/f/$slug/threads'
@@ -294,6 +306,7 @@ export interface RootRouteChildren {
   FSlugActivityRoute: typeof FSlugActivityRoute
   FSlugAutomationsRoute: typeof FSlugAutomationsRoute
   FSlugBlueprintRoute: typeof FSlugBlueprintRoute
+  FSlugConnectorsRoute: typeof FSlugConnectorsRoute
   FSlugDefinitionRoute: typeof FSlugDefinitionRoute
   FSlugSettingsRoute: typeof FSlugSettingsRoute
   FSlugThreadsRoute: typeof FSlugThreadsRoute
@@ -410,6 +423,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FSlugBlueprintRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/f/$slug/connectors': {
+      id: '/f/$slug/connectors'
+      path: '/f/$slug/connectors'
+      fullPath: '/f/$slug/connectors'
+      preLoaderRoute: typeof FSlugConnectorsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/f/$slug/definition': {
       id: '/f/$slug/definition'
       path: '/f/$slug/definition'
@@ -470,6 +490,7 @@ const rootRouteChildren: RootRouteChildren = {
   FSlugActivityRoute: FSlugActivityRoute,
   FSlugAutomationsRoute: FSlugAutomationsRoute,
   FSlugBlueprintRoute: FSlugBlueprintRoute,
+  FSlugConnectorsRoute: FSlugConnectorsRoute,
   FSlugDefinitionRoute: FSlugDefinitionRoute,
   FSlugSettingsRoute: FSlugSettingsRoute,
   FSlugThreadsRoute: FSlugThreadsRoute,
