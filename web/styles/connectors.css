@@ -1,0 +1,32 @@
+/* Connectors page (#188): the factory's servers and the catalog. */
+@layer components {
+  .connector-list {
+    @apply grid gap-3;
+  }
+  .connector-card {
+    @apply grid gap-2 rounded-control border border-line p-4;
+  }
+  .connector-status {
+    @apply rounded-chip bg-soft px-inset-badge text-caption text-muted;
+  }
+  .connector-status.connector-applied {
+    @apply text-ok;
+  }
+  .connector-status.connector-waiting {
+    @apply text-attn;
+  }
+  .connector-status.connector-not-applied {
+    @apply text-bad;
+  }
+  .connector-catalog {
+    @apply grid gap-3;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  }
+  .connector-entry {
+    @apply flex flex-col gap-1 rounded-control border border-line p-4;
+  }
+  .connector-tools {
+    @apply grid gap-1;
+    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  }
+}

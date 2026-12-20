@@ -249,6 +249,12 @@ export class Factory {
     return this.definitions.saveAutomation(...args);
   }
 
+  saveConnector(
+    ...args: Parameters<DefinitionService["saveConnector"]>
+  ): ReturnType<DefinitionService["saveConnector"]> {
+    return this.definitions.saveConnector(...args);
+  }
+
   saveFactory(
     ...args: Parameters<DefinitionService["saveFactory"]>
   ): Promise<DefinitionWrite> {

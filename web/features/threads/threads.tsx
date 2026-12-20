@@ -11,7 +11,6 @@ import {
   useState,
 } from "react";
 import type {
-  ConversationSummaryDto,
   ItemViewDto,
   Stage,
   ThreadItemDto,

@@ -18,6 +18,7 @@
 @import "./styles/palette.css";
 @import "./styles/blueprint.css";
 @import "./styles/automations.css";
+@import "./styles/connectors.css";
 @import "./styles/agents.css";
 @import "./styles/inbox.css";
 @import "./styles/wizard.css";

@@ -1,0 +1,337 @@
+// The Connectors tab (#188, slice 2): a factory's MCP servers as factory.yaml
+// has them, which of them Conversations read through, the catalog, and the
+// writes. Never a secret's value, a server's args, env or header values.
+import { isDeepStrictEqual } from "node:util";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { Hono } from "hono";
+import { validator } from "hono/validator";
+import { parse } from "yaml";
+import { z } from "zod";
+
+import {
+  CONNECTOR_CATALOG,
+  type CatalogEntry,
+  catalogEntry,
+} from "../definition/connector-catalog.ts";
+import { fileRevision, SECRET_REF } from "../definition/load.ts";
+import { type ConnectorEdit, FACTORY_FILE } from "../definition/write.ts";
+import {
+  type ConnectorRead,
+  connectorReadKey,
+} from "../orchestrator/conversation-connectors.ts";
+import type { Factory } from "../orchestrator/factory.ts";
+import { readSecrets } from "../secrets.ts";
+import { checkResultDto, problemDto } from "./definition.ts";
+
+export interface ConnectorDto {
+  name: string;
+  /** The catalog entry's title, or the server's name. */
+  title: string;
+  catalog: string | null;
+  transport: "command" | "url";
+  /** The command's program, or the URL's host: never args or a query. */
+  target: string;
+  conversation: boolean;
+  agents: boolean;
+  tools: string[];
+  hosts: string[];
+  secrets: string[];
+  missingSecrets: string[];
+  /** applied: the running definition has it as written; waiting: for the Operator's approval; not applied: the last reload failed. */
+  status: "applied" | "waiting" | "not applied";
+  lastRead: ConnectorRead | null;
+}
+
+export interface ConnectorsDto {
+  /** managed: Nakara writes factory.yaml; repo: the factory's repository owns it, read only here. */
+  editable: boolean;
+  revision: string | null;
+  servers: ConnectorDto[];
+  /** Reach lines waiting for approval, for any change; null when none. */
+  pending: string[] | null;
+  secretsFile: string;
+  /** Why the secrets file cannot be read; null when it can (or is absent). */
+  secretsProblem: string | null;
+  catalog: CatalogEntry[];
+}
+
+type RawServer = Record<string, unknown>;
+
+const strings = (v: unknown) =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
+/** An npm spec without its version: `@sentry/mcp-server@4.9.0` → `@sentry/mcp-server`. */
+const packageOf = (arg: string) => arg.replace(/(?<=.)@[^@/]+$/, "");
+
+/** The catalog entry a server came from: by its name, else by its package, binary or URL. */
+function catalogOf(name: string, s: RawServer): CatalogEntry | undefined {
+  const byName = catalogEntry(name);
+  if (byName) return byName;
+  const packages = strings(s.args).map(packageOf);
+  return CONNECTOR_CATALOG.find((e) => {
+    if ("url" in e.server) return s.url === e.server.url;
+    if (e.server.command !== "npx") return s.command === e.server.command;
+    const pkg = e.server.args.find((a) => a.includes("@", 1));
+    return s.command === "npx" && !!pkg && packages.includes(packageOf(pkg));
+  });
+}
+
+function hostsOf(s: RawServer): string[] {
+  const host =
+    typeof s.url === "string" ? URL.parse(s.url)?.hostname : undefined;
+  return [...new Set([...(host ? [host] : []), ...strings(s.egress)])];
+}
+
+function secretsOf(s: RawServer): string[] {
+  return [
+    ...new Set(
+      [...JSON.stringify(s).matchAll(SECRET_REF)].map((m) => m[1] ?? ""),
+    ),
+  ].filter(Boolean);
+}
+
+export async function readConnectors(factory: Factory): Promise<ConnectorsDto> {
+  const dir = factory.config.definitionDir;
+  const bytes = await readFile(join(dir, FACTORY_FILE)).catch(() => null);
+  let file: Record<string, unknown> = {};
+  try {
+    file = (bytes && parse(bytes.toString("utf8"))) ?? {};
+  } catch {
+    file = {};
+  }
+  const servers =
+    file.mcpServers && typeof file.mcpServers === "object"
+      ? (file.mcpServers as Record<string, RawServer>)
+      : {};
+  const running = factory.definition?.factory.mcpServers ?? {};
+  const pending = factory.pendingReach();
+  let secretsProblem: string | null = null;
+  let stored: Record<string, string> = {};
+  try {
+    stored = await readSecrets(factory.config.secretsPath);
+  } catch (error) {
+    secretsProblem = error instanceof Error ? error.message : String(error);
+  }
+  const factoryId = factory.record?.id;
+  const store = factory.store;
+  return {
+    editable: factory.record?.definition_mode === "managed",
+    revision: bytes ? fileRevision(bytes) : null,
+    pending,
+    secretsFile: factory.config.secretsPath,
+    secretsProblem,
+    catalog: [...CONNECTOR_CATALOG],
+    servers: Object.entries(servers)
+      .filter(([, s]) => s && typeof s === "object" && !("warpId" in s))
+      .map(([name, s]): ConnectorDto => {
+        const entry = catalogOf(name, s);
+        const secrets = secretsOf(s);
+        const last =
+          factoryId === undefined
+            ? undefined
+            : store.getKv(connectorReadKey(factoryId, name));
+        const applied =
+          name in running &&
+          isDeepStrictEqual(
+            JSON.parse(JSON.stringify(running[name])),
+            JSON.parse(JSON.stringify(s)),
+          );
+        return {
+          name,
+          title: entry?.title ?? name,
+          catalog: entry?.id ?? null,
+          transport: typeof s.url === "string" ? "url" : "command",
+          target:
+            typeof s.url === "string"
+              ? (URL.parse(s.url)?.host ?? "")
+              : (String(s.command ?? "")
+                  .split("/")
+                  .pop() ?? ""),
+          conversation: s.conversation === true,
+          agents: s.agents !== false,
+          tools: strings(s.tools),
+          hosts: hostsOf(s),
+          secrets,
+          missingSecrets: secretsProblem
+            ? secrets
+            : secrets.filter((n) => !stored[n]),
+          status: applied ? "applied" : pending ? "waiting" : "not applied",
+          lastRead: last ? (JSON.parse(last) as ConnectorRead) : null,
+        };
+      }),
+  };
+}
+
+const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+const TOOL = z.string().regex(/^[\w-]+$/);
+const HOST = z
+  .string()
+  .regex(
+    /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$|^[a-z0-9-]+$/i,
+  );
+
+const putBody = z
+  .object({
+    revision: z.string(),
+    /** Fill the transport, secrets, hosts and default tools from a catalog entry. */
+    catalog: z.string().optional(),
+    server: z
+      .union([
+        z
+          .object({
+            command: z.string().min(1).max(500),
+            args: z.array(z.string().max(2000)).max(50).default([]),
+            env: z.record(z.string(), z.string().max(2000)).default({}),
+          })
+          .strict(),
+        z
+          .object({
+            url: z.url().max(2000),
+            headers: z.record(z.string(), z.string().max(2000)).default({}),
+          })
+          .strict(),
+      ])
+      .optional(),
+    tools: z.array(TOOL).max(200).optional(),
+    conversation: z.boolean().optional(),
+    agents: z.boolean().optional(),
+    egress: z.array(HOST).max(50).optional(),
+  })
+  .strict();
+
+const apiError = (code: string, message: string) => ({
+  error: { code, message },
+});
+
+export function connectorRoutes() {
+  return new Hono<{ Variables: { factory: Factory } }>()
+    .get("/", async (c) => c.json(await readConnectors(c.var.factory), 200))
+    .put(
+      "/:name",
+      validator("param", (value, c) => {
+        const name = String(value.name ?? "");
+        if (!NAME.test(name) || name === "nakara")
+          return c.json(
+            apiError(
+              "invalid",
+              "A connector's name is 1–40 lowercase letters, digits, - or _, and not nakara.",
+            ),
+            400,
+          );
+        return { name };
+      }),
+      validator("json", (value, c) => {
+        const parsed = putBody.safeParse(value);
+        if (!parsed.success)
+          return c.json(
+            apiError(
+              "invalid",
+              parsed.error.issues[0]?.message ?? "Invalid connector",
+            ),
+            400,
+          );
+        return parsed.data;
+      }),
+      async (c) => {
+        const { name } = c.req.valid("param");
+        const body = c.req.valid("json");
+        if (c.var.factory.record?.definition_mode !== "managed")
+          return c.json(
+            apiError(
+              "read_only",
+              "This factory's definition lives in its repository: add the server to factory.yaml there.",
+            ),
+            409,
+          );
+        const entry = body.catalog ? catalogEntry(body.catalog) : undefined;
+        if (body.catalog && !entry)
+          return c.json(
+            apiError("invalid", `No catalog entry ${body.catalog}.`),
+            400,
+          );
+        const server = body.server ?? entry?.server;
+        const edit: ConnectorEdit = {
+          server,
+          tools: body.tools ?? entry?.tools,
+          conversation: body.conversation,
+          agents: body.agents,
+          egress:
+            body.egress ??
+            (entry && "command" in entry.server ? entry.hosts : undefined),
+          secrets: [
+            ...(entry?.secrets.map((s) => s.name) ?? []),
+            ...(server ? secretsOf(server) : []),
+          ],
+        };
+        const result = await c.var.factory.saveConnector(
+          name,
+          edit,
+          body.revision,
+        );
+        if (!result.ok && result.code === "conflict")
+          return c.json(apiError("conflict", result.message), 409);
+        if (!result.ok)
+          return c.json(
+            {
+              error: {
+                code: "invalid_definition",
+                message: `The connector would make the definition invalid; nothing was saved: ${result.errors.map((e) => e.message).join("; ")}`,
+                problems: result.errors.map(problemDto),
+              },
+            },
+            422,
+          );
+        return c.json(
+          {
+            ...(result.reload
+              ? checkResultDto(result.reload)
+              : { ok: true, errors: [], warnings: [] }),
+            revision: result.revision ?? body.revision,
+            pending: c.var.factory.pendingReach(),
+          },
+          200,
+        );
+      },
+    )
+    .delete(
+      "/:name",
+      validator("json", (value, c) => {
+        const parsed = z.object({ revision: z.string() }).safeParse(value);
+        if (!parsed.success)
+          return c.json(apiError("invalid", "Send the file's revision."), 400);
+        return parsed.data;
+      }),
+      async (c) => {
+        const name = c.req.param("name");
+        if (c.var.factory.record?.definition_mode !== "managed")
+          return c.json(
+            apiError(
+              "read_only",
+              "This factory's definition lives in its repository.",
+            ),
+            409,
+          );
+        const result = await c.var.factory.saveConnector(
+          name,
+          null,
+          c.req.valid("json").revision,
+        );
+        if (!result.ok && result.code === "conflict")
+          return c.json(apiError("conflict", result.message), 409);
+        if (!result.ok)
+          return c.json(
+            {
+              error: {
+                code: "invalid_definition",
+                message: result.errors.map((e) => e.message).join("; "),
+                problems: result.errors.map(problemDto),
+              },
+            },
+            422,
+          );
+        return c.json({ ok: true, revision: result.revision ?? null }, 200);
+      },
+    );
+}
