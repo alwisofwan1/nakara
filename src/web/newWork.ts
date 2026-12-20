@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_ATTEMPTS } from "../db/attempts.ts";
 import type { Store, WorkItem } from "../db.ts";
 import type { Definition } from "../definition/load.ts";
 import {
@@ -21,6 +22,8 @@ export interface NewWorkOptionsDto {
     automation: string | null;
     budgetUsd: number;
     requester: string;
+    /** Best-of-N attempts of the first implement (#23), the factory's setting. */
+    attempts: number;
   };
   requesters: string[];
   /** The factory's Spec rule: the form offers "Write a Spec first" only under `when_asked`. */
@@ -63,6 +66,7 @@ export function readNewWorkOptions(
       automation: manualAutomation(definition)?.name ?? null,
       budgetUsd: settings?.budgetUsd ?? store.defaultBudgetUsd,
       requester: DEFAULT_REQUESTER,
+      attempts: settings?.attempts ?? 1,
     },
     requesters: [...requesters],
     specRule: settings?.specRule ?? "when_asked",
@@ -94,6 +98,8 @@ export const newWorkInput = z
     requester: z.string().trim().min(1, "The requester is required.").max(100),
     /** Ask for a Spec before code; only a `when_asked` factory accepts it. */
     spec: z.boolean().default(false),
+    /** Best-of-N attempts of the first implement (#23); the factory's when omitted. */
+    attempts: z.number().int().min(1).max(MAX_ATTEMPTS).optional(),
   })
   .refine((v) => v.issueUrl || (v.title && v.request), {
     message: "Enter a title and a request, or a GitHub issue URL to import.",
@@ -182,6 +188,7 @@ export async function createNewWork(
     automation: input.automation,
     budgetUsd: input.budgetUsd,
     specRequested: input.spec,
+    ...(input.attempts !== undefined && { attempts: input.attempts }),
   };
   const match = ISSUE_URL.exec(input.issueUrl);
   if (!match)

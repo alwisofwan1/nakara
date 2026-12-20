@@ -10,6 +10,7 @@ import {
   type WorkItem,
 } from "../db.ts";
 import { SECRET_REF } from "../definition/load.ts";
+import { reportRun } from "./attempts.ts";
 import { runLimitReached } from "../domain/policy.ts";
 import type { McpServer } from "../definition/schema.ts";
 import type { runTurn } from "../harness/claude.ts";
@@ -64,7 +65,7 @@ export function harnessBins(c: Config) {
 }
 
 export function reportStopped(store: Store, run: Run): void {
-  store.addEvent(run.item_id, "run_stopped", {
+  reportRun(store, run, "run_stopped", {
     runId: String(run.id),
     agent: run.agent,
     role: run.role,
@@ -189,12 +190,23 @@ export async function recoverOrphanedRuns(
       run?.agent_type !== "REFLECT" &&
       run?.agent_type !== "SCORE"
     )
-      store.addEvent(orphan.item_id, "agent_report", {
-        runId: String(orphan.id),
-        agent: orphan.agent,
-        status: "failed",
-        error: orphan.error,
-      });
+      reportRun(
+        store,
+        {
+          id: orphan.id,
+          item_id: orphan.item_id,
+          agent: orphan.agent,
+          role: "agent",
+          attempt: run?.attempt ?? null,
+        },
+        "agent_report",
+        {
+          runId: String(orphan.id),
+          agent: orphan.agent,
+          status: "failed",
+          error: orphan.error,
+        },
+      );
   }
 }
 
@@ -221,7 +233,7 @@ export function failRun(
     log_path: run.log_path,
   });
   if (run.role === "agent")
-    store.addEvent(run.item_id, "agent_report", {
+    reportRun(store, run, "agent_report", {
       runId: String(run.id),
       agent: run.agent,
       status: "failed",

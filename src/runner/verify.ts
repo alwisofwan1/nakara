@@ -21,6 +21,7 @@ import {
 import {
   ensureBareClone,
   initFromCache,
+  itemRoot,
   openInternal,
   run,
 } from "./workspace.ts";
@@ -46,6 +47,8 @@ export interface VerifyJob {
   /** Where the full output goes, redacted; an internal file of the item. */
   logPath: string;
   signal?: AbortSignal | undefined;
+  /** The Best-of-N attempt (#23) whose branch it verifies: attempts verify side by side. */
+  attempt?: number | null;
 }
 
 export interface VerifyCommand {
@@ -230,7 +233,7 @@ export async function runVerify(
   const write = (text: string) =>
     log.write(redact(text, secrets) as string).then(() => undefined);
   // Nakara's own directory for the checkout; the previous verify's goes first.
-  const root = join(job.dirs.workDir, `item-${job.itemId}.verify`);
+  const root = `${itemRoot(job.dirs.workDir, job.itemId, job.attempt ?? null)}.verify`;
   try {
     await write(
       `# Verify of ${job.owner}/${job.name} at ${job.head} on ${job.runner} (${image})\n`,

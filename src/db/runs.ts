@@ -47,6 +47,8 @@ interface RunFields {
   tools: string | null;
   /** 1 for a dispatched review run, which used up one of its item's reviews; it gives it back when it ends without a verdict. */
   counts_review: number;
+  /** Which of its item's Best-of-N attempts the run works on (#23); null for any other run. */
+  attempt: number | null;
 }
 
 /**
@@ -164,12 +166,12 @@ export class RunRepository extends Repository {
       | "session_id"
       | "status"
     > &
-      Partial<Pick<Run, "counts_review">>,
+      Partial<Pick<Run, "counts_review" | "attempt">>,
   ): Run {
     // A Work Item's Runs are billed to its Factory; items never move.
     const id = this.run(
-      `INSERT INTO runs (item_id, factory_id, role, agent, agent_type, harness, model, session_id, status, input, started_at, instance_id, counts_review)
-       VALUES (?, (SELECT factory_id FROM work_items WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO runs (item_id, factory_id, role, agent, agent_type, harness, model, session_id, status, input, started_at, instance_id, counts_review, attempt)
+       VALUES (?, (SELECT factory_id FROM work_items WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       input.item_id,
       input.item_id,
       input.role,
@@ -183,6 +185,7 @@ export class RunRepository extends Repository {
       now(),
       input.status === "running" ? this.instanceId : null,
       input.counts_review ?? 0,
+      input.attempt ?? null,
     );
     // Every run counts toward the item's run limit, however it ends, except
     // a reflect or score run: Nakara starts it, so it must not use up the item's work.
@@ -598,6 +601,7 @@ export class RunRepository extends Repository {
             status: "queued",
             input: RESUME_INPUT,
             counts_review: run.counts_review,
+            attempt: run.attempt,
           })
         : undefined;
     // The judgment of an interrupted score run waits on the run that continues it.

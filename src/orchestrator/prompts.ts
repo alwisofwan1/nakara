@@ -136,6 +136,24 @@ ${skillsBlock(def.foreman)}
 `;
 }
 
+/** The branch an item's implement works on. */
+export const itemBranch = (item: Pick<WorkItem, "id" | "title">) =>
+  `nakara/${item.id}-${slugify(item.title)}`;
+
+/** The branch Best-of-N attempt `k` of the item works on (#23). */
+export const attemptBranch = (
+  item: Pick<WorkItem, "id" | "title">,
+  k: number,
+) => `${itemBranch(item)}-a${k}`;
+
+/** What an attempt's agent is told instead of opening the PR (#23). */
+function attemptBlock(item: WorkItem, attempt: { k: number; of: number }) {
+  const branch = attemptBranch(item, attempt.k);
+  return `- You are attempt ${attempt.k} of ${attempt.of}: ${attempt.of} agents work on this same brief side by side, each on its own branch, and Nakara picks one of them. Create the branch \`${branch}\` from the default branch, commit there, and push it to origin.
+- **Do not open a PR**, and do not push to any other branch. The picked attempt is asked to open the PR afterwards.
+- Never merge a PR. Never force-push to the default branch. Do not commit scratch files, logs, or screenshots.`;
+}
+
 export function agentSystemPrompt(
   def: Definition,
   agent: AgentDef,
@@ -144,6 +162,8 @@ export function agentSystemPrompt(
   evidence: Proof[] = [],
   /** The Operator's files from the Conversation, staged read-only (#182). */
   attachments: string[] = [],
+  /** The Best-of-N attempt (#23) the run works on. */
+  attempt: { k: number; of: number } | null = null,
 ): string {
   if (agent.type === "SCORE")
     return `# Nakara runtime contract (${agent.name}, SCORE)
@@ -158,7 +178,7 @@ ${reposBlock(ws)}
 ---
 
 `;
-  const branch = `nakara/${item.id}-${slugify(item.title)}`;
+  const branch = itemBranch(item);
   const reviewer = agent.type === "REVIEW";
   return `# Nakara runtime contract (${agent.name}, ${agent.type})
 
@@ -172,7 +192,9 @@ ${
   reviewer
     ? `- You are read-only. Do not edit files, commit, push, or post on the PR. Read the diff with \`gh pr diff\` and \`git\`.
 - Start your report with the line \`Verdict: accepted\`, \`Verdict: revision needed\` or \`Verdict: human decision needed\`. Nakara records it as the review outcome.`
-    : `- For changes, create or reuse the branch \`${branch}\`. Commit there, push it to origin, and open a **draft** PR with \`gh pr create --draft\`.
+    : attempt
+      ? attemptBlock(item, attempt)
+      : `- For changes, create or reuse the branch \`${branch}\`. Commit there, push it to origin, and open a **draft** PR with \`gh pr create --draft\`.
 - Add the label \`${def.label}\` to every PR and issue that you create. Create the label first if it is missing: \`gh label create "${def.label}" --force\`.
 - End the body of every issue you create with the line \`<!-- nakara-item: ${item.id} -->\`. It tells the intake the issue belongs to this work item instead of being new work.
 - When a spec PR already exists for this work item, work on its branch and PR. Do not open a second PR.
@@ -303,6 +325,8 @@ export function renderEvent(
     }
     case "agent_report":
       return `## Report from \`${p.agent}\` (run #${p.runId}, ${p.status})\n${p.error ? `Error: ${p.error}\n` : ""}${p.status === "failed" && givenBack ? `${givenBack}\n` : ""}${clip(p.report ?? "(no report)", 30_000)}${p.notOnPr || p.verify || p.proof ? `\n\n### Checked by Nakara\n${[p.notOnPr, p.verify, p.proof].filter(Boolean).join("\n\n")}` : ""}`;
+    case "attempts_done":
+      return `## Attempts ended\n${p.summary}\n\nNakara compares the attempts and picks one; it reports the picked attempt, whose agent opens the PR. Do not dispatch or follow up the implementation agent until then. End your turn.`;
     case "human_reply":
       if (p.kind === "spec")
         return `## Spec decision\nThe human ${p.approved === "true" ? "APPROVED" : "REQUESTED CHANGES to"} the spec ${p.refUrl ?? ""}.${p.answer ? `\nComment: ${p.answer}` : ""}`;

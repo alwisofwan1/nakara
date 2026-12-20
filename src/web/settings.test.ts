@@ -128,6 +128,7 @@ test("factory settings: the record, its definition and its active items", () => 
         maxReviews: 1,
         maxRevisions: 2,
         maxRuns: 50,
+        attempts: 1,
         specRule: "when_asked",
         gateChecks: [],
         defaults: {
@@ -135,6 +136,7 @@ test("factory settings: the record, its definition and its active items", () => 
           maxReviews: 1,
           maxRevisions: 2,
           maxRuns: 50,
+          attempts: 1,
         },
         dailyBudget: NO_DAILY_BUDGET,
       },
@@ -378,18 +380,25 @@ test("limits: a factory without settings uses the env defaults, a saved one its 
   const limitsOf = (item: { id: number }) => {
     // biome-ignore lint/style/noNonNullAssertion: Created above.
     const row = store.item(item.id)!;
-    return [row.budget_usd, row.max_reviews, row.max_revisions, row.max_runs];
+    return [
+      row.budget_usd,
+      row.max_reviews,
+      row.max_revisions,
+      row.max_runs,
+      row.attempts,
+    ];
   };
   const defaults = {
     budgetUsd: 15,
     maxReviews: 1,
     maxRevisions: 2,
     maxRuns: 50,
+    attempts: 1,
   };
 
   // No saved settings: exactly the env limits.
   const before = create(harborId);
-  assert.deepEqual(limitsOf(before), [15, 1, 2, 50]);
+  assert.deepEqual(limitsOf(before), [15, 1, 2, 50, 1]);
   assert.deepEqual((await call("GET", "f/harbor/settings")).body.limits, {
     ...defaults,
     specRule: "when_asked",
@@ -403,6 +412,7 @@ test("limits: a factory without settings uses the env defaults, a saved one its 
     maxReviews: 3,
     maxRevisions: 0,
     maxRuns: 120,
+    attempts: 3,
   });
   assert.deepEqual(saved, {
     status: 200,
@@ -411,15 +421,16 @@ test("limits: a factory without settings uses the env defaults, a saved one its 
       maxReviews: 3,
       maxRevisions: 0,
       maxRuns: 120,
+      attempts: 3,
       specRule: "when_asked",
       gateChecks: [],
       defaults,
       dailyBudget: NO_DAILY_BUDGET,
     },
   });
-  assert.deepEqual(limitsOf(create(harborId)), [5, 3, 0, 120]);
+  assert.deepEqual(limitsOf(create(harborId)), [5, 3, 0, 120, 3]);
   // Another factory keeps the env defaults.
-  assert.deepEqual(limitsOf(create(other.id)), [15, 1, 2, 50]);
+  assert.deepEqual(limitsOf(create(other.id)), [15, 1, 2, 50, 1]);
   // An explicit budget from New work still wins.
   assert.equal(
     store.createItem({
@@ -432,7 +443,7 @@ test("limits: a factory without settings uses the env defaults, a saved one its 
     8,
   );
   // Items created before the change keep the limits they copied (ADR-0006 rule 1).
-  assert.deepEqual(limitsOf(before), [15, 1, 2, 50]);
+  assert.deepEqual(limitsOf(before), [15, 1, 2, 50, 1]);
 
   // An omitted key stays; null resets one to its default.
   const reset = await call("PUT", "f/harbor/settings/limits", {
@@ -444,12 +455,13 @@ test("limits: a factory without settings uses the env defaults, a saved one its 
     maxReviews: 3,
     maxRevisions: 4,
     maxRuns: 120,
+    attempts: 3,
     specRule: "when_asked",
     gateChecks: [],
     defaults,
     dailyBudget: NO_DAILY_BUDGET,
   });
-  assert.deepEqual(limitsOf(create(harborId)), [15, 3, 4, 120]);
+  assert.deepEqual(limitsOf(create(harborId)), [15, 3, 4, 120, 3]);
 });
 
 test("spec rule: saved with the limits, copied by new items, and items created before a change keep their rule", async (t) => {

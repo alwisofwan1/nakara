@@ -19,7 +19,9 @@ export type EventKind =
   | "dependency_merged"
   | "dependency_closed"
   // The Operator mentioned an agent in the thread (#150): route it to them.
-  | "operator_mention";
+  | "operator_mention"
+  // Every Best-of-N attempt of the implement ended (#23).
+  | "attempts_done";
 
 export interface ItemEvent {
   id: number;

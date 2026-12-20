@@ -23,6 +23,12 @@ export interface PrIO {
   readPrHead(prUrl: string): Promise<PrHead>;
   /** Whether `sha` is the PR head or one of its ancestors. */
   onPr(prUrl: string, sha: string, head: PrHead): Promise<boolean>;
+  /**
+   * The commit a branch of `repo` (owner/name) is at on GitHub; null when it
+   * does not exist there. For Best-of-N attempts (#23), which push a branch
+   * and open no PR.
+   */
+  readBranchHead?(repo: string, branch: string): Promise<string | null>;
 }
 
 function parsePrUrl(prUrl: string) {
@@ -60,6 +66,24 @@ export const GH_PR: PrIO = {
       // GitHub does not know a commit that was never pushed.
       if (/HTTP (404|422)\b/.test(String((error as Error).message)))
         return false;
+      throw error;
+    }
+  },
+  async readBranchHead(repo, branch) {
+    try {
+      const { stdout } = await exec(
+        "gh",
+        [
+          "api",
+          `repos/${repo}/branches/${branch.split("/").map(encodeURIComponent).join("/")}`,
+        ],
+        { timeout: 60_000 },
+      );
+      const sha = (JSON.parse(stdout) as { commit?: { sha?: string } }).commit
+        ?.sha;
+      return typeof sha === "string" ? sha : null;
+    } catch (error) {
+      if (/HTTP 404\b/.test(String((error as Error).message))) return null;
       throw error;
     }
   },

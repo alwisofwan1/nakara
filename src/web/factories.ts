@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { Repositories } from "../db.ts";
+import { MAX_ATTEMPTS } from "../db/attempts.ts";
 import type { Commit } from "../definition/history.ts";
 import {
   type AgentDefaultsForm,
@@ -141,6 +142,7 @@ export const limitsInput = z.strictObject({
   maxReviews: limit(1, 5, 1),
   maxRevisions: limit(0, 5, 1),
   maxRuns: limit(5, 200, 1),
+  attempts: limit(1, MAX_ATTEMPTS, 1),
   specRule: z.enum(SPEC_RULES).nullable().optional(),
   // The checks a factory adds to its Handoff Gate. The fixed part (pushed,
   // CI passes) has no field: no input can turn it off.

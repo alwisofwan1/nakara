@@ -73,7 +73,8 @@ Three slices, three PRs:
    toward the item's budget. The Foreman's one dispatch is one action; Policy
    refuses it when N runs would pass `maxRuns`.
 3. **Each attempt gets:**
-   - its own clone under `item-<id>/attempts/<k>/<repo>`;
+   - its own clone under `item-<id>.a<k>/<repo>`, beside the item's
+     directory, so no other run mounts it or its container home;
    - its own branch `nakara/<id>-<slug>-a<k>`;
    - a brief that tells it to commit, push its branch and report, and **not
      to open a PR** (the pick decides which one becomes the PR).
@@ -81,8 +82,11 @@ Three slices, three PRs:
    Each run's claude budget cap is the remaining item budget divided by the
    attempts still running (Q4).
 4. When an attempt reports, Nakara verifies **its branch head**, with the
-   same commands and container as today, keyed by run: `verify:<item>:a<k>`.
-   An attempt that pushed nothing, failed or was stopped is **out**.
+   same commands and container as today, in its own checkout
+   (`item-<id>.a<k>.verify`), and keeps the result on the attempt. An
+   attempt that pushed nothing, failed, was stopped or hit a rate limit with
+   no fallback is **out**. An attempt's run adds no proof screenshots and is
+   not sampled by scorers: the picked attempt proves its work on the PR.
 5. The Foreman is woken once, when every attempt has ended. It gets one
    `attempts_done` event listing each attempt (run, branch, verify, cost,
    report), not N `agent_report` events.
@@ -92,10 +96,11 @@ Three slices, three PRs:
 - Migration 034:
   - `work_items.attempts` (default 1);
   - `factory_settings.attempts`;
-  - a table `item_attempts(item_id, attempt, run_id, branch, status
-    running|reported|out|picked|discarded, verify_status, picked_reason)`.
-- `workspace.ts`: `attemptPaths(item, k)`. `prepareWorkspace` takes an
-  attempt.
+  - `runs.attempt`, so a fallback, resumed or retried run keeps its attempt;
+  - a table `item_attempts(item_id, attempt, branch, status
+    running|reported|out|picked|discarded, repo, head, verify, reason)`.
+- `workspace.ts`: `itemRoot(workDir, item, k)`. `prepareWorkspace` and
+  `repoPaths` take an attempt.
 - `ActionApplier`: the IMPLEMENT effect fans out when `attempts > 1` and no
   attempts exist. The rest of the item's flow (the single workspace,
   `pr_url`) is untouched until the pick.
@@ -173,6 +178,8 @@ Three slices, three PRs:
   repository. An item over several repositories fans out each attempt's
   clones together.
 - **A4.** Concurrency is unchanged: attempts queue like other runs.
+- **A5.** An item with a Spec runs one implement: it works on the Spec's
+  branch and PR.
 
 ## Open questions
 

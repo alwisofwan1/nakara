@@ -250,6 +250,8 @@ export interface ItemDetailDto extends ItemViewDto {
   counters: {
     reviews: { used: number; max: number };
     revisions: { used: number; max: number };
+    /** Best-of-N attempts of the first implement (#23); 1 runs one. */
+    attempts: number;
   };
   runs: ItemRunDto[];
   /** The factory's agents with their presence on this item, for the mention list. */
@@ -781,6 +783,7 @@ export function itemDetail(
     counters: {
       reviews: { used: item.review_count, max: item.max_reviews },
       revisions: { used: item.revision_count, max: item.max_revisions },
+      attempts: item.attempts,
     },
     runs: runRows(runs),
     agents: presence(agents, runs),

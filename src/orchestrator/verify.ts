@@ -30,15 +30,24 @@ export interface VerifyResult extends VerifyOutcome {
 export function verifyConfig(
   def: Definition,
   prUrl: string,
-): {
+): VerifyConfig | null {
+  const pr = parsePrUrl(prUrl);
+  return pr ? repoVerifyConfig(def, pr) : null;
+}
+
+export interface VerifyConfig {
   owner: string;
   name: string;
   commands: string[];
   runner: string | undefined;
   timeoutMs: number;
-} | null {
-  const pr = parsePrUrl(prUrl);
-  if (!pr) return null;
+}
+
+/** A repository's verify commands in the definition, when it lists some. */
+export function repoVerifyConfig(
+  def: Definition,
+  pr: { owner: string; name: string },
+): VerifyConfig | null {
   const repo = def.factory.repositories.find(
     (r) =>
       r.owner.toLowerCase() === pr.owner.toLowerCase() &&
@@ -66,11 +75,17 @@ export function currentVerify(
   live: Definition | null,
   started: Definition,
   prUrl: string,
-): {
-  def: Definition;
-  config: NonNullable<ReturnType<typeof verifyConfig>>;
-} | null {
+): { def: Definition; config: VerifyConfig } | null {
   const pr = parsePrUrl(prUrl);
+  return pr ? currentRepoVerify(live, started, pr) : null;
+}
+
+/** currentVerify for a repository (owner/name), such as an attempt's (#23). */
+export function currentRepoVerify(
+  live: Definition | null,
+  started: Definition,
+  pr: { owner: string; name: string },
+): { def: Definition; config: VerifyConfig } | null {
   const listed =
     live &&
     pr &&
@@ -80,7 +95,7 @@ export function currentVerify(
         r.name.toLowerCase() === pr.name.toLowerCase(),
     );
   const def = listed ? live : started;
-  const config = verifyConfig(def, prUrl);
+  const config = repoVerifyConfig(def, pr);
   return config ? { def, config } : null;
 }
 

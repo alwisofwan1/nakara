@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  attemptRuns,
   BUDGET_STEP_USD,
   check,
   checkRetry,
@@ -963,4 +964,64 @@ test("a Linked Work Item starts no agent run until the other's Pull Request merg
     waitsFor: { label: "ledger #7", merged: true, closed: true },
   };
   assert.equal(check(merged, work[0] as Action, repos).ok, true);
+});
+
+test("Best-of-N (#23): the first implement dispatch queues the item's attempts, counted at once", () => {
+  const n3 = { ...fresh, attempts: 3 };
+  assert.equal(attemptRuns(n3, dispatch("IMPLEMENT")), 3);
+  const v = check(n3, dispatch("IMPLEMENT"), repos);
+  assert.ok(v.ok);
+  assert.equal(v.next.runCount, 3);
+  // One run for anything else, or once the attempts ran, a PR exists, or a Spec is involved.
+  assert.equal(attemptRuns(n3, dispatch("REVIEW")), 1);
+  assert.equal(attemptRuns(n3, dispatch("CUSTOM")), 1);
+  assert.equal(attemptRuns(n3, followUp("IMPLEMENT")), 1);
+  assert.equal(
+    attemptRuns({ ...n3, attemptsState: "done" }, dispatch("IMPLEMENT")),
+    1,
+  );
+  assert.equal(
+    attemptRuns(
+      { ...n3, prUrl: "https://github.com/o/r/pull/1" },
+      dispatch("IMPLEMENT"),
+    ),
+    1,
+  );
+  assert.equal(
+    attemptRuns({ ...n3, specState: "approved" }, dispatch("IMPLEMENT")),
+    1,
+  );
+  assert.equal(attemptRuns(fresh, dispatch("IMPLEMENT")), 1);
+});
+
+test("Best-of-N (#23): attempts that would pass the run limit are refused", () => {
+  const v = check(
+    { ...fresh, attempts: 3, runCount: 28, maxRuns: 30 },
+    dispatch("IMPLEMENT"),
+    repos,
+  );
+  assert.ok(!v.ok);
+  assert.match(v.reason, /3 runs would pass the run limit \(28 of 30/);
+  assert.ok(
+    check(
+      { ...fresh, attempts: 3, runCount: 27, maxRuns: 30 },
+      dispatch("IMPLEMENT"),
+      repos,
+    ).ok,
+  );
+});
+
+test("Best-of-N (#23): while attempts are open no implement is dispatched or followed up", () => {
+  const open = {
+    ...fresh,
+    attempts: 3,
+    attemptsState: "open" as const,
+    stage: "building" as const,
+  };
+  for (const action of [dispatch("IMPLEMENT"), followUp("IMPLEMENT")]) {
+    const v = check(open, action, repos);
+    assert.ok(!v.ok);
+    assert.match(v.reason, /wait for Nakara's pick/);
+  }
+  assert.ok(check(open, { type: "post_update", message: "m" }, repos).ok);
 });

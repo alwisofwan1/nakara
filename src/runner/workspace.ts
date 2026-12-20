@@ -5,6 +5,7 @@
 // dockerImage, see docker.ts). Host git never runs in an item's clone, which
 // the agent controls, config and hooks included. Nakara's own files for the
 // item sit beside that directory, never inside an agent mount (ADR 0003).
+import { MAX_ATTEMPTS } from "../db/attempts.ts";
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import {
@@ -75,14 +76,26 @@ export async function run(
 export const internalDir = (workDir: string, itemId: number) =>
   join(workDir, `item-${itemId}.nakara`);
 
+/**
+ * The directory an item's runs work in: `item-<id>`, or for a Best-of-N
+ * attempt (#23) its own `item-<id>.a<k>` beside it, so no run mounts
+ * another attempt's clones or container home.
+ */
+export const itemRoot = (
+  workDir: string,
+  itemId: number,
+  attempt: number | null = null,
+) => join(workDir, attempt ? `item-${itemId}.a${attempt}` : `item-${itemId}`);
+
 /** Where an item's clone of a repository, its cache and its snapshot objects are. */
 export const repoPaths = (
   dirs: { workDir: string; repoCacheDir: string },
   itemId: number,
   owner: string,
   name: string,
+  attempt: number | null = null,
 ) => ({
-  path: join(dirs.workDir, `item-${itemId}`, name),
+  path: join(itemRoot(dirs.workDir, itemId, attempt), name),
   bare: join(dirs.repoCacheDir, owner, `${name}.git`),
   objects: join(internalDir(dirs.workDir, itemId), "objects", name),
 });
@@ -282,8 +295,10 @@ export async function prepareWorkspace(
   dirs: { workDir: string; repoCacheDir: string },
   onlyRepo: string | null,
   claudeBin = "claude",
+  /** The Best-of-N attempt (#23) the run works on; null for the item's own clones. */
+  attempt: number | null = null,
 ): Promise<Workspace> {
-  const root = join(dirs.workDir, `item-${itemId}`);
+  const root = itemRoot(dirs.workDir, itemId, attempt);
   const internal = internalDir(dirs.workDir, itemId);
   await mkdir(root, { recursive: true });
   await mkdir(join(internal, "logs"), { recursive: true });
@@ -294,7 +309,7 @@ export async function prepareWorkspace(
   const repos: Workspace["repos"] = [];
   for (const r of wanted) {
     const slug = `${r.owner}/${r.name}`;
-    const { path, objects } = repoPaths(dirs, itemId, r.owner, r.name);
+    const { path, objects } = repoPaths(dirs, itemId, r.owner, r.name, attempt);
     const bare = await ensureBareClone(dirs.repoCacheDir, r.owner, r.name);
     // The agent and foreman runners may prepare one item at once.
     await withLock(path, async () => {
@@ -302,7 +317,7 @@ export async function prepareWorkspace(
       await cloneFromCache(
         bare.path,
         bare.defaultBranch,
-        join(internal, `clone-${r.name}`),
+        join(internal, `clone-${r.name}${attempt ? `.a${attempt}` : ""}`),
         path,
       );
       await runSetup(def, path, root, internal, [bare.path], claudeBin);
@@ -417,6 +432,10 @@ export async function removeWorkspace(
   await rm(`${root}.home`, { recursive: true, force: true });
   // A verify's checkout (runner/verify.ts), when one was cut short.
   await rm(`${root}.verify`, { recursive: true, force: true });
+  // Best-of-N attempts (#23): their clones, homes and verify checkouts.
+  for (let k = 1; k <= MAX_ATTEMPTS; k++)
+    for (const end of ["", ".home", ".verify"])
+      await rm(`${root}.a${k}${end}`, { recursive: true, force: true });
 }
 
 /**

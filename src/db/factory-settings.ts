@@ -10,6 +10,8 @@ export interface FactoryLimits {
   maxReviews: number;
   maxRevisions: number;
   maxRuns: number;
+  /** How many Best-of-N attempts a Work Item's first implement runs (#23); 1 is one run. */
+  attempts: number;
 }
 
 /**
@@ -50,6 +52,7 @@ const COLUMNS = {
   maxReviews: "max_reviews",
   maxRevisions: "max_revisions",
   maxRuns: "max_runs",
+  attempts: "attempts",
 } as const satisfies Record<keyof FactoryLimits, string>;
 
 type Row = { [K in (typeof COLUMNS)[keyof FactoryLimits]]: number | null } & {
@@ -121,7 +124,7 @@ export class FactorySettingsRepository extends Repository {
   /** The factory's effective limits and the defaults; the defaults alone when it saved none. */
   settings(factoryId: number): FactoryLimitSettings {
     const row = this.get<Row>(
-      "SELECT budget_usd, max_reviews, max_revisions, max_runs, spec_rule, gate_review, gate_verification FROM factory_settings WHERE factory_id = ?",
+      "SELECT budget_usd, max_reviews, max_revisions, max_runs, attempts, spec_rule, gate_review, gate_verification FROM factory_settings WHERE factory_id = ?",
       factoryId,
     );
     const limit = (key: keyof FactoryLimits) =>
@@ -131,6 +134,7 @@ export class FactorySettingsRepository extends Repository {
       maxReviews: limit("maxReviews"),
       maxRevisions: limit("maxRevisions"),
       maxRuns: limit("maxRuns"),
+      attempts: limit("attempts"),
       specRule: row?.spec_rule ?? DEFAULT_SPEC_RULE,
       gateChecks: [
         ...(row?.gate_review ? (["review"] as const) : []),
