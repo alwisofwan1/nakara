@@ -418,6 +418,14 @@ export function Sidebar({
       <nav aria-label="Workspace" className="mt-auto">
         <Link
           className="sidebar-row"
+          to="/home/connectors"
+          activeProps={{ "aria-current": "page" }}
+          onClick={onNavigate}
+        >
+          Connectors
+        </Link>
+        <Link
+          className="sidebar-row"
           to="/settings"
           activeProps={{ "aria-current": "page" }}
           onClick={onNavigate}

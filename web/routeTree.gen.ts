@@ -17,6 +17,7 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as CConversationIdRouteImport } from './routes/c.$conversationId'
 import { Route as FactoriesNewRouteImport } from './routes/factories.new'
+import { Route as HomeConnectorsRouteImport } from './routes/home_.connectors'
 import { Route as ItemsItemIdRouteImport } from './routes/items.$itemId'
 import { Route as RunsIndexRouteImport } from './routes/runs.index'
 import { Route as RunsRunIdRouteImport } from './routes/runs.$runId'
@@ -70,6 +71,11 @@ const CConversationIdRoute = CConversationIdRouteImport.update({
 const FactoriesNewRoute = FactoriesNewRouteImport.update({
   id: '/factories/new',
   path: '/factories/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HomeConnectorsRoute = HomeConnectorsRouteImport.update({
+  id: '/home_/connectors',
+  path: '/home/connectors',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ItemsItemIdRoute = ItemsItemIdRouteImport.update({
@@ -152,6 +158,7 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/c/$conversationId': typeof CConversationIdRoute
   '/factories/new': typeof FactoriesNewRoute
+  '/home/connectors': typeof HomeConnectorsRoute
   '/items/$itemId': typeof ItemsItemIdRoute
   '/runs/$runId': typeof RunsRunIdRoute
   '/runs/': typeof RunsIndexRoute
@@ -176,6 +183,7 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/c/$conversationId': typeof CConversationIdRoute
   '/factories/new': typeof FactoriesNewRoute
+  '/home/connectors': typeof HomeConnectorsRoute
   '/items/$itemId': typeof ItemsItemIdRoute
   '/runs/$runId': typeof RunsRunIdRoute
   '/runs': typeof RunsIndexRoute
@@ -201,6 +209,7 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/c/$conversationId': typeof CConversationIdRoute
   '/factories/new': typeof FactoriesNewRoute
+  '/home_/connectors': typeof HomeConnectorsRoute
   '/items/$itemId': typeof ItemsItemIdRoute
   '/runs/$runId': typeof RunsRunIdRoute
   '/runs/': typeof RunsIndexRoute
@@ -227,6 +236,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/c/$conversationId'
     | '/factories/new'
+    | '/home/connectors'
     | '/items/$itemId'
     | '/runs/$runId'
     | '/runs/'
@@ -251,6 +261,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/c/$conversationId'
     | '/factories/new'
+    | '/home/connectors'
     | '/items/$itemId'
     | '/runs/$runId'
     | '/runs'
@@ -275,6 +286,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/c/$conversationId'
     | '/factories/new'
+    | '/home_/connectors'
     | '/items/$itemId'
     | '/runs/$runId'
     | '/runs/'
@@ -300,6 +312,7 @@ export interface RootRouteChildren {
   SetupRoute: typeof SetupRoute
   CConversationIdRoute: typeof CConversationIdRoute
   FactoriesNewRoute: typeof FactoriesNewRoute
+  HomeConnectorsRoute: typeof HomeConnectorsRoute
   ItemsItemIdRoute: typeof ItemsItemIdRoute
   RunsRunIdRoute: typeof RunsRunIdRoute
   RunsIndexRoute: typeof RunsIndexRoute
@@ -372,6 +385,13 @@ declare module '@tanstack/react-router' {
       path: '/factories/new'
       fullPath: '/factories/new'
       preLoaderRoute: typeof FactoriesNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/home_/connectors': {
+      id: '/home_/connectors'
+      path: '/home/connectors'
+      fullPath: '/home/connectors'
+      preLoaderRoute: typeof HomeConnectorsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/items/$itemId': {
@@ -484,6 +504,7 @@ const rootRouteChildren: RootRouteChildren = {
   SetupRoute: SetupRoute,
   CConversationIdRoute: CConversationIdRoute,
   FactoriesNewRoute: FactoriesNewRoute,
+  HomeConnectorsRoute: HomeConnectorsRoute,
   ItemsItemIdRoute: ItemsItemIdRoute,
   RunsRunIdRoute: RunsRunIdRoute,
   RunsIndexRoute: RunsIndexRoute,

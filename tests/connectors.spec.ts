@@ -35,3 +35,36 @@ test("the Connectors tab lists the catalog and, for a repository-owned definitio
     });
   expect(errors).toEqual([]);
 });
+
+test("Home's Connectors lists the catalog across factories and adds to the ones Nakara manages (#188)", async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("./home");
+  await page
+    .getByRole("navigation", { name: "Workspace" })
+    .first()
+    .getByRole("link", { name: "Connectors" })
+    .click();
+  await expect(page).toHaveURL(/\/home\/connectors$/);
+  await expect(
+    page.getByRole("heading", { name: "Connectors", exact: true }),
+  ).toBeVisible();
+  const sentry = page.locator(".connector-card", { hasText: "Sentry" });
+  await expect(sentry.getByText("In no factory.")).toBeVisible();
+  await sentry.getByRole("button", { name: "Add to factories…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add Sentry" });
+  await expect(dialog).toBeVisible();
+  // Harbor's definition lives in its folder: Nakara does not write it.
+  await expect(dialog.getByRole("checkbox", { name: /harbor/ })).toBeDisabled();
+  await expect(
+    dialog.getByRole("checkbox", { name: "search_issues" }),
+  ).toBeChecked();
+  if (testInfo.project.name !== "dev")
+    await page.screenshot({
+      path: testInfo.outputPath("home-connectors.png"),
+    });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(errors).toEqual([]);
+});

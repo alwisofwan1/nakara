@@ -112,7 +112,7 @@ import {
 import { definitionHistory } from "../definition/history.ts";
 import { FactorySettings } from "../orchestrator/settings.ts";
 import { readStatus } from "./status.ts";
-import { connectorRoutes } from "./connectors.ts";
+import { connectorRoutes, homeConnectorRoutes } from "./connectors.ts";
 import { githubAppRoutes } from "./github-app.ts";
 import { GithubApp } from "../intake/github-app.ts";
 import {
@@ -1046,6 +1046,8 @@ export function createApi(
   const liveDiffs = new LiveDiffs();
   const api = new Hono()
     .route("/", conversationRoutes(registry))
+    // Every factory's Connectors, and adding one to several (#188).
+    .route("/connectors", homeConnectorRoutes(registry))
     .route(
       "/f/:slug",
       createFactoryApi(registry, fetchIssue, settings, models, wizard, slack),

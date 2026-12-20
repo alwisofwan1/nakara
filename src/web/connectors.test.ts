@@ -260,3 +260,45 @@ secrets: [A]
     false,
   );
 });
+
+test("Home adds a Connector to several factories, each waiting for its own approval; a repo-mode one is refused alone (#188)", async (t) => {
+  const { call, registry } = await setup(t);
+  const modes = Object.fromEntries(
+    registry.factories.map((f) => [
+      f.record?.slug ?? "",
+      f.record?.definition_mode,
+    ]),
+  );
+  assert.equal(modes.harbor, "managed");
+  const slugs = Object.keys(modes);
+  const other = slugs.find((s) => s !== "harbor") ?? "";
+  const added = await call("PUT", "connectors/sentry", {
+    factories: ["harbor", other, "nowhere"],
+    catalog: "sentry",
+    conversation: true,
+    agents: false,
+  });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  const bySlug = Object.fromEntries(
+    added.body.results.map((r: { slug: string }) => [r.slug, r]),
+  );
+  assert.equal(bySlug.harbor.ok, true);
+  assert.ok(
+    bySlug.harbor.pending.includes(
+      "conversation · sentry · tool search_issues",
+    ),
+  );
+  assert.equal(bySlug[other].ok, modes[other] === "managed");
+  assert.equal(bySlug.nowhere.ok, false);
+
+  const home = await call("GET", "connectors");
+  assert.equal(home.status, 200);
+  assert.equal(home.body.catalog.length, 8);
+  const harbor = home.body.factories.find(
+    (f: { slug: string }) => f.slug === "harbor",
+  );
+  assert.equal(harbor.servers[0].catalog, "sentry");
+  assert.equal(harbor.servers[0].status, "waiting");
+  assert.ok(harbor.pending.length > 0);
+  assert.doesNotMatch(JSON.stringify(home.body.factories), /sntryu/);
+});
