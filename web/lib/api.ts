@@ -781,6 +781,15 @@ export const raiseReviewLimit = (id: number) =>
     "Unable to add a review",
   );
 
+/** The Operator picks one of the item's Best-of-N attempts (#23). */
+export const pickAttempt = (id: number, attempt: number) =>
+  body(
+    client.items[":id"].attempts[":attempt"].pick.$post({
+      param: { id: String(id), attempt: String(attempt) },
+    }),
+    "Unable to pick the attempt",
+  );
+
 export const raiseRunLimit = (id: number) =>
   body(
     client.items[":id"]["raise-run-limit"].$post({ param: { id: String(id) } }),

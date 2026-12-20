@@ -385,27 +385,39 @@ export class ItemRepository extends Repository {
    * to its last merge (a spec PR can merge first). Cost counts every closed
    * item, so work that ended without a merge is paid for by the merged PRs.
    */
-  outcomes(factoryId?: number): {
+  outcomes(
+    factoryId?: number,
+    /** Only items that ran Best-of-N attempts (true), or only those that did not (false), #23. */
+    bestOfN?: boolean,
+  ): {
+    /** Closed items. */
+    items: number;
     prs: number;
     merged: number;
     revisions: number;
     costUsd: number;
     cycleHours: number[];
   } {
+    const attempts = bestOfN === undefined ? null : bestOfN ? 1 : 0;
     const totals = this.get<{
+      items: number;
       prs: number;
       merged: number;
       revisions: number;
       cost: number;
     }>(
-      `SELECT COALESCE(SUM(pr_url IS NOT NULL), 0) AS prs,
+      `SELECT COUNT(*) AS items,
+              COALESCE(SUM(pr_url IS NOT NULL), 0) AS prs,
               COALESCE(SUM(pr_url IS NOT NULL AND pr_merged = 1), 0) AS merged,
               COALESCE(SUM(CASE WHEN pr_url IS NOT NULL THEN revision_count END), 0) AS revisions,
               COALESCE(SUM(cost_usd), 0) AS cost
-       FROM work_items
-       WHERE stage IN ('complete','cancelled') AND (? IS NULL OR factory_id = ?)`,
+       FROM work_items w
+       WHERE stage IN ('complete','cancelled') AND (? IS NULL OR factory_id = ?)
+         AND (? IS NULL OR EXISTS (SELECT 1 FROM item_attempts a WHERE a.item_id = w.id) = ?)`,
       factoryId ?? null,
       factoryId ?? null,
+      attempts,
+      attempts,
     );
     const cycles = this.all<{ created_at: string; merged_at: string }>(
       `SELECT created_at,
@@ -413,11 +425,15 @@ export class ItemRepository extends Repository {
                WHERE e.item_id = w.id AND e.kind = 'pr_merged') AS merged_at
        FROM work_items w
        WHERE stage IN ('complete','cancelled') AND pr_merged = 1
-         AND (? IS NULL OR factory_id = ?)`,
+         AND (? IS NULL OR factory_id = ?)
+         AND (? IS NULL OR EXISTS (SELECT 1 FROM item_attempts a WHERE a.item_id = w.id) = ?)`,
       factoryId ?? null,
       factoryId ?? null,
+      attempts,
+      attempts,
     );
     return {
+      items: totals?.items ?? 0,
       prs: totals?.prs ?? 0,
       merged: totals?.merged ?? 0,
       revisions: totals?.revisions ?? 0,

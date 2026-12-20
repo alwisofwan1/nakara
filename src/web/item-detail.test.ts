@@ -699,3 +699,84 @@ test("the item page shows Nakara's latest verify of an open PR, and whether a re
     store.db.close();
   }
 });
+
+test("item detail lists the Best-of-N attempts (#23) and whether the Operator may pick", () => {
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  const item = store.createItem({
+    title: "Attempts",
+    request: "r",
+    source: "manual",
+    attempts: 2,
+  });
+  // biome-ignore lint/style/noNonNullAssertion: The item exists.
+  assert.deepEqual(readItem(store, item.id)!.attempts, []);
+  store.repos.attempts.open(item.id, ["nakara/1-a-a1", "nakara/1-a-a2"]);
+  for (const k of [1, 2]) {
+    const run = store.createRun({
+      item_id: item.id,
+      role: "agent",
+      agent: "implement",
+      agent_type: "IMPLEMENT",
+      harness: "claude",
+      model: null,
+      session_id: null,
+      status: "queued",
+      input: "b",
+      attempt: k,
+    });
+    store.finishRun(run.id, {
+      status: "succeeded",
+      result: "ok",
+      error: null,
+      cost_usd: k,
+      num_turns: 1,
+      duration_ms: 1,
+      session_id: `s-${k}`,
+      log_path: null,
+    });
+  }
+  // biome-ignore lint/style/noNonNullAssertion: The item exists.
+  assert.equal(readItem(store, item.id)!.attemptsPickOpen, false);
+  store.repos.attempts.update(item.id, 1, {
+    status: "reported",
+    repo: "acme/widgets",
+    head: "0123456789abcdef",
+    verify: JSON.stringify({ status: "passed", commands: [] }),
+    diff_stat: " 2 files changed, 10 insertions(+)",
+  });
+  store.repos.attempts.update(item.id, 2, {
+    status: "out",
+    reason: "it pushed no branch",
+  });
+  // biome-ignore lint/style/noNonNullAssertion: The item exists.
+  const dto = readItem(store, item.id)!;
+  assert.equal(dto.attemptsPickOpen, true);
+  assert.deepEqual(
+    dto.attempts.map(({ runId: _r, ...a }) => a),
+    [
+      {
+        attempt: 1,
+        branch: "nakara/1-a-a1",
+        status: "reported",
+        repo: "acme/widgets",
+        head: "0123456",
+        verify: "passed",
+        reason: null,
+        diffStat: " 2 files changed, 10 insertions(+)",
+        costUsd: 1,
+      },
+      {
+        attempt: 2,
+        branch: "nakara/1-a-a2",
+        status: "out",
+        repo: null,
+        head: null,
+        verify: null,
+        reason: "it pushed no branch",
+        diffStat: null,
+        costUsd: 2,
+      },
+    ],
+  );
+  store.db.close();
+});

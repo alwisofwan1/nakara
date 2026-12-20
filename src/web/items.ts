@@ -339,6 +339,15 @@ export interface ScorerDto {
   /** passed ÷ scored; null until one was judged. */
   passRate: number | null;
   meanScore: number | null;
+  /**
+   * The pass rate split by items with and without Best-of-N attempts (#23);
+   * null until an item with attempts was judged. Attempts are judged only
+   * once picked, so a losing attempt does not count.
+   */
+  split: {
+    single: { scored: number; passed: number; passRate: number | null };
+    bestOfN: { scored: number; passed: number; passRate: number | null };
+  } | null;
 }
 
 export interface LessonDto {
@@ -349,7 +358,17 @@ export interface LessonDto {
   approvedAt: string | null;
 }
 
-export interface OutcomesDto {
+export interface OutcomesDto extends OutcomeSide {
+  /**
+   * The same outcomes for closed items that ran one implement and those that
+   * ran Best-of-N attempts (#23); null until an item with attempts closed.
+   */
+  split: { single: OutcomeSide; bestOfN: OutcomeSide } | null;
+}
+
+export interface OutcomeSide {
+  /** Closed items. */
+  items: number;
   /** Closed items that opened a pull request. */
   prs: number;
   merged: number;
@@ -371,8 +390,18 @@ function median(sorted: number[]): number | null {
 }
 
 export function readOutcomes(store: Store, factoryId?: number): OutcomesDto {
-  const o = store.outcomes(factoryId);
+  const bestOfN = side(store.outcomes(factoryId, true));
   return {
+    ...side(store.outcomes(factoryId)),
+    split: bestOfN.items
+      ? { single: side(store.outcomes(factoryId, false)), bestOfN }
+      : null,
+  };
+}
+
+function side(o: ReturnType<Store["outcomes"]>): OutcomeSide {
+  return {
+    items: o.items,
     prs: o.prs,
     merged: o.merged,
     closedUnmerged: o.prs - o.merged,
@@ -383,10 +412,23 @@ export function readOutcomes(store: Store, factoryId?: number): OutcomesDto {
 }
 
 export function readScores(store: Store, factoryId?: number): ScorerDto[] {
-  return store.repos.scores.totals(factoryId).map((t) => ({
-    ...t,
-    passRate: t.scored ? t.passed / t.scored : null,
-  }));
+  const scores = store.repos.scores;
+  const of = (rows: ReturnType<typeof scores.totals>, scorer: string) => {
+    const t = rows.find((r) => r.scorer === scorer);
+    const scored = t?.scored ?? 0;
+    const passed = t?.passed ?? 0;
+    return { scored, passed, passRate: scored ? passed / scored : null };
+  };
+  const bestOfN = scores.totals(factoryId, true);
+  const single = bestOfN.length ? scores.totals(factoryId, false) : [];
+  return scores.totals(factoryId).map((t) => {
+    const b = of(bestOfN, t.scorer);
+    return {
+      ...t,
+      passRate: t.scored ? t.passed / t.scored : null,
+      split: b.scored ? { single: of(single, t.scorer), bestOfN: b } : null,
+    };
+  });
 }
 
 /** Closed items are history; only the latest are listed. */

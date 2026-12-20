@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { raiseReviewLimit } from "../../lib/api";
 import { formatDuration, relativeTime, runDuration } from "../../lib/format";
 import { Icon } from "../../ui/icons";
+import { Attempts } from "./attempts";
 import { Composer } from "./composer";
 import { Conversation } from "./conversation";
 import { ConversationLink, ThreadHeader } from "./thread-header";
@@ -199,6 +200,7 @@ function Properties({ item, now: page }: { item: Item; now: number }) {
           <GateChecks checks={item.handoffGate} />
         </section>
       )}
+      <Attempts item={item} />
       <section className="flex flex-col gap-2">
         <h2 className="pane-heading">Runs</h2>
         {item.runs.length === 0 ? (

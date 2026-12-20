@@ -1107,6 +1107,58 @@ const wizardWarp = async (dest: string) => {
   await writeFile(join(dest, "LICENSE"), "MIT License\n");
 };
 // A factory the wizard creates starts no work and checks its repositories offline.
+// Best-of-N (#23), made last so the run ids above stay fixed: two attempts ended, waiting for the pick. Paused, so
+// nothing wakes; the card is only looked at, never picked from.
+const best = store.createItem({
+  title: "Pick between attempts",
+  request: "Attempts fixture",
+  source: "manual",
+  attempts: 3,
+});
+store.updateItem(best.id, { stage: "building", status: "paused" });
+store.repos.attempts.open(
+  best.id,
+  [1, 2, 3].map((k) => `nakara/${best.id}-pick-between-attempts-a${k}`),
+);
+for (const k of [1, 2, 3]) {
+  const run = store.createRun({
+    item_id: best.id,
+    role: "agent",
+    agent: "implement",
+    agent_type: "IMPLEMENT",
+    harness: "claude",
+    model: null,
+    session_id: null,
+    input: "Attempt",
+    status: "succeeded",
+    attempt: k,
+  });
+  store.db
+    .prepare("UPDATE runs SET cost_usd = ? WHERE id = ?")
+    .run(0.4 * k, run.id);
+}
+store.repos.attempts.update(best.id, 1, {
+  status: "reported",
+  repo: "acme/widgets",
+  head: "1111111aaaa",
+  verify: JSON.stringify({ status: "passed", commands: [] }),
+  diff_stat: "3 files changed, 42 insertions(+), 5 deletions(-)",
+});
+store.repos.attempts.update(best.id, 2, {
+  status: "reported",
+  repo: "acme/widgets",
+  head: "2222222bbbb",
+  verify: JSON.stringify({
+    status: "failed",
+    failed: "npm test",
+    commands: [],
+  }),
+  diff_stat: "1 file changed, 7 insertions(+)",
+});
+store.repos.attempts.update(best.id, 3, {
+  status: "out",
+  reason: "it pushed no branch `nakara/x-a3`",
+});
 registry.onAdded((created) => {
   created.pump = async () => {};
   created.probeRepository = probe;

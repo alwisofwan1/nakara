@@ -187,7 +187,21 @@ Three slices, three PRs:
    Scorer pass rates are split the same way for `implement` runs. Only the
    winner counts, so a loser's report does not drag the mean.
 3. A note under the split says how many closed items each side has, so a
-   gain is not read from three items.
+   gain is not read from three items. It shows while either side has fewer
+   than 10.
+
+### Technical design
+
+- Migration 035: `item_attempts.diff_stat`, which holds `git diff
+  --shortstat` against the default branch, read in the attempt's clone when
+  it reports.
+- `ItemDetailDto.attempts` (the attempt's cost covers all of its runs,
+  including the picked one's follow-ups) and `attemptsPickOpen` (`pickOpen`).
+- `outcomes(factoryId, bestOfN?)` and `scores.totals(factoryId, bestOfN?)`
+  filter on whether the item has attempts. `OutcomesDto.split` and
+  `ScorerDto.split` are null until such an item closes or is scored.
+- Scorers already judge only the picked attempt's runs: an attempt is never
+  sampled while it races (slice 1).
 
 ## Decisions
 

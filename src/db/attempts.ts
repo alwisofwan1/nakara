@@ -29,6 +29,8 @@ export interface Attempt {
   verify: string | null;
   /** Why it is out, or why the pick chose it. */
   reason: string | null;
+  /** Its change as `git diff --shortstat` put it when it reported. */
+  diff_stat: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -94,7 +96,10 @@ export class AttemptRepository extends Repository {
     itemId: number,
     attempt: number,
     fields: Partial<
-      Pick<Attempt, "status" | "repo" | "head" | "verify" | "reason">
+      Pick<
+        Attempt,
+        "status" | "repo" | "head" | "verify" | "reason" | "diff_stat"
+      >
     >,
   ): void {
     const keys = Object.keys(fields) as (keyof typeof fields)[];

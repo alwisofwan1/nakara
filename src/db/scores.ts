@@ -114,7 +114,12 @@ export class ScoreRepository extends Repository {
    * A judgment still pending after its score run ended (failed, cancelled,
    * stopped, interrupted without a session) counts as failed.
    */
-  totals(factoryId?: number): ScorerTotals[] {
+  totals(
+    factoryId?: number,
+    /** Only items that ran Best-of-N attempts (true), or only those that did not (false), #23. */
+    bestOfN?: boolean,
+  ): ScorerTotals[] {
+    const attempts = bestOfN === undefined ? null : bestOfN ? 1 : 0;
     return this.all<ScorerTotals>(
       `SELECT s.scorer AS scorer, COUNT(*) AS sampled,
               SUM(s.status = 'scored') AS scored,
@@ -124,9 +129,12 @@ export class ScoreRepository extends Repository {
        FROM scores s JOIN work_items w ON w.id = s.item_id
        JOIN runs r ON r.id = s.score_run_id
        WHERE (? IS NULL OR w.factory_id = ?)
+         AND (? IS NULL OR EXISTS (SELECT 1 FROM item_attempts a WHERE a.item_id = w.id) = ?)
        GROUP BY s.scorer ORDER BY s.scorer`,
       factoryId ?? null,
       factoryId ?? null,
+      attempts,
+      attempts,
     );
   }
 }

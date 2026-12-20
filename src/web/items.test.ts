@@ -378,12 +378,14 @@ test("Activity measures outcomes: merge rate, revisions, cost per merged PR, cyc
   };
   // No PR merged yet: nothing to measure.
   assert.deepEqual(readActivity(store).outcomes, {
+    items: 0,
     prs: 0,
     merged: 0,
     closedUnmerged: 0,
     revisionsPerItem: null,
     costPerMergedPrUsd: null,
     medianCycleHours: null,
+    split: null,
   });
   finish("a", { pr_url: PR, pr_merged: 1, revision_count: 0, cost_usd: 3 }, 1);
   finish("b", { pr_url: PR, pr_merged: 1, revision_count: 2, cost_usd: 5 }, 4);
@@ -402,13 +404,36 @@ test("Activity measures outcomes: merge rate, revisions, cost per merged PR, cyc
   store.updateItem(open.id, { pr_url: PR, revision_count: 5, cost_usd: 50 });
 
   assert.deepEqual(readActivity(store).outcomes, {
+    items: 5,
     prs: 4,
     merged: 3,
     closedUnmerged: 1,
     revisionsPerItem: 1,
     costPerMergedPrUsd: (3 + 5 + 4 + 6 + 2) / 3,
     medianCycleHours: 2,
+    split: null,
   });
+
+  // Best-of-N (#23): once an item with attempts closed, both sides show.
+  const ids = store.repos.items
+    .closedItems(10)
+    .map((i) => [i.title, i.id] as const);
+  const id = (title: string) => ids.find(([t]) => t === title)?.[1] ?? 0;
+  store.repos.attempts.open(id("b"), ["b1", "b2"]);
+  store.repos.attempts.open(id("closed"), ["c1", "c2"]);
+  const { split } = readActivity(store).outcomes;
+  assert.deepEqual(split?.bestOfN, {
+    items: 2,
+    prs: 2,
+    merged: 1,
+    closedUnmerged: 1,
+    revisionsPerItem: 1.5,
+    costPerMergedPrUsd: 11,
+    medianCycleHours: 4,
+  });
+  assert.equal(split?.single.items, 3);
+  assert.equal(split?.single.merged, 2);
+  assert.equal(split?.single.costPerMergedPrUsd, (3 + 4 + 2) / 2);
   store.db.close();
 });
 
