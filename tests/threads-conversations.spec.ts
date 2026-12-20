@@ -468,3 +468,30 @@ test("a Work Item made from a Conversation shows its files under the request (#1
     page.getByText(/1 file attached from the Conversation/),
   ).toBeVisible();
 });
+
+test("c#N in a message is a link that opens that Conversation beside its feed (#184)", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name === "dev", "Shares the root server");
+  const post = async (message: string) =>
+    (
+      await (
+        await page.request.post("./api/f/harbor/conversations", {
+          data: { message },
+        })
+      ).json()
+    ).conversation.id as number;
+  const earlier = await post(`Onboarding idea (${testInfo.project.name})`);
+  const later = await post(`lanjutkan c#${earlier} please`);
+  await page.goto(`./f/harbor/threads?conversation=${later}`);
+  const panel = page.getByRole("complementary", {
+    name: `Conversation #${later}`,
+  });
+  await panel.getByRole("link", { name: `c#${earlier}` }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`/f/harbor/threads\\?conversation=${earlier}$`),
+  );
+  await expect(
+    page.getByRole("complementary", { name: `Conversation #${earlier}` }),
+  ).toBeVisible();
+});

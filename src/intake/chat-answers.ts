@@ -2,6 +2,7 @@
 // follow the Foreman's answer as it streams, and make the Work Items an
 // answer offers through the web thread's own path. Each bridge only says how
 // its chat shows a message.
+import { CONVERSATION_REF } from "../domain/conversation-refs.ts";
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { Throttle } from "../orchestrator/throttle.ts";
@@ -80,6 +81,25 @@ export const refusedFiles = (refusals: readonly string[]) =>
   refusals.length
     ? `Not attached:\n${refusals.map((r) => `• ${r}`).join("\n")}`
     : null;
+
+/**
+ * `c#12` in an answer as a link to the Conversation's page (#184), so a chat
+ * reaches it; code is left as written, and nothing changes without a public URL.
+ */
+export function withRefLinks(markdown: string, publicUrl?: string): string {
+  if (!publicUrl) return markdown;
+  return markdown
+    .split(/(```[\s\S]*?```|`[^`\n]*`)/g)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : part.replace(
+            CONVERSATION_REF,
+            (ref: string, id: string) => `[${ref}](${publicUrl}/c/${id})`,
+          ),
+    )
+    .join("");
+}
 
 /** Chats limit how often one message is edited: an answer streams at most this often. */
 export const EDIT_MS = 1500;

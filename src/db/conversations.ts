@@ -301,6 +301,18 @@ export class ConversationRepository extends Repository {
     );
   }
 
+  /** Whether a factory's Foreman has answered in a Conversation (#184). */
+  answeredBy(conversationId: number, factoryId: number): boolean {
+    return (
+      this.get<{ one: number }>(
+        `SELECT 1 AS one FROM conversation_messages
+         WHERE conversation_id = ? AND author = 'foreman' AND factory_id = ? LIMIT 1`,
+        conversationId,
+        factoryId,
+      ) !== undefined
+    );
+  }
+
   /**
    * The Conversations a Foreman may read from a turn (#184, Q1), newest
    * activity first, archived ones too: at Home (`factoryId` null) every one;

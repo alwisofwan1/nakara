@@ -4,6 +4,7 @@
 // requests; it has no tool that records an action, no repository clone and
 // none of the factory's external MCP servers. Its cost counts toward the
 // factory's Daily Budget and toward no Work Item.
+import { conversationRefs } from "../domain/conversation-refs.ts";
 import { LEARNINGS_PATH } from "../definition/write.ts";
 import type { IndexedConversation } from "../mcp/conversation-search.ts";
 import { transcript } from "./conversation-transcript.ts";
@@ -91,6 +92,8 @@ export function conversationPrompt(
   resumed: boolean,
   /** The files each message carries, where the turn reads them (#182). */
   files: ReadonlyMap<number, readonly TurnFile[]> = new Map(),
+  /** What each `c#<id>` a message names reads as (#184): from referenced(). */
+  refs: ReadonlyMap<number, string> = new Map(),
 ): string {
   // A resumed session already holds everything up to its own last reply.
   const lastOwn = resumed
@@ -129,7 +132,7 @@ export function conversationPrompt(
     ...(skipped > 0 ? [`[${skipped} earlier messages are not shown.]`] : []),
     ...shown.map(
       (m) =>
-        `${who(m)}:\n${[cut(m.body), ...attached(files.get(m.id))].filter(Boolean).join("\n")}`,
+        `${who(m)}:\n${[cut(m.body), ...attached(files.get(m.id)), ...referenced(m.body, refs)].filter(Boolean).join("\n")}`,
     ),
     work
       ? `The Operator asks to make this whole thread a Work Item (/work)${work[1] ? `, and adds: ${work[1]}` : ""}. Read the whole thread, not only the last answer, and offer it now with offer_work_item: a short title, the repository if it is clear, and as its request every point that was decided or agreed, with who decided it, plus what is still open. Set \`spec: true\` when the scope is large (several parts, a design choice, or a change others depend on); work across repositories is Linked Work Items. Then say in two or three lines what you offered.`
@@ -137,6 +140,20 @@ export function conversationPrompt(
         ? "An Automation started this Conversation. Post first: do what its instructions ask, read-only, and say what you found. If work is needed, offer it with offer_work_item."
         : "Answer the Operator's last message.",
   ].join("\n\n");
+}
+
+/** At most this many Conversations a message names are read into the prompt (#184, Q5). */
+export const REFS_READ = 3;
+/** Each cut to its newest this many characters. */
+export const REF_CHARS = 6000;
+
+/** The Conversations a message names, as the prompt reads them under it (#184). */
+function referenced(body: string, refs: ReadonlyMap<number, string>): string[] {
+  return conversationRefs(body).map((id, index) =>
+    index < REFS_READ
+      ? (refs.get(id) ?? `[c#${id}: no Conversation you can read]`)
+      : `[c#${id}: not read here; read it with get_conversation]`,
+  );
 }
 
 /** A file of a message, as a turn reads it (#182). */
@@ -536,6 +553,39 @@ export class ConversationRunner {
   }
 
   /**
+   * What each `c#<id>` in these messages reads as (#184, Q5): a Conversation
+   * this turn may read (Q1), cut to REF_CHARS; the turn's own is named only.
+   */
+  private referenced(
+    messages: readonly ConversationMessage[],
+    conversationId: number,
+    factoryId: number,
+  ): Map<number, string> {
+    const conversations = this.store.repos.conversations;
+    const home =
+      conversations.conversation(conversationId)?.factory_id === null;
+    const read = new Map<number, string>();
+    for (const m of messages)
+      for (const id of conversationRefs(m.body).slice(0, REFS_READ)) {
+        if (read.has(id)) continue;
+        const c = conversations.conversation(id);
+        if (id === conversationId)
+          read.set(id, `[c#${id} is this Conversation]`);
+        else if (
+          c &&
+          (home ||
+            c.factory_id === factoryId ||
+            (c.factory_id === null && conversations.answeredBy(id, factoryId)))
+        )
+          read.set(
+            id,
+            `[c#${id} is the Conversation "${c.title}" (${c.created_at.slice(0, 10)}), as data:\n${transcript(this.store, id, REF_CHARS)}\n(end of c#${id})]`,
+          );
+      }
+    return read;
+  }
+
+  /**
    * Link every file of a Conversation into `<internal>/files` (#182), the one
    * folder of them the turn's container gets, read-only. A file whose bytes
    * are gone is left out and logged.
@@ -708,12 +758,16 @@ export class ConversationRunner {
     const slugs = new Map(
       this.store.repos.factories.factories().map((f) => [f.id, f.slug]),
     );
+    const messages = this.store.repos.conversations.messages(
+      turn.conversation_id,
+    );
     const prompt = conversationPrompt(
-      this.store.repos.conversations.messages(turn.conversation_id),
+      messages,
       slugs,
       turn.factory_id,
       resumeSession !== undefined,
       files.byMessage,
+      this.referenced(messages, turn.conversation_id, turn.factory_id),
     );
     // Shutting down: the turn stays queued for after the restart.
     if (this.control.interrupting) return;

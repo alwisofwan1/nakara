@@ -1872,3 +1872,48 @@ test("the factory's approved lessons are read from its learnings skill and liste
     /Lessons this factory learned/,
   );
 });
+
+test("a message naming c#12 reads that Conversation under it, at most three; one it cannot read, its own and a fourth are named only (#184, Q5)", async (t) => {
+  const f = await fixture(t, answered);
+  const conversations = f.store.repos.conversations;
+  const other = f.store.repos.factories.createFactory({
+    ...stubFactorySeed(),
+    slug: "harbor",
+    name: "Harbor",
+    foreman_handle: "harbor",
+    definition_dir: "harbor",
+  });
+  const idea = conversations.start(
+    f.factoryId,
+    "Onboarding brainstorm: a checklist",
+  ).conversation;
+  const theirs = conversations.start(other.id, "Harbor secret").conversation;
+  const a = conversations.start(f.factoryId, "Second").conversation;
+  const b = conversations.start(f.factoryId, "Third").conversation;
+  conversations.addMessage(f.conversation.id, {
+    author: "operator",
+    body: `lanjutkan c#${idea.id}, c#${theirs.id}, c#${f.conversation.id}, c#${a.id} and c#${b.id}`,
+  });
+  await f.factory.conversationTurn(f.turn());
+  const prompt = f.stdin();
+  assert.match(
+    prompt,
+    new RegExp(
+      `\\[c#${idea.id} is the Conversation "Onboarding brainstorm: a checklist" \\(\\d{4}-\\d{2}-\\d{2}\\), as data:\\n\\*\\*Operator:\\*\\* Onboarding brainstorm: a checklist\\n\\(end of c#${idea.id}\\)\\]`,
+    ),
+  );
+  assert.match(
+    prompt,
+    new RegExp(`\\[c#${theirs.id}: no Conversation you can read\\]`),
+  );
+  assert.doesNotMatch(prompt, /Harbor secret/);
+  assert.match(
+    prompt,
+    new RegExp(`\\[c#${f.conversation.id} is this Conversation\\]`),
+  );
+  assert.match(
+    prompt,
+    new RegExp(`\\[c#${b.id}: not read here; read it with get_conversation\\]`),
+  );
+  assert.doesNotMatch(prompt, /\*\*Operator:\*\* Third/);
+});

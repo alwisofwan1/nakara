@@ -22,6 +22,7 @@ import {
   keepChatFiles,
   MEDIA_UNSUPPORTED,
   refusedFiles,
+  withRefLinks,
   followAnswers,
   makeOfferedWorkItems,
   offerLabel,
@@ -870,7 +871,10 @@ export class TelegramBridge {
             (JSON.parse(m.meta ?? "{}") as { held?: unknown }).held,
           );
           const standing = held ? "" : store.getKv(`tg:answer:${id}`);
-          const text = shorten(m.body, LIMIT);
+          const text = withRefLinks(
+            shorten(m.body, LIMIT),
+            this.factory.config.publicUrl,
+          );
           let delivered: number;
           if (standing) {
             await this.rich("editMessageText", text, {
