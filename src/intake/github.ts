@@ -150,6 +150,9 @@ function editNote(edits: BodyEdit[]): string {
   return `The request was changed by its Reporter after the label was applied. The item uses the edited text, so review the spec knowing it changed.\n\n${shown}`;
 }
 
+/** A webhook's wake polls after this long without another (#187). */
+export const WAKE_QUIET_MS = 5000;
+
 export class GithubPoller {
   private timer: NodeJS.Timeout | undefined;
   private busy = false;
@@ -284,13 +287,39 @@ export class GithubPoller {
     if (index > 0) this.factories.splice(index, 1);
   }
 
+  /** Seconds between polls, as last started. */
+  intervalSeconds = 0;
+
   start(intervalSeconds: number): void {
-    this.timer = setInterval(() => void this.poll(), intervalSeconds * 1000);
+    this.every(intervalSeconds);
     void this.poll();
+  }
+
+  /** Poll every `intervalSeconds` from now on, without polling now (#187). */
+  every(intervalSeconds: number): void {
+    clearInterval(this.timer);
+    this.intervalSeconds = intervalSeconds;
+    this.timer = setInterval(() => void this.poll(), intervalSeconds * 1000);
   }
 
   stop(): void {
     clearInterval(this.timer);
+    clearTimeout(this.waking);
+  }
+
+  /** A wake waiting for its quiet period to end. */
+  private waking: NodeJS.Timeout | undefined;
+
+  /**
+   * Poll soon because GitHub said something changed (#187): after `quietMs`
+   * with no other wake, so a burst of deliveries makes one poll.
+   */
+  wake(quietMs = WAKE_QUIET_MS): void {
+    clearTimeout(this.waking);
+    this.waking = setTimeout(() => {
+      this.waking = undefined;
+      void this.poll();
+    }, quietMs);
   }
 
   /** The poll that runs now: a second ask (the status bar's Retry) waits for it. */
