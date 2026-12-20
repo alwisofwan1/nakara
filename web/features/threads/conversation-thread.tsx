@@ -50,6 +50,7 @@ import {
   MessageFiles,
   useAttachments,
 } from "./composer-files";
+import { connectorProblems, toolLabel, toolsOf } from "./tools";
 
 export { conversationPostId };
 
@@ -383,23 +384,6 @@ function ReportPost({
       </div>
     </article>
   );
-}
-
-/** A tool's name as a chip reads it: `mcp__nakara__list_work_items` → `list work items`. */
-export const toolLabel = (tool: string) =>
-  tool
-    .replace(/^mcp__.+?__/, "")
-    .replace(/_/g, " ")
-    .toLowerCase();
-
-/** The tools an answer used, from its meta, most used first. */
-export function toolsOf(meta: unknown): { label: string; count: number }[] {
-  const tools = (meta as { tools?: unknown } | null)?.tools;
-  if (!tools || typeof tools !== "object") return [];
-  return Object.entries(tools as Record<string, unknown>)
-    .filter((entry): entry is [string, number] => typeof entry[1] === "number")
-    .map(([tool, count]) => ({ label: toolLabel(tool), count }))
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
 /** The turn a message ends: an answer's run, or a notice's turn. */
@@ -787,6 +771,7 @@ function MessageRow({
   }
   const foreman = message.author === "foreman";
   const tools = foreman ? toolsOf(message.meta) : [];
+  const unread = foreman ? connectorProblems(message.meta) : [];
   const offer = foreman ? offerOf(message.meta) : undefined;
   return (
     <article className="message">
@@ -854,6 +839,15 @@ function MessageRow({
               <li key={tool.label} className="tool-chip">
                 {tool.label}
                 {tool.count > 1 && ` ×${tool.count}`}
+              </li>
+            ))}
+          </ul>
+        )}
+        {unread.length > 0 && (
+          <ul className="connector-problems text-meta text-muted">
+            {unread.map((c) => (
+              <li key={c.connector}>
+                Could not read {c.connector}: {c.error}
               </li>
             ))}
           </ul>

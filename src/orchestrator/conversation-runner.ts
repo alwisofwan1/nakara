@@ -1,9 +1,10 @@
 // Runs one Conversation Turn (ADR 0007): a Foreman answers the Operator in a
 // Conversation, read-only by reach. It sees its factory through a snapshot
 // served by the conversation MCP server and may read GitHub issues and pull
-// requests; it has no tool that records an action, no repository clone and
-// none of the factory's external MCP servers. Its cost counts toward the
-// factory's Daily Budget and toward no Work Item.
+// requests; it has no tool that records an action and no repository clone.
+// Of the factory's external MCP servers it gets only its Connectors (#188),
+// through a gate that offers their read-only tools. Its cost counts toward
+// the factory's Daily Budget and toward no Work Item.
 import { conversationRefs } from "../domain/conversation-refs.ts";
 import { LEARNINGS_PATH } from "../definition/write.ts";
 import type { IndexedConversation } from "../mcp/conversation-search.ts";
@@ -50,6 +51,11 @@ import {
   SHUT_DOWN,
   STOPPED,
 } from "./run-support.ts";
+
+import {
+  connectorStatuses,
+  turnConnectors,
+} from "./conversation-connectors.ts";
 
 const MCP_SERVER = fileURLToPath(
   new URL("../mcp/conversationMcp.ts", import.meta.url),
@@ -649,7 +655,13 @@ export class ConversationRunner {
     await mkdir(turnDir, { recursive: true });
 
     // The foreman's secrets feed only its external MCP servers, which a
-    // Conversation never gets, so none are read.
+    // Conversation never gets; its Connectors read only their own (#188).
+    const connectors = await turnConnectors(
+      def,
+      this.config.secretsPath,
+      turnDir,
+    );
+    for (const value of connectors.secrets) log.addSecret(value);
     // Without the checkouts the Foreman still answers, from the snapshot and GitHub.
     // How long each stage takes (#168), logged once per turn.
     const queuedMs = Math.max(0, Date.now() - Date.parse(turn.started_at));
@@ -684,11 +696,12 @@ export class ConversationRunner {
         }
       | undefined;
     try {
-      const spec = await dockerSpec(def, def.foreman.runner, {
-        root,
-        internal,
-        repos,
-      });
+      const spec = await dockerSpec(
+        def,
+        def.foreman.runner,
+        { root, internal, repos },
+        connectors.hosts,
+      );
       if (spec) {
         await mkdir(home, { recursive: true });
         sandbox = {
@@ -813,12 +826,17 @@ export class ConversationRunner {
               NAKARA_CONVERSATIONS: conversationsPath,
             },
           },
+          // Never on the host: a Connector is read only from the sandbox.
+          ...(sandbox && connectors.mcp),
         },
         mcpConfigPath: join(internal, `turn-${turn.id}.mcp.json`),
         codexSessions: join(internal, "codex-sessions"),
         piSessions: join(internal, "pi-sessions"),
         permissionMode: "dontAsk",
-        allowedTools: CONVERSATION_TOOLS,
+        allowedTools: [
+          ...CONVERSATION_TOOLS,
+          ...(sandbox ? connectors.allowed : []),
+        ],
         disallowedTools: NEVER,
         // No per-turn cap (Operator, 2026-12-12): the Daily Budget bounds it.
         idleTimeoutMs: IDLE_MS,
@@ -852,6 +870,16 @@ export class ConversationRunner {
       live.end(turn.id);
       throw error;
     });
+    // What each Connector offered, or why it could not (#188).
+    const connectorStatus = sandbox
+      ? await connectorStatuses(connectors, turnDir)
+      : [];
+    for (const c of connectorStatus)
+      if (c.error)
+        log.warn("conversation.connector_failed", {
+          connector: c.connector,
+          error: c.error,
+        });
     // dontAsk refuses every tool outside the read list: a write attempt.
     const refused = outcome.denied ?? [];
     for (const tool of refused)
@@ -922,6 +950,9 @@ export class ConversationRunner {
                   tools,
                   costUsd: outcome.costUsd,
                   ...(refused.length && { refused }),
+                  ...(connectorStatus.length && {
+                    connectors: connectorStatus,
+                  }),
                   ...(offer && { offer }),
                 },
               }

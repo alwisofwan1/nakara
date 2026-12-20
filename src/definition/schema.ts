@@ -8,17 +8,47 @@ import { AGENT_TYPES } from "../domain/policy.ts";
 /** Nakara extension: the server's tools the foreman may call. */
 const tools = z.array(z.string().regex(/^[\w-]+$/)).optional();
 
+const LABEL = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?";
+/** `host.name` exactly, or `*.` before at least two labels (so not `*.com`). */
+const EGRESS_HOST = new RegExp(
+  `^(?:${LABEL}(?:\\.${LABEL})*|\\*\\.${LABEL}(?:\\.${LABEL})+)$`,
+  "i",
+);
+
+/**
+ * Nakara extension (#188): a factory server marked `conversation` is a
+ * Connector, which Conversations read through (only its read tools);
+ * `agents: false` keeps it out of agent runs; `egress` names the hosts a
+ * command Connector calls.
+ */
+const connector = {
+  conversation: z.boolean().optional(),
+  agents: z.boolean().optional(),
+  egress: z
+    .array(
+      z
+        .string()
+        .regex(
+          EGRESS_HOST,
+          "must be a host name or *.domain.tld (no scheme, port, path or bare-TLD wildcard)",
+        ),
+    )
+    .optional(),
+};
+
 const mcpServer = z.union([
   z.object({
     command: z.string(),
     args: z.array(z.string()).optional(),
     env: z.record(z.string(), z.string()).optional(),
     tools,
+    ...connector,
   }),
   z.object({
     url: z.string(),
     headers: z.record(z.string(), z.string()).optional(),
     tools,
+    ...connector,
   }),
   z.object({ warpId: z.string() }),
 ]);
@@ -184,13 +214,6 @@ export const automationFrontmatterSchema = z.looseObject({
   triggers: z.array(trigger).min(1),
   ...execution,
 });
-
-const LABEL = "[a-z0-9](?:[a-z0-9-]*[a-z0-9])?";
-/** `host.name` exactly, or `*.` before at least two labels (so not `*.com`). */
-const EGRESS_HOST = new RegExp(
-  `^(?:${LABEL}(?:\\.${LABEL})*|\\*\\.${LABEL}(?:\\.${LABEL})+)$`,
-  "i",
-);
 
 export const runnerSchema = z.looseObject({
   description: z.string().optional(),

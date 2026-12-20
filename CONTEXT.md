@@ -201,6 +201,10 @@ _Avoid_: Chat, DM, channel, session
 A **Run** in which a **Foreman** answers a **Conversation** with read-only tools; it handles no **Events**, takes no factory action and has no **Budget** of its own, but counts toward its **Factory**'s **Daily Budget**.
 _Avoid_: Chat turn, reply run
 
+**Connector**:
+An MCP server of a **Factory** marked for **Conversations**: a **Conversation Turn** reads through it, offered only the tools its server marks read-only, after the **Operator** approves it as any **Definition** change.
+_Avoid_: Integration, app, plugin
+
 **Home**:
 The place for **Conversations** across **Factories** and for the daily digest; it belongs to no **Factory**.
 _Avoid_: Workspace channel, general

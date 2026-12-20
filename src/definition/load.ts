@@ -16,6 +16,7 @@ import type { AgentType } from "../domain/policy.ts";
 import { writesLike } from "../domain/write-tools.ts";
 import { parseCron } from "../intake/schedule.ts";
 import { allowedHost } from "../runner/egress-proxy.ts";
+import { connectorsOf, forAgents } from "./connectors.ts";
 import { harnessUnreachable, sandboxOf } from "./reach.ts";
 import {
   agentFrontmatterSchema,
@@ -60,6 +61,9 @@ export const DEFINITION_ENTRIES = [
   "scorers",
   "skills",
 ] as const;
+
+/** The keys only a factory's own MCP server may set (#188). */
+const CONNECTOR_KEYS = ["conversation", "agents", "egress"] as const;
 
 /** `{{NAME}}` in an MCP server's arguments, env, URL or headers names a secret. */
 export const SECRET_REF = /\{\{(\w+)\}\}/g;
@@ -657,6 +661,62 @@ export async function loadDefinition(
       );
   }
 
+  for (const [server, spec] of Object.entries(
+    factory.agentDefaults.mcpServers ?? {},
+  ))
+    for (const key of CONNECTOR_KEYS)
+      if (key in spec)
+        errors.push(
+          problem(
+            factoryPath,
+            `agentDefaults.mcpServers.${server}: ${key} is for a factory's servers only; move the server to mcpServers`,
+            factoryLine(["agentDefaults", "mcpServers", server, key]),
+          ),
+        );
+  // Connectors (#188): the Conversation reads through them, so each names its
+  // tools, none of them a write, and its secrets are the factory's.
+  for (const [server, spec] of Object.entries(factory.mcpServers ?? {})) {
+    if ("warpId" in spec) continue;
+    const at = ["mcpServers", server];
+    if (!spec.conversation) {
+      if (spec.egress)
+        warnings.push(
+          problem(
+            factoryPath,
+            `mcpServers.${server}: egress opens hosts for a Connector only; add conversation: true, or put the hosts in the runner's egress.allow`,
+            factoryLine([...at, "egress"]),
+          ),
+        );
+      continue;
+    }
+    if (!spec.tools?.length)
+      errors.push(
+        problem(
+          factoryPath,
+          `mcpServers.${server}: a Connector needs a tools list naming what a Conversation may read`,
+          factoryLine(at),
+        ),
+      );
+    for (const [i, tool] of (spec.tools ?? []).entries())
+      if (writesLike(tool))
+        errors.push(
+          problem(
+            factoryPath,
+            `mcpServers.${server}: ${tool} looks like a write tool, and a Conversation never writes (ADR 0007); remove it from tools`,
+            factoryLine([...at, "tools", i]),
+          ),
+        );
+    for (const ref of secretRefs(spec))
+      if (!(factory.secrets ?? []).includes(ref.name))
+        errors.push(
+          problem(
+            factoryPath,
+            `mcpServers.${server}: {{${ref.name}}} is not in the factory's secrets, which a Connector reads; declare it under secrets`,
+            factoryLine([...at, ...ref.at]),
+          ),
+        );
+  }
+
   const agents = new Map<string, AgentDef>();
   for (const name of await subdirs(join(root, "agents"))) {
     const path = join(root, "agents", name, "agent.md");
@@ -686,10 +746,25 @@ export async function loadDefinition(
             factoryPath,
             factoryLine(["agentDefaults", "fallback", i]),
           ] as const);
+    // A Connector with `agents: false` is the Conversation's only (#188).
     const mcpServers = {
-      ...factory.mcpServers,
+      ...Object.fromEntries(
+        Object.entries(factory.mcpServers ?? {}).filter(([, s]) =>
+          forAgents(s),
+        ),
+      ),
       ...(fm.mcpServers ?? factory.agentDefaults.mcpServers ?? {}),
     };
+    for (const [server, spec] of Object.entries(fm.mcpServers ?? {}))
+      for (const key of CONNECTOR_KEYS)
+        if (key in spec)
+          errors.push(
+            problem(
+              path,
+              `mcpServers.${server}: ${key} is for a factory's servers only; declare the server in factory.yaml`,
+              line(["mcpServers", server, key]),
+            ),
+          );
     const runner = fm.runner ?? factory.agentDefaults.runner;
     const sandbox = sandboxOf(runners, runner)?.allow;
     for (const [i, secret] of (fm.secrets ?? []).entries())
@@ -1051,6 +1126,19 @@ export async function loadDefinition(
   }
 
   const foreman = foremen[0];
+  // A Connector's content is untrusted, so it is read only from a sandbox (#188, ADR 0003).
+  if (
+    foreman &&
+    !sandboxOf(runners, foreman.runner) &&
+    connectorsOf({ factory }).length > 0
+  )
+    warnings.push(
+      problem(
+        factoryPath,
+        `the foreman's runner "${foreman.runner ?? "(none)"}" has no dockerImage, so Conversations read through no Connector; give the runner a dockerImage`,
+        factoryLine(["mcpServers"]),
+      ),
+    );
   if (errors.length > 0 || !foreman) return { ok: false, errors, warnings };
   const alias = factory.alias ?? factory.name;
   return {
