@@ -34,7 +34,7 @@ import {
 } from "../../lib/api";
 import { relativeTime, timeOfDay } from "../../lib/format";
 import { Icon } from "../../ui/icons";
-import { MarkdownText } from "../../ui/markdown";
+import { MarkdownText, RefText } from "../../ui/markdown";
 import { money } from "../item/item-cards";
 import { FactoryAvatar, useFactories } from "../../app/factory";
 import { useFactoryMention } from "./factory-mention";
@@ -841,7 +841,9 @@ function MessageRow({
             <MarkdownText text={message.body} />
           ) : (
             message.body && (
-              <p className="whitespace-pre-wrap">{message.body}</p>
+              <p className="whitespace-pre-wrap">
+                <RefText text={message.body} />
+              </p>
             )
           )}
         </div>

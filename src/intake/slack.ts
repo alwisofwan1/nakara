@@ -46,6 +46,7 @@ import {
   offerOf,
   refusedFiles,
   stopAnswering,
+  withRefLinks,
 } from "./chat-answers.ts";
 import {
   HANDLE,
@@ -501,7 +502,9 @@ export class SlackBridge implements SlackChannels {
             item.pr_url &&
               `<${item.pr_url}|${pr ? `PR #${pr}` : "Pull request"}>`,
           ].filter(Boolean);
-          const body = mrkdwn(m.body.trim());
+          const body = mrkdwn(
+            withRefLinks(m.body.trim(), this.factory.config.publicUrl),
+          );
           // biome-ignore lint/style/noNonNullAssertion: split always yields a first line.
           const first = m.body.trim().split("\n")[0]!;
           await this.post(thread, {

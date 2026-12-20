@@ -2,8 +2,14 @@ import { Link } from "@tanstack/react-router";
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
+import {
+  refPath,
+  remarkConversationRefs,
+  splitRefs,
+} from "../lib/conversation-refs";
 
-const plugins = [remarkGfm, remarkBreaks];
+// `c#12` opens that Conversation (#184).
+const plugins = [remarkGfm, remarkBreaks, remarkConversationRefs];
 
 // A request's headings sit under the page's own title: h1 becomes h3.
 const heading =
@@ -68,5 +74,27 @@ export function MarkdownText({ text }: { text: string }) {
         {text}
       </Markdown>
     </div>
+  );
+}
+
+/** Plain text with each `c#12` a link to that Conversation (#184). */
+export function RefText({ text }: { text: string }) {
+  return (
+    <>
+      {splitRefs(text).map((part, index) =>
+        "ref" in part ? (
+          <Link
+            // biome-ignore lint/suspicious/noArrayIndexKey: Static text segments.
+            key={index}
+            to={refPath(part.ref) as "/"}
+            className="font-semibold text-accent hover:underline"
+          >
+            {part.text}
+          </Link>
+        ) : (
+          part.text
+        ),
+      )}
+    </>
   );
 }

@@ -1,3 +1,4 @@
+import { RefText } from "../../ui/markdown";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -79,7 +80,8 @@ export function Linkified({ text }: { text: string }) {
             {part}
           </a>
         ) : (
-          part
+          // biome-ignore lint/suspicious/noArrayIndexKey: Static text segments.
+          <RefText key={index} text={part} />
         ),
       )}
     </>
