@@ -1014,6 +1014,8 @@ export function createApi(
     spawn: spawnPiLogin,
     parse: parsePiLogin,
   }),
+  /** Set the GitHub poll's pace from the settings (#187: webhooks on or off). */
+  retimePoll: (() => void) | null = null,
 ) {
   const store = registry.store;
   /** The description in a factory's applied factory.yaml. */
@@ -1045,7 +1047,10 @@ export function createApi(
       "/f/:slug",
       createFactoryApi(registry, fetchIssue, settings, models, wizard, slack),
     )
-    .route("/github-app", githubAppRoutes(registry, config, githubApp))
+    .route(
+      "/github-app",
+      githubAppRoutes(registry, config, githubApp, retimePoll),
+    )
     .post("/github/poll", async (c) => {
       if (!pollGithub)
         return c.json(

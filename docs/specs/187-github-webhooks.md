@@ -104,17 +104,23 @@ Two slices, two PRs:
 3. The row shows the webhook URL, the last delivery ("ping · 12 s ago",
    "pull_request · 3 min ago"), refused signatures if any, and the events to
    tick in the App's settings with a link to them (Q3).
-4. Turning off saves the setting and sets the App's webhook inactive (`active:
-   false`); the poll goes back to every `NAKARA_POLL_SECONDS`.
+4. Turning off saves the setting; the poll goes back to every
+   `NAKARA_POLL_SECONDS`. The App's webhook stays pointed at Nakara (GitHub's
+   API sets only its URL and secret, not whether it is active), and the route
+   answers its deliveries 404 while off.
 5. A new App made from Setup subscribes to the events in its manifest
-   (`default_events`), with `hook_attributes` (URL, `active: false`) when a
-   public URL is set, so turning on needs no ticking.
+   (`default_events`), with `hook_attributes` (URL, `active: true`) when a
+   public URL is set, so turning on needs no ticking; until then the route
+   answers 404.
 
 ### Technical design
 
 - `GithubAppTokens.api` gains a method and body (`PATCH`).
-- `PUT /api/settings/github-webhooks { on }`; `GET /api/github-app` gains
-  `webhooks: { on, url, lastDelivery, refused, events }`.
+- `PUT /api/github-app/webhooks { on }` (409 without an App or a public URL,
+  502 when GitHub refuses); `GET /api/github-app` gains
+  `webhooks: { on, url, secret (whether one is set), lastDelivery, refused,
+  events, settingsUrl }`. The toggle sets the poll's pace at once
+  (`GithubPoller.retime`).
 - `GithubAppSection` (`web/routes/setup.tsx`) renders the row.
 
 ## Decisions

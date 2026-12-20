@@ -15,8 +15,8 @@ import { now } from "../db/repository.ts";
 /** GitHub sends at most this much in one delivery. */
 export const WEBHOOK_MAX_BYTES = 25 * 1024 * 1024;
 
-/** The events that wake the poll (#187, Q1); others are recorded and ignored. */
-export const WAKING_EVENTS = new Set([
+/** The events that wake the poll (#187, Q1), as the App subscribes to them; others are recorded and ignored. */
+export const WEBHOOK_EVENTS = [
   "issues",
   "issue_comment",
   "pull_request",
@@ -26,7 +26,8 @@ export const WAKING_EVENTS = new Set([
   "check_run",
   "status",
   "workflow_run",
-]);
+] as const;
+const WAKING_EVENTS: ReadonlySet<string> = new Set(WEBHOOK_EVENTS);
 
 /** The kv key of the last delivery, for Setup. */
 export const LAST_DELIVERY = "github:webhook:last";
@@ -35,6 +36,12 @@ export interface LastDelivery {
   at: string;
   event: string;
   outcome: "woke" | "ignored" | "ping" | "repeated";
+}
+
+/** The last delivery, for Setup; null before any. */
+export function lastDelivery(store: Store): LastDelivery | null {
+  const raw = store.getKv(LAST_DELIVERY);
+  return raw ? (JSON.parse(raw) as LastDelivery) : null;
 }
 
 /** Whether `signature` is `sha256=` + the HMAC of `body` with `secret`, in constant time. */

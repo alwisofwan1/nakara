@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -8,6 +8,7 @@ import type { HttpBindings } from "@hono/node-server";
 
 import { loadConfig } from "../config.ts";
 import { Store } from "../db.ts";
+import { webhooksOn } from "../db/instance-settings.ts";
 import { GithubApp } from "../intake/github-app.ts";
 import { GithubPoller } from "../intake/github.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
@@ -24,10 +25,12 @@ const PEM = generateKeyPairSync("rsa", { modulusLength: 2048 })
   .toString();
 
 /** Nakara with a fake api.github.com that converts one manifest code. */
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, env: Record<string, string> = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), "nakara-github-app-"));
   t.after(() => rm(dataDir, { recursive: true, force: true }));
   const requests: string[] = [];
+  /** The bodies of PATCH /app/hook/config, as GitHub received them. */
+  const hooks: unknown[] = [];
   const fetch = async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     requests.push(`${init?.method ?? "GET"} ${url}`);
@@ -58,6 +61,13 @@ async function fixture(t: TestContext) {
         { token: "ghs_11", expires_at: "2099-01-01T00:00:00Z" },
         { status: 201 },
       );
+    if (
+      url === "https://api.github.com/app/hook/config" &&
+      init?.method === "PATCH"
+    ) {
+      hooks.push(JSON.parse(String(init.body)));
+      return Response.json({ content_type: "json" });
+    }
     if (url === "https://api.github.com/installation/repositories?per_page=100")
       return Response.json({ repositories: [{ full_name: "acme/widgets" }] });
     return Response.json({ message: "Not Found" }, { status: 404 });
@@ -65,6 +75,7 @@ async function fixture(t: TestContext) {
   const config = loadConfig({
     NAKARA_DATA_DIR: dataDir,
     NAKARA_GITHUB_MIRROR: "false",
+    ...env,
   });
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
   t.after(() => store.db.close());
@@ -94,7 +105,7 @@ async function fixture(t: TestContext) {
       { ...init, headers: { ...headers, ...init.headers } },
       bindings,
     );
-  return { dataDir, requests, request };
+  return { dataDir, requests, hooks, request, store };
 }
 
 const manifestFor = async (
@@ -180,6 +191,25 @@ test("GitHub's way back stores the App's credentials in a file only Nakara reads
       { repo: "acme/gadgets", covered: false },
       { repo: "other/tools", covered: false },
     ],
+    webhooks: {
+      on: false,
+      url: null,
+      secret: true,
+      lastDelivery: null,
+      refused: 0,
+      events: [
+        "issues",
+        "issue_comment",
+        "pull_request",
+        "pull_request_review",
+        "pull_request_review_comment",
+        "check_suite",
+        "check_run",
+        "status",
+        "workflow_run",
+      ],
+      settingsUrl: "https://github.com/settings/apps/nakara-acme/permissions",
+    },
     error: null,
   });
 });
@@ -208,4 +238,90 @@ test("without an App, its status says so (#187)", async (t) => {
   };
   assert.equal(status.app, null);
   assert.deepEqual(status.installations, []);
+});
+
+const PUBLIC = "https://nakara.example/n";
+
+/** Make the App through GitHub's way back, as Setup does. */
+async function madeApp(
+  request: (path: string, init?: RequestInit) => Promise<Response> | Response,
+) {
+  const { state } = await manifestFor(request);
+  await request(`/api/github-app/callback?code=abc&state=${state}`);
+}
+
+const turn = (
+  request: (path: string, init?: RequestInit) => Promise<Response> | Response,
+  on: boolean,
+) =>
+  request("/api/github-app/webhooks", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ on }),
+  });
+
+test("with a public URL the manifest subscribes the App to the webhook's events and points its hook there (#187)", async (t) => {
+  const { request } = await fixture(t, { NAKARA_PUBLIC_URL: PUBLIC });
+  const manifest = JSON.parse((await manifestFor(request)).manifest);
+  assert.deepEqual(manifest.hook_attributes, {
+    url: `${PUBLIC}/webhooks/github`,
+    active: true,
+  });
+  assert.ok(manifest.default_events.includes("pull_request"));
+  const local = await fixture(t);
+  const without = JSON.parse((await manifestFor(local.request)).manifest);
+  assert.equal(without.hook_attributes, undefined);
+});
+
+test("turning webhooks on points the App's hook at the public URL with its secret, and never shows the secret; off keeps it (#187)", async (t) => {
+  const { request, hooks, store } = await fixture(t, {
+    NAKARA_PUBLIC_URL: PUBLIC,
+  });
+  await madeApp(request);
+  const on = await turn(request, true);
+  assert.equal(on.status, 200);
+  assert.deepEqual(hooks, [
+    {
+      url: `${PUBLIC}/webhooks/github`,
+      content_type: "json",
+      secret: "whsec",
+      insecure_ssl: "0",
+    },
+  ]);
+  assert.equal(webhooksOn(store), true);
+  const status = await (await request("/api/github-app")).text();
+  assert.doesNotMatch(status, /whsec/);
+  assert.equal(JSON.parse(status).webhooks.on, true);
+  assert.equal(JSON.parse(status).webhooks.url, `${PUBLIC}/webhooks/github`);
+  assert.equal((await turn(request, false)).status, 200);
+  assert.equal(webhooksOn(store), false);
+  assert.equal(hooks.length, 1);
+});
+
+test("an App without a webhook secret gets one made, kept in its mode-600 file (#187)", async (t) => {
+  const { request, hooks, dataDir } = await fixture(t, {
+    NAKARA_PUBLIC_URL: PUBLIC,
+  });
+  await madeApp(request);
+  const file = join(dataDir, "github-app.json");
+  const saved = JSON.parse(await readFile(file, "utf8"));
+  await writeFile(file, JSON.stringify({ ...saved, webhookSecret: "" }), {
+    mode: 0o600,
+  });
+  assert.equal((await turn(request, true)).status, 200);
+  const secret = JSON.parse(await readFile(file, "utf8")).webhookSecret;
+  assert.match(secret, /^[0-9a-f]{64}$/);
+  assert.equal((hooks[0] as { secret: string }).secret, secret);
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+});
+
+test("webhooks cannot be turned on without a public URL or an App (#187)", async (t) => {
+  const { request, store } = await fixture(t);
+  assert.equal((await turn(request, true)).status, 409);
+  await madeApp(request);
+  const refused = await turn(request, true);
+  assert.equal(refused.status, 409);
+  const body = (await refused.json()) as { error: { message: string } };
+  assert.match(body.error.message, /NAKARA_PUBLIC_URL/);
+  assert.equal(webhooksOn(store), false);
 });

@@ -80,20 +80,40 @@ export class GithubAppTokens {
     return `${header}.${payload}.${base64url(sign.sign(this.key.pem))}`;
   }
 
-  private async api(path: string, method = "GET"): Promise<unknown> {
+  private async api(
+    path: string,
+    method = "GET",
+    body?: unknown,
+  ): Promise<unknown> {
     const response = await this.fetch(`${API}${path}`, {
       method,
       headers: {
         accept: "application/vnd.github+json",
         authorization: `Bearer ${this.jwt()}`,
         "x-github-api-version": "2022-11-28",
+        ...(body !== undefined && { "content-type": "application/json" }),
       },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
     });
     if (!response.ok)
       throw new Error(
         `GitHub App: ${method} ${path} answered ${response.status}`,
       );
     return response.json();
+  }
+
+  /**
+   * Point the App's webhook at `url`, signed with `secret` (#187). GitHub's
+   * API sets the URL and secret only: the events and the hook's active flag
+   * are the App's settings.
+   */
+  async setHook(url: string, secret: string): Promise<void> {
+    await this.api("/app/hook/config", "PATCH", {
+      url,
+      content_type: "json",
+      secret,
+      insecure_ssl: "0",
+    });
   }
 
   /** The accounts the App is installed on. */
@@ -302,6 +322,23 @@ export class GithubApp {
     return expires !== undefined && expires >= this.now();
   }
 
+  /** Keep the App's webhook secret (#187), in the same mode-600 file. */
+  saveWebhookSecret(secret: string): void {
+    const credentials = this.credentials();
+    if (!credentials) throw new Error("No GitHub App is made.");
+    this.write({ ...credentials, webhookSecret: secret });
+  }
+
+  private write(credentials: GithubAppCredentials): void {
+    // Written aside and renamed, so a reader never sees half a key.
+    const aside = `${this.path}.${process.pid}.tmp`;
+    writeFileSync(aside, `${JSON.stringify(credentials, null, 2)}\n`, {
+      mode: 0o600,
+    });
+    renameSync(aside, this.path);
+    this.read = null;
+  }
+
   /** Trade the code GitHub's way back carries for the App's credentials, and keep them. */
   async convert(code: string): Promise<GithubAppCredentials> {
     const response = await this.fetch(
@@ -334,12 +371,7 @@ export class GithubApp {
       pem: made.pem,
       webhookSecret: made.webhook_secret ?? "",
     };
-    // Written aside and renamed, so a reader never sees half a key.
-    const aside = `${this.path}.${process.pid}.tmp`;
-    writeFileSync(aside, `${JSON.stringify(credentials, null, 2)}\n`, {
-      mode: 0o600,
-    });
-    renameSync(aside, this.path);
+    this.write(credentials);
     return credentials;
   }
 }

@@ -9,10 +9,11 @@ import type {
 import {
   githubAppManifest,
   githubAppQuery,
+  setGithubWebhooks,
   setupQuery,
   verifyToken,
 } from "../lib/api";
-import { plural } from "../lib/format";
+import { plural, relativeTime } from "../lib/format";
 import { Icon, type IconName } from "../ui/icons";
 
 export const Route = createFileRoute("/setup")({
@@ -142,6 +143,96 @@ function postManifest(action: string, manifest: string) {
  * polling, made in one click and installed on each owner of the factories'
  * repositories.
  */
+type Webhooks = Awaited<
+  ReturnType<NonNullable<typeof githubAppQuery.queryFn>>
+>["webhooks"];
+
+/** GitHub webhooks (#187): off by default; on, GitHub tells Nakara of a change within seconds. */
+function WebhooksRow({ webhooks }: { webhooks: Webhooks }) {
+  const queryClient = useQueryClient();
+  const toggle = useMutation({
+    mutationFn: setGithubWebhooks,
+    onSettled: () => queryClient.invalidateQueries(githubAppQuery),
+  });
+  const last = webhooks.lastDelivery;
+  return (
+    <div className="grid gap-1 border-t border-line pt-2">
+      <p>
+        <span className="font-semibold">Webhooks: </span>
+        {webhooks.on ? (
+          <span className="text-ok">on</span>
+        ) : (
+          <span className="text-muted">off</span>
+        )}
+        {" · "}
+        {webhooks.on
+          ? "GitHub tells Nakara of a change within seconds; the poll only reconciles every 10 minutes."
+          : "Nakara polls GitHub every minute."}
+      </p>
+      {webhooks.url ? (
+        <>
+          <p className="text-muted">
+            GitHub delivers to <code>{webhooks.url}</code>. It must reach Nakara
+            without another login in front.
+          </p>
+          {webhooks.on && (
+            <p aria-live="polite">
+              Last delivery:{" "}
+              {last
+                ? `${last.event} · ${relativeTime(last.at)}${last.outcome === "repeated" ? " (repeated)" : ""}`
+                : "none yet"}
+              {webhooks.refused > 0 && (
+                <span className="text-attn">
+                  {" · "}
+                  {webhooks.refused === 1
+                    ? "1 delivery"
+                    : `${webhooks.refused} deliveries`}{" "}
+                  refused for a bad signature since start
+                </span>
+              )}
+            </p>
+          )}
+          {webhooks.on && webhooks.settingsUrl && (
+            <p className="text-muted">
+              The App must be subscribed to {webhooks.events.join(", ")}: an App
+              made before webhooks needs them ticked in{" "}
+              <a href={webhooks.settingsUrl} target="_blank" rel="noreferrer">
+                its permissions and events
+              </a>
+              .
+            </p>
+          )}
+          {toggle.error && (
+            <p className="form-error" role="alert">
+              {toggle.error.message}
+            </p>
+          )}
+          <div>
+            <button
+              type="button"
+              disabled={toggle.isPending}
+              onClick={() => toggle.mutate(!webhooks.on)}
+            >
+              {toggle.isPending
+                ? webhooks.on
+                  ? "Turning off…"
+                  : "Turning on…"
+                : webhooks.on
+                  ? "Turn webhooks off"
+                  : "Turn webhooks on"}
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="text-muted">
+          Webhooks need an address GitHub can reach: set{" "}
+          <code>NAKARA_PUBLIC_URL</code> (a domain or a tunnel) and restart.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function GithubAppSection() {
   const { data, isError } = useQuery(githubAppQuery);
   const [organization, setOrganization] = useState("");
@@ -198,6 +289,7 @@ function GithubAppSection() {
               </a>
             </p>
           )}
+          <WebhooksRow webhooks={data.webhooks} />
         </div>
       ) : (
         <div className="grid gap-2 text-meta">

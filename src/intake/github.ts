@@ -254,8 +254,11 @@ export class GithubPoller {
       readQuota?: (env?: Record<string, string>) => Promise<GithubQuota>;
       /** Nakara's GitHub App (#187): its token reads what it is installed on. */
       githubApp?: GithubApp;
+      /** Seconds between polls as the settings say now (#187: slower with webhooks on). */
+      interval?: () => number;
     } = {},
   ) {
+    this.interval = options.interval;
     this.readQuota = options.readQuota ?? readGithubQuota;
     this.githubApp = options.githubApp;
     this.workflowRuns = workflowRuns;
@@ -287,6 +290,7 @@ export class GithubPoller {
     if (index > 0) this.factories.splice(index, 1);
   }
 
+  private readonly interval: (() => number) | undefined;
   /** Seconds between polls, as last started. */
   intervalSeconds = 0;
 
@@ -305,6 +309,13 @@ export class GithubPoller {
   stop(): void {
     clearInterval(this.timer);
     clearTimeout(this.waking);
+  }
+
+  /** Poll at the pace the settings say now, if it changed (#187). */
+  retime(): void {
+    const next = this.interval?.();
+    if (next && this.intervalSeconds && next !== this.intervalSeconds)
+      this.every(next);
   }
 
   /** A wake waiting for its quiet period to end. */
@@ -328,6 +339,8 @@ export class GithubPoller {
   poll(): Promise<void> {
     this.running ??= this.pollOnce().finally(() => {
       this.running = undefined;
+      // Webhooks turned on or off elsewhere: poll at the new pace from now on.
+      this.retime();
     });
     return this.running;
   }
