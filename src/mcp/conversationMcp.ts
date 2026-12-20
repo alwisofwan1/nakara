@@ -8,6 +8,10 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
+import {
+  type IndexedConversation,
+  searchConversations,
+} from "./conversation-search.ts";
 import type { ConversationSnapshot, WorkItemOffer } from "./types.ts";
 
 const statePath = process.env.NAKARA_STATE;
@@ -17,6 +21,14 @@ if (!statePath) throw new Error("NAKARA_STATE is required");
 const snapshot = JSON.parse(
   readFileSync(statePath, "utf8"),
 ) as ConversationSnapshot;
+
+/** Earlier Conversations this turn may read (#184); none when the runner wrote no index. */
+const conversationsPath = process.env.NAKARA_CONVERSATIONS;
+const conversations: IndexedConversation[] = conversationsPath
+  ? (JSON.parse(
+      readFileSync(conversationsPath, "utf8"),
+    ) as IndexedConversation[])
+  : [];
 
 const json = (value: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }],
@@ -144,6 +156,55 @@ server.registerTool(
     const github = snapshot.github;
     if (!github) return unread;
     return json({ lastPoll: github.lastPoll, unreadable: github.unreadable });
+  },
+);
+
+server.registerTool(
+  "search_conversations",
+  {
+    description:
+      'Earlier Conversations with the Operator: your memory (#184). Every word of `query` must occur in the title or the messages (case and accents ignored); title matches rank first, then the latest. Without a query, the latest ones. `after`/`before` (ISO date or time) bound the last activity, for "yesterday" or "last week". Each hit has its id, `c#<id>` reference, title, dates, Work Items made from it and the lines that matched; read one with get_conversation. This Conversation itself is never listed.',
+    inputSchema: {
+      query: z.string().max(200).optional(),
+      after: z.string().max(40).optional(),
+      before: z.string().max(40).optional(),
+      limit: z.number().int().min(1).max(50).optional(),
+    },
+  },
+  async (args) => {
+    const hits = searchConversations(conversations, args);
+    return json({
+      searched: conversations.length,
+      hits,
+      ...(hits.length === 0 && {
+        note: args.query
+          ? "Nothing matched every word: try fewer or other words, another language, or a date range without a query."
+          : "No earlier Conversation in this range.",
+      }),
+    });
+  },
+);
+
+server.registerTool(
+  "get_conversation",
+  {
+    description:
+      "One earlier Conversation as a transcript, oldest first (its oldest messages may be left out when it is long), with its title, dates and the Work Items made from it. Take the id from search_conversations or a `c#<id>` the Operator wrote.",
+    inputSchema: { id: z.number().int().positive() },
+  },
+  async ({ id }) => {
+    const found = conversations.find((c) => c.id === id);
+    if (!found)
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: `There is no Conversation c#${id} you can read: it does not exist, it is this one, or it belongs to another factory.`,
+          },
+        ],
+        isError: true,
+      };
+    return json({ ref: `c#${found.id}`, ...found });
   },
 );
 

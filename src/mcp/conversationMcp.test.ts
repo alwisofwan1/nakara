@@ -14,6 +14,7 @@ import { type TestContext, test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
+import type { IndexedConversation } from "./conversation-search.ts";
 import type { ConversationSnapshot } from "./types.ts";
 
 const SERVER = fileURLToPath(new URL("./conversationMcp.ts", import.meta.url));
@@ -39,6 +40,7 @@ const item = (
 async function connect(
   t: TestContext,
   extra: Partial<ConversationSnapshot> = {},
+  conversations: IndexedConversation[] = [],
 ) {
   const dir = mkdtempSync(join(tmpdir(), "nakara-conversation-mcp-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -57,12 +59,18 @@ async function connect(
     ...extra,
   };
   writeFileSync(state, JSON.stringify(snapshot));
+  const index = join(dir, "conversations.json");
+  writeFileSync(index, JSON.stringify(conversations));
   const client = new Client({ name: "test", version: "0" });
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
       args: [SERVER],
-      env: { NAKARA_STATE: state, NAKARA_OFFER: join(dir, "offer.json") },
+      env: {
+        NAKARA_STATE: state,
+        NAKARA_OFFER: join(dir, "offer.json"),
+        NAKARA_CONVERSATIONS: index,
+      },
     }),
   );
   t.after(() => client.close());
@@ -83,11 +91,13 @@ test("the conversation server offers reads, and an offer that creates nothing", 
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(), [
     "factory_status",
+    "get_conversation",
     "get_work_item",
     "github_status",
     "list_pull_requests",
     "list_work_items",
     "offer_work_item",
+    "search_conversations",
   ]);
 });
 
@@ -264,4 +274,40 @@ test("without GitHub in the snapshot, the GitHub tools say so instead of answeri
   const listed = await call("list_pull_requests");
   assert.equal(listed.error, true);
   assert.match(listed.text, /no GitHub read/);
+});
+
+test("search_conversations and get_conversation answer from the turn's index (#184)", async (t) => {
+  const { call } = await connect(t, {}, [
+    {
+      id: 12,
+      title: "Onboarding brainstorm",
+      factory: "nakara",
+      createdAt: "2026-12-19T09:00:00Z",
+      updatedAt: "2026-12-19T10:00:00Z",
+      archived: true,
+      workItems: [4],
+      transcript: "**Operator:** ide soal onboarding: a checklist",
+    },
+  ]);
+  const found = JSON.parse(
+    (await call("search_conversations", { query: "onboarding" })).text,
+  );
+  assert.equal(found.searched, 1);
+  assert.deepEqual(
+    found.hits.map((h: { ref: string; archived: boolean }) => [
+      h.ref,
+      h.archived,
+    ]),
+    [["c#12", true]],
+  );
+  const none = JSON.parse(
+    (await call("search_conversations", { query: "pizza" })).text,
+  );
+  assert.match(none.note, /try fewer or other words/);
+  const read = JSON.parse((await call("get_conversation", { id: 12 })).text);
+  assert.equal(read.ref, "c#12");
+  assert.match(read.transcript, /a checklist/);
+  const missing = await call("get_conversation", { id: 99 });
+  assert.equal(missing.error, true);
+  assert.match(missing.text, /no Conversation c#99 you can read/);
 });

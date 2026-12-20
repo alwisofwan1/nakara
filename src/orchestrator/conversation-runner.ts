@@ -4,8 +4,11 @@
 // requests; it has no tool that records an action, no repository clone and
 // none of the factory's external MCP servers. Its cost counts toward the
 // factory's Daily Budget and toward no Work Item.
+import { LEARNINGS_PATH } from "../definition/write.ts";
+import type { IndexedConversation } from "../mcp/conversation-search.ts";
+import { transcript } from "./conversation-transcript.ts";
 import { existsSync, readFileSync } from "node:fs";
-import { copyFile, link, mkdir, rm } from "node:fs/promises";
+import { copyFile, link, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -169,6 +172,23 @@ export function attachmentsContract(harness: HarnessKind): string {
   return `- The Operator may attach images and text files to a message; each is named under its message as \`[Attached …: path (type, size)]\`, read-only. Read a text file with Read. ${images} A screenshot of a broken screen usually names the page or component to look for in the checkouts.`;
 }
 
+/** A turn's index holds at most this many earlier Conversations (#184, Q2). */
+export const INDEXED_CONVERSATIONS = 300;
+/** Each cut to its newest this many characters. */
+export const INDEXED_CHARS = 12_000;
+
+/** The approved lessons of a factory (#184): the list items of its learnings skill. */
+export async function readLearnings(defRoot: string): Promise<string[]> {
+  const text = await readFile(join(defRoot, LEARNINGS_PATH), "utf8").catch(
+    () => "",
+  );
+  return text
+    .split("\n")
+    .filter((line) => line.startsWith("- "))
+    .map((line) => line.slice(2).trim())
+    .filter(Boolean);
+}
+
 /** The runtime contract of a Foreman in a Conversation. */
 export function conversationSystemPrompt(
   def: Pick<Definition, "factory"> & {
@@ -178,6 +198,8 @@ export function conversationSystemPrompt(
     Workspace["repos"][number],
     "slug" | "path" | "defaultBranch"
   >[],
+  /** The factory's approved lessons (#184, Q4). */
+  learnings: readonly string[] = [],
 ): string {
   const checkouts = repos.length
     ? repos
@@ -197,6 +219,16 @@ You are the foreman of the software factory "${def.factory.name}". The Operator 
 ${checkouts}
 ${attachmentsContract(def.foreman.harness.kind)}
 
+- Earlier Conversations are your memory: \`search_conversations\` finds them by words (every word must match; try other words or a date range if nothing comes) and \`get_conversation\` reads one. When the Operator refers to an earlier talk ("the idea from yesterday", "as we discussed"), search first, read the match, and say which one you built on as \`c#<id>\` with its title. Never pretend to remember what you did not read.
+${
+  learnings.length
+    ? `
+## Lessons this factory learned
+The Operator approved these from past corrections. Follow them in what you say and offer:
+${learnings.map((l) => `- ${l}`).join("\n")}
+`
+    : ""
+}
 ## What you cannot do here
 - You cannot change anything: no agent is dispatched, no Work Item is created or changed, nothing is written to GitHub.
 - When the Operator wants work done, offer it with \`offer_work_item\` (a short title, the repository if it is clear, a summary of what was agreed, as its request, and \`spec: true\` when the scope is large). The Operator sees a Make it a Work Item button on your answer and decides; nothing is created or started from this chat. Work across two repositories is Linked Work Items: offer the one that goes first, with the ones that wait for it in \`waiting\`, in order; an entry may name another factory.
@@ -471,6 +503,39 @@ export class ConversationRunner {
   }
 
   /**
+   * The Conversations this turn may search and read (#184, Q1/Q2): a Home
+   * Conversation reads every one; a factory's, its own and the Home ones its
+   * Foreman answered in. The latest INDEXED_CONVERSATIONS, each cut to its
+   * newest INDEXED_CHARS.
+   */
+  private conversationIndex(
+    conversationId: number,
+    factoryId: number,
+  ): IndexedConversation[] {
+    const home =
+      this.store.repos.conversations.conversation(conversationId)
+        ?.factory_id === null;
+    const slugs = new Map(
+      this.store.repos.factories.factories().map((f) => [f.id, f.slug]),
+    );
+    return this.store.repos.conversations
+      .readable(home ? null : factoryId, conversationId, INDEXED_CONVERSATIONS)
+      .map((c) => ({
+        id: c.id,
+        title: c.title,
+        factory:
+          c.factory_id === null ? null : (slugs.get(c.factory_id) ?? null),
+        createdAt: c.created_at,
+        updatedAt: c.updated_at,
+        archived: c.archived_at !== null,
+        workItems: (
+          JSON.parse(c.work_items ?? "[]") as (number | null)[]
+        ).filter((id): id is number => id !== null),
+        transcript: transcript(this.store, c.id, INDEXED_CHARS),
+      }));
+  }
+
+  /**
    * Link every file of a Conversation into `<internal>/files` (#182), the one
    * folder of them the turn's container gets, read-only. A file whose bytes
    * are gone is left out and logged.
@@ -618,7 +683,18 @@ export class ConversationRunner {
         this.snapshot(def, turn.factory_id, this.github(def, turn.factory_id)),
       ),
     );
-    await writeInternal(systemPromptFile, conversationSystemPrompt(def, repos));
+    // Earlier Conversations the Foreman may search and read (#184).
+    const conversationsPath = join(turnDir, "conversations.json");
+    await writeInternal(
+      conversationsPath,
+      JSON.stringify(
+        this.conversationIndex(turn.conversation_id, turn.factory_id),
+      ),
+    );
+    await writeInternal(
+      systemPromptFile,
+      conversationSystemPrompt(def, repos, await readLearnings(def.root)),
+    );
     // A fresh container home has none of the sessions an earlier turn left.
     // The session the last turn of this factory left, now that it has ended.
     const resumeSession =
@@ -677,7 +753,11 @@ export class ConversationRunner {
           nakara: {
             command: sandbox ? "node" : process.execPath,
             args: [MCP_SERVER],
-            env: { NAKARA_STATE: statePath, NAKARA_OFFER: offerPath },
+            env: {
+              NAKARA_STATE: statePath,
+              NAKARA_OFFER: offerPath,
+              NAKARA_CONVERSATIONS: conversationsPath,
+            },
           },
         },
         mcpConfigPath: join(internal, `turn-${turn.id}.mcp.json`),
