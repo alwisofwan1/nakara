@@ -433,3 +433,27 @@ test("Add review shows once the PR has used every review, and raises the limit",
   await page.unrouteAll({ behavior: "ignoreErrors" });
   expect(errors).toEqual([]);
 });
+
+test("Best-of-N attempts (#23): each attempt's status, verify, size and cost, and Pick this one while picking is open", async ({
+  page,
+}, testInfo) => {
+  const id = await itemId(page, "Pick between attempts");
+  await page.goto(`./items/${id}`);
+  const card = page.getByRole("region", { name: "Attempts" });
+  await expect(card).toBeVisible();
+  const rows = card.getByRole("listitem");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText("Pushed");
+  await expect(rows.nth(0)).toContainText("verify passed");
+  await expect(rows.nth(0)).toContainText("3 files changed");
+  await expect(rows.nth(0)).toContainText("$0.40");
+  await expect(rows.nth(1)).toContainText("verify failed");
+  await expect(rows.nth(2)).toContainText("Out");
+  await expect(rows.nth(2)).toContainText("pushed no branch");
+  await expect(card.getByRole("button", { name: "Pick this one" })).toHaveCount(
+    2,
+  );
+  expect(await noOverflow(page)).toBe(true);
+  if (testInfo.project.name === "root")
+    await card.screenshot({ path: testInfo.outputPath("attempts.png") });
+});

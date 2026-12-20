@@ -39,6 +39,7 @@ import { conversationHygiene } from "./migrations/031-conversation-hygiene.ts";
 import { conversationFiles } from "./migrations/032-conversation-files.ts";
 import { githubDeliveries } from "./migrations/033-github-deliveries.ts";
 import { attempts } from "./migrations/034-attempts.ts";
+import { attemptDiffStat } from "./migrations/035-attempt-diff-stat.ts";
 
 export interface MigrationContext {
   /** The budget of items that predate per-item budgets. */
@@ -101,6 +102,7 @@ export const MIGRATIONS: readonly Migration[] = [
   conversationFiles,
   githubDeliveries,
   attempts,
+  attemptDiffStat,
 ];
 
 export const schemaVersion = (db: DatabaseSync): number =>

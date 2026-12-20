@@ -166,6 +166,7 @@ export type {
   Icon,
   ItemViewDto,
   LessonDto,
+  OutcomeSide,
   OutcomesDto,
   ScorerDto,
   StageGroup,

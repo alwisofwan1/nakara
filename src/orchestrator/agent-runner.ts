@@ -1221,9 +1221,22 @@ export class AgentRunner {
         status: "out",
         reason: `it pushed no branch \`${attempt.branch}\``,
       };
+    // The size of the change, read in the attempt's own clone.
+    const clone = ws.repos.find((r) => r.slug === found.repo);
+    const diffStat = clone
+      ? await runCmd(
+          "git",
+          [
+            "diff",
+            "--shortstat",
+            `origin/${clone.defaultBranch}...${found.head}`,
+          ],
+          clone.path,
+        ).catch(() => null)
+      : null;
     const [owner = "", name = ""] = found.repo.split("/");
     const plan = currentRepoVerify(this.liveDefinition(), def, { owner, name });
-    if (!plan) return { status: "reported", ...found, verify: null };
+    if (!plan) return { status: "reported", ...found, verify: null, diffStat };
     const { config } = plan;
     const outcome = await this.verifier({
       def: plan.def,
@@ -1256,6 +1269,7 @@ export class AgentRunner {
     return {
       status: "reported",
       ...found,
+      diffStat,
       verify: {
         ...outcome,
         repo: found.repo,

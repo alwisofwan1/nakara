@@ -26,6 +26,8 @@ export type AttemptEnd =
       repo: string;
       head: string;
       verify: AttemptVerify | null;
+      /** `git diff --shortstat` against the default branch, when Nakara could read it. */
+      diffStat?: string | null;
     }
   | { status: "out"; reason: string };
 
@@ -52,6 +54,7 @@ export function endAttempt(
           head: end.head,
           verify: end.verify ? JSON.stringify(end.verify) : null,
           reason: null,
+          diff_stat: end.diffStat ?? null,
         }
       : { status: "out", reason: end.reason },
   );
@@ -112,6 +115,18 @@ function waitingFollowUp(store: Store, itemId: number, attempt: number) {
   return store
     .runs(itemId)
     .find((r) => r.attempt === attempt && r.status === "queued");
+}
+
+/**
+ * Whether a pick can still be made or changed: every attempt ended, and none
+ * is picked, or the picked one's follow-up has not started (Q3).
+ */
+export function pickOpen(store: Store, itemId: number): boolean {
+  const all = store.repos.attempts.of(itemId);
+  if (!all.length || all.some((a) => a.status === "running")) return false;
+  if (!all.some((a) => a.status === "reported")) return false;
+  const current = store.repos.attempts.picked(itemId);
+  return !current || Boolean(waitingFollowUp(store, itemId, current.attempt));
 }
 
 /**

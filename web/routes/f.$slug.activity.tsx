@@ -5,6 +5,7 @@ import { useState } from "react";
 import type {
   ItemViewDto,
   LessonDto,
+  OutcomeSide,
   OutcomesDto,
   ScorerDto,
   StageGroup,
@@ -287,7 +288,7 @@ function Outcomes({ outcomes: o }: { outcomes: OutcomesDto }) {
     },
   ];
   return (
-    <section aria-label="Outcomes">
+    <section aria-label="Outcomes" className="grid gap-2">
       <dl className="outcomes">
         {stats.map((s) => (
           <div key={s.label} title={s.title}>
@@ -297,9 +298,85 @@ function Outcomes({ outcomes: o }: { outcomes: OutcomesDto }) {
           </div>
         ))}
       </dl>
+      {o.split && <OutcomeSplit split={o.split} />}
     </section>
   );
 }
+
+/** Best-of-N (#23): the same outcomes for items that ran one implement and those that ran attempts. */
+function OutcomeSplit({ split }: { split: NonNullable<OutcomesDto["split"]> }) {
+  const sides = [
+    { label: "Single attempt", side: split.single },
+    { label: "Best of N", side: split.bestOfN },
+  ];
+  const rows: { label: string; value: (s: OutcomeSide) => string }[] = [
+    {
+      label: "Merge rate",
+      value: (s) => (s.prs ? `${Math.round((s.merged / s.prs) * 100)}%` : "—"),
+    },
+    {
+      label: "Revisions per item",
+      value: (s) => s.revisionsPerItem?.toFixed(1) ?? "—",
+    },
+    {
+      label: "Cost per merged PR",
+      value: (s) =>
+        s.costPerMergedPrUsd === null
+          ? "—"
+          : `$${s.costPerMergedPrUsd.toFixed(2)}`,
+    },
+    {
+      label: "Median cycle time",
+      value: (s) =>
+        s.medianCycleHours === null ? "—" : hours(s.medianCycleHours),
+    },
+  ];
+  const fewest = Math.min(split.single.items, split.bestOfN.items);
+  return (
+    <div className="grid gap-1">
+      <table className="outcome-split">
+        <caption className="sr-only">Outcomes by attempts</caption>
+        <thead>
+          <tr>
+            <th />
+            {sides.map(({ label, side }) => (
+              <th key={label} scope="col">
+                {label}
+                <span className="text-caption font-normal text-muted">
+                  {" "}
+                  · {side.items} closed item{side.items === 1 ? "" : "s"}
+                </span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.label}>
+              <th scope="row" className="font-normal text-muted">
+                {row.label}
+              </th>
+              {sides.map(({ label, side }) => (
+                <td key={label} className="tabular-nums">
+                  {row.value(side)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {fewest < 10 && (
+        <p className="text-caption text-muted">
+          Few closed items on one side ({fewest}): read no gain or loss into
+          this yet.
+        </p>
+      )}
+    </div>
+  );
+}
+
+const rate = (r: number | null) =>
+  r === null ? "—" : `${Math.round(r * 100)}%`;
 
 /** Each scorer's judgments of sampled agent reports: does the work prove itself? */
 function Scores({ scores }: { scores: ScorerDto[] }) {
@@ -329,6 +406,15 @@ function Scores({ scores }: { scores: ScorerDto[] }) {
             <dd className="text-caption text-muted">
               {s.passed} of {s.scored} judged
             </dd>
+            {s.split && (
+              <dd
+                className="text-caption text-muted"
+                title="Items that ran one implement, and those that ran Best-of-N attempts; only a picked attempt is judged."
+              >
+                single {rate(s.split.single.passRate)} · best of N{" "}
+                {rate(s.split.bestOfN.passRate)}
+              </dd>
+            )}
           </div>
           <div>
             <dt className="text-meta text-muted">Mean score</dt>

@@ -1,4 +1,5 @@
 import type { ConversationFileDto } from "./conversations.ts";
+import { pickOpen } from "../orchestrator/attempts.ts";
 import type {
   Approval,
   ItemEvent,
@@ -259,6 +260,30 @@ export interface ItemDetailDto extends ItemViewDto {
   closed: boolean;
   /** Nakara's latest verify of the PR head (#91); null when none counts now. */
   verify: ItemVerifyDto | null;
+  /** The item's Best-of-N attempts (#23); empty when it ran none. */
+  attempts: ItemAttemptDto[];
+  /** Whether the Operator may pick an attempt now: they all ended, and the picked one has not continued. */
+  attemptsPickOpen: boolean;
+}
+
+/** One Best-of-N attempt on the Item page (#23). */
+export interface ItemAttemptDto {
+  attempt: number;
+  branch: string;
+  status: "running" | "reported" | "out" | "picked" | "discarded";
+  /** owner/name, once it pushed. */
+  repo: string | null;
+  /** The short head of its branch. */
+  head: string | null;
+  verify: "passed" | "failed" | "error" | null;
+  /** Why it is out, or who picked it and why. */
+  reason: string | null;
+  /** `git diff --shortstat` of its change. */
+  diffStat: string | null;
+  /** Every run of the attempt, its retries and the picked one's follow-ups included. */
+  costUsd: number;
+  /** Its latest run, for the link. */
+  runId: number | null;
 }
 
 export interface ItemVerifyDto {
@@ -788,8 +813,10 @@ export function itemDetail(
     runs: runRows(runs),
     agents: presence(agents, runs),
     closed: item.stage === "complete" || item.stage === "cancelled",
-    // readItem fills it from the store.
+    // readItem fills these from the store.
     verify: null,
+    attempts: [],
+    attemptsPickOpen: false,
   };
 }
 
@@ -851,5 +878,34 @@ export function readItem(
             rerunning,
           }
         : null,
+    attempts: attemptRows(store, id),
+    attemptsPickOpen: pickOpen(store, id),
   };
+}
+
+function attemptRows(store: Store, itemId: number): ItemAttemptDto[] {
+  const runs = store.runs(itemId);
+  return store.repos.attempts.of(itemId).map((a) => {
+    const own = runs.filter((r) => r.attempt === a.attempt);
+    let verify: ItemAttemptDto["verify"] = null;
+    try {
+      verify = a.verify
+        ? (JSON.parse(a.verify) as { status: ItemAttemptDto["verify"] }).status
+        : null;
+    } catch {
+      verify = null;
+    }
+    return {
+      attempt: a.attempt,
+      branch: a.branch,
+      status: a.status,
+      repo: a.repo,
+      head: a.head ? short(a.head) : null,
+      verify,
+      reason: a.reason,
+      diffStat: a.diff_stat,
+      costUsd: own.reduce((sum, r) => sum + r.cost_usd, 0),
+      runId: own.at(-1)?.id ?? null,
+    };
+  });
 }
