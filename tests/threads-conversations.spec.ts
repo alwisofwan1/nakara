@@ -344,12 +344,13 @@ test("the filter starts over in another factory", async ({ page }) => {
 test("a pasted screenshot and a picked log go with the question: chips while writing, a thumbnail and a chip in the thread, a paperclip on the row (#182)", async ({
   page,
 }, testInfo) => {
+  // In harbor: the counting test reads default's feed while others add to it.
   test.skip(testInfo.project.name === "dev", "Shares the root server");
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("./f/default/threads");
-  const composer = page.getByLabel("Ask the Foreman of #default");
+  await page.goto("./f/harbor/threads");
+  const composer = page.getByLabel("Ask the Foreman of #harbor");
   await composer.click();
   // A 1×1 PNG pasted from the clipboard, as a screenshot tool leaves it.
   await composer.evaluate((input) => {
@@ -413,4 +414,57 @@ test("a pasted screenshot and a picked log go with the question: chips while wri
   await expect(page.locator(`#conversation-${id}`)).toContainText("2 files");
   await page.screenshot({ path: testInfo.outputPath("thread-files.png") });
   expect(errors).toEqual([]);
+});
+
+test("a Work Item made from a Conversation shows its files under the request (#182)", async ({
+  page,
+}, testInfo) => {
+  // In harbor: the counting test reads default's feed while others add to it.
+  test.skip(testInfo.project.name === "dev", "Shares the root server");
+  const upload = await page.request.post("./api/conversation-files", {
+    multipart: {
+      file: {
+        name: "broken.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+          "base64",
+        ),
+      },
+    },
+  });
+  expect(upload.status()).toBe(201);
+  const file = (await upload.json()).file.id as number;
+  const started = await (
+    await page.request.post("./api/f/harbor/conversations", {
+      data: {
+        message: `Broken page (${testInfo.project.name})`,
+        files: [file],
+      },
+    })
+  ).json();
+  const made = await page.request.post(
+    `./api/conversations/${started.conversation.id}/work-items`,
+    {
+      data: {
+        title: `Fix the broken page (${testInfo.project.name})`,
+        request: "The page is broken.",
+        repo: null,
+        spec: false,
+      },
+    },
+  );
+  expect(made.status()).toBe(201);
+  const item = (await made.json()).item.id as number;
+  await page.goto(`./items/${item}`);
+  const image = page
+    .getByRole("list", { name: "Attached images" })
+    .getByRole("img", { name: "broken.png" });
+  await expect(image).toBeVisible();
+  await expect
+    .poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBe(1);
+  await expect(
+    page.getByText(/1 file attached from the Conversation/),
+  ).toBeVisible();
 });

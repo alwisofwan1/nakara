@@ -360,6 +360,10 @@ export async function uploadConversationFile(file: File, signal?: AbortSignal) {
   return ((await response.json()) as { file: ConversationFileDto }).file;
 }
 
+/** Where a Work Item's copy of a Conversation file is served (#182). */
+export const itemFileUrl = (itemId: number, fileId: number) =>
+  serverUrl(`/api/items/${itemId}/files/${fileId}`);
+
 /** Where a Conversation file's bytes are served. */
 export const conversationFileUrl = (id: number) =>
   serverUrl(`/api/conversation-files/${id}`);

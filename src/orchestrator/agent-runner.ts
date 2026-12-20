@@ -1,3 +1,8 @@
+import {
+  ATTACHMENTS_DIR,
+  itemFilesDir,
+  stageAttachments,
+} from "../runner/attachments.ts";
 import { pickSecrets } from "../secrets.ts";
 import { isAuthFailure } from "../harness/auth.ts";
 import { mcpTool, writesLike } from "../domain/write-tools.ts";
@@ -449,9 +454,28 @@ export class AgentRunner {
         ...(docker.readOnly ?? []),
         join(ws.root, EVIDENCE_DIR),
       ];
+    // The Operator's files from the Conversation (#182), for every agent.
+    let attachments: string[] = [];
+    try {
+      attachments = await stageAttachments(
+        this.store.repos.conversationFiles.ofItem(item.id),
+        itemFilesDir(ws.internal),
+        join(ws.root, ATTACHMENTS_DIR),
+      );
+    } catch (error) {
+      log.info("attachments.stage_failed", {
+        error: String(error).slice(0, 500),
+      });
+    }
+    if (docker && attachments.length)
+      docker.readOnly = [
+        ...(docker.readOnly ?? []),
+        join(ws.root, ATTACHMENTS_DIR),
+      ];
     await writeInternal(
       systemPromptFile,
-      agentSystemPrompt(def, agent, ws, item, evidence) + agent.instructions,
+      agentSystemPrompt(def, agent, ws, item, evidence, attachments) +
+        agent.instructions,
     );
     // Recorded before the harness starts: the run page diffs a live run against it.
     const started = await startSnapshots(ws.repos);

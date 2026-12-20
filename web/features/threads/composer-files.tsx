@@ -243,8 +243,11 @@ export function ComposerFiles({ attachments }: { attachments: Attachments }) {
 /** A sent message's files: images as thumbnails, text files as chips; each opens in a new tab. */
 export function MessageFiles({
   files,
+  url = conversationFileUrl,
 }: {
   files: readonly ConversationFileDto[];
+  /** Where a file's bytes are served: a Conversation's, or a Work Item's copy. */
+  url?: (id: number) => string;
 }) {
   if (!files.length) return null;
   const images = files.filter((f) => f.kind === "image");
@@ -256,14 +259,14 @@ export function MessageFiles({
           {images.map((f) => (
             <li key={f.id}>
               <a
-                href={conversationFileUrl(f.id)}
+                href={url(f.id)}
                 target="_blank"
                 rel="noreferrer"
                 className="message-image"
                 title={`${f.name} · ${fileSize(f.bytes)}`}
               >
                 <img
-                  src={conversationFileUrl(f.id)}
+                  src={url(f.id)}
                   alt={f.name}
                   loading="lazy"
                   decoding="async"
@@ -278,7 +281,7 @@ export function MessageFiles({
           {texts.map((f) => (
             <li key={f.id}>
               <a
-                href={conversationFileUrl(f.id)}
+                href={url(f.id)}
                 target="_blank"
                 rel="noreferrer"
                 className="composer-file message-doc"

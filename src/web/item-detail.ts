@@ -1,3 +1,4 @@
+import type { ConversationFileDto } from "./conversations.ts";
 import type {
   Approval,
   ItemEvent,
@@ -225,6 +226,8 @@ export interface ItemDetailDto extends ItemViewDto {
     title: string;
     factory: string | null;
   } | null;
+  /** The files it got from its Conversation (#182), at /api/items/:id/files/:file. */
+  files: ConversationFileDto[];
   /** Linked Work Items (#148): what it waits for, and what waits for it. */
   links: { waitsFor: LinkedItem | null; waitedBy: LinkedItem[] };
   request: string;
@@ -744,6 +747,7 @@ export function itemDetail(
     // readItem names the Conversation; itemDetail sees only the item's rows.
     fromConversation: null,
     links: { waitsFor: null, waitedBy: [] },
+    files: [],
     request: item.request,
     status: statusOf(item, view),
     progress: progress(item, view, approvals),
@@ -814,6 +818,13 @@ export function readItem(
   return {
     ...detail,
     links: store.repos.items.links(id),
+    files: store.repos.conversationFiles.ofItem(id).map((f) => ({
+      id: f.file_id,
+      name: f.name,
+      kind: f.kind,
+      mime: f.mime,
+      bytes: f.bytes,
+    })),
     fromConversation: from
       ? {
           id: from.id,

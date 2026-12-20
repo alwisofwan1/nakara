@@ -2,7 +2,15 @@
 // decided from the content, never from the sender's name or type, and where
 // the bytes live. SVG is refused: served inline it would run script.
 import { createHash } from "node:crypto";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { extname, join } from "node:path";
 
 /** A file is at most this large (as evidence). */
@@ -192,4 +200,37 @@ export async function storePending(
   });
   await writeWhole(join(filesDir(workDir), fileName(row.id, name)), file.bytes);
   return row;
+}
+
+/** Where a Work Item's agents find its files, read-only, in their workspace (slice 3). */
+export const ATTACHMENTS_DIR = ".nakara-attachments";
+
+/** Where a Work Item keeps its copies: its internal folder, never agent-writable. */
+export const itemFilesDir = (internal: string) => join(internal, "attachments");
+
+/**
+ * Replace `dir` with a read-only copy of a Work Item's files, as
+ * stageEvidence does: exclusive creates, so a planted link fails the
+ * staging instead of being followed. Returns the staged paths.
+ */
+export async function stageAttachments(
+  files: readonly { file_id: number; name: string }[],
+  from: string,
+  dir: string,
+): Promise<string[]> {
+  await rm(dir, { recursive: true, force: true });
+  if (!files.length) return [];
+  await mkdir(dir);
+  const staged: string[] = [];
+  for (const f of files) {
+    const to = join(dir, fileName(f.file_id, f.name));
+    await copyFile(
+      join(from, fileName(f.file_id, f.name)),
+      to,
+      constants.COPYFILE_EXCL,
+    );
+    await chmod(to, 0o444);
+    staged.push(to);
+  }
+  return staged;
 }

@@ -1,9 +1,10 @@
+import { MessageFiles } from "../threads/composer-files";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { ConversationEntryDto } from "../../../src/web/api.ts";
 import { AGENT_TILE } from "../../app/sidebar";
-import { newWorkQuery } from "../../lib/api";
+import { itemFileUrl, newWorkQuery } from "../../lib/api";
 import {
   dayLabel,
   formatDuration,
@@ -187,9 +188,15 @@ function RowView({
           at={entry.at}
         >
           {entry.id === 0 ? (
-            <div className="message-text">
-              <MarkdownText text={entry.body} />
-            </div>
+            <>
+              <div className="message-text">
+                <MarkdownText text={entry.body} />
+              </div>
+              <MessageFiles
+                files={item.files}
+                url={(file) => itemFileUrl(item.id, file)}
+              />
+            </>
           ) : (
             <p className="message-text whitespace-pre-wrap">
               <Linkified text={entry.body} />

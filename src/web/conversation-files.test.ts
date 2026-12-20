@@ -63,7 +63,7 @@ async function fixture() {
     return { status: response.status, body: (await response.json()) as Body };
   };
   const slug = store.repos.factories.defaultFactory().slug;
-  return { config, store, request, call, upload, slug };
+  return { config, store, registry, request, call, upload, slug };
 }
 
 test("an uploaded screenshot is checked by content, sent with a message, shown in the thread and served as its type", async () => {
@@ -196,4 +196,63 @@ test("files uploaded and never sent are swept after a day, rows and bytes", asyn
     f.store.repos.conversationFiles.file(up.body.file.id),
     undefined,
   );
+});
+
+test("a Work Item made from a Conversation keeps a copy of every file, says so in its request and transcript, lists and serves them (#182)", async () => {
+  const f = await fixture();
+  assert.ok((await f.registry.default.reloadDefinition()).ok);
+  const shot = await f.upload("shot.png", PNG);
+  const log = await f.upload("error.log", "boom\n");
+  const started = await f.call(`/f/${f.slug}/conversations`, {
+    method: "POST",
+    body: JSON.stringify({ message: "fix this", files: [shot.body.file.id] }),
+  });
+  const id = started.body.conversation.id;
+  await f.call(`/conversations/${id}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ message: "", files: [log.body.file.id] }),
+  });
+  const made = await f.call(`/conversations/${id}/work-items`, {
+    method: "POST",
+    body: JSON.stringify({
+      title: "Fix the page",
+      request: "The page is broken.",
+      repo: null,
+      spec: false,
+    }),
+  });
+  assert.equal(made.status, 201);
+  const itemId = made.body.item.id as number;
+  const item = f.store.repos.items.item(itemId);
+  assert.match(
+    item?.request ?? "",
+    new RegExp(
+      `2 files attached from the Conversation, read-only in every agent's workspace at \`\\.nakara-attachments/\`: \`${shot.body.file.id}-shot\\.png\`, \`${log.body.file.id}-error\\.log\``,
+    ),
+  );
+  const received = f.store
+    .events(itemId)
+    .find((e) => e.kind === "work_received");
+  assert.match(
+    JSON.parse(received?.payload ?? "{}").conversation,
+    new RegExp(
+      `fix this\\n\\[Attached image: ${shot.body.file.id}-shot\\.png\\]`,
+    ),
+  );
+  const detail = await f.call(`/items/${itemId}`);
+  assert.deepEqual(
+    detail.body.files.map((x: { name: string; kind: string }) => [
+      x.name,
+      x.kind,
+    ]),
+    [
+      ["shot.png", "image"],
+      ["error.log", "text"],
+    ],
+  );
+  const served = await f.request(`/items/${itemId}/files/${shot.body.file.id}`);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get("content-type"), "image/png");
+  assert.deepEqual(new Uint8Array(await served.arrayBuffer()), PNG);
+  assert.equal((await f.request(`/items/${itemId}/files/999`)).status, 404);
 });

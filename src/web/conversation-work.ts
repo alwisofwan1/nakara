@@ -3,6 +3,17 @@
 // through the same checks as New work.
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { transcript } from "./conversations.ts";
+import { copyFile, mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import type { ConversationFile } from "../db/conversation-files.ts";
+import {
+  ATTACHMENTS_DIR,
+  fileName,
+  filesDir,
+  itemFilesDir,
+} from "../runner/attachments.ts";
+import { internalDir } from "../runner/workspace.ts";
+import type { Telemetry } from "../telemetry/metrics.ts";
 import { createNewWork, readNewWorkOptions } from "./newWork.ts";
 
 /** One Work Item as the Operator left the draft. */
@@ -107,6 +118,11 @@ export async function makeConversationWorkItems(
       : `${registry.config.basePath}/f/${factory.record.slug}/threads?conversation=${id}`;
   // Read before any is made: what was said, not the Created line.
   const thread = transcript(store, id);
+  // Every file of the Conversation goes with each Work Item (#182, Q5).
+  const files = store.repos.conversationFiles.ofConversation(id);
+  const attached = files.length
+    ? `\n\n${files.length === 1 ? "1 file" : `${files.length} files`} attached from the Conversation, read-only in every agent's workspace at \`${ATTACHMENTS_DIR}/\`: ${files.map((f) => `\`${fileName(f.id, f.name)}\``).join(", ")}.`
+    : "";
   const made: { id: number; title: string }[] = [];
   for (const plan of planned) {
     const options = readNewWorkOptions(
@@ -119,7 +135,7 @@ export async function makeConversationWorkItems(
       plan.factory,
       {
         title: plan.draft.title,
-        request: `${plan.draft.request}\n\nFrom the Conversation [${conversation.title.replace(/[[\]]/g, "")}](${link}).`,
+        request: `${plan.draft.request}\n\nFrom the Conversation [${conversation.title.replace(/[[\]]/g, "")}](${link}).${attached}`,
         issueUrl: "",
         repo: plan.draft.repo,
         automation: options.defaults.automation,
@@ -139,6 +155,12 @@ export async function makeConversationWorkItems(
     if (!result.ok)
       return { ok: false, status: result.status, error: result.error };
     made.push({ id: result.item.id, title: result.item.title });
+    await copyFiles(
+      registry,
+      result.item.id,
+      files,
+      plan.factory.telemetry.log,
+    );
   }
   const [first, ...rest] = made;
   if (!first) throw new Error("A draft makes at least one Work Item.");
@@ -156,4 +178,36 @@ export async function makeConversationWorkItems(
       : { workItem: first.id },
   });
   return { ok: true, item: first, items: made };
+}
+
+/**
+ * Copy a Conversation's files to a Work Item's internal folder (#182): the
+ * item keeps them if the Conversation goes. A copy that fails is logged and
+ * leaves the item without that file; it never blocks the Work Item.
+ */
+async function copyFiles(
+  registry: Pick<FactoryRegistry, "config" | "store">,
+  itemId: number,
+  files: readonly ConversationFile[],
+  log: Telemetry["log"],
+): Promise<void> {
+  if (!files.length) return;
+  const to = itemFilesDir(internalDir(registry.config.workDir, itemId));
+  await mkdir(to, { recursive: true });
+  for (const file of files) {
+    const name = fileName(file.id, file.name);
+    try {
+      await copyFile(
+        join(filesDir(registry.config.workDir), name),
+        join(to, name),
+      );
+      registry.store.repos.conversationFiles.addToItem(itemId, file);
+    } catch (error) {
+      log.warn("work_item.file_copy_failed", {
+        item_id: itemId,
+        file_id: file.id,
+        error,
+      });
+    }
+  }
 }

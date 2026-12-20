@@ -1,6 +1,8 @@
 // Conversations over HTTP (ADR 0007): the feeds of a factory and of Home,
 // one Conversation with its messages and turns, starting one, posting to
 // one, and a stream of its new messages.
+import type { Context } from "hono";
+import { internalDir } from "../runner/workspace.ts";
 import { Hono } from "hono";
 import { streamSSE } from "./sse.ts";
 import { validator } from "hono/validator";
@@ -31,6 +33,7 @@ import {
   FILES_PER_MESSAGE,
   fileName,
   filesDir,
+  itemFilesDir,
   storePending,
 } from "../runner/attachments.ts";
 import { type InboxEntryDto, inboxEntry } from "./inbox.ts";
@@ -196,14 +199,23 @@ export const TRANSCRIPT_CHARS = 16_000;
  */
 export function transcript(store: Store, conversationId: number): string {
   const slugs = slugsOf(store);
-  const lines = store.repos.conversations.messages(conversationId).map((m) => {
+  const messages = store.repos.conversations.messages(conversationId);
+  // Each message names its files (#182); the Work Item has them in .nakara-attachments.
+  const files = store.repos.conversationFiles.ofMessages(
+    messages.filter((m) => m.author === "operator").map((m) => m.id),
+  );
+  const lines = messages.map((m) => {
     const who =
       m.author === "operator"
         ? "Operator"
         : m.author === "foreman"
           ? `Foreman${m.factory_id === null ? "" : ` of #${slugs.get(m.factory_id) ?? ""}`}`
           : "Nakara";
-    return `**${who}:** ${m.body}`;
+    const attached = (files.get(m.id) ?? []).map(
+      (f) =>
+        `[Attached ${f.kind === "image" ? "image" : "file"}: ${fileName(f.id, f.name)}]`,
+    );
+    return [`**${who}:** ${m.body}`, ...attached].join("\n");
   });
   const kept: string[] = [];
   let size = 0;
@@ -240,6 +252,37 @@ export function messageDto(
     files: files.map(fileDto),
     createdAt: m.created_at,
   };
+}
+
+/** An item and one of its files, by id. */
+const itemFileParam = validator("param", (value, c) => {
+  const parsed = z
+    .object({
+      id: z.coerce.number().int().positive(),
+      file: z.coerce.number().int().positive(),
+    })
+    .safeParse(value);
+  if (!parsed.success)
+    return c.json(apiError("invalid", "Invalid item or file id"), 400);
+  return parsed.data;
+});
+
+/** A stored file's bytes, as the type its content was checked to be (#182). */
+async function serveFile(
+  c: Context,
+  path: string,
+  file: { name: string; mime: string },
+) {
+  const bytes = await readFile(path).catch(() => undefined);
+  if (!bytes) return c.json(apiError("not_found", "File not found"), 404);
+  return c.body(new Uint8Array(bytes), 200, {
+    "Content-Type": file.mime,
+    "X-Content-Type-Options": "nosniff",
+    "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+    "Content-Security-Policy":
+      "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
+    "Cache-Control": "private, max-age=31536000, immutable",
+  });
 }
 
 /** One message's files (#182). */
@@ -712,18 +755,25 @@ export function conversationRoutes(registry: FactoryRegistry) {
           c.req.valid("param").id,
         );
         if (!file) return c.json(apiError("not_found", "File not found"), 404);
-        const bytes = await readFile(
+        return serveFile(
+          c,
           join(filesDir(registry.config.workDir), fileName(file.id, file.name)),
-        ).catch(() => undefined);
-        if (!bytes) return c.json(apiError("not_found", "File not found"), 404);
-        return c.body(new Uint8Array(bytes), 200, {
-          "Content-Type": file.mime,
-          "X-Content-Type-Options": "nosniff",
-          "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`,
-          "Content-Security-Policy":
-            "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
-          "Cache-Control": "private, max-age=31536000, immutable",
-        });
+          file,
+        );
+      })
+      // A Work Item's copy of its Conversation's file (#182).
+      .get("/items/:id/files/:file", itemFileParam, async (c) => {
+        const { id, file: fileId } = c.req.valid("param");
+        const file = store.repos.conversationFiles.itemFile(id, fileId);
+        if (!file) return c.json(apiError("not_found", "File not found"), 404);
+        return serveFile(
+          c,
+          join(
+            itemFilesDir(internalDir(registry.config.workDir, id)),
+            fileName(file.file_id, file.name),
+          ),
+          file,
+        );
       })
       // Unread Conversations per factory and at Home (#183), archived ones not counted.
       .get("/conversations/unread", (c) => {
