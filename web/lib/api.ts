@@ -235,6 +235,24 @@ export const removeConnector = (slug: string, name: string, revision: string) =>
     "Unable to remove the connector",
   );
 
+/** Every factory's Connectors and the catalog, for Home (#188). */
+export const homeConnectorsQuery = queryOptions({
+  queryKey: ["connectors", "home"],
+  queryFn: () =>
+    body(client.connectors.$get(), "Unable to load the connectors"),
+});
+
+export type HomeConnectorPut = Parameters<
+  (typeof client.connectors)[":name"]["$put"]
+>[0]["json"];
+
+/** Add or change one server in several factories' factory.yaml; each waits for its own approval. */
+export const saveHomeConnector = (name: string, json: HomeConnectorPut) =>
+  body(
+    client.connectors[":name"].$put({ param: { name }, json }),
+    "Unable to save the connector",
+  );
+
 export const decideReach = (
   slug: string,
   approve: boolean,

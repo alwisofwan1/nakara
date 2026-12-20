@@ -1,4 +1,3 @@
-import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
@@ -14,6 +13,19 @@ import {
 } from "../lib/api";
 import { relativeTime } from "../lib/format";
 import { Icon } from "../ui/icons";
+import {
+  type Entry,
+  listOf,
+  Modal,
+  pairsOf,
+  type Scope,
+  SCOPES,
+  ScopePicker,
+  type Server,
+  scopeKeys,
+  scopeOf,
+  ToolPicker,
+} from "../features/connectors/connector-form";
 
 export const Route = createFileRoute("/f/$slug/connectors")({
   loader: ({ context, params }) => {
@@ -22,46 +34,6 @@ export const Route = createFileRoute("/f/$slug/connectors")({
   component: Connectors,
   staticData: { title: "Connectors" },
 });
-
-type Data = Awaited<
-  ReturnType<NonNullable<ReturnType<typeof connectorsQuery>["queryFn"]>>
->;
-type Server = Data["servers"][number];
-type Entry = Data["catalog"][number];
-
-/** Who gets a server: the Conversation, Work Item agents, or both (#188, Q1). */
-type Scope = "conversation" | "both" | "agents";
-const scopeOf = (s: { conversation: boolean; agents: boolean }): Scope =>
-  s.conversation ? (s.agents ? "both" : "conversation") : "agents";
-const scopeKeys = (scope: Scope) => ({
-  conversation: scope !== "agents",
-  agents: scope !== "conversation",
-});
-const SCOPES: { value: Scope; label: string }[] = [
-  { value: "conversation", label: "Conversations only" },
-  { value: "both", label: "Conversations and Work Item agents" },
-  { value: "agents", label: "Work Item agents only" },
-];
-
-/** Hosts or tools typed one per line or comma-separated. */
-const listOf = (text: string) =>
-  text
-    .split(/[\s,]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-/** `KEY=value` lines, for a custom server's env or headers. */
-const pairsOf = (text: string) =>
-  Object.fromEntries(
-    text
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.includes("="))
-      .map((line) => {
-        const at = line.indexOf("=");
-        return [line.slice(0, at).trim(), line.slice(at + 1).trim()];
-      }),
-  );
 
 function Connectors() {
   const { slug } = Route.useParams();
@@ -383,96 +355,6 @@ function ConnectorCard({
         </p>
       )}
     </li>
-  );
-}
-
-function ScopePicker({
-  scope,
-  onChange,
-}: {
-  scope: Scope;
-  onChange: (scope: Scope) => void;
-}) {
-  return (
-    <fieldset className="grid gap-1">
-      <legend className="font-semibold">Who reads it</legend>
-      {SCOPES.map((option) => (
-        <label key={option.value} className="flex items-center gap-2">
-          <input
-            type="radio"
-            name="scope"
-            checked={scope === option.value}
-            onChange={() => onChange(option.value)}
-          />
-          {option.label}
-        </label>
-      ))}
-    </fieldset>
-  );
-}
-
-function ToolPicker({
-  tools,
-  picked,
-  onChange,
-}: {
-  tools: string[];
-  picked: Set<string>;
-  onChange: (picked: Set<string>) => void;
-}) {
-  return (
-    <fieldset className="grid gap-1">
-      <legend className="font-semibold">Tools</legend>
-      <p className="text-caption text-muted">
-        A Conversation is offered only those its server marks read-only.
-      </p>
-      <div className="connector-tools">
-        {tools.map((tool) => (
-          <label key={tool} className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={picked.has(tool)}
-              onChange={(event) => {
-                const next = new Set(picked);
-                if (event.target.checked) next.add(tool);
-                else next.delete(tool);
-                onChange(next);
-              }}
-            />
-            <code className="text-caption">{tool}</code>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
-
-function Modal({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="modal-overlay" />
-        <Dialog.Content className="modal" aria-describedby={undefined}>
-          <div className="modal-head">
-            <Dialog.Title className="text-heading font-bold">
-              {title}
-            </Dialog.Title>
-            <Dialog.Close className="icon-button" aria-label="Close">
-              ✕
-            </Dialog.Close>
-          </div>
-          {children}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
   );
 }
 

@@ -22,6 +22,7 @@ import {
   connectorReadKey,
 } from "../orchestrator/conversation-connectors.ts";
 import type { Factory } from "../orchestrator/factory.ts";
+import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { readSecrets } from "../secrets.ts";
 import { checkResultDto, problemDto } from "./definition.ts";
 
@@ -201,6 +202,41 @@ const putBody = z
   })
   .strict();
 
+/** The write a body asks for; null for an unknown catalog entry. */
+function connectorEdit(
+  body: Omit<z.infer<typeof putBody>, "revision">,
+): ConnectorEdit | null {
+  const entry = body.catalog ? catalogEntry(body.catalog) : undefined;
+  if (body.catalog && !entry) return null;
+  const server = body.server ?? entry?.server;
+  return {
+    server,
+    tools: body.tools ?? entry?.tools,
+    conversation: body.conversation,
+    agents: body.agents,
+    egress:
+      body.egress ??
+      (entry && "command" in entry.server ? entry.hosts : undefined),
+    secrets: [
+      ...(entry?.secrets.map((s) => s.name) ?? []),
+      ...(server ? secretsOf(server) : []),
+    ],
+  };
+}
+
+const nameParam = validator("param", (value, c) => {
+  const name = String(value.name ?? "");
+  if (!NAME.test(name) || name === "nakara")
+    return c.json(
+      apiError(
+        "invalid",
+        "A connector's name is 1–40 lowercase letters, digits, - or _, and not nakara.",
+      ),
+      400,
+    );
+  return { name };
+});
+
 const apiError = (code: string, message: string) => ({
   error: { code, message },
 });
@@ -210,18 +246,7 @@ export function connectorRoutes() {
     .get("/", async (c) => c.json(await readConnectors(c.var.factory), 200))
     .put(
       "/:name",
-      validator("param", (value, c) => {
-        const name = String(value.name ?? "");
-        if (!NAME.test(name) || name === "nakara")
-          return c.json(
-            apiError(
-              "invalid",
-              "A connector's name is 1–40 lowercase letters, digits, - or _, and not nakara.",
-            ),
-            400,
-          );
-        return { name };
-      }),
+      nameParam,
       validator("json", (value, c) => {
         const parsed = putBody.safeParse(value);
         if (!parsed.success)
@@ -245,26 +270,12 @@ export function connectorRoutes() {
             ),
             409,
           );
-        const entry = body.catalog ? catalogEntry(body.catalog) : undefined;
-        if (body.catalog && !entry)
+        const edit = connectorEdit(body);
+        if (!edit)
           return c.json(
             apiError("invalid", `No catalog entry ${body.catalog}.`),
             400,
           );
-        const server = body.server ?? entry?.server;
-        const edit: ConnectorEdit = {
-          server,
-          tools: body.tools ?? entry?.tools,
-          conversation: body.conversation,
-          agents: body.agents,
-          egress:
-            body.egress ??
-            (entry && "command" in entry.server ? entry.hosts : undefined),
-          secrets: [
-            ...(entry?.secrets.map((s) => s.name) ?? []),
-            ...(server ? secretsOf(server) : []),
-          ],
-        };
         const result = await c.var.factory.saveConnector(
           name,
           edit,
@@ -332,6 +343,111 @@ export function connectorRoutes() {
             422,
           );
         return c.json({ ok: true, revision: result.revision ?? null }, 200);
+      },
+    );
+}
+
+/** One factory's Connectors, for Home (#188, slice 3). */
+export interface FactoryConnectorsDto {
+  slug: string;
+  name: string;
+  editable: boolean;
+  servers: ConnectorDto[];
+  pending: string[] | null;
+}
+
+/** What adding to one factory did. */
+export interface ConnectorAddResult {
+  slug: string;
+  ok: boolean;
+  /** Reach waiting for approval in that factory; null when none. */
+  pending: string[] | null;
+  error: string | null;
+}
+
+const homePutBody = putBody
+  .omit({ revision: true })
+  .extend({ factories: z.array(z.string()).min(1).max(50) });
+
+/**
+ * Home's Connectors (#188, slice 3): every factory's, and adding one to
+ * several factories at once. Each factory's file is written and approved
+ * on its own; one that refuses does not stop the others.
+ */
+export function homeConnectorRoutes(registry: FactoryRegistry) {
+  return new Hono()
+    .get("/", async (c) => {
+      const factories: FactoryConnectorsDto[] = [];
+      for (const factory of registry.factories) {
+        const read = await readConnectors(factory);
+        factories.push({
+          slug: factory.record?.slug ?? "",
+          name: factory.record?.name ?? "",
+          editable: read.editable,
+          servers: read.servers,
+          pending: read.pending,
+        });
+      }
+      return c.json({ factories, catalog: [...CONNECTOR_CATALOG] }, 200);
+    })
+    .put(
+      "/:name",
+      nameParam,
+      validator("json", (value, c) => {
+        const parsed = homePutBody.safeParse(value);
+        if (!parsed.success)
+          return c.json(
+            apiError(
+              "invalid",
+              parsed.error.issues[0]?.message ?? "Invalid connector",
+            ),
+            400,
+          );
+        return parsed.data;
+      }),
+      async (c) => {
+        const { name } = c.req.valid("param");
+        const { factories: slugs, ...body } = c.req.valid("json");
+        const edit = connectorEdit(body);
+        if (!edit)
+          return c.json(
+            apiError("invalid", `No catalog entry ${body.catalog}.`),
+            400,
+          );
+        const results: ConnectorAddResult[] = [];
+        for (const slug of new Set(slugs)) {
+          const factory = registry.get(slug);
+          const failed = (error: string) =>
+            results.push({ slug, ok: false, pending: null, error });
+          if (!factory) {
+            failed("No such factory.");
+            continue;
+          }
+          if (factory.record?.definition_mode !== "managed") {
+            failed("Its definition lives in its repository.");
+            continue;
+          }
+          const { revision } = await readConnectors(factory);
+          const result = await factory.saveConnector(
+            name,
+            edit,
+            revision ?? "",
+          );
+          if (!result.ok)
+            failed(
+              result.code === "conflict"
+                ? result.message
+                : result.errors.map((e) => e.message).join("; "),
+            );
+          else
+            results.push({
+              slug,
+              ok: true,
+              pending: factory.pendingReach(),
+              error: null,
+            });
+        }
+        return c.json({ results }, 200);
       },
     );
 }
