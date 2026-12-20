@@ -17,13 +17,16 @@ import type { Factory } from "../orchestrator/factory.ts";
 import { WORK_COMMAND } from "../orchestrator/conversation-runner.ts";
 import { answerCommand, CHAT_COMMANDS, parseCommand } from "../web/commands.ts";
 import {
-  FILES_UNREAD,
+  type ChatFile,
+  ChatFileError,
+  keepChatFiles,
+  MEDIA_UNSUPPORTED,
+  refusedFiles,
   followAnswers,
   makeOfferedWorkItems,
   offerLabel,
   offerOf,
   stopAnswering,
-  withUnreadFiles,
 } from "./chat-answers.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { itemView, stateLabel } from "../web/items.ts";
@@ -54,6 +57,27 @@ export function telegramApi(token: string): TelegramApi {
   };
 }
 
+/** Fetches a file by the file_path getFile gave (#182); the URL holds the token. */
+export type TelegramDownload = (filePath: string) => Promise<Uint8Array>;
+
+export function telegramDownload(token: string): TelegramDownload {
+  return async (filePath) => {
+    const res = await fetch(
+      `https://api.telegram.org/file/bot${token}/${filePath}`,
+    );
+    // The error never holds the URL: it holds the token.
+    if (!res.ok) throw new Error(`telegram file download: ${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
+  };
+}
+
+/** Said when a file comes with a message to a Work Item: files go to Conversations (#182). */
+const FILES_CONVERSATIONS_ONLY =
+  "Files go to Conversations only: the text was sent without them.";
+
+/** Telegram's bot API serves files up to this size. */
+const TELEGRAM_FILE_LIMIT = 20 * 1024 * 1024;
+
 interface TgMessage {
   message_id: number;
   chat: { id: number };
@@ -61,8 +85,9 @@ interface TgMessage {
   text?: string;
   /** A photo's or file's text. */
   caption?: string;
-  photo?: unknown[];
-  document?: unknown;
+  /** Sizes of one photo, smallest first. */
+  photo?: { file_id: string; file_size?: number; width?: number }[];
+  document?: { file_id: string; file_name?: string; file_size?: number };
   video?: unknown;
   voice?: unknown;
   audio?: unknown;
@@ -287,10 +312,63 @@ export class TelegramBridge {
   /** Replaceable in tests, as Telegram answers. */
   api: TelegramApi;
   readonly chatId: string;
-  constructor(factories: TelegramRegistry, api: TelegramApi, chatId: string) {
+  /** Replaceable in tests, as Telegram serves a file. */
+  download: TelegramDownload;
+  constructor(
+    factories: TelegramRegistry,
+    api: TelegramApi,
+    chatId: string,
+    download: TelegramDownload = async () => {
+      throw new Error("no file download");
+    },
+  ) {
     this.factories = factories;
     this.api = api;
     this.chatId = chatId;
+    this.download = download;
+  }
+
+  /**
+   * Download a message's photo (its largest size) or document and keep it
+   * for the message (#182); what could not be read is said.
+   */
+  private async keepFiles(
+    m: TgMessage,
+  ): Promise<{ id: number; name: string }[]> {
+    const largest = m.photo?.at(-1);
+    const file = largest
+      ? {
+          id: largest.file_id,
+          name: `photo-${m.message_id}.jpg`,
+          size: largest.file_size,
+        }
+      : m.document
+        ? {
+            id: m.document.file_id,
+            name: m.document.file_name ?? `file-${m.message_id}`,
+            size: m.document.file_size,
+          }
+        : undefined;
+    if (!file) return [];
+    const chatFile: ChatFile = {
+      name: file.name,
+      size: file.size,
+      fetch: async () => {
+        if ((file.size ?? 0) > TELEGRAM_FILE_LIMIT)
+          throw new ChatFileError(
+            "it is larger than Telegram lets bots download.",
+          );
+        const got = (await this.api("getFile", { file_id: file.id })) as {
+          file_path?: string;
+        };
+        if (!got.file_path) throw new Error("telegram getFile: no file_path");
+        return this.download(got.file_path);
+      },
+    };
+    const kept = await keepChatFiles(this.factories, "telegram", [chatFile]);
+    const refused = refusedFiles(kept.refusals);
+    if (refused) await this.say(refused);
+    return kept.files;
   }
 
   /**
@@ -488,15 +566,14 @@ export class TelegramBridge {
     }
 
     const m = u.message;
-    const typed = (m?.text ?? m?.caption)?.trim();
-    // The Foreman reads no images or files: their text goes on, saying one came (#179).
-    const files = Boolean(
-      m && (m.photo || m.document || m.video || m.voice || m.audio),
-    );
-    if (files) await this.say(FILES_UNREAD);
-    if (!m || !typed) return;
-    const text =
-      files && !typed.startsWith("/") ? withUnreadFiles(typed, 1) : typed;
+    const typed = (m?.text ?? m?.caption)?.trim() ?? "";
+    // Voice notes, video and audio stay out (#182); their caption goes on.
+    if (m && (m.video || m.voice || m.audio)) await this.say(MEDIA_UNSUPPORTED);
+    if (!m) return;
+    // A photo or document goes with its caption to a Conversation (#182).
+    const attaches = Boolean(m.photo || m.document);
+    if (!typed && !attaches) return;
+    const text = typed;
     // A command answers from data, wherever it is sent (#181): no Run.
     const command = parseCommand(typed);
     if (command)
@@ -515,7 +592,7 @@ export class TelegramBridge {
       });
     // A reply to the Foreman's answer goes on in its Conversation (#179).
     if (replied && "conversation" in replied)
-      return this.ask(replied.conversation, text);
+      return this.ask(replied.conversation, text, m);
     const pending =
       tagged &&
       this.factory.store
@@ -527,6 +604,8 @@ export class TelegramBridge {
     // biome-ignore lint/style/noNonNullAssertion: Preserve the existing required-record assumption instead of silently skipping missing data.
     const body = replied || !tagged ? text : tagged[2]!;
     if (link) {
+      if (attaches) await this.say(FILES_CONVERSATIONS_ONLY);
+      if (!body) return;
       const approval = link.approval
         ? this.factory.store.approval(link.approval)
         : undefined;
@@ -543,13 +622,16 @@ export class TelegramBridge {
     }
 
     const work = WORK.exec(text);
-    if (work) return this.workItem(m, work[1]?.trim() ?? "");
+    if (work) {
+      if (attaches) await this.say(FILES_CONVERSATIONS_ONLY);
+      return this.workItem(m, work[1]?.trim() ?? "");
+    }
     // /new [question]: the chat's next question starts a new Conversation.
     const fresh = NEW.exec(text);
     if (fresh) {
       this.factory.store.setKv(LAST, "");
       return fresh[1]
-        ? this.startConversation(fresh[1].trim())
+        ? this.startConversation(fresh[1].trim(), m)
         : this.say("The next message starts a new Conversation.");
     }
     // Without a reply, the chat goes on in its last Conversation, a while (#179).
@@ -558,10 +640,10 @@ export class TelegramBridge {
       last !== undefined &&
       (!text.startsWith("/") || WORK_COMMAND.test(text))
     )
-      return this.ask(last, text);
+      return this.ask(last, text, m);
     // Commands like /start (sent when the bot is first opened) are not questions.
     if (text.startsWith("/")) return this.say(HELP);
-    return this.startConversation(text);
+    return this.startConversation(text, m);
   }
 
   /** `work: <request>`: a Work Item at once, as a chat request was before #179. */
@@ -587,7 +669,11 @@ export class TelegramBridge {
   }
 
   /** Ask the Foreman of the factory a leading @handle names, else the first, in a new Conversation (#179). */
-  private async startConversation(text: string): Promise<void> {
+  private async startConversation(
+    text: string,
+    /** The message, for its photo or document (#182). */
+    m?: TgMessage,
+  ): Promise<void> {
     const addressed = HANDLE.exec(text);
     const factory = addressed
       ? // biome-ignore lint/style/noNonNullAssertion: The pattern captures a handle.
@@ -595,12 +681,17 @@ export class TelegramBridge {
       : this.factories.default;
     if (!factory?.record)
       return this.say(unknownHandle(this.factories, addressed?.[1]));
-    const question = addressed ? addressed[2] : text;
-    if (!question)
-      return this.say(`Ask after the handle: "@${addressed?.[1]} <question>".`);
+    const files = m ? await this.keepFiles(m) : [];
+    const question = (addressed ? addressed[2] : text) ?? "";
+    if (!question && !files.length)
+      return addressed
+        ? this.say(`Ask after the handle: "@${addressed[1]} <question>".`)
+        : undefined;
     const started = this.factories.conversations.start(
       factory.record.id,
       question,
+      undefined,
+      files,
     );
     await this.answering(
       started.conversation.id,
@@ -610,11 +701,23 @@ export class TelegramBridge {
   }
 
   /** The Operator's message in a Conversation the chat is bound to (#179). */
-  private async ask(conversationId: number, text: string): Promise<void> {
+  private async ask(
+    conversationId: number,
+    text: string,
+    /** The message, for its photo or document (#182). */
+    m?: TgMessage,
+  ): Promise<void> {
     const conversation =
       this.factory.store.repos.conversations.conversation(conversationId);
     if (!conversation) return this.say("That Conversation is gone.");
-    const asked = this.factories.conversations.reply(conversationId, text);
+    const files = m ? await this.keepFiles(m) : [];
+    if (!text && !files.length) return;
+    const asked = this.factories.conversations.reply(
+      conversationId,
+      text,
+      undefined,
+      files.map((f) => f.id),
+    );
     if (!asked) return this.say("That Conversation is gone.");
     const name =
       conversation.factory_id === null

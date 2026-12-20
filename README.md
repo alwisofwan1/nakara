@@ -683,8 +683,10 @@ The bridge uses Socket Mode (an outbound WebSocket), so no inbound webhook is ne
 
 1. Create a Slack app with Socket Mode on. Give it an app-level token with
    `connections:write`, bot scopes `app_mentions:read`, `channels:history`,
-   `groups:history`, `im:history`, `chat:write` and `files:write` (screenshots of
-   proof; without it they are only on the PR), and subscribe to the bot events
+   `groups:history`, `im:history`, `chat:write`, `files:write` (screenshots of
+   proof; without it they are only on the PR) and `files:read` (images and files
+   the Operator sends go to the Foreman; without it the thread says so and only
+   the text goes), and subscribe to the bot events
    `app_mention`, `message.channels`, `message.groups` and `message.im`. Turn on
    Interactivity (no request URL is needed with Socket Mode). Under **Slash Commands**,
    create `/nakara` (usage hint `inbox | prs | status #id | approve #id …`; no request URL

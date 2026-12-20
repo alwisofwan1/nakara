@@ -29,12 +29,9 @@ import { bodyLimit } from "hono/body-limit";
 import {
   FILE_MAX_BYTES,
   FILES_PER_MESSAGE,
-  classify,
-  cleanName,
   fileName,
   filesDir,
-  sha256,
-  writeWhole,
+  storePending,
 } from "../runner/attachments.ts";
 import { type InboxEntryDto, inboxEntry } from "./inbox.ts";
 import { linkOf } from "./items.ts";
@@ -74,7 +71,9 @@ export interface ConversationFileDto {
   bytes: number;
 }
 
-export const fileDto = (f: ConversationFile): ConversationFileDto => ({
+export const fileDto = (
+  f: Pick<ConversationFile, "id" | "name" | "kind" | "mime" | "bytes">,
+): ConversationFileDto => ({
   id: f.id,
   name: f.name,
   kind: f.kind,
@@ -697,34 +696,14 @@ export function conversationRoutes(registry: FactoryRegistry) {
           const file = form?.file;
           if (!(file instanceof File))
             return c.json(apiError("invalid", "Send one file as `file`."), 400);
-          const name = cleanName(file.name);
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          const kind = classify(name, bytes);
-          if ("refused" in kind)
-            return c.json(
-              apiError("refused", `${name}: ${kind.refused}.`),
-              400,
-            );
-          const row = store.repos.conversationFiles.addPending({
-            name,
-            kind: kind.kind,
-            mime: kind.mime,
-            bytes: bytes.byteLength,
-            sha256: sha256(bytes),
+          const stored = await storePending(store, registry.config.workDir, {
+            name: file.name,
+            bytes: new Uint8Array(await file.arrayBuffer()),
             source: "web",
           });
-          try {
-            await writeWhole(
-              join(filesDir(registry.config.workDir), fileName(row.id, name)),
-              bytes,
-            );
-          } catch (error) {
-            store.repos.conversationFiles.sweepPending(
-              new Date(Date.now() + 1000).toISOString(),
-            );
-            throw error;
-          }
-          return c.json({ file: fileDto(row) }, 201);
+          if ("refused" in stored)
+            return c.json(apiError("refused", stored.refused), 400);
+          return c.json({ file: fileDto(stored) }, 201);
         },
       )
       // A file's bytes (#182), as the type its content was checked to be.

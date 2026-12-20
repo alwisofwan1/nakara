@@ -174,10 +174,14 @@ any turn.
    rest of the message goes on. `FILES_UNREAD` and `withUnreadFiles` are
    removed.
 4. Without `files:read`, Slack says once per thread "Nakara needs the
-   files:read scope to read files" and goes on with the text (Q6); Setup's
-   Slack check lists the missing scope.
+   files:read scope to read files" and goes on with the text (Q6). Nakara has
+   no Slack scope check in Setup to add it to; the README's Slack setup names
+   the scope.
 5. Voice notes, video and audio stay out of scope (#182, 2026-12-14): the
    chat says they are not supported.
+6. Files go to Conversations only. A Telegram file sent to a Work Item (a
+   reply to its message, `#12 …`, `work: …`) is not attached, and the chat
+   says the text was sent without it.
 
 ### Technical design
 

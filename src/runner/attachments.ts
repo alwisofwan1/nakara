@@ -139,3 +139,57 @@ export async function sweepPendingFiles(
     });
   return stale.length;
 }
+
+/** What a pending file's store needs: its repository. */
+interface FileStore {
+  repos: {
+    conversationFiles: {
+      addPending(file: {
+        name: string;
+        kind: FileKind;
+        mime: string;
+        bytes: number;
+        sha256: string;
+        source: "web" | "slack" | "telegram";
+      }): {
+        id: number;
+        name: string;
+        kind: FileKind;
+        mime: string;
+        bytes: number;
+      };
+      sweepPending(before: string): unknown;
+    };
+  };
+}
+
+/**
+ * Check a file by its content and keep it, pending until a message names it
+ * (#182); the web upload and the chat bridges store files through this.
+ */
+export async function storePending(
+  store: FileStore,
+  workDir: string,
+  file: {
+    name: string;
+    bytes: Uint8Array;
+    source: "web" | "slack" | "telegram";
+  },
+): Promise<
+  | { id: number; name: string; kind: FileKind; mime: string; bytes: number }
+  | { refused: string }
+> {
+  const name = cleanName(file.name);
+  const kind = classify(name, file.bytes);
+  if ("refused" in kind) return { refused: `${name}: ${kind.refused}.` };
+  const row = store.repos.conversationFiles.addPending({
+    name,
+    kind: kind.kind,
+    mime: kind.mime,
+    bytes: file.bytes.byteLength,
+    sha256: sha256(file.bytes),
+    source: file.source,
+  });
+  await writeWhole(join(filesDir(workDir), fileName(row.id, name)), file.bytes);
+  return row;
+}

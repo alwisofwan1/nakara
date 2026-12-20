@@ -76,6 +76,9 @@ function setup(
   return { store, registry, bridge, posts, updates, lines };
 }
 
+/** The first bytes of a PNG: enough for the content check. */
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 let ts = 1000;
 /** A request that mentions the bot, as Slack sends it. */
 const mention = (text: string, user = ALWI): SlackEvent => ({
@@ -948,31 +951,100 @@ test("Make it a Work Item in the thread makes the Work Item from the Conversatio
   );
 });
 
-test("a question with an image asks with its text and says files are not read; an image alone asks nothing (#179)", async (t) => {
-  const { store, registry, bridge, posts } = setup(t);
+test("a question with an image attaches it; an image alone goes on in the thread; a refused file is named (#182)", async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), "nakara-slack-files-"));
+  const { store, registry, bridge, posts } = setup(t, {
+    env: { NAKARA_DATA_DIR: dataDir },
+  });
   registry.pump = async () => {};
+  const fetched: string[] = [];
+  bridge.download = async (url) => {
+    fetched.push(url);
+    return url.endsWith("card.png") ? PNG : new TextEncoder().encode("<svg/>");
+  };
   const asked = mention("What is open?");
   await bridge.handleEvent(asked);
   const withFile = {
     ...reply(asked.ts, "explain this?"),
     subtype: "file_share",
-    files: [{ id: "F1", name: "card.png" }],
+    files: [
+      {
+        id: "F1",
+        name: "card.png",
+        size: 8,
+        url_private_download: "https://files.slack.com/card.png",
+      },
+    ],
   } as SlackEvent;
   await bridge.handleEvent(withFile);
-  // The Foreman is told a file came that it cannot see, so it asks what it shows.
-  assert.match(
-    conversations(store)[0]?.said.at(-1) ?? "",
-    /^explain this\?\n\n\(The Operator attached an image or file here, which Nakara cannot show you/,
+  const [first] = conversations(store);
+  assert.equal(first?.said.at(-1), "explain this?");
+  assert.deepEqual(
+    store.repos.conversationFiles
+      .ofConversation(first?.id ?? 0)
+      .map((f) => [f.name, f.source]),
+    [["card.png", "slack"]],
+  );
+  // An image alone, and an SVG beside it, refused by name.
+  await bridge.handleEvent({
+    ...withFile,
+    ts: `${ts++}.000300`,
+    text: "",
+    files: [
+      ...(withFile.files ?? []),
+      {
+        id: "F2",
+        name: "logo.svg",
+        size: 6,
+        url_private_download: "https://files.slack.com/logo.svg",
+      },
+    ],
+  });
+  assert.equal(conversations(store)[0]?.said.length, 3);
+  assert.equal(
+    store.repos.conversationFiles.ofConversation(first?.id ?? 0).length,
+    2,
   );
   assert.ok(
-    posts.some((p) => /can't read images or files yet/.test(String(p.text))),
+    posts.some((p) =>
+      /Not attached:\n• logo\.svg: SVG images are not supported/.test(
+        String(p.text),
+      ),
+    ),
   );
+  assert.equal(fetched.length, 3);
+});
 
-  const sent = posts.length;
-  await bridge.handleEvent({ ...withFile, ts: `${ts++}.000300`, text: "" });
-  assert.equal(conversations(store)[0]?.said.length, 2);
-  assert.equal(posts.length, sent + 1);
-  assert.match(String(posts.at(-1)?.text), /can't read images or files yet/);
+test("without files:read the thread says so once and the text still asks (#182, Q6)", async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), "nakara-slack-files-"));
+  const { store, registry, bridge, posts } = setup(t, {
+    env: { NAKARA_DATA_DIR: dataDir },
+  });
+  registry.pump = async () => {};
+  const shot = {
+    id: "F1",
+    name: "shot.png",
+    size: 8,
+    url_private_download: "https://files.slack.com/shot.png",
+  };
+  const asked = {
+    ...mention("fix this"),
+    subtype: "file_share",
+    files: [shot],
+  } as SlackEvent;
+  await bridge.handleEvent(asked);
+  await bridge.handleEvent({
+    ...reply(asked.ts, "and this one"),
+    subtype: "file_share",
+    files: [shot],
+  } as SlackEvent);
+  assert.deepEqual(conversations(store)[0]?.said, ["fix this", "and this one"]);
+  assert.equal(
+    posts.filter((p) => /needs the files:read scope/.test(String(p.text)))
+      .length,
+    1,
+  );
+  assert.ok(!posts.some((p) => /Not attached/.test(String(p.text))));
 });
 
 test("/inbox, /status #id and the other commands answer from data in the thread: no Conversation, no Run (#181)", async (t) => {

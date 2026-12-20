@@ -5,24 +5,81 @@
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { Throttle } from "../orchestrator/throttle.ts";
+import {
+  FILE_MAX_BYTES,
+  FILES_PER_MESSAGE,
+  storePending,
+} from "../runner/attachments.ts";
 import type { WorkItemOffer } from "../mcp/types.ts";
 import {
   type MadeWorkItems,
   makeConversationWorkItems,
 } from "../web/conversation-work.ts";
 
-/** Said when a chat message carries images or files: the Foreman reads text only (#179). */
-export const FILES_UNREAD =
-  "I can't read images or files yet: only the text goes to the Foreman.";
+/** Said for a voice note, video or audio (#182: out of scope). */
+export const MEDIA_UNSUPPORTED =
+  "Voice notes, video and audio are not supported: send text, images or text files.";
+
+/** A file a chat message carries: its name, its size when the chat says it, and how to fetch it. */
+export interface ChatFile {
+  name: string;
+  size?: number;
+  fetch: () => Promise<Uint8Array>;
+}
+
+/** A download that failed for a reason the Operator can act on, said as is. */
+export class ChatFileError extends Error {}
 
 /**
- * The question as the Foreman gets it: with a line that says files came that
- * it cannot see, so it asks for a description instead of a resend (#179).
+ * Download and keep a chat message's files (#182), pending until the
+ * message is posted with them; a file that cannot be read is named with its
+ * reason, and the rest go on.
  */
-export function withUnreadFiles(text: string, files: number): string {
-  if (!files) return text;
-  return `${text}\n\n(The Operator attached ${files === 1 ? "an image or file" : `${files} images or files`} here, which Nakara cannot show you: ask them to describe it if the answer needs it.)`;
+export async function keepChatFiles(
+  registry: Pick<FactoryRegistry, "store" | "config">,
+  source: "slack" | "telegram",
+  files: readonly ChatFile[],
+): Promise<{ files: { id: number; name: string }[]; refusals: string[] }> {
+  const kept: { id: number; name: string }[] = [];
+  const refusals: string[] = [];
+  for (const [index, file] of files.entries()) {
+    if (index >= FILES_PER_MESSAGE) {
+      refusals.push(
+        `${file.name}: a message carries at most ${FILES_PER_MESSAGE} files.`,
+      );
+      continue;
+    }
+    if ((file.size ?? 0) > FILE_MAX_BYTES) {
+      refusals.push(
+        `${file.name}: it is larger than ${FILE_MAX_BYTES / 1024 / 1024} MB.`,
+      );
+      continue;
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = await file.fetch();
+    } catch (error) {
+      refusals.push(
+        `${file.name}: ${error instanceof ChatFileError ? error.message : "it could not be downloaded."}`,
+      );
+      continue;
+    }
+    const stored = await storePending(registry.store, registry.config.workDir, {
+      name: file.name,
+      bytes,
+      source,
+    });
+    if ("refused" in stored) refusals.push(stored.refused);
+    else kept.push({ id: stored.id, name: stored.name });
+  }
+  return { files: kept, refusals };
 }
+
+/** The chat's line for files it did not read, or null. */
+export const refusedFiles = (refusals: readonly string[]) =>
+  refusals.length
+    ? `Not attached:\n${refusals.map((r) => `• ${r}`).join("\n")}`
+    : null;
 
 /** Chats limit how often one message is edited: an answer streams at most this often. */
 export const EDIT_MS = 1500;
