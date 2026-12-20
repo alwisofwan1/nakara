@@ -198,6 +198,7 @@ export async function recoverOrphanedRuns(
           agent: orphan.agent,
           role: "agent",
           attempt: run?.attempt ?? null,
+          agent_type: run?.agent_type ?? "CUSTOM",
         },
         "agent_report",
         {

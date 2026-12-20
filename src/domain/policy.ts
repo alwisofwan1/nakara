@@ -122,6 +122,8 @@ export const AGENT_TYPES = [
   "REFLECT",
   // Started by Nakara to judge a sampled agent report (#75); no agent.md declares it.
   "SCORE",
+  // Started by Nakara to pick one of an item's Best-of-N attempts (#23); no agent.md declares it.
+  "PICK",
 ] as const;
 export type AgentType = (typeof AGENT_TYPES)[number];
 
@@ -563,6 +565,10 @@ function checkAgentWork(
         "Nakara starts reflect runs itself after a correction; the foreman does not dispatch them.",
       );
 
+    case "PICK":
+      return refuse(
+        "Nakara starts the pick of an item's attempts itself; the foreman does not dispatch it.",
+      );
     case "SCORE":
       return refuse(
         "Nakara starts score runs itself on sampled agent reports; the foreman does not dispatch them.",

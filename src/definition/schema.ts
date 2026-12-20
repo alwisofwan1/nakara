@@ -170,6 +170,10 @@ export const agentFrontmatterSchema = z
           .refine(
             (t) => t !== "SCORE",
             "SCORE runs come from scorers/, not agents/",
+          )
+          .refine(
+            (t) => t !== "PICK",
+            "Nakara starts PICK runs itself, with the factory's REVIEW agent",
           ),
       )
       .default("CUSTOM"),

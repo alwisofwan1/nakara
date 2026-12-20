@@ -433,9 +433,18 @@ export async function removeWorkspace(
   // A verify's checkout (runner/verify.ts), when one was cut short.
   await rm(`${root}.verify`, { recursive: true, force: true });
   // Best-of-N attempts (#23): their clones, homes and verify checkouts.
-  for (let k = 1; k <= MAX_ATTEMPTS; k++)
-    for (const end of ["", ".home", ".verify"])
-      await rm(`${root}.a${k}${end}`, { recursive: true, force: true });
+  for (let k = 1; k <= MAX_ATTEMPTS; k++) await removeAttempt(itemId, k, dirs);
+}
+
+/** Remove a Best-of-N attempt's clones, container home and verify checkout (#23). */
+export async function removeAttempt(
+  itemId: number,
+  attempt: number,
+  dirs: { workDir: string },
+) {
+  const root = itemRoot(dirs.workDir, itemId, attempt);
+  for (const end of ["", ".home", ".verify"])
+    await rm(`${root}${end}`, { recursive: true, force: true });
 }
 
 /**

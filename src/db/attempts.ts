@@ -38,7 +38,11 @@ export function attemptsState(
   attempts: readonly Attempt[],
 ): "none" | "open" | "done" {
   if (!attempts.length) return "none";
-  return attempts.some((a) => a.status === "picked") ? "done" : "open";
+  if (attempts.some((a) => a.status === "picked")) return "done";
+  // Running, or reported and waiting for the pick; when every one is out, none is left to pick.
+  return attempts.some((a) => a.status === "running" || a.status === "reported")
+    ? "open"
+    : "done";
 }
 
 /** Reads and writes item_attempts. */
@@ -65,6 +69,14 @@ export class AttemptRepository extends Repository {
   of(itemId: number): Attempt[] {
     return this.all<Attempt>(
       "SELECT * FROM item_attempts WHERE item_id = ? ORDER BY attempt",
+      itemId,
+    );
+  }
+
+  /** The picked attempt, whose clone and branch the item's implement works in from then on. */
+  picked(itemId: number): Attempt | undefined {
+    return this.get<Attempt>(
+      "SELECT * FROM item_attempts WHERE item_id = ? AND status = 'picked'",
       itemId,
     );
   }

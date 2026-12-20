@@ -54,17 +54,28 @@ import {
   dockerSpec,
   internalDir,
   prepareWorkspace,
+  removeAttempt,
+  repoPaths,
+  run as runCmd,
   type Workspace,
   writeInternal,
 } from "../runner/workspace.ts";
 import { quietTelemetry, type Telemetry } from "../telemetry/metrics.ts";
 import {
   type AttemptEnd,
+  applyPick,
   budgetCap,
   endAttempt,
+  racing,
   reportRun,
+  verifyWords,
 } from "./attempts.ts";
-import { agentSystemPrompt } from "./prompts.ts";
+import {
+  agentSystemPrompt,
+  clip,
+  type PickEntry,
+  pickSystemPrompt,
+} from "./prompts.ts";
 import {
   type FallbackOf,
   fallbackOf,
@@ -337,11 +348,15 @@ export class AgentRunner {
     const queued = this.store.runById(scheduled.id)!;
     // biome-ignore lint/style/noNonNullAssertion: Preserve the existing required-record assumption instead of silently skipping missing data.
     const item = this.store.item(queued.item_id)!;
-    // A score run's agent is its scorer's judge.
+    // A score run's agent is its scorer's judge; a pick run's the factory's first REVIEW agent (#23).
     const agent =
       queued.agent_type === "SCORE"
         ? def.scorers.get(queued.agent)?.agent
-        : def.agents.get(queued.agent);
+        : queued.agent_type === "PICK"
+          ? [...def.agents.values()].find((a) => a.type === "REVIEW")
+          : def.agents.get(queued.agent);
+    // One of the item's Best-of-N attempts still racing, not yet picked (#23).
+    const racer = racing(this.store, queued);
     // Mark started before any await so the next pump cannot start it twice.
     const logPath = join(
       internalDir(this.config.workDir, item.id),
@@ -407,6 +422,8 @@ export class AgentRunner {
       ) ?? agent.harness;
     // Only claude takes a budget cap; no harness starts on a spent budget,
     // e.g. a resume queued before other runs spent it.
+    // The picked attempt continues (#23): the others go before it starts.
+    if (queued.attempt && !racer) await this.discardLosers(def, item, log);
     if (item.cost_usd >= item.budget_usd)
       return fail(
         `The budget is spent ($${item.cost_usd.toFixed(2)} of $${item.budget_usd.toFixed(2)}), so the run did not start. Raise the budget to continue.`,
@@ -456,7 +473,9 @@ export class AgentRunner {
     let evidence: Proof[] = [];
     try {
       evidence = await stageEvidence(
-        agent.type === "REVIEW" ? this.store.latestEvidence(item.id) : [],
+        agent.type === "REVIEW" && queued.agent_type !== "PICK"
+          ? this.store.latestEvidence(item.id)
+          : [],
         join(ws.root, EVIDENCE_DIR),
       );
     } catch (error) {
@@ -488,25 +507,35 @@ export class AgentRunner {
       ];
     await writeInternal(
       systemPromptFile,
-      agentSystemPrompt(
-        def,
-        agent,
-        ws,
-        item,
-        evidence,
-        attachments,
-        queued.attempt
-          ? {
-              k: queued.attempt,
-              of: this.store.repos.attempts.of(item.id).length,
-            }
-          : null,
-      ) + agent.instructions,
+      queued.agent_type === "PICK"
+        ? pickSystemPrompt(
+            def,
+            agent,
+            ws,
+            item,
+            await this.pickEntries(item, ws, log),
+          )
+        : agentSystemPrompt(
+            def,
+            agent,
+            ws,
+            item,
+            evidence,
+            attachments,
+            queued.attempt
+              ? {
+                  k: queued.attempt,
+                  of: this.store.repos.attempts.of(item.id).length,
+                  racing: racer,
+                }
+              : null,
+          ) + agent.instructions,
     );
     // Recorded before the harness starts: the run page diffs a live run against it.
     const started = await startSnapshots(ws.repos);
     this.store.setRunSnapshots(queued.id, started);
     const readOnly =
+      queued.agent_type === "PICK" ||
       agent.type === "REVIEW" ||
       agent.type === "REFLECT" ||
       agent.type === "SCORE";
@@ -566,7 +595,7 @@ export class AgentRunner {
     // An attempt pushes a branch and opens no PR (#23): Nakara checks and
     // verifies that branch instead.
     const attemptEnd =
-      queued.attempt && outcome.ok
+      racer && outcome.ok
         ? await this.attemptEnd(
             def,
             item,
@@ -579,7 +608,7 @@ export class AgentRunner {
           )
         : null;
     const pushed =
-      outcome.ok && agent.type === "IMPLEMENT" && !queued.attempt
+      outcome.ok && agent.type === "IMPLEMENT" && !racer
         ? await this.unpushed(item.id, log)
         : null;
     const notOnPr = pushed && "notOnPr" in pushed ? pushed.notOnPr : null;
@@ -600,7 +629,7 @@ export class AgentRunner {
     // An attempt's screenshots would reach the reviewer even if it loses: the
     // picked attempt proves its work again when it opens the PR.
     const proof =
-      outcome.ok && agent.type === "IMPLEMENT" && !queued.attempt
+      outcome.ok && agent.type === "IMPLEMENT" && !racer
         ? await this.proof(ws, queued.id, startedAt, log)
         : null;
     this.control.controllers.delete(queued.id);
@@ -708,7 +737,9 @@ export class AgentRunner {
         session_id: outcome.sessionId ?? queued.session_id,
         log_path: logPath,
         review_verdict:
-          agent.type === "REVIEW" && status === "succeeded"
+          agent.type === "REVIEW" &&
+          queued.agent_type !== "PICK" &&
+          status === "succeeded"
             ? reviewVerdict(outcome.result)
             : null,
       });
@@ -742,7 +773,13 @@ export class AgentRunner {
           });
         }
       } else if (stopped) reportStopped(this.store, queued);
-      else if (queued.attempt)
+      else if (queued.agent_type === "PICK")
+        applyPick(this.store, item.id, {
+          ok: status === "succeeded",
+          report: outcome.result,
+          error: outcome.error ?? status,
+        });
+      else if (racer)
         endAttempt(
           this.store,
           queued,
@@ -767,7 +804,12 @@ export class AgentRunner {
         });
       // A sampled report is judged; the foreman does not wait for it.
       // An attempt's report is judged once it is picked (#23, slice 3).
-      if (reports && status === "succeeded" && !queued.attempt) {
+      if (
+        reports &&
+        status === "succeeded" &&
+        !racer &&
+        queued.agent_type !== "PICK"
+      ) {
         const finished = this.store.runById(queued.id);
         if (finished) queueScores(this.store, def, item, finished);
       }
@@ -903,7 +945,7 @@ export class AgentRunner {
       return;
     }
     // An attempt does not hold its item up waiting for a reset (#23): it is out.
-    if (queued.attempt) {
+    if (racing(this.store, queued)) {
       finish(outcome.error ?? "Rate or usage limit.");
       endAttempt(this.store, queued, {
         status: "out",
@@ -1040,6 +1082,7 @@ export class AgentRunner {
         itemId,
         prUrl,
         head,
+        this.store.repos.attempts.picked(itemId)?.attempt ?? null,
       );
       return unpushed
         ? { notOnPr: unpushedRefusal(unpushed, prUrl) }
@@ -1047,6 +1090,88 @@ export class AgentRunner {
     } catch (error) {
       log.warn("run.push_check_failed", { pr_url: prUrl, error });
       return null;
+    }
+  }
+
+  /**
+   * What a PICK run reads of each attempt with work (#23): its report,
+   * verify, cost and its diff against the default branch, read from the
+   * attempt's own clone.
+   */
+  private async pickEntries(
+    item: WorkItem,
+    ws: Workspace,
+    log: Telemetry["log"],
+  ): Promise<PickEntry[]> {
+    const runs = this.store.runs(item.id);
+    const entries: PickEntry[] = [];
+    for (const a of this.store.repos.attempts.of(item.id)) {
+      if (a.status !== "reported" || !a.repo || !a.head) continue;
+      const own = runs.filter((r) => r.attempt === a.attempt);
+      const [owner = "", name = ""] = a.repo.split("/");
+      const base = ws.repos.find((r) => r.slug === a.repo)?.defaultBranch;
+      let diff: string | null = null;
+      try {
+        const cwd = repoPaths(
+          this.config,
+          item.id,
+          owner,
+          name,
+          a.attempt,
+        ).path;
+        const range = `origin/${base ?? "HEAD"}...${a.head}`;
+        const stat = await runCmd("git", ["diff", "--stat", range], cwd);
+        const full = await runCmd("git", ["diff", range], cwd);
+        diff = `${stat}\n\n${clip(full, 40_000)}`;
+      } catch (error) {
+        log.warn("pick.diff_failed", { attempt: a.attempt, error });
+      }
+      entries.push({
+        attempt: a.attempt,
+        branch: a.branch,
+        repo: a.repo,
+        head: a.head,
+        verify: verifyWords(a.verify),
+        costUsd: own.reduce((sum, r) => sum + r.cost_usd, 0),
+        report: own.at(-1)?.result ?? "",
+        diff,
+      });
+    }
+    return entries;
+  }
+
+  /**
+   * Delete the attempts the pick did not keep (#23): their branches on
+   * GitHub and their clones, homes and verify checkouts. Their runs, logs
+   * and costs stay. A deletion that fails is logged; the work goes on.
+   */
+  private async discardLosers(
+    def: Definition,
+    item: WorkItem,
+    log: Telemetry["log"],
+  ): Promise<void> {
+    const attempts = this.store.repos.attempts;
+    const picked = attempts.picked(item.id);
+    if (!picked) return;
+    const losers = attempts
+      .of(item.id)
+      .filter((a) => a.status === "reported" || a.status === "out");
+    if (!losers.length) return;
+    const repos = def.factory.repositories.map((r) => `${r.owner}/${r.name}`);
+    for (const a of losers) {
+      for (const repo of a.repo ? [a.repo] : repos)
+        await this.pr.deleteBranch?.(repo, a.branch).catch((error: unknown) =>
+          log.warn("attempt.branch_delete_failed", {
+            attempt: a.attempt,
+            repo,
+            error,
+          }),
+        );
+      await removeAttempt(item.id, a.attempt, this.config).catch(
+        (error: unknown) =>
+          log.warn("attempt.remove_failed", { attempt: a.attempt, error }),
+      );
+      attempts.update(item.id, a.attempt, { status: "discarded" });
     }
   }
 

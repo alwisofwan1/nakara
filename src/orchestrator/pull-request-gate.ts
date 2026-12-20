@@ -227,6 +227,7 @@ export class PullRequestGate {
             itemId,
             prUrl,
             head,
+            this.store.repos.attempts.picked(itemId)?.attempt ?? null,
           )
         : null;
     } catch (error) {

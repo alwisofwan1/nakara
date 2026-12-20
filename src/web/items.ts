@@ -107,6 +107,7 @@ export const AGENT_LOOK: Record<AgentType, { icon: Icon; tone: Tone }> = {
   CUSTOM: { icon: "bot", tone: "muted" },
   REFLECT: { icon: "sparkles", tone: "muted" },
   SCORE: { icon: "check", tone: "muted" },
+  PICK: { icon: "git-pull-request", tone: "reviewing" },
 };
 
 const NEEDS_YOU_LABEL: Record<Exclude<NeedsYouKind, "none">, string> = {

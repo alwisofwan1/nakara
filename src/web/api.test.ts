@@ -1294,3 +1294,57 @@ test("the auto-archive days (#183): a default of 7, saved from 0 to 365, cleared
   assert.equal((await put(null)).body.archiveDays.days, 7);
   store.db.close();
 });
+
+test("the Operator picks an attempt (#23): 200 while picking is open, 409 when it cannot, 404 and 400 otherwise", async () => {
+  const { app, store, factory } = fixture();
+  factory.pump = async () => {};
+  const post = (path: string) =>
+    app.request(`/api/items/${path}`, { method: "POST" }, bindings());
+  const item = store.createItem({
+    title: "Attempts",
+    request: "Test",
+    source: "manual",
+    attempts: 2,
+  });
+  store.repos.attempts.open(item.id, ["b1", "b2"]);
+  for (const k of [1, 2]) {
+    store.createRun({
+      item_id: item.id,
+      role: "agent",
+      agent: "implement",
+      agent_type: "IMPLEMENT",
+      harness: "claude",
+      model: null,
+      session_id: null,
+      status: "queued",
+      input: "Build",
+      attempt: k,
+    });
+  }
+  // Still running: nothing to pick yet.
+  assert.equal((await post(`${item.id}/attempts/1/pick`)).status, 409);
+  for (const k of [1, 2])
+    store.repos.attempts.update(item.id, k, {
+      status: "reported",
+      repo: "o/r",
+      head: "h",
+    });
+  for (const r of store.runs(item.id))
+    store.finishRun(r.id, {
+      status: "succeeded",
+      result: "ok",
+      error: null,
+      cost_usd: 0,
+      num_turns: 1,
+      duration_ms: 1,
+      session_id: `s-${r.attempt}`,
+      log_path: null,
+    });
+  const picked = await post(`${item.id}/attempts/2/pick`);
+  assert.equal(picked.status, 200);
+  assert.deepEqual(await picked.json(), { picked: 2 });
+  assert.equal(store.repos.attempts.picked(item.id)?.attempt, 2);
+  assert.equal((await post(`${item.id}/attempts/5/pick`)).status, 400);
+  assert.equal((await post("999/attempts/1/pick")).status, 404);
+  store.db.close();
+});
