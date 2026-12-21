@@ -1,9 +1,11 @@
 # Channel feed in chat order (#230)
 
-> **Status: DRAFT. The Operator has not approved it.** The open questions are
-> listed in [Open questions](#open-questions). Each has a proposed answer,
-> which this spec uses until the Operator decides. The implementer must not
-> start before the Operator approves this file.
+> **Status: APPROVED by the Operator (2026-12-21).** Decisions:
+> - Q1 (b): a post sits where it began, as in Slack. Replies never move it.
+> - Q2 (a): one "N done" row per day.
+> - Q3 (a): a Needs you strip pinned above the feed.
+> - Q4: Home reads the same way.
+> - Q5: older history is a follow-up issue.
 
 ## Summary
 
@@ -56,14 +58,14 @@ Two slices, two PRs:
    - Days run oldest to newest, under the existing day dividers ("Today",
      "Wednesday, December 16").
    - Inside a day, posts run oldest to newest.
-   - A post's time is its last activity, as today (see Q1):
-     - a Conversation: its last message;
-     - an open Work Item: its last reply, or else its creation;
-     - a done Work Item: when it closed.
-2. **Done inside its day.** Each day with done Work Items ends with one
-   collapsed row, "N done" (the same row as today, without the date, which
-   the divider shows). Opening it shows that day's done posts in time order.
-   A day that has only done items shows its divider and the row (see Q2).
+   - A post's time is **when it began**, as in Slack (Q1): the Work Item's
+     or Conversation's creation. A reply never moves a post; the row's reply
+     count and "last reply" show that the thread is alive.
+2. **Done inside its day.** A done Work Item stays in the day it began (Q1).
+   Each day with done Work Items ends with one collapsed row, "N done" (the
+   same row as today, without the date, which the divider shows). Opening it
+   shows that day's done posts in time order. A day that has only done items
+   shows its divider and the row (Q2).
 3. **Needs you strip.**
    - Open Work Items waiting on the Operator are not posts in the timeline.
    - They appear in a strip pinned above the feed, under the filter: "Needs
@@ -114,14 +116,14 @@ Two slices, two PRs:
 ### Behavior
 
 1. **Stick to the bottom.** While the Operator is within one post of the
-   bottom, a new post, a reply that moves a post to the bottom, or a post
-   growing keeps the view at the bottom.
+   bottom, a new post or a post growing (a new reply count, a status) keeps
+   the view at the bottom.
 2. **Scrolled up.** The position is kept. A "New activity ↓" pill appears
    above the composer when something new lands below the view. Activating it
    scrolls smoothly to the bottom and hides it. Reaching the bottom by hand
    hides it too.
-3. **No jumps.** Opening or closing a Done row, a post moving to the bottom,
-   or the Needs you strip changing size does not move what the Operator is
+3. **No jumps.** Opening or closing a Done row, a post leaving for the Needs
+   you strip or coming back from it, or the strip changing size does not move what the Operator is
    reading. This uses the browser's scroll anchoring, plus a manual
    correction where a post above the view changes height.
 4. **Reduced motion.** The pill's scroll is instant when the Operator prefers
