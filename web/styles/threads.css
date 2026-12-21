@@ -186,6 +186,10 @@
     @apply sticky bottom-0 bg-bg px-inset-page pb-4;
     z-index: var(--z-sticky);
   }
+  /* Over the composer while something new lands below the view (#230). */
+  .thread-new-below {
+    @apply absolute bottom-full left-1/2 mb-2 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-chip bg-accent px-3 py-1 font-semibold text-caption text-on-accent shadow-seat;
+  }
   /* Relative: the mention list (#147) opens above it. */
   .thread-composer {
     @apply relative grid gap-2 rounded-card border border-line bg-bg p-3 shadow-seat;

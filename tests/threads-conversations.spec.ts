@@ -528,3 +528,69 @@ test("a link to an old done Work Item opens its day's done row and shows it (#23
     )
     .toBeLessThanOrEqual(1);
 });
+
+const fromFoot = (page: import("@playwright/test").Page) =>
+  page.evaluate(
+    () =>
+      document.documentElement.scrollHeight -
+      window.innerHeight -
+      window.scrollY,
+  );
+
+test("the feed holds its foot for new posts; scrolled up, New activity takes the view down (#230)", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto("./f/default/threads");
+  await expect(page.locator(".thread-post").last()).toBeAttached();
+  await expect.poll(() => fromFoot(page)).toBeLessThanOrEqual(8);
+
+  // At the foot, a new post shows right above the composer.
+  const ask = async (message: string) =>
+    (
+      await (
+        await page.request.post("./api/f/default/conversations", {
+          data: { message },
+        })
+      ).json()
+    ).conversation.id as number;
+  const first = await ask(`Held at the foot (${testInfo.project.name})`);
+  await expect(page.locator(`#conversation-${first}`)).toBeInViewport();
+  await expect.poll(() => fromFoot(page)).toBeLessThanOrEqual(8);
+  const pill = page.getByRole("button", { name: "New activity below" });
+  await expect(pill).toHaveCount(0);
+
+  // Scrolled up by hand, the view stays put and the pill shows.
+  await page.mouse.move(640, 300);
+  await page.mouse.wheel(0, -2000);
+  await expect.poll(() => fromFoot(page)).toBeGreaterThan(100);
+  const second = await ask(`Lands below (${testInfo.project.name})`);
+  await expect(pill).toBeVisible();
+  await expect(page.locator(`#conversation-${second}`)).not.toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath("new-below.png") });
+  await pill.click();
+  await expect(page.locator(`#conversation-${second}`)).toBeInViewport();
+  await expect(pill).toHaveCount(0);
+  await expect.poll(() => fromFoot(page)).toBeLessThanOrEqual(8);
+});
+
+test("opening a day's Done row keeps the row where it is (#230)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto("./f/default/threads");
+  const row = page.locator(".thread-done-row").last();
+  await expect(row).toBeAttached();
+  await expect.poll(() => fromFoot(page)).toBeLessThanOrEqual(8);
+  await row.scrollIntoViewIfNeeded();
+  const before = (await row.boundingBox())?.y;
+  await row.click();
+  await expect(row).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    page.locator(".thread-done-day .thread-post").first(),
+  ).toBeAttached();
+  expect((await row.boundingBox())?.y).toBeCloseTo(before ?? -1, 0);
+  await row.click();
+  await expect(row).toHaveAttribute("aria-expanded", "false");
+  expect((await row.boundingBox())?.y).toBeCloseTo(before ?? -1, 0);
+});
