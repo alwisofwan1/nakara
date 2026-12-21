@@ -1,5 +1,7 @@
-// The Threads feed's order (#183, slice 2): Needs you pinned first, then what
-// is active by last activity, then what is done, collapsed by day.
+// The Threads feed's order: chat order (#230), as in Slack. Every post sits
+// where it began, oldest at the top and the newest by the composer; a reply
+// never moves it. Done Work Items collapse into one row at the end of their
+// day, and what needs the Operator is pinned in a strip instead.
 import type {
   ConversationSummaryDto,
   ThreadItemDto,
@@ -18,99 +20,105 @@ export type Entry =
       conversation: ConversationSummaryDto;
     };
 
-/** A day of posts, under its label. */
-export interface Day {
+/** A day of the timeline, under its label: its posts, then its done Work Items, both oldest first. */
+export interface TimelineDay {
   label: string;
   entries: Entry[];
+  done: Entry[];
 }
 
-export interface FeedSections {
-  /** Open Work Items waiting on the Operator, oldest first. */
+export interface FeedTimeline {
+  /** Open Work Items waiting on the Operator, oldest first: the pinned strip. */
   needsYou: Entry[];
-  /** Other open Work Items and Conversations, by day of last activity, newest first. */
-  active: Day[];
-  /** Complete and cancelled Work Items, by the day they closed, newest first. */
-  done: Day[];
+  /** Every other post by the day it began, oldest day first. */
+  days: TimelineDay[];
 }
 
 export const postId = (id: number) => `thread-${id}`;
 export const conversationPostId = (id: number) => `conversation-${id}`;
 
-/** When a Work Item was last active: its last reply, or when it began. */
-const itemActivity = (item: ThreadItemDto) =>
-  item.thread.lastReplyAt ?? item.thread.createdAt;
-
-/** When a Conversation was last active: its last message, or when it began. */
-const conversationActivity = (c: ConversationSummaryDto) =>
-  c.lastMessage?.createdAt ?? c.createdAt;
-
-const itemEntry = (item: ThreadItemDto, at: string): Entry => ({
+const itemEntry = (item: ThreadItemDto): Entry => ({
   kind: "item",
-  at,
+  at: item.thread.createdAt,
   key: postId(item.id),
   item,
 });
 
-const newestFirst = (a: Entry, b: Entry) =>
-  b.at.localeCompare(a.at) || b.key.localeCompare(a.key);
+const conversationEntry = (conversation: ConversationSummaryDto): Entry => ({
+  kind: "conversation",
+  at: conversation.createdAt,
+  key: conversationPostId(conversation.id),
+  conversation,
+});
 
-/** Sorted entries cut into days, in their order. */
-function byDay(entries: readonly Entry[], now: number): Day[] {
-  const days: Day[] = [];
+const oldestFirst = (a: Entry, b: Entry) =>
+  a.at.localeCompare(b.at) || a.key.localeCompare(b.key);
+
+/** Ascending entries cut into days, oldest day first; done items apart in each day. */
+function byDay(
+  entries: readonly Entry[],
+  now: number,
+  isDone: (e: Entry) => boolean = () => false,
+): TimelineDay[] {
+  const days: TimelineDay[] = [];
   for (const entry of entries) {
     const label = dayLabel(entry.at, now);
-    const day = days.at(-1);
-    if (day?.label === label) day.entries.push(entry);
-    else days.push({ label, entries: [entry] });
+    let day = days.at(-1);
+    if (day?.label !== label) {
+      day = { label, entries: [], done: [] };
+      days.push(day);
+    }
+    (isDone(entry) ? day.done : day.entries).push(entry);
   }
   return days;
 }
 
 /**
- * The feed's three sections. The filter keeps Work Items, Conversations or
- * both in each; a Conversation is never in Needs you (Q2).
+ * The feed in chat order (#230): every post where it began, as in Slack, by
+ * day, oldest first, so the newest sits by the composer. Done Work Items stay
+ * in their day, apart; open ones waiting on the Operator leave the timeline
+ * for the Needs you strip. A Conversation is never in Needs you (#183 Q2).
  */
-export function feedSections(
+export function feedTimeline(
   items: readonly ThreadItemDto[],
   conversations: readonly ConversationSummaryDto[],
   filter: Filter,
   now: number,
-): FeedSections {
+): FeedTimeline {
   const shownItems =
     filter === "conversations" || filter === "archived" ? [] : items;
   const shownTalks =
     filter === "items" || filter === "archived" ? [] : conversations;
   const needsYou: Entry[] = [];
-  const active: Entry[] = [];
-  const done: Entry[] = [];
+  const timeline: Entry[] = shownTalks.map(conversationEntry);
   for (const item of shownItems) {
-    if (item.group === "complete")
-      done.push(itemEntry(item, item.closedAt ?? item.updatedAt));
-    else if (item.needsYou.kind !== "none")
-      needsYou.push(itemEntry(item, item.thread.createdAt));
-    else active.push(itemEntry(item, itemActivity(item)));
+    if (item.group !== "complete" && item.needsYou.kind !== "none")
+      needsYou.push(itemEntry(item));
+    else timeline.push(itemEntry(item));
   }
-  for (const conversation of shownTalks)
-    active.push({
-      kind: "conversation",
-      at: conversationActivity(conversation),
-      key: conversationPostId(conversation.id),
-      conversation,
-    });
   return {
-    needsYou: needsYou.sort(
-      (a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key),
+    needsYou: needsYou.sort(oldestFirst),
+    days: byDay(
+      timeline.sort(oldestFirst),
+      now,
+      (e) => e.kind === "item" && e.item.group === "complete",
     ),
-    active: byDay(active.sort(newestFirst), now),
-    done: byDay(done.sort(newestFirst), now),
   };
 }
 
-/** The label of the Done day holding this post, if a Done day holds it. */
+/** Archived Conversations in chat order: when they began, oldest first. */
+export function archivedTimeline(
+  conversations: readonly ConversationSummaryDto[],
+  now: number,
+): TimelineDay[] {
+  return byDay(conversations.map(conversationEntry).sort(oldestFirst), now);
+}
+
+/** The label of the day whose Done row holds this post, if one does. */
 export const doneDayOf = (
-  done: readonly Day[],
+  days: readonly TimelineDay[],
   key: string | undefined,
 ): string | undefined =>
   key === undefined
     ? undefined
-    : done.find((day) => day.entries.some((e) => e.key === key))?.label;
+    : days.find((day) => day.done.some((e) => e.key === key))?.label;

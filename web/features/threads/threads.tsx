@@ -42,13 +42,15 @@ import {
 } from "./conversation-thread";
 import { useFactoryMention } from "./factory-mention";
 import {
-  type Day,
+  archivedTimeline,
   type Entry,
   type Filter,
   doneDayOf,
-  feedSections,
+  feedTimeline,
   postId,
+  type TimelineDay,
 } from "./feed";
+import { useStickToBottom } from "../../lib/bottom-anchor";
 import { AttachButton, ComposerFiles, useAttachments } from "./composer-files";
 
 const INTAKE: Record<ItemViewDto["source"], string> = {
@@ -100,9 +102,10 @@ export const plainLine = (line: string) =>
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
 
 /**
- * A factory's Threads: one post per work item or Conversation, oldest first
- * by day, a filter above them, the composer under them, and the selected one
- * in a panel beside the feed.
+ * A factory's Threads in chat order (#230): one post per work item or
+ * Conversation where it began, oldest at the top and the newest by the
+ * composer; what needs the Operator pinned above; the selected one in a panel
+ * beside the feed.
  */
 export function Threads({
   slug,
@@ -123,15 +126,12 @@ export function Threads({
   const [filter, setFilter] = useState<Filter>("all");
   const allItems = data?.items ?? [];
   const allTalks = talks ?? [];
-  const sections = feedSections(allItems, allTalks, filter, now);
+  const timeline = feedTimeline(allItems, allTalks, filter, now);
+  const days =
+    filter === "archived" ? archivedTimeline(archived, now) : timeline.days;
   const count =
-    filter === "archived"
-      ? archived.length
-      : sections.needsYou.length +
-        [...sections.active, ...sections.done].reduce(
-          (n, day) => n + day.entries.length,
-          0,
-        );
+    timeline.needsYou.length +
+    days.reduce((n, day) => n + day.entries.length + day.done.length, 0);
   const anchor =
     selected !== undefined
       ? postId(selected)
@@ -142,7 +142,7 @@ export function Threads({
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(
     () => new Map(),
   );
-  const selectedDay = doneDayOf(sections.done, anchor);
+  const selectedDay = doneDayOf(days, anchor);
   const isOpen = (label: string) => toggled.get(label) ?? label === selectedDay;
   const toggle = (label: string) =>
     setToggled((was) => new Map(was).set(label, !isOpen(label)));
@@ -153,11 +153,17 @@ export function Threads({
       setToggled((was) => new Map(was).set(selectedDay, true));
   }, [selectedDay]);
 
-  // The feed reads top-down from Needs you, so the page opens at the top; a
-  // selected post is brought into view. The router puts a newly rendered
-  // page at the top, a redirect twice, so this runs again once it has.
+  // The feed opens at its foot, by the newest post (#230); a selected post in
+  // the timeline is brought into view instead. The router puts a newly
+  // rendered page at the top, a redirect twice, so this runs again once it has.
   const router = useRouter();
   const loaded = data !== undefined;
+  const placed =
+    anchor !== undefined &&
+    days.some((day) =>
+      [...day.entries, ...day.done].some((e) => e.key === anchor),
+    );
+  useStickToBottom(loaded, filter, placed);
   // biome-ignore lint/correctness/useExhaustiveDependencies: placed again whenever the posts change (data, talks), as well as on a new selection.
   useEffect(() => {
     if (!loaded || anchor === undefined) return;
@@ -178,9 +184,10 @@ export function Threads({
     const closed = shown.current;
     shown.current = anchor;
     if (closed !== undefined && anchor === undefined)
-      document
-        .querySelector<HTMLElement>(`#${closed} .thread-title a`)
-        ?.focus();
+      (
+        document.querySelector<HTMLElement>(`#${closed} .thread-title a`) ??
+        document.querySelector<HTMLElement>(`[data-pinned="${closed}"]`)
+      )?.focus();
   }, [anchor]);
 
   const empty: Record<Filter, { title: string; text: string }> = {
@@ -222,6 +229,25 @@ export function Threads({
       />
     );
 
+  // Each day: its divider, its posts, then its done Work Items folded (#230).
+  const timelineDays = days.map((day) => (
+    <section key={day.label} className="thread-day" aria-label={day.label}>
+      <h2 className="thread-day-label">
+        <span>{day.label}</span>
+      </h2>
+      {day.entries.map(renderEntry)}
+      {day.done.length > 0 && (
+        <DoneDay
+          day={day}
+          open={isOpen(day.label)}
+          onToggle={() => toggle(day.label)}
+        >
+          {day.done.map(renderEntry)}
+        </DoneDay>
+      )}
+    </section>
+  ));
+
   return (
     <div className="threads" data-selected={anchor ? "" : undefined}>
       <section className="thread-column" aria-labelledby={`${slug}-threads`}>
@@ -253,6 +279,9 @@ export function Threads({
                   ),
                 }))}
               />
+              {filter !== "archived" && timeline.needsYou.length > 0 && (
+                <NeedsYou slug={slug} entries={timeline.needsYou} />
+              )}
             </div>
           )}
         <div className="thread-feed">
@@ -266,73 +295,20 @@ export function Threads({
               {empty[filter].text}
             </EmptyState>
           )}
-          {filter === "archived" && archived.length > 0 && (
-            <section
-              className="thread-section"
-              aria-labelledby={`${slug}-archived`}
-            >
-              <h2 id={`${slug}-archived`} className="thread-section-label">
-                <Icon name="archive" className="size-icon-sm" />
-                Archived
-              </h2>
-              {archived.map((conversation) => (
-                <ConversationPost
-                  key={conversation.id}
-                  slug={slug}
-                  conversation={conversation}
-                  selected={conversation.id === selectedConversation}
-                  now={now}
-                />
-              ))}
-            </section>
-          )}
-          {sections.needsYou.length > 0 && (
-            <section
-              className="thread-section"
-              aria-labelledby={`${slug}-needs-you`}
-            >
-              <h2 id={`${slug}-needs-you`} className="thread-section-label">
-                <Icon name="circle-alert" className="size-icon-sm" />
-                Needs you
-                <span className="segmented-count">
-                  {sections.needsYou.length}
-                </span>
-              </h2>
-              {sections.needsYou.map(renderEntry)}
-            </section>
-          )}
-          {sections.active.map((day) => (
-            <section
-              key={day.label}
-              className="thread-day"
-              aria-label={day.label}
-            >
-              <h2 className="thread-day-label">
-                <span>{day.label}</span>
-              </h2>
-              {day.entries.map(renderEntry)}
-            </section>
-          ))}
-          {sections.done.length > 0 && (
-            <section
-              className="thread-section"
-              aria-labelledby={`${slug}-done`}
-            >
-              <h2 id={`${slug}-done`} className="thread-section-label">
-                Done
-              </h2>
-              {sections.done.map((day) => (
-                <DoneDay
-                  key={day.label}
-                  day={day}
-                  open={isOpen(day.label)}
-                  onToggle={() => toggle(day.label)}
+          {filter === "archived"
+            ? archived.length > 0 && (
+                <section
+                  className="thread-section"
+                  aria-labelledby={`${slug}-archived`}
                 >
-                  {day.entries.map(renderEntry)}
-                </DoneDay>
-              ))}
-            </section>
-          )}
+                  <h2 id={`${slug}-archived`} className="thread-section-label">
+                    <Icon name="archive" className="size-icon-sm" />
+                    Archived
+                  </h2>
+                  {timelineDays}
+                </section>
+              )
+            : timelineDays}
         </div>
         <ThreadComposer slug={slug} />
       </section>
@@ -351,14 +327,76 @@ export function Threads({
   );
 }
 
-/** A day of Done Work Items: one row that opens to show its posts. */
+/**
+ * What needs the Operator (#230), pinned above the feed so it shows while the
+ * feed sits at its newest post: a link per Work Item, oldest first. Past
+ * three it starts folded to its heading.
+ */
+function NeedsYou({
+  slug,
+  entries,
+}: {
+  slug: string;
+  entries: readonly Entry[];
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(entries.length <= 3);
+  return (
+    <nav className="thread-pinned" aria-labelledby={`${id}-label`}>
+      <button
+        type="button"
+        id={`${id}-label`}
+        className="thread-pinned-head"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="circle-alert" className="size-icon-sm" />
+        Needs you
+        <span className="segmented-count">{entries.length}</span>
+        <Icon
+          name="chevron-down"
+          className="thread-done-chevron size-icon-sm"
+        />
+      </button>
+      <ul id={id} className="thread-pinned-list" hidden={!open}>
+        {entries.map(
+          (entry) =>
+            entry.kind === "item" && (
+              <li key={entry.key}>
+                <Link
+                  to="/f/$slug/threads"
+                  params={{ slug }}
+                  search={{ item: entry.item.id }}
+                  resetScroll={false}
+                  className="thread-pinned-link"
+                  data-pinned={entry.key}
+                >
+                  <span className="thread-pinned-title">
+                    {entry.item.title}
+                  </span>
+                  <span
+                    className={`chip ${TONE[NEEDS_YOU_TONE[entry.item.needsYou.kind]]}`}
+                  >
+                    {entry.item.needsYou.label}
+                  </span>
+                </Link>
+              </li>
+            ),
+        )}
+      </ul>
+    </nav>
+  );
+}
+
+/** A day's done Work Items: one row that opens to show their posts. */
 function DoneDay({
   day,
   open,
   onToggle,
   children,
 }: {
-  day: Day;
+  day: TimelineDay;
   open: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -377,7 +415,8 @@ function DoneDay({
           name="chevron-down"
           className="thread-done-chevron size-icon-sm"
         />
-        {day.label} · {day.entries.length} done
+        <span className="sr-only">{day.label} · </span>
+        {day.done.length} done
       </button>
       <div id={id} hidden={!open}>
         {open && children}

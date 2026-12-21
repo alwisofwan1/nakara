@@ -17,7 +17,8 @@ import {
   conversationPostId,
 } from "../threads/conversation-thread";
 import { useFactoryMention } from "../threads/factory-mention";
-import { feedSections } from "../threads/feed";
+import { archivedTimeline, feedTimeline } from "../threads/feed";
+import { useStickToBottom } from "../../lib/bottom-anchor";
 import {
   AttachButton,
   ComposerFiles,
@@ -34,30 +35,23 @@ export function Home({ selected }: { selected: number | undefined }) {
   const talks = data?.conversations ?? [];
   const archived =
     useQuery(archivedHomeConversationsQuery()).data?.conversations ?? [];
-  // The feed, or the archived Conversations, newest archive first (#183).
+  // The feed, or the archived Conversations (#183).
   const [view, setView] = useState<"feed" | "archived">("feed");
-  // Newest activity first, top-down, as the Threads feed's Active (#183).
+  // Chat order, as the Threads feed (#230): oldest at the top, the newest by
+  // the composer, each where it began.
   const days =
     view === "archived"
-      ? archived.length
-        ? [
-            {
-              label: "Archived",
-              entries: archived.map((conversation) => ({
-                kind: "conversation" as const,
-                at: conversation.archivedAt ?? conversation.createdAt,
-                key: conversationPostId(conversation.id),
-                conversation,
-              })),
-            },
-          ]
-        : []
-      : feedSections([], talks, "conversations", now).active;
+      ? archivedTimeline(archived, now)
+      : feedTimeline([], talks, "conversations", now).days;
   const anchor =
     selected === undefined ? undefined : conversationPostId(selected);
 
   const router = useRouter();
   const loaded = data !== undefined;
+  const placed =
+    anchor !== undefined &&
+    days.some((day) => day.entries.some((e) => e.key === anchor));
+  useStickToBottom(loaded, view, placed);
   // biome-ignore lint/correctness/useExhaustiveDependencies: placed again when the posts or the selection change.
   useEffect(() => {
     if (!loaded || anchor === undefined) return;
