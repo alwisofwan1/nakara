@@ -47,7 +47,15 @@ export function useStickToBottom(
 ): BottomAnchor {
   const router = useRouter();
   const [newBelow, setNewBelow] = useState(false);
-  const hold = useRef({ stick: true, ready, selected, held: false });
+  const hold = useRef({
+    stick: true,
+    ready,
+    selected,
+    held: false,
+    // Smooth-scrolling down from New activity: its own scroll events do not
+    // let go, and the page growing meanwhile is followed.
+    jumping: false,
+  });
   hold.current.ready = ready;
   hold.current.selected = selected;
   const seen = useRef<{ view: unknown } | null>(null);
@@ -79,16 +87,22 @@ export function useStickToBottom(
   useEffect(() => {
     const keep = () => {
       const now = hold.current;
-      if (now.ready && now.stick && !now.selected && !now.held) toBottom();
+      if (now.ready && now.stick && !now.selected && !now.held)
+        toBottom(now.jumping);
     };
     // Only a scroll the Operator made lets go; the page's own do not.
     let byHand = false;
     const hand = () => {
       byHand = true;
+      hold.current.jumping = false;
     };
     const scrolled = () => {
       if (hold.current.held) return;
       const foot = atFoot();
+      if (hold.current.jumping) {
+        if (foot) hold.current.jumping = false;
+        return;
+      }
       if (byHand) hold.current.stick = foot;
       if (foot) setNewBelow(false);
     };
@@ -111,6 +125,7 @@ export function useStickToBottom(
 
   const jump = () => {
     hold.current.stick = true;
+    hold.current.jumping = true;
     setNewBelow(false);
     toBottom(true);
   };
