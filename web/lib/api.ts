@@ -1,5 +1,6 @@
 import {
   type EnsureQueryDataOptions,
+  infiniteQueryOptions,
   type QueryClient,
   type QueryKey,
   queryOptions,
@@ -375,15 +376,25 @@ export const startConversation = (
     "Unable to ask the Foreman",
   );
 
-/** Home's Conversations and digest posts, newest activity first (#147). */
-export const homeConversationsQuery = () =>
-  queryOptions({
-    queryKey: ["conversations", { home: true }],
-    queryFn: () =>
-      body(
-        client.conversations.$get({ query: { home: "1" } }),
-        "Unable to load Home",
-      ),
+/**
+ * A feed's timeline (#234), a page at a time, newest first: a factory's, or
+ * Home's (null). A Conversation or Work Item change refreshes every loaded
+ * page (web/app/events.ts).
+ */
+export const timelineQuery = (slug: string | null) =>
+  infiniteQueryOptions({
+    queryKey: ["timeline", slug ?? { home: true }],
+    queryFn: ({ pageParam }) => {
+      const query = pageParam ? { before: pageParam } : {};
+      return body(
+        slug === null
+          ? client.timeline.$get({ query })
+          : factoryApi.timeline.$get({ param: { slug }, query }),
+        "Unable to load the feed",
+      );
+    },
+    initialPageParam: "",
+    getNextPageParam: (page) => page.next ?? undefined,
   });
 
 /** Start a Conversation in Home; its @mentions name the Foremen who answer. */

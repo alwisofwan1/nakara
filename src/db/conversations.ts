@@ -301,6 +301,40 @@ export class ConversationRepository extends Repository {
     );
   }
 
+  /**
+   * The feed's Conversations by when they began, newest first (#234): not
+   * archived, `limit` at most, those that began before `before` (at the same
+   * time, a lower id), each with its reply count.
+   */
+  timeline(
+    factoryId: number | null,
+    before: { at: string; id: number } | null,
+    limit: number,
+  ): ConversationSummary[] {
+    return this.all<ConversationSummary>(
+      `SELECT c.*, (SELECT COUNT(*) - 1 FROM conversation_messages m WHERE m.conversation_id = c.id) AS reply_count
+       FROM conversations c WHERE c.factory_id IS ? AND c.archived_at IS NULL
+         AND (? IS NULL OR c.created_at < ? OR (c.created_at = ? AND c.id < ?))
+       ORDER BY c.created_at DESC, c.id DESC LIMIT ?`,
+      factoryId,
+      before?.at ?? null,
+      before?.at ?? null,
+      before?.at ?? null,
+      before?.id ?? 0,
+      limit,
+    );
+  }
+
+  /** How many Conversations a feed holds, not archived (#234). */
+  feedCount(factoryId: number | null): number {
+    return (
+      this.get<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM conversations WHERE factory_id IS ? AND archived_at IS NULL",
+        factoryId,
+      )?.n ?? 0
+    );
+  }
+
   /** Whether a factory's Foreman has answered in a Conversation (#184). */
   answeredBy(conversationId: number, factoryId: number): boolean {
     return (

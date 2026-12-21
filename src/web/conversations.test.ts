@@ -1384,3 +1384,22 @@ test("a Conversation Nakara started, or a command started, has a given title (#1
   const inbox = await f.post("/conversations", "/inbox");
   assert.equal(inbox.body.conversation.titleSource, "given");
 });
+
+test("the timeline routes page a factory's feed and Home's; a cursor that is not one is refused (#234)", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  await f.post(`/f/${f.slug}/conversations`, "In the factory");
+  await f.post("/conversations", "At Home");
+  const factory = await f.call(`/f/${f.slug}/timeline`);
+  assert.equal(factory.status, 200);
+  assert.deepEqual(
+    factory.body.posts.map((p: Body) => [p.kind, p.conversation?.title]),
+    [["conversation", "In the factory"]],
+  );
+  assert.equal(factory.body.next, null);
+  const home = await f.call("/timeline");
+  assert.equal(home.status, 200);
+  assert.equal(home.body.posts[0].conversation.title, "At Home");
+  assert.equal((await f.call(`/f/${f.slug}/timeline?before=x`)).status, 400);
+  assert.equal((await f.call("/f/nope/timeline")).status, 404);
+});

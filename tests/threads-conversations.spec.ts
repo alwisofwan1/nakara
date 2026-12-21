@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { loadHistory } from "./feed.ts";
 
 const THEME_KEY = "nakara:theme";
 
@@ -40,7 +41,9 @@ test("Threads: Ask the Foreman by default, a Conversation post, its panel and a 
   );
   await page.keyboard.press("ArrowLeft");
 
-  // The seeded Conversation is a post beside the work items.
+  // The seeded Conversation is a post beside the work items, on an older
+  // page once other tests have added posts (#234).
+  await loadHistory(page);
   const seeded = page.locator(".thread-post-conversation", {
     hasText: "What is blocked right now?",
   });
@@ -54,11 +57,12 @@ test("Threads: Ask the Foreman by default, a Conversation post, its panel and a 
   const counts = async () => {
     const all = (await (await page.request.get("./api/f/default/items")).json())
       .items as { group: string; needsYou: { kind: string } }[];
-    const talks = (
-      await (await page.request.get("./api/f/default/conversations")).json()
-    ).conversations.length as number;
+    const totals = (
+      await (await page.request.get("./api/f/default/timeline")).json()
+    ).totals as { items: number; conversations: number };
+    const talks = totals.conversations;
     return {
-      items: all.length,
+      items: totals.items,
       // Posts in the timeline: open, not pinned in Needs you (#230).
       open: all.filter(
         (item) => item.group !== "complete" && item.needsYou.kind === "none",
@@ -582,15 +586,86 @@ test("opening a day's Done row keeps the row where it is (#230)", async ({
   const row = page.locator(".thread-done-row").last();
   await expect(row).toBeAttached();
   await expect.poll(() => fromFoot(page)).toBeLessThanOrEqual(8);
+  // By hand, so the feed lets go of its foot.
+  await page.evaluate(() =>
+    window.dispatchEvent(new PointerEvent("pointerdown")),
+  );
   await row.scrollIntoViewIfNeeded();
-  const before = (await row.boundingBox())?.y;
-  await row.click();
+  // Where the row sits before and after a click, read in one go: other
+  // tests add posts to this feed meanwhile, and one above it moves it.
+  const moved = () =>
+    row.evaluate(async (button: HTMLElement) => {
+      const before = button.getBoundingClientRect().top;
+      button.click();
+      await new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      );
+      return button.getBoundingClientRect().top - before;
+    });
+  expect(await moved()).toBeCloseTo(0, 0);
   await expect(row).toHaveAttribute("aria-expanded", "true");
   await expect(
     page.locator(".thread-done-day .thread-post").first(),
   ).toBeAttached();
-  expect((await row.boundingBox())?.y).toBeCloseTo(before ?? -1, 0);
-  await row.click();
+  expect(await moved()).toBeCloseTo(0, 0);
   await expect(row).toHaveAttribute("aria-expanded", "false");
-  expect((await row.boundingBox())?.y).toBeCloseTo(before ?? -1, 0);
+});
+
+test("the feed loads older posts as it nears the top, keeps the post in view, and ends at the channel's beginning (#234)", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("./f/lighthouse/threads");
+  const log = (n: number) =>
+    page.locator(".thread-post", {
+      has: page.getByText(`Lighthouse log ${n}`, { exact: true }),
+    });
+  // The newest page: the latest 50 of 60, the newest by the composer.
+  await expect(log(1)).toBeInViewport();
+  await expect(log(50)).toBeAttached();
+  await expect(log(51)).toHaveCount(0);
+  const filter = page.getByRole("radiogroup", { name: "Show" });
+  await expect(
+    filter.getByRole("radio", { name: "Conversations, 60" }),
+  ).toBeVisible();
+
+  // Scrolling up by hand to the top loads the page before; the post that
+  // was on screen stays where it was.
+  await page.evaluate(() => {
+    window.dispatchEvent(new PointerEvent("pointerdown"));
+    window.scrollTo(0, 0);
+  });
+  await expect(log(60)).toBeAttached();
+  await expect(log(50)).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+  // Nothing older: the channel's beginning.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const beginning = page.getByRole("heading", {
+    name: "This is the very beginning of #lighthouse",
+  });
+  await expect(beginning).toBeInViewport();
+  await expect(log(60)).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath("feed-beginning.png") });
+});
+
+test("a link to a post past the first page loads older pages until it is there (#234)", async ({
+  page,
+}) => {
+  const first = await (
+    await page.request.get("./api/f/lighthouse/timeline")
+  ).json();
+  const older = await (
+    await page.request.get(
+      `./api/f/lighthouse/timeline?before=${encodeURIComponent(first.next)}`,
+    )
+  ).json();
+  const oldest = older.posts.at(-1).conversation;
+  expect(oldest.title).toBe("Lighthouse log 60");
+  expect(older.next).toBeNull();
+  await page.goto(`./f/lighthouse/threads?conversation=${oldest.id}`);
+  await expect(page.locator(`#conversation-${oldest.id}`)).toBeInViewport();
+  await expect(
+    page.getByRole("complementary", { name: `Conversation #${oldest.id}` }),
+  ).toBeVisible();
 });

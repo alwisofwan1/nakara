@@ -161,6 +161,7 @@ export type { ChangeEvent };
 export type { RunStatus } from "../db.ts";
 export type { AgentType, Stage } from "../domain/policy.ts";
 export type { ThreadItemDto, ThreadSummaryDto } from "./thread.ts";
+export type { TimelineDto, TimelinePostDto } from "./timeline.ts";
 export type {
   ActivityDto,
   Icon,

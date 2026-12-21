@@ -41,6 +41,19 @@
   .thread-section-label {
     @apply my-2 flex items-center gap-1.5 px-3 font-semibold text-caption text-muted;
   }
+  /* The feed's top (#234): older posts loading, or the channel's beginning. */
+  .thread-older {
+    @apply flex min-h-8 items-center justify-center gap-2 py-2 text-caption text-muted;
+  }
+  .thread-beginning {
+    @apply flex flex-col gap-1 px-3 pt-6 pb-4;
+  }
+  .thread-beginning-title {
+    @apply text-thread-title;
+  }
+  .thread-beginning-text {
+    @apply text-meta text-muted;
+  }
   /* Needs you, pinned above the chat-order feed (#230). */
   .thread-pinned {
     @apply w-full rounded-card border border-attn-line bg-attn-soft px-1 py-1;
@@ -457,7 +470,7 @@
     @apply flex flex-wrap items-center gap-x-2 gap-y-1 border-line border-b px-3 pt-3 pb-2;
   }
   .home-title {
-    @apply font-semibold text-title;
+    @apply text-thread-title;
   }
   .home-sub {
     @apply w-full text-caption text-muted;

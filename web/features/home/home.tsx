@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   type FormEvent,
@@ -11,8 +16,8 @@ import {
 import { useFactories } from "../../app/factory";
 import {
   archivedHomeConversationsQuery,
-  homeConversationsQuery,
   startHomeConversation,
+  timelineQuery,
 } from "../../lib/api";
 import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icons";
@@ -25,6 +30,7 @@ import {
 } from "../threads/conversation-thread";
 import { useFactoryMention } from "../threads/factory-mention";
 import { NewBelow } from "../threads/new-below";
+import { loadedPosts, Older } from "../threads/older";
 import { archivedTimeline, feedTimeline } from "../threads/feed";
 import { useStickToBottom } from "../../lib/bottom-anchor";
 import {
@@ -38,9 +44,12 @@ import {
  * A message's @mentions name the Foremen who answer, each in turn.
  */
 export function Home({ selected }: { selected: number | undefined }) {
-  const { data, error } = useQuery(homeConversationsQuery());
+  // A page at a time, newest first (#234).
+  const pages = useInfiniteQuery(timelineQuery(null));
+  const { data, error } = pages;
   const now = useNow(60_000);
-  const talks = data?.conversations ?? [];
+  const talks = loadedPosts(data).conversations;
+  const total = data?.pages[0]?.totals.conversations ?? 0;
   const archived =
     useQuery(archivedHomeConversationsQuery()).data?.conversations ?? [];
   // The feed, or the archived Conversations (#183).
@@ -100,7 +109,7 @@ export function Home({ selected }: { selected: number | undefined }) {
               onChange={setView}
               options={(
                 [
-                  ["feed", "Conversations", talks.length],
+                  ["feed", "Conversations", total],
                   ["archived", "Archived", archived.length],
                 ] as const
               ).map(([value, label, count]) => ({
@@ -127,6 +136,22 @@ export function Home({ selected }: { selected: number | undefined }) {
               Archive a Conversation from its panel; idle ones are archived
               after the days set in Settings.
             </EmptyState>
+          )}
+          {view === "feed" && talks.length > 0 && (
+            <Older
+              pages={pages}
+              seek={anchor !== undefined && !placed}
+              beginning={
+                <>
+                  <h2 className="thread-beginning-title">
+                    This is the very beginning of Home
+                  </h2>
+                  <p className="thread-beginning-text">
+                    Conversations across factories, and the daily digest.
+                  </p>
+                </>
+              }
+            />
           )}
           {view === "feed" && data && talks.length === 0 && (
             <EmptyState icon="home" title="Nothing in Home yet">

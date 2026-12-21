@@ -66,8 +66,8 @@ One slice, one PR. It covers the Factory feed and Home.
 ## Technical design
 
 - **API.**
-  - `GET /api/f/:slug/timeline?before=<cursor>` and `GET /api/home/timeline?before=<cursor>`
-    return:
+  - `GET /api/f/:slug/timeline?before=<cursor>` and, for Home,
+    `GET /api/timeline?before=<cursor>` return:
     - `posts`: up to 50 `{ kind: "item", item } | { kind: "conversation", conversation }`;
     - `next`: the cursor of the oldest post in the page, or null when nothing
       is older;
@@ -79,22 +79,25 @@ One slice, one PR. It covers the Factory feed and Home.
     time.
   - `conversations.timeline(factoryId, before, limit)` reads Conversations
     that are not archived.
-  - The route merges both and keeps the newest 50. Index:
-    `work_items(factory_id, created_at)`; Conversations already have one on
-    `(factory_id, created_at)`, or a migration adds it.
+  - The route merges both and keeps the newest 50. Migration 036 adds the
+    indexes `work_items(factory_id, created_at, id)` and
+    `conversations(factory_id, created_at, id)`.
   - Item DTOs come from the same `itemView` and thread fields as Activity.
     Conversation DTOs come from the same summary as `readFeed`.
 - **Web.**
-  - `timelineQuery(slug)` is a `useInfiniteQuery` with key
-    `["conversations", "timeline", slug]`, so the existing `conversations`
-    and `items` events refresh it.
-  - `feedTimeline` takes the deduplicated posts.
-  - A sentinel at the feed's top, watched by an `IntersectionObserver`,
-    fetches the next page.
-  - Before a page is added, the first post in view and its position are
-    recorded. A layout effect after the page is added scrolls by the
-    difference. If the browser's scroll anchoring has already corrected it,
-    the difference is 0.
+  - `timelineQuery(slug)` is a `useInfiniteQuery` with key `["timeline", slug]`.
+  - The `items` and `conversations` events refresh every loaded page. The
+    refresh is not cancelled by the next change, because it refetches the
+    pages in turn: changes in quick succession would otherwise keep
+    restarting it, and nothing would show. A change that arrives meanwhile
+    refreshes once more when it ends (`web/app/events.ts`).
+  - `loadedPosts` reads each post once; `feedTimeline` places them.
+  - `Older` (`web/features/threads/older.tsx`) sits at the feed's top. An
+    `IntersectionObserver` with a one-screen margin fetches the next page.
+    - Before a page is added, the first post in view and its position are
+      recorded. A layout effect after the page is added scrolls by the
+      difference. If the browser's scroll anchoring has already corrected
+      it, the difference is 0.
   - The Needs you strip keeps reading Activity's open Work Items.
 
 ## Decisions

@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { ResizeHandle, THREAD_PANEL } from "../../ui/resize-handle";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -20,12 +25,12 @@ import { AGENT_TILE } from "../../app/sidebar";
 import {
   activityQuery,
   archivedConversationsQuery,
-  conversationsQuery,
   createWork,
   itemQuery,
   type NewWork,
   newWorkQuery,
   startConversation,
+  timelineQuery,
 } from "../../lib/api";
 import { relativeTime, timeOfDay } from "../../lib/format";
 import { EmptyState } from "../../ui/empty-state";
@@ -41,6 +46,8 @@ import {
   conversationPostId,
 } from "./conversation-thread";
 import { useFactoryMention } from "./factory-mention";
+import { loadedPosts, Older } from "./older";
+import { useFactories } from "../../app/factory";
 import { NewBelow } from "./new-below";
 import {
   archivedTimeline,
@@ -117,21 +124,32 @@ export function Threads({
   selected: number | undefined;
   selectedConversation?: number | undefined;
 }) {
-  const { data, error } = useQuery(activityQuery(slug));
-  const talks = useQuery(conversationsQuery(slug)).data?.conversations;
+  // Needs you reads every open Work Item; the timeline loads a page at a time (#234).
+  const activity = useQuery(activityQuery(slug)).data;
+  const pages = useInfiniteQuery(timelineQuery(slug));
+  const { data, error } = pages;
+  const description = useFactories()?.find(
+    (factory) => factory.slug === slug,
+  )?.description;
   const archived =
     useQuery(archivedConversationsQuery(slug)).data?.conversations ?? [];
   // New work from this page is requested in the Operator's name.
   const operator = useQuery(newWorkQuery(slug)).data?.defaults.requester;
   const now = useNow(60_000);
   const [filter, setFilter] = useState<Filter>("all");
-  const allItems = data?.items ?? [];
-  const allTalks = talks ?? [];
+  const { items: allItems, conversations: allTalks } = loadedPosts(data);
+  const totals = data?.pages[0]?.totals ?? { items: 0, conversations: 0 };
   const timeline = feedTimeline(allItems, allTalks, filter, now);
+  const needsYou = feedTimeline(
+    activity?.items ?? [],
+    [],
+    filter,
+    now,
+  ).needsYou;
   const days =
     filter === "archived" ? archivedTimeline(archived, now) : timeline.days;
   const count =
-    timeline.needsYou.length +
+    needsYou.length +
     days.reduce((n, day) => n + day.entries.length + day.done.length, 0);
   const anchor =
     selected !== undefined
@@ -186,7 +204,7 @@ export function Threads({
       cancelAnimationFrame(frame);
       stop();
     };
-  }, [loaded, data, talks, anchor, router]);
+  }, [loaded, data, anchor, router]);
   // Closing the panel puts focus back on the post it showed.
   const shown = useRef(anchor);
   useEffect(() => {
@@ -264,8 +282,8 @@ export function Threads({
           Threads
         </h1>
         {loaded &&
-          (allItems.length > 0 ||
-            allTalks.length > 0 ||
+          (totals.items > 0 ||
+            totals.conversations > 0 ||
             archived.length > 0) && (
             <div className="thread-filter">
               <Segmented<Filter>
@@ -273,9 +291,9 @@ export function Threads({
                 value={filter}
                 onChange={setFilter}
                 options={[
-                  ["all", "All", allItems.length + allTalks.length],
-                  ["items", "Work Items", allItems.length],
-                  ["conversations", "Conversations", allTalks.length],
+                  ["all", "All", totals.items + totals.conversations],
+                  ["items", "Work Items", totals.items],
+                  ["conversations", "Conversations", totals.conversations],
                   ["archived", "Archived", archived.length],
                 ].map(([value, label, count]) => ({
                   value: value as Filter,
@@ -288,8 +306,8 @@ export function Threads({
                   ),
                 }))}
               />
-              {filter !== "archived" && timeline.needsYou.length > 0 && (
-                <NeedsYou slug={slug} entries={timeline.needsYou} />
+              {filter !== "archived" && needsYou.length > 0 && (
+                <NeedsYou slug={slug} entries={needsYou} />
               )}
             </div>
           )}
@@ -298,6 +316,26 @@ export function Threads({
             <p className="text-meta text-muted" role="status">
               {error ? error.message : "Loading threads…"}
             </p>
+          )}
+          {data && filter !== "archived" && count > 0 && (
+            <Older
+              pages={pages}
+              seek={
+                anchor !== undefined &&
+                !placed &&
+                !needsYou.some((e) => e.key === anchor)
+              }
+              beginning={
+                <>
+                  <h2 className="thread-beginning-title">
+                    This is the very beginning of #{slug}
+                  </h2>
+                  {description && (
+                    <p className="thread-beginning-text">{description}</p>
+                  )}
+                </>
+              }
+            />
           )}
           {data && count === 0 && (
             <EmptyState icon="message-square" title={empty[filter].title}>

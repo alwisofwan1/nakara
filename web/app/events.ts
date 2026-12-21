@@ -17,7 +17,7 @@ const QUERY_KEYS: Record<ChangeEvent["type"], string[]> = {
   // The blueprint counts runs, and the stages items move through.
   runs: ["runs", "blueprint"],
   // A Conversation shows its Work Items live (#180).
-  items: ["items", "inbox", "blueprint", "conversation"],
+  items: ["items", "inbox", "blueprint", "conversation", "timeline"],
   // A run page shows its siblings and the item's revision budget, so any run
   // or item change refreshes it. An item change can also move its PR's checks.
   run: ["runs"],
@@ -28,7 +28,7 @@ const QUERY_KEYS: Record<ChangeEvent["type"], string[]> = {
   // The New work form starts from the factory's budget and Spec rule.
   factories: ["factories", "new-work"],
   // A factory's Threads feed and Home list Conversations beside Work Items.
-  conversations: ["conversations"],
+  conversations: ["conversations", "timeline"],
   conversation: ["conversation"],
 };
 
@@ -42,7 +42,33 @@ export function invalidateChange(client: QueryClient, data: string) {
   if (typeof event?.id !== "string" || !Object.hasOwn(QUERY_KEYS, event.type))
     return;
   for (const key of QUERY_KEYS[event.type])
-    void client.invalidateQueries({ queryKey: [key] });
+    if (key === "timeline") refreshTimeline(client);
+    else void client.invalidateQueries({ queryKey: [key] });
+}
+
+/** Per client: a timeline refresh running, and whether a change came meanwhile. */
+const timelines = new WeakMap<QueryClient, { again: boolean }>();
+
+/**
+ * Refresh the feed's timeline (#234) without cancelling one under way: it
+ * refetches every loaded page in turn, so changes in quick succession would
+ * otherwise keep restarting it and nothing would ever show. A change that
+ * comes meanwhile refreshes once more when it ends.
+ */
+function refreshTimeline(client: QueryClient) {
+  const running = timelines.get(client);
+  if (running) {
+    running.again = true;
+    return;
+  }
+  const state = { again: false };
+  timelines.set(client, state);
+  void client
+    .invalidateQueries({ queryKey: ["timeline"] }, { cancelRefetch: false })
+    .finally(() => {
+      timelines.delete(client);
+      if (state.again) refreshTimeline(client);
+    });
 }
 
 /** On every (re)connect: changes may have been missed while offline, so refetch all live data. */
@@ -57,6 +83,7 @@ export function revalidateLive(client: QueryClient) {
     ["factories"],
     ["conversations"],
     ["conversation"],
+    ["timeline"],
   ])
     void client.invalidateQueries({ queryKey });
 }
