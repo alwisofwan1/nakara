@@ -370,6 +370,38 @@ export class ItemRepository extends Repository {
         );
   }
 
+  /**
+   * A factory's Work Items by when they began, newest first (#234): `limit`
+   * at most, those that began before `before` (at the same time, a lower id).
+   */
+  timeline(
+    factoryId: number,
+    before: { at: string; id: number } | null,
+    limit: number,
+  ): WorkItem[] {
+    return this.all<WorkItem>(
+      `SELECT * FROM work_items WHERE factory_id = ?
+         AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?))
+       ORDER BY created_at DESC, id DESC LIMIT ?`,
+      factoryId,
+      before?.at ?? null,
+      before?.at ?? null,
+      before?.at ?? null,
+      before?.id ?? 0,
+      limit,
+    );
+  }
+
+  /** How many Work Items a factory has (#234). */
+  countOf(factoryId: number): number {
+    return (
+      this.get<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM work_items WHERE factory_id = ?",
+        factoryId,
+      )?.n ?? 0
+    );
+  }
+
   closedItems(limit: number, factoryId?: number): WorkItem[] {
     return this.all<WorkItem>(
       "SELECT * FROM work_items WHERE stage IN ('complete','cancelled') AND (? IS NULL OR factory_id = ?) ORDER BY updated_at DESC LIMIT ?",

@@ -40,6 +40,7 @@ import { conversationFiles } from "./migrations/032-conversation-files.ts";
 import { githubDeliveries } from "./migrations/033-github-deliveries.ts";
 import { attempts } from "./migrations/034-attempts.ts";
 import { attemptDiffStat } from "./migrations/035-attempt-diff-stat.ts";
+import { feedTimeline } from "./migrations/036-feed-timeline.ts";
 
 export interface MigrationContext {
   /** The budget of items that predate per-item budgets. */
@@ -103,6 +104,7 @@ export const MIGRATIONS: readonly Migration[] = [
   githubDeliveries,
   attempts,
   attemptDiffStat,
+  feedTimeline,
 ];
 
 export const schemaVersion = (db: DatabaseSync): number =>

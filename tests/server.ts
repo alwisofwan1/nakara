@@ -140,7 +140,7 @@ store.repos.factories.createFactory({
   avatar_color: "#0e7490",
   definition_dir: harborDir,
 });
-store.repos.factories.createFactory({
+const lighthouse = store.repos.factories.createFactory({
   ...stubFactorySeed(),
   slug: "lighthouse",
   name: "Lighthouse",
@@ -1159,6 +1159,20 @@ store.repos.attempts.update(best.id, 3, {
   status: "out",
   reason: "it pushed no branch `nakara/x-a3`",
 });
+// Lighthouse's feed history (#234): 60 Conversations, one every 6 hours back
+// from now, more than one timeline page. Made last, so the ids above stay.
+for (let n = 60; n >= 1; n--) {
+  const { conversation } = store.repos.conversations.start(
+    lighthouse.id,
+    `Lighthouse log ${n}`,
+  );
+  store.db
+    .prepare("UPDATE conversations SET created_at = ? WHERE id = ?")
+    .run(
+      new Date(Date.now() - n * 6 * 3_600_000).toISOString(),
+      conversation.id,
+    );
+}
 registry.onAdded((created) => {
   created.pump = async () => {};
   created.probeRepository = probe;

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Threads } from "../features/threads/threads";
-import { activityQuery, conversationsQuery } from "../lib/api";
+import { activityQuery, timelineQuery } from "../lib/api";
 
 /** The selected work item or Conversation, open in the panel beside the feed. */
 type Search = { item?: number; conversation?: number };
@@ -22,7 +22,7 @@ export const Route = createFileRoute("/f/$slug/threads")({
   // Started, not awaited: the page shows its frame and its own loading state.
   loader: ({ context, params }) => {
     void context.queryClient.prefetchQuery(activityQuery(params.slug));
-    void context.queryClient.prefetchQuery(conversationsQuery(params.slug));
+    void context.queryClient.prefetchInfiniteQuery(timelineQuery(params.slug));
   },
   component: ThreadsPage,
 });

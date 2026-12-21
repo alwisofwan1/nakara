@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { loadHistory, toFoot } from "./feed.ts";
 
 test("a stale backup is flagged in the footer and the shell", async ({
   page,
@@ -925,6 +926,26 @@ test("threads: feed, panel, composer and one at a time on a phone", async ({
   await expect(tab).toContainText(String(activity.summary.open));
   await expect(tabs.getByRole("tab").first()).toHaveText(/^Threads/);
 
+  // Chat order (#230): it opens at its foot, scrolled down, the newest post
+  // right above the composer.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document.documentElement.scrollHeight -
+          window.innerHeight -
+          window.scrollY,
+      ),
+    )
+    .toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const last = page.locator(".thread-day").last();
+  await expect(last.locator(".thread-post").last()).toBeInViewport();
+  // The days run oldest first: Today is the last divider.
+  await expect(page.locator(".thread-day-label").last()).toHaveText("Today");
+  // Older pages load as the top nears (#234): all of them, to count.
+  await loadHistory(page);
+
   // One post per work item, with its poster, intake, number and replies.
   // Done Work Items sit collapsed in their day, and the ones waiting for the
   // Operator are pinned above the feed (#230), so the rest are posts.
@@ -957,23 +978,7 @@ test("threads: feed, panel, composer and one at a time on a phone", async ({
   );
   if (waiting.length > 3) await fold.click();
   await expect(needsYou.getByRole("link")).toHaveCount(waiting.length);
-  // Chat order (#230): it opens at its foot, scrolled down, the newest post
-  // right above the composer.
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          document.documentElement.scrollHeight -
-          window.innerHeight -
-          window.scrollY,
-      ),
-    )
-    .toBeLessThanOrEqual(1);
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-  const last = page.locator(".thread-day").last();
-  await expect(last.locator(".thread-post").last()).toBeInViewport();
-  // The days run oldest first: Today is the last divider.
-  await expect(page.locator(".thread-day-label").last()).toHaveText("Today");
+  await toFoot(page);
   await page.screenshot({ path: testInfo.outputPath("threads-feed.png") });
   // A pinned link opens its thread in the panel.
   const first = waiting[0];
@@ -1098,6 +1103,7 @@ test("threads: feed, panel, composer and one at a time on a phone", async ({
   // On a phone: the feed, or the thread with a way back.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./f/default/threads");
+  await loadHistory(page);
   await expect(post).toBeVisible();
   await post.getByRole("link", { name: replied.title }).click();
   await expect(post).toBeHidden();

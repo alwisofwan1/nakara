@@ -431,6 +431,20 @@ export function readScores(store: Store, factoryId?: number): ScorerDto[] {
   });
 }
 
+/** One Work Item's view, with more fields from what was read for it. */
+export function viewOf<T extends object>(
+  store: Store,
+  item: WorkItem,
+  extend: (item: WorkItem, runs: Run[], approvals: Approval[]) => T,
+): ItemViewDto & T {
+  const runs = store.runs(item.id);
+  const approvals = store.approvals(item.id);
+  return {
+    ...itemView(item, runs, approvals, linkOf(store, item)),
+    ...extend(item, runs, approvals),
+  };
+}
+
 /** Closed items are history; only the latest are listed. */
 export const CLOSED_LIMIT = 200;
 
@@ -442,14 +456,7 @@ export function readActivity<T extends object = Record<never, never>>(
   extend: (item: WorkItem, runs: Run[], approvals: Approval[]) => T = () =>
     ({}) as T,
 ): Omit<ActivityDto, "items"> & { items: (ItemViewDto & T)[] } {
-  const view = (item: WorkItem) => {
-    const runs = store.runs(item.id);
-    const approvals = store.approvals(item.id);
-    return {
-      ...itemView(item, runs, approvals, linkOf(store, item)),
-      ...extend(item, runs, approvals),
-    };
-  };
+  const view = (item: WorkItem) => viewOf(store, item, extend);
   const open = store.items({ open: true, factoryId }).map(view);
   return {
     items: [...open, ...store.closedItems(CLOSED_LIMIT, factoryId).map(view)],

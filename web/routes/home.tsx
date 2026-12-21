@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Home } from "../features/home/home";
-import { homeConversationsQuery } from "../lib/api";
+import { timelineQuery } from "../lib/api";
 
 /** The Conversation open in the panel beside Home's feed. */
 type Search = { conversation?: number };
@@ -12,7 +12,7 @@ export const Route = createFileRoute("/home")({
     return Number.isInteger(id) && id > 0 ? { conversation: id } : {};
   },
   loader: ({ context }) => {
-    void context.queryClient.prefetchQuery(homeConversationsQuery());
+    void context.queryClient.prefetchInfiniteQuery(timelineQuery(null));
   },
   component: HomePage,
 });

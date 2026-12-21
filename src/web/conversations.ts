@@ -38,6 +38,7 @@ import {
 } from "../runner/attachments.ts";
 import { type InboxEntryDto, inboxEntry } from "./inbox.ts";
 import { linkOf } from "./items.ts";
+import { decode, readTimeline } from "./timeline.ts";
 import { parseMentions } from "../domain/mentions.ts";
 import {
   isNumberQuestion,
@@ -284,12 +285,18 @@ export function readFeed(
   limit = FEED_LIMIT,
   { archived = false }: { archived?: boolean } = {},
 ): ConversationSummaryDto[] {
-  const slugs = slugsOf(store);
-  const feed: ConversationSummary[] = store.repos.conversations.feed(
-    factoryId,
-    limit,
-    { archived },
+  return summaries(
+    store,
+    store.repos.conversations.feed(factoryId, limit, { archived }),
   );
+}
+
+/** Conversations as the feed shows them: each with its last message, tags and counts. */
+export function summaries(
+  store: Store,
+  feed: ConversationSummary[],
+): ConversationSummaryDto[] {
+  const slugs = slugsOf(store);
   const last = store.repos.conversations.messagesById(
     feed.map((c) => c.last_message_id),
   );
@@ -444,6 +451,30 @@ const feedQuery = validator("query", (value, c) => {
     );
   return parsed.data;
 });
+
+/** A timeline page (#234): `?before=` a cursor from the page below, if any. */
+const timelineQuery = validator("query", (value, c) => {
+  const parsed = z
+    .object({
+      before: z
+        .string()
+        .max(80)
+        .refine((text) => decode(text) !== undefined)
+        .optional(),
+    })
+    .strict()
+    .safeParse(value);
+  if (!parsed.success)
+    return c.json(
+      apiError("invalid", "Page the timeline with ?before=<next>"),
+      400,
+    );
+  return parsed.data;
+});
+
+/** The cursor a valid timeline query names, if any. */
+const beforeOf = ({ before }: { before?: string | undefined }) =>
+  before === undefined ? undefined : decode(before);
 
 /** ⌘K's Conversation search (#183): a query of 2 or more characters finds anything. */
 const searchQuery = validator("query", (value, c) => {
@@ -674,6 +705,18 @@ export function conversationRoutes(registry: FactoryRegistry) {
         if (!pending) return c.json(apiError("invalid", FILE_GONE), 400);
         return c.json(start(id, message, pending), 201);
       })
+      .get("/f/:slug/timeline", timelineQuery, (c) => {
+        const id = factoryId(c.req.param("slug"));
+        if (id === undefined)
+          return c.json(apiError("not_found", "Factory not found"), 404);
+        return c.json(
+          readTimeline(store, id, beforeOf(c.req.valid("query"))),
+          200,
+        );
+      })
+      .get("/timeline", timelineQuery, (c) =>
+        c.json(readTimeline(store, null, beforeOf(c.req.valid("query"))), 200),
+      )
       .get("/conversations", homeQuery, (c) => {
         const archived = c.req.valid("query").archived === "1";
         return c.json(
