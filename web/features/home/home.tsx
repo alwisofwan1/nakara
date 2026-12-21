@@ -1,6 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useFactories } from "../../app/factory";
 import {
   archivedHomeConversationsQuery,
@@ -17,6 +24,7 @@ import {
   conversationPostId,
 } from "../threads/conversation-thread";
 import { useFactoryMention } from "../threads/factory-mention";
+import { NewBelow } from "../threads/new-below";
 import { archivedTimeline, feedTimeline } from "../threads/feed";
 import { useStickToBottom } from "../../lib/bottom-anchor";
 import {
@@ -51,7 +59,12 @@ export function Home({ selected }: { selected: number | undefined }) {
   const placed =
     anchor !== undefined &&
     days.some((day) => day.entries.some((e) => e.key === anchor));
-  useStickToBottom(loaded, view, placed);
+  const bottom = useStickToBottom(
+    loaded,
+    view,
+    placed,
+    days.flatMap((day) => day.entries.map((e) => e.key)),
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: placed again when the posts or the selection change.
   useEffect(() => {
     if (!loaded || anchor === undefined) return;
@@ -146,7 +159,9 @@ export function Home({ selected }: { selected: number | undefined }) {
             </section>
           ))}
         </div>
-        <HomeComposer />
+        <HomeComposer
+          above={<NewBelow shown={bottom.newBelow} onJump={bottom.jump} />}
+        />
       </section>
       {selected !== undefined && (
         <ConversationPanel key={selected} slug={null} id={selected} />
@@ -156,7 +171,7 @@ export function Home({ selected }: { selected: number | undefined }) {
 }
 
 /** Home's composer: no mode switch; @mentions name who answers. */
-function HomeComposer() {
+function HomeComposer({ above }: { above?: ReactNode }) {
   const id = useId();
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
@@ -190,6 +205,7 @@ function HomeComposer() {
     : "Ask, or type /report…";
   return (
     <div className="thread-composer-dock">
+      {above}
       <form
         className="thread-composer"
         {...attachments.dropProps}

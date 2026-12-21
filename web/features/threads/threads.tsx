@@ -41,6 +41,7 @@ import {
   conversationPostId,
 } from "./conversation-thread";
 import { useFactoryMention } from "./factory-mention";
+import { NewBelow } from "./new-below";
 import {
   archivedTimeline,
   type Entry,
@@ -144,7 +145,7 @@ export function Threads({
   );
   const selectedDay = doneDayOf(days, anchor);
   const isOpen = (label: string) => toggled.get(label) ?? label === selectedDay;
-  const toggle = (label: string) =>
+  const flip = (label: string) =>
     setToggled((was) => new Map(was).set(label, !isOpen(label)));
   // A day a selection opened stays open once the panel closes, so focus can
   // return to its post.
@@ -163,7 +164,15 @@ export function Threads({
     days.some((day) =>
       [...day.entries, ...day.done].some((e) => e.key === anchor),
     );
-  useStickToBottom(loaded, filter, placed);
+  const bottom = useStickToBottom(
+    loaded,
+    filter,
+    placed,
+    days.flatMap((day) => [...day.entries, ...day.done].map((e) => e.key)),
+  );
+  // Opening or folding a day's Done row keeps the row where it is (#230).
+  const toggle = (label: string, row: Element | null) =>
+    bottom.keepInPlace(row, () => flip(label));
   // biome-ignore lint/correctness/useExhaustiveDependencies: placed again whenever the posts change (data, talks), as well as on a new selection.
   useEffect(() => {
     if (!loaded || anchor === undefined) return;
@@ -240,7 +249,7 @@ export function Threads({
         <DoneDay
           day={day}
           open={isOpen(day.label)}
-          onToggle={() => toggle(day.label)}
+          onToggle={(row) => toggle(day.label, row)}
         >
           {day.done.map(renderEntry)}
         </DoneDay>
@@ -310,7 +319,10 @@ export function Threads({
               )
             : timelineDays}
         </div>
-        <ThreadComposer slug={slug} />
+        <ThreadComposer
+          slug={slug}
+          above={<NewBelow shown={bottom.newBelow} onJump={bottom.jump} />}
+        />
       </section>
       {selected !== undefined ? (
         <ThreadPanel slug={slug} id={selected} />
@@ -398,7 +410,7 @@ function DoneDay({
 }: {
   day: TimelineDay;
   open: boolean;
-  onToggle: () => void;
+  onToggle: (row: Element) => void;
   children: ReactNode;
 }) {
   const id = useId();
@@ -409,7 +421,7 @@ function DoneDay({
         className="thread-done-row"
         aria-expanded={open}
         aria-controls={id}
-        onClick={onToggle}
+        onClick={(event) => onToggle(event.currentTarget)}
       >
         <Icon
           name="chevron-down"
@@ -659,7 +671,14 @@ type Mode = "ask" | "work";
  * same path as the New work dialog, and the dialog itself, carrying the
  * text, sets the rest.
  */
-function ThreadComposer({ slug }: { slug: string }) {
+function ThreadComposer({
+  slug,
+  above,
+}: {
+  slug: string;
+  /** Shown over the composer: the New activity pill (#230). */
+  above?: ReactNode;
+}) {
   const id = useId();
   const [mode, setMode] = useState<Mode>("ask");
   const [text, setText] = useState("");
@@ -733,6 +752,7 @@ function ThreadComposer({ slug }: { slug: string }) {
   };
   return (
     <div className="thread-composer-dock">
+      {above}
       <form
         className="thread-composer"
         data-mode={mode}
