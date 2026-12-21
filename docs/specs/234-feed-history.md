@@ -1,9 +1,11 @@
 # Channel feed: older history on scroll (#234)
 
-> **Status: DRAFT. The Operator has not approved it.** The open questions are
-> listed in [Open questions](#open-questions). Each has a proposed answer,
-> which this spec uses until the Operator decides. The implementer must not
-> start before the Operator approves this file.
+> **Status: APPROVED by the Operator (2026-12-21).** Every open question takes
+> its proposed answer:
+> - Q1: 50 posts a page.
+> - Q2 (a): an old open Work Item shows once its page is loaded.
+> - Q3: Home pages the same way.
+> - Q4: the beginning header.
 
 ## Summary
 
