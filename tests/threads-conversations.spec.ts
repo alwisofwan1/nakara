@@ -53,13 +53,16 @@ test("Threads: Ask the Foreman by default, a Conversation post, its panel and a 
   // Done Work Items count in the filter but sit collapsed by day (#183).
   const counts = async () => {
     const all = (await (await page.request.get("./api/f/default/items")).json())
-      .items as { group: string }[];
+      .items as { group: string; needsYou: { kind: string } }[];
     const talks = (
       await (await page.request.get("./api/f/default/conversations")).json()
     ).conversations.length as number;
     return {
       items: all.length,
-      open: all.filter((item) => item.group !== "complete").length,
+      // Posts in the timeline: open, not pinned in Needs you (#230).
+      open: all.filter(
+        (item) => item.group !== "complete" && item.needsYou.kind === "none",
+      ).length,
       talks,
     };
   };
@@ -494,4 +497,34 @@ test("c#N in a message is a link that opens that Conversation beside its feed (#
   await expect(
     page.getByRole("complementary", { name: `Conversation #${earlier}` }),
   ).toBeVisible();
+});
+
+test("a link to an old done Work Item opens its day's done row and shows it (#230)", async ({
+  page,
+}) => {
+  const items = (await (await page.request.get("./api/f/default/items")).json())
+    .items as { id: number; group: string; thread: { createdAt: string } }[];
+  const old = items
+    .filter((item) => item.group === "complete")
+    .sort((a, b) => a.thread.createdAt.localeCompare(b.thread.createdAt))[0];
+  if (!old) throw new Error("The fixture has a done Work Item");
+  await page.goto(`./f/default/threads?item=${old.id}`);
+  const post = page.locator(`#thread-${old.id}`);
+  await expect(post).toBeInViewport();
+  await expect(
+    page.locator(".thread-done-day", { has: post }).locator(".thread-done-row"),
+  ).toHaveAttribute("aria-expanded", "true");
+  // Without a selection the feed opens at its foot instead.
+  await page.goto("./f/default/threads");
+  await expect(page.locator(".thread-post").last()).toBeAttached();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document.documentElement.scrollHeight -
+          window.innerHeight -
+          window.scrollY,
+      ),
+    )
+    .toBeLessThanOrEqual(1);
 });

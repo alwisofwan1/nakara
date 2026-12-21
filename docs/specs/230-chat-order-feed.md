@@ -108,8 +108,12 @@ Two slices, two PRs:
     `DoneDay` row.
   - A `useLayoutEffect` sets the page scroller to its bottom once the posts
     first render, and again on a filter change, unless a post is selected.
-- `useBottomAnchor(scroller)` is a small hook in `web/lib/`, shared by the
-  feed and Home. Slice 2 grows it.
+- `useStickToBottom(ready, view, selected)` in `web/lib/bottom-anchor.ts`,
+  shared by the feed and Home. The page keeps growing after the first paint
+  (Conversations, fonts), so slice 1 already holds the foot. While the page
+  sits there, a `ResizeObserver` on the body keeps it there. Only a scroll the
+  Operator makes (wheel, touch, key, pointer) lets go, and coming back to the
+  foot holds again. This is slice 2's item 1, done early.
 
 ## Slice 2: live scrolling
 
@@ -131,10 +135,8 @@ Two slices, two PRs:
 
 ### Technical design
 
-- `useBottomAnchor` gains:
-  - an "at bottom" state, read on scroll with a threshold;
-  - a `ResizeObserver` on the feed that keeps the bottom while at bottom;
-  - a "has new below" flag, set when posts change while not at bottom.
+- `useStickToBottom` (slice 1 already holds the foot) gains a "has new
+  below" flag, set when posts change while not at the foot.
 - The pill is a button in the composer dock, labelled for screen readers
   ("New activity below").
 

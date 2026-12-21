@@ -41,6 +41,31 @@
   .thread-section-label {
     @apply my-2 flex items-center gap-1.5 px-3 font-semibold text-caption text-muted;
   }
+  /* Needs you, pinned above the chat-order feed (#230). */
+  .thread-pinned {
+    @apply w-full rounded-card border border-attn-line bg-attn-soft px-1 py-1;
+  }
+  .thread-pinned-head {
+    @apply flex w-full items-center gap-1.5 rounded-control px-2 py-1 text-left font-semibold text-caption text-attn;
+  }
+  .thread-pinned-head > .thread-done-chevron {
+    @apply ml-auto;
+  }
+  .thread-pinned-head[aria-expanded="true"] > .thread-done-chevron {
+    @apply rotate-0;
+  }
+  .thread-pinned-list {
+    @apply flex max-h-40 flex-col overflow-y-auto;
+  }
+  .thread-pinned-link {
+    @apply flex min-w-0 items-center gap-2 rounded-control px-2 py-1 text-meta hover:bg-hover;
+  }
+  .thread-pinned-link[aria-current] {
+    @apply bg-accent-soft;
+  }
+  .thread-pinned-title {
+    @apply min-w-0 flex-1 truncate;
+  }
   .thread-done-row {
     @apply flex w-full items-center gap-1.5 rounded-control px-3 py-2 text-left text-caption text-muted hover:bg-hover hover:text-text;
   }
@@ -303,7 +328,7 @@
     @apply font-normal text-muted tabular-nums;
   }
   .thread-filter {
-    @apply sticky flex bg-bg px-inset-page pt-3 pb-1;
+    @apply sticky flex flex-col items-start gap-2 bg-bg px-inset-page pt-3 pb-1;
     top: var(--spacing-top-bar);
     z-index: var(--z-sticky);
   }
@@ -610,7 +635,10 @@
     }
     /* Four filters (#183) are wider than a phone: they scroll, the page does not. */
     .thread-filter {
-      @apply overflow-x-auto px-3;
+      @apply px-3;
+    }
+    .thread-filter > :first-child {
+      @apply max-w-full overflow-x-auto;
       scrollbar-width: none;
     }
     .conversation-reply {

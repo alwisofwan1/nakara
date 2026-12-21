@@ -926,35 +926,71 @@ test("threads: feed, panel, composer and one at a time on a phone", async ({
   await expect(tabs.getByRole("tab").first()).toHaveText(/^Threads/);
 
   // One post per work item, with its poster, intake, number and replies.
-  // Done Work Items sit collapsed by day (#183), so the open ones are posts.
+  // Done Work Items sit collapsed in their day, and the ones waiting for the
+  // Operator are pinned above the feed (#230), so the rest are posts.
   const open = items.filter((item) => item.group !== "complete");
-  const replied = open.find((item) => item.thread.replies > 1);
+  const waiting = open.filter((item) => item.needsYou.kind !== "none");
+  const posted = open.filter((item) => item.needsYou.kind === "none");
+  const replied = posted.find((item) => item.thread.replies > 0);
   if (!replied) throw new Error("The fixture has an item with replies");
   const post = page.locator(`#thread-${replied.id}`);
   await expect(post).toContainText(replied.title);
   await expect(post).toContainText(`#${replied.id}`);
   await expect(post).toContainText(replied.thread.poster);
-  await expect(post).toContainText(`${replied.thread.replies} replies`);
+  await expect(post).toContainText(
+    `${replied.thread.replies} ${replied.thread.replies === 1 ? "reply" : "replies"}`,
+  );
   await expect(post).toContainText("Last reply");
   await expect(
     page.locator(".thread-post:not(.thread-post-conversation)"),
-  ).toHaveCount(open.length);
-  await expect(page.locator(".thread-day-label").first()).toBeVisible();
-  // Items waiting for the Operator are tinted and tagged "Needs you" (D4).
-  const waiting = items.filter((item) => item.needsYou.kind !== "none");
+  ).toHaveCount(posted.length);
+  await expect(page.locator(".thread-day-label").first()).toBeAttached();
+  // Items waiting for the Operator are pinned above the feed, a link each,
+  // oldest first; past three the strip starts folded (#230).
   expect(waiting.length).toBeGreaterThan(0);
-  await expect(page.locator(".thread-post[data-attention]")).toHaveCount(
-    waiting.length,
-  );
-  await expect(
-    page.locator(".thread-post .tag-attention", { hasText: "Needs you" }),
-  ).toHaveCount(waiting.length);
-  // It opens at the top, on Needs you, pinned above the rest (#183).
-  const needsYou = page.getByRole("region", { name: /^Needs you/ });
-  await expect(needsYou.locator(".thread-post")).toHaveCount(waiting.length);
+  const needsYou = page.getByRole("navigation", { name: /^Needs you/ });
   await expect(needsYou).toBeInViewport();
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  const fold = needsYou.getByRole("button", { name: /^Needs you/ });
+  await expect(fold).toHaveAttribute(
+    "aria-expanded",
+    String(waiting.length <= 3),
+  );
+  if (waiting.length > 3) await fold.click();
+  await expect(needsYou.getByRole("link")).toHaveCount(waiting.length);
+  // Chat order (#230): it opens at its foot, scrolled down, the newest post
+  // right above the composer.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document.documentElement.scrollHeight -
+          window.innerHeight -
+          window.scrollY,
+      ),
+    )
+    .toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const last = page.locator(".thread-day").last();
+  await expect(last.locator(".thread-post").last()).toBeInViewport();
+  // The days run oldest first: Today is the last divider.
+  await expect(page.locator(".thread-day-label").last()).toHaveText("Today");
   await page.screenshot({ path: testInfo.outputPath("threads-feed.png") });
+  // A pinned link opens its thread in the panel.
+  const first = waiting[0];
+  if (!first) throw new Error("The fixture has an item waiting");
+  await needsYou.getByRole("link", { name: first.title }).click();
+  await expect(page).toHaveURL(new RegExp(`\\?item=${first.id}$`));
+  await expect(
+    page.getByRole("complementary", { name: `Work item #${first.id}` }),
+  ).toBeVisible();
+  await expect(
+    needsYou.getByRole("link", { name: first.title }),
+  ).toHaveAttribute("aria-current", "page");
+  await page
+    .getByRole("complementary", { name: `Work item #${first.id}` })
+    .getByRole("link", { name: "Close thread" })
+    .click();
+  await expect(needsYou.getByRole("link", { name: first.title })).toBeFocused();
   // Done Work Items are one collapsed row per day; a row opens its day.
   const done = items.length - open.length;
   if (done > 0) {

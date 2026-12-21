@@ -3,7 +3,7 @@ import type {
   ConversationSummaryDto,
   ThreadItemDto,
 } from "../../../src/web/api.ts";
-import { doneDayOf, feedSections } from "./feed";
+import { archivedTimeline, doneDayOf, feedTimeline } from "./feed";
 
 // Local times, as dayLabel reads days in the browser's time zone.
 const NOW = new Date(2026, 11, 19, 12).getTime();
@@ -45,9 +45,12 @@ const talk = (
 
 const keys = (entries: { key: string }[]) => entries.map((e) => e.key);
 
-describe("the Threads feed's sections (#183)", () => {
-  it("pins open Work Items that need the Operator first, oldest first", () => {
-    const { needsYou, active } = feedSections(
+const posts = (days: { label: string; entries: { key: string }[] }[]) =>
+  days.map((d) => [d.label, keys(d.entries)]);
+
+describe("the Threads feed in chat order (#230)", () => {
+  it("pins open Work Items that need the Operator apart, oldest first", () => {
+    const { needsYou, days } = feedTimeline(
       [
         item(1, { needsYou: "spec", createdAt: today(9) }),
         item(2, { needsYou: "pr", createdAt: today(3) }),
@@ -58,11 +61,11 @@ describe("the Threads feed's sections (#183)", () => {
       NOW,
     );
     expect(keys(needsYou)).toEqual(["thread-2", "thread-1"]);
-    expect(active.flatMap((d) => keys(d.entries))).toEqual(["thread-3"]);
+    expect(posts(days)).toEqual([["Today", ["thread-3"]]]);
   });
 
-  it("orders Active by last activity, newest day and post first", () => {
-    const { active } = feedSections(
+  it("places every post where it began, oldest day and post first; a reply never moves it", () => {
+    const { days } = feedTimeline(
       [
         item(1, { createdAt: yesterday(8), lastReplyAt: today(10) }),
         item(2, { createdAt: today(2) }),
@@ -70,74 +73,73 @@ describe("the Threads feed's sections (#183)", () => {
       [
         talk(7, yesterday(1), today(11)),
         talk(8, yesterday(9)),
-        talk(9, yesterday(3), yesterday(4)),
+        talk(9, today(3), today(4)),
       ],
       "all",
       NOW,
     );
-    expect(active.map((d) => d.label)).toEqual(["Today", "Yesterday"]);
-    expect(keys(active[0]?.entries ?? [])).toEqual([
-      "conversation-7",
-      "thread-1",
-      "thread-2",
-    ]);
-    expect(keys(active[1]?.entries ?? [])).toEqual([
-      "conversation-8",
-      "conversation-9",
+    expect(posts(days)).toEqual([
+      ["Yesterday", ["conversation-7", "thread-1", "conversation-8"]],
+      ["Today", ["thread-2", "conversation-9"]],
     ]);
   });
 
-  it("puts closed Work Items in Done by the day they closed, even one that needed the Operator", () => {
-    const { needsYou, done } = feedSections(
+  it("keeps closed Work Items in the day they began, apart as its done, even one that needed the Operator", () => {
+    const { needsYou, days } = feedTimeline(
       [
-        item(1, { group: "complete", closedAt: yesterday(5) }),
-        item(2, { group: "complete", closedAt: today(6), needsYou: "failed" }),
-        item(3, { group: "complete", closedAt: today(8) }),
+        item(1, {
+          group: "complete",
+          createdAt: yesterday(5),
+          closedAt: today(9),
+        }),
+        item(2, { group: "complete", createdAt: today(6), needsYou: "failed" }),
+        item(3, { group: "complete", createdAt: today(4) }),
+        item(4, { createdAt: today(5) }),
       ],
       [],
       "all",
       NOW,
     );
     expect(needsYou).toEqual([]);
-    expect(done.map((d) => [d.label, keys(d.entries)])).toEqual([
-      ["Today", ["thread-3", "thread-2"]],
-      ["Yesterday", ["thread-1"]],
+    expect(days.map((d) => [d.label, keys(d.entries), keys(d.done)])).toEqual([
+      ["Yesterday", [], ["thread-1"]],
+      ["Today", ["thread-4"], ["thread-3", "thread-2"]],
     ]);
-    expect(doneDayOf(done, "thread-1")).toBe("Yesterday");
-    expect(doneDayOf(done, "thread-9")).toBeUndefined();
-    expect(doneDayOf(done, undefined)).toBeUndefined();
+    expect(doneDayOf(days, "thread-1")).toBe("Yesterday");
+    expect(doneDayOf(days, "thread-4")).toBeUndefined();
+    expect(doneDayOf(days, undefined)).toBeUndefined();
   });
 
-  it("filters the posts inside each section", () => {
+  it("filters the posts and keeps their order", () => {
     const items = [
       item(1, { needsYou: "question" }),
-      item(2),
-      item(3, { group: "complete", closedAt: today(1) }),
+      item(2, { createdAt: today(2) }),
+      item(3, { group: "complete", createdAt: today(1) }),
     ];
     const talks = [talk(5, today(4))];
-    const onlyTalks = feedSections(items, talks, "conversations", NOW);
+    const onlyTalks = feedTimeline(items, talks, "conversations", NOW);
     expect(onlyTalks.needsYou).toEqual([]);
-    expect(onlyTalks.done).toEqual([]);
-    expect(onlyTalks.active.flatMap((d) => keys(d.entries))).toEqual([
-      "conversation-5",
-    ]);
-    const onlyItems = feedSections(items, talks, "items", NOW);
+    expect(posts(onlyTalks.days)).toEqual([["Today", ["conversation-5"]]]);
+    const onlyItems = feedTimeline(items, talks, "items", NOW);
     expect(keys(onlyItems.needsYou)).toEqual(["thread-1"]);
-    expect(onlyItems.active.flatMap((d) => keys(d.entries))).toEqual([
-      "thread-2",
-    ]);
-    expect(onlyItems.done.flatMap((d) => keys(d.entries))).toEqual([
-      "thread-3",
-    ]);
+    expect(posts(onlyItems.days)).toEqual([["Today", ["thread-2"]]]);
+    expect(onlyItems.days.flatMap((d) => keys(d.done))).toEqual(["thread-3"]);
   });
 
-  it("shows no section under Archived: the archived list takes their place", () => {
-    const sections = feedSections(
-      [item(1, { needsYou: "spec" }), item(2)],
-      [talk(5, today(4))],
-      "archived",
-      NOW,
-    );
-    expect(sections).toEqual({ needsYou: [], active: [], done: [] });
+  it("shows nothing of the feed under Archived; archived Conversations read oldest first", () => {
+    expect(
+      feedTimeline(
+        [item(1, { needsYou: "spec" }), item(2)],
+        [talk(5, today(4))],
+        "archived",
+        NOW,
+      ),
+    ).toEqual({ needsYou: [], days: [] });
+    expect(
+      posts(archivedTimeline([talk(6, today(2)), talk(4, yesterday(3))], NOW)),
+    ).toEqual([
+      ["Yesterday", ["conversation-4"]],
+      ["Today", ["conversation-6"]],
+    ]);
   });
 });
