@@ -7,6 +7,7 @@ import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { Throttle } from "../orchestrator/throttle.ts";
 import {
+  discardPending,
   FILE_MAX_BYTES,
   FILES_PER_MESSAGE,
   storePending,
@@ -76,6 +77,17 @@ export async function keepChatFiles(
   }
   return { files: kept, refusals };
 }
+
+/** Remove the files kept for a message that is not posted after all (#237). */
+export const discardFiles = (
+  registry: Pick<FactoryRegistry, "store" | "config">,
+  files: readonly { id: number }[],
+): Promise<void> =>
+  discardPending(
+    registry.store,
+    registry.config.workDir,
+    files.map((f) => f.id),
+  );
 
 /** The chat's line for files it did not read, or null. */
 export const refusedFiles = (refusals: readonly string[]) =>

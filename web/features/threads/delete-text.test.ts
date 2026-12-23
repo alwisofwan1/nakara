@@ -6,6 +6,7 @@ const talk = (id: number, busy = false) => ({
   id,
   title: `Talk ${id}`,
   lastMessageId: id,
+  archivedAt: "2026-01-01T00:00:00.000Z",
   busy,
   refusal: busy ? "Busy." : null,
 });
@@ -44,7 +45,7 @@ test("an archive: its total, what stays, the spend per factory and the busy ones
     }),
   );
   expect(lines).toEqual([
-    "3 archived Conversations of #harbor will be deleted with their 41 messages and 9 files, and the Foreman's logs and sessions for them. This includes Conversations that Nakara archived automatically. This cannot be undone.",
+    "2 archived Conversations of #harbor will be deleted with their 41 messages and 9 files, and the Foreman's logs and sessions for them. This includes Conversations that Nakara archived automatically. This cannot be undone.",
     "2 Work Items made from them stay, with their own copies of the files and the transcript.",
     "Today's recorded spend drops by $1.20 (#harbor $0.80, #docs $0.40). The Daily Budget then allows that much more today.",
     "Messages already in Slack or Telegram stay there.",
@@ -56,12 +57,50 @@ test("an archive: its total, what stays, the spend per factory and the busy ones
   );
 });
 
+test("busy Conversations are never said to be deleted", () => {
+  const nothing = { messages: 0 };
+  expect(
+    deleteLines(
+      { slug: "harbor" },
+      preview({ ...nothing, conversations: [talk(1, true), talk(2, true)] }),
+    ),
+  ).toEqual([
+    "Nothing in the archive of #harbor can be deleted now.",
+    "2 Conversations are busy and will be skipped.",
+  ]);
+  // Its refusal is the dialog's own line.
+  expect(
+    deleteLines(
+      { id: 1 },
+      preview({ ...nothing, conversations: [talk(1, true)] }),
+    ),
+  ).toEqual(["“Talk 1” cannot be deleted now."]);
+});
+
+const all = { unknown: [], untried: [] };
+
+test("the result tells what is not known from what was not tried", () => {
+  expect(
+    deleteResult({
+      deleted: [1, 2],
+      skipped: [{ id: 3, reason: "rearchived" }],
+      unknown: [4, 5],
+      untried: [6],
+    }),
+  ).toEqual({
+    title: "2 Conversations deleted, 1 skipped",
+    description:
+      "No answer came for 2 more: they may be deleted. The list shows what is left. 1 was not tried. Skipped: 1 was brought back and archived again.",
+  });
+});
+
 test("the result counts what was skipped, by reason", () => {
-  expect(deleteResult({ deleted: [1, 2], skipped: [] })).toEqual({
+  expect(deleteResult({ ...all, deleted: [1, 2], skipped: [] })).toEqual({
     title: "2 Conversations deleted",
   });
   expect(
     deleteResult({
+      ...all,
       deleted: [1],
       skipped: [
         { id: 2, reason: "busy" },

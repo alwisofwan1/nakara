@@ -40,6 +40,7 @@ import {
   ChatFileError,
   type ChatFile,
   followAnswers,
+  discardFiles,
   keepChatFiles,
   makeOfferedWorkItems,
   offerLabel,
@@ -963,8 +964,13 @@ export class SlackBridge implements SlackChannels {
       undefined,
       files.map((f) => f.id),
     );
-    // Deleted while its files were downloaded (#237).
-    if (!asked) return this.post(thread, DELETED_NOTICE);
+    // Deleted while its files were downloaded (#237): they go too.
+    if (!asked) {
+      await discardFiles(this.factories, files).catch((e: unknown) =>
+        this.failed("slack.file_discard_failed", e),
+      );
+      return this.post(thread, DELETED_NOTICE);
+    }
     await this.answering(
       conversationId,
       thread,

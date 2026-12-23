@@ -181,7 +181,15 @@ export class ConversationHolds {
 New file `src/orchestrator/conversation-delete.ts`:
 
 ```ts
-export type DeleteRefusal = "not_found" | "not_archived" | "changed" | "busy";
+export type DeleteRefusal =
+  | "not_found" | "out_of_scope" | "not_archived" | "changed" | "rearchived" | "busy";
+
+/** What the Operator saw when they confirmed. */
+export interface SeenConversation {
+  lastMessageId: number;
+  archivedAt: string;
+  factoryId?: number | null; // the confirmed feed; bulk only
+}
 
 export function previewDelete(
   registry, scope: { id: number } | { factoryId: number | null },
@@ -189,7 +197,7 @@ export function previewDelete(
 
 /** Rows and kv in one transaction, then the disk. */
 export async function deleteConversation(
-  registry, id: number, lastMessageId: number,
+  registry, id: number, seen: SeenConversation,
 ): Promise<{ ok: true } | { ok: false; reason: DeleteRefusal; message: string }>;
 
 /** Finish the disk work of deletes that a crash or an error cut short. */
@@ -200,15 +208,18 @@ The transaction checks and writes in this order. The SQL is in a new
 `ConversationRepository.deleteArchived()`. All of it is synchronous, so no
 turn can start in the middle.
 
-1. Read the Conversation. Absent: `not_found`. `archived_at` null:
-   `not_archived`.
+1. Read the Conversation. Absent: `not_found`. Bulk, and not of the confirmed
+   feed: `out_of_scope`. `archived_at` null: `not_archived`.
 2. `last_message_id` differs from the `lastMessageId` that the dialog saw:
-   `changed`.
+   `changed`. `archived_at` differs from the `archivedAt` that it saw:
+   `rearchived`, because it was brought back and archived again. Nakara never
+   gives two archivings the same time.
 3. A run with this `conversation_id` in `queued` or `running`, of any role, or
    `holds.held(id)`: `busy`.
 4. Read its `conversation_files` rows. Write kv
-   `conversation-delete:<id>` = `{"files": ["<file id>-<name>", …]}`. This
-   marker makes the disk work repeatable.
+   `conversation-delete:<id>` = `{"files": ["<file id>-<name>", …],
+   "sessions": ["<session id>", …]}`, with the Claude sessions that its runs
+   recorded. This marker makes the disk work repeatable.
 5. Remove the chat state (see section 4).
 6. Delete `conversation_files`, then `conversation_messages`, then `runs`, by
    `conversation_id`.
@@ -219,13 +230,19 @@ turn can start in the middle.
 
 After the commit, the disk work does this:
 
+- Check the marker first. Its id and names must be exactly what a delete
+  writes, and the Conversation and the files must be gone from the database.
+  If not, remove nothing and keep the marker.
 - Remove each `<workDir>/conversation-files/<name>` in the marker.
+- Remove each recorded session from the host's `~/.claude`, where a turn that
+  ran without a sandbox (`NAKARA_ALLOW_HOST_FOREMAN=1`) leaves it. Only names
+  that are the session's id, or that start with it, are removed.
 - Remove each folder in `<workDir>/conversations/` whose name matches
   `^<id>-\d+$`, whole. Read the folder names from disk, not from `runs`: a
   factory that was deleted earlier left a folder but no runs. Never touch
   `factory-<f>`.
 - Delete the marker. A missing file is not an error.
-- On an error, log `conversation.delete_cleanup_failed` with the id, and keep
+- On an error, log `conversation.delete_cleanup_failed` with the marker, and keep
   the marker. The delete still succeeds for the client.
 
 `finishDeletes` runs in `FactoryRegistry.start()` after
@@ -253,7 +270,9 @@ ended stale `running` rows by then.
   import, for example `src/intake/conversation-keys.ts`.
 - `slack.ts` (`:701`) and `telegram.ts` (`:601`) read the D5 marker and send
   the text of behavior 19. Slack first checks that the user is allowed in some
-  factory, as it does for a new thread. No file of the reply is stored.
+  factory, as it does for a new thread. No file of the reply is stored. When
+  the delete comes while the files of a reply download, the bridge removes
+  them, but never one that a message has claimed.
 - `flushConversations` in both files reads the map, awaits the chat API, then
   writes the whole old map back. A delete in between would come back. Replace
   the whole-map write with a helper that reads the map again, and writes the
@@ -272,7 +291,8 @@ Conversation would stay readable there.
   every way out. Only that turn's MCP server reads the file.
 - `FactoryRegistry.start()` removes every
   `conversations/*/internal/turn-*/conversations.json` left by earlier
-  versions or a crash. No turn runs at that point.
+  versions or a crash. No turn runs at that point. It looks only in real
+  folders with these names, and follows no link.
 - A turn of another Conversation that runs during the delete keeps its copy
   until it ends.
 
@@ -284,12 +304,20 @@ paths before `/conversations/:id`.
 | Route | Result |
 |---|---|
 | `GET /conversations/delete-preview?id=<id>`, `?factory=<slug>` or `?home=1`; exactly one | 200 `DeletePreviewDto`; 400, 404 |
-| `POST /conversations/:id/delete` `{lastMessageId}` | 200 `{deleted: id}`; 404 `not_found`; 409 `policy` with the refusal text |
-| `POST /conversations/delete-archived` `{conversations: [{id, lastMessageId}]}`, 1 to 10,000 | 200 `{deleted: number[], skipped: {id, reason}[]}` |
+| `POST /conversations/:id/delete` `{lastMessageId, archivedAt}` | 200 `{deleted: id}`; 404 `not_found`; 409 `policy` with the refusal text |
+| `POST /conversations/delete-archived` `{scope: {factory: <slug>} or {home: true}, conversations: [{id, lastMessageId, archivedAt}]}`, 1 to 10,000 | 200 `{deleted: number[], skipped: {id, reason}[]}`; 404 for an unknown factory |
+
+`scope` and `archivedAt` were added in review. Without `scope`, a request could
+name an archived Conversation of another feed. Without `archivedAt`, one that
+was brought back and archived again passed as the one that the dialog showed.
 
 ```ts
 interface DeletePreviewDto {
-  conversations: { id: number; title: string; lastMessageId: number; busy: boolean }[]; // archived, no limit
+  conversations: {
+    id: number; title: string; lastMessageId: number; archivedAt: string;
+    busy: boolean; refusal: string | null; // why a busy one cannot go now
+  }[]; // archived, no limit
+  // The totals below leave the busy ones out: the client does not send them.
   messages: number;
   files: number;
   workItems: number;
@@ -321,8 +349,13 @@ interface DeletePreviewDto {
 - `threads.tsx`: the button in the heading row of the Archived section.
   `home.tsx`: the same row above the archived days.
 - On success, remove the `["conversation", id]` queries, invalidate
-  `conversations`, `timeline`, `runs` and `status`, and close the panel if it
-  shows a deleted Conversation.
+  `conversations`, `timeline`, `runs`, `status` and ⌘K's
+  `conversation-search`, and close the panel if it shows a deleted
+  Conversation. The live `conversations` event refreshes the search in the
+  other tabs.
+- More than 10,000 go in several requests. When one fails, the toast still
+  says what the earlier ones deleted, how many got no answer and may be
+  deleted, and how many were not tried.
 - `ConversationPanel`: when the query error has code `not_found`, show the
   text of behavior 16, even if older data is in the cache. A query keeps its
   last data after a failed refetch, so another tab would otherwise still show
@@ -433,12 +466,13 @@ interface DeletePreviewDto {
 
 - [x] V15. The single route gives 200, 404, and 409 for a Conversation that is
   not archived. Afterwards, the Conversation, its file and its run give 404.
-- [x] V16. Bulk: of five previewed Conversations, one is unarchived, one gets
-  a reply and is archived again, one gets a queued turn. The two others are
-  deleted, and three are skipped with their reasons. One archived after the
-  preview stays.
+- [x] V16. Bulk: of six previewed Conversations, one is unarchived, one gets
+  a reply and is archived again, one is unarchived and archived again, one
+  gets a queued turn. The two others are deleted, and four are skipped with
+  their reasons. One archived after the preview stays.
 - [x] V17. With 120 archived Conversations in a Factory, the preview lists
-  120, and the bulk deletes 120. Home and another Factory keep theirs.
+  120, and the bulk deletes 120. Home and another Factory keep theirs, even
+  when the request names them. So does one archived after the preview.
 - [x] V18. An open `/conversations/:id/events` stream gets
   `conversation_deleted` and closes, with no client disconnect. A reconnect
   gets 404.
@@ -466,6 +500,7 @@ interface DeletePreviewDto {
 
 Visual proof, made with the computer-use tool:
 
-- [ ] V26. A video of V23 and V24, in a Factory and in Home.
+- [x] V26. An animated recording of V23 and V24, in a Factory and in Home.
 - [x] V27. Screenshots of both dialogs at desktop and mobile width, in the
-  light and the dark theme, with every optional line shown.
+  light and the dark theme, with every optional line shown. The single dialog
+  for a busy Conversation too, with its reason and the disabled button.

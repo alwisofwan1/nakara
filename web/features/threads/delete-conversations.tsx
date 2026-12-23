@@ -1,6 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
+import { refreshSearch } from "../../app/events";
 import { useToast } from "../../app/toast";
 import {
   deleteArchivedConversations,
@@ -77,31 +78,37 @@ function Confirmation({
       pending.current = true;
       const [one] = free;
       if (!all && one) {
-        await deleteConversation(one.id, one.lastMessageId);
-        return { deleted: [one.id], skipped: [] };
+        await deleteConversation(one);
+        return { deleted: [one.id], skipped: [], unknown: [], untried: [] };
       }
       // The dialog said that the busy ones are skipped: they are not sent.
-      const { deleted, skipped } = await deleteArchivedConversations(
-        free.map(({ id, lastMessageId }) => ({ id, lastMessageId })),
+      const done = await deleteArchivedConversations(
+        "slug" in scope ? scope.slug : null,
+        free,
       );
       const busy = (preview?.conversations ?? [])
         .filter((c) => c.busy)
         .map(({ id }) => ({ id, reason: "busy" as const }));
-      return { deleted, skipped: [...skipped, ...busy] };
+      return { ...done, skipped: [...done.skipped, ...busy] };
     },
     onSettled: () => {
       pending.current = false;
       for (const key of ["conversations", "timeline", "runs", "status"])
         void client.invalidateQueries({ queryKey: [key] });
+      refreshSearch(client);
     },
     onSuccess: (result) => {
       onOpenChange(false);
       onDeleted?.(result.deleted);
       for (const id of result.deleted)
         client.removeQueries({ queryKey: ["conversation", id] });
+      // Gone or not: an open panel asks, and says so itself when it is.
+      for (const id of result.unknown)
+        void client.invalidateQueries({ queryKey: ["conversation", id] });
+      const failed = result.unknown.length + result.untried.length > 0;
       toast({
         ...(all ? deleteResult(result) : { title: "Conversation deleted" }),
-        tone: result.deleted.length ? "ok" : "bad",
+        tone: result.deleted.length && !failed ? "ok" : "bad",
       });
     },
   });

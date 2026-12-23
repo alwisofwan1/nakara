@@ -148,6 +148,27 @@ export async function sweepPendingFiles(
   return stale.length;
 }
 
+/**
+ * Delete pending files that no message will name any more, rows and bytes
+ * (#237); one a message has claimed stays.
+ */
+export async function discardPending(
+  store: {
+    repos: {
+      conversationFiles: {
+        deletePending(ids: readonly number[]): { id: number; name: string }[];
+      };
+    };
+  },
+  workDir: string,
+  ids: readonly number[],
+): Promise<void> {
+  for (const file of store.repos.conversationFiles.deletePending(ids))
+    await rm(join(filesDir(workDir), fileName(file.id, file.name)), {
+      force: true,
+    });
+}
+
 /** What a pending file's store needs: its repository. */
 interface FileStore {
   repos: {

@@ -1741,11 +1741,10 @@ test("a delete waits for a title run in its setup, before its run row exists, th
   const { conversations, runs } = f.store.repos;
   conversations.archive(id);
   const remove = () =>
-    deleteConversation(
-      f.registry,
-      id,
-      conversations.conversation(id)?.last_message_id ?? 0,
-    );
+    deleteConversation(f.registry, id, {
+      lastMessageId: conversations.conversation(id)?.last_message_id ?? 0,
+      archivedAt: conversations.conversation(id)?.archived_at ?? "",
+    });
   assert.equal(runs.titleRuns(id).length, 0);
   assert.ok(!runs.conversationTurns(id).some((r) => r.status === "running"));
   const refused = await remove();

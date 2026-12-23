@@ -557,12 +557,18 @@ const previewQuery = validator("query", (value, c) => {
   return parsed.data;
 });
 
-/** The newest message the confirmation saw; a newer one refuses the delete (#237). */
-const lastMessageId = z.number().int().nonnegative();
+/** What the confirmation saw, from its preview: the newest message and the archiving; any other refuses the delete (#237). */
+const seen = z.strictObject({
+  lastMessageId: z.number().int().nonnegative(),
+  archivedAt: z.iso.datetime(),
+});
 const deleteBody = validator("json", (value, c) => {
-  const parsed = z.object({ lastMessageId }).strict().safeParse(value);
+  const parsed = seen.safeParse(value);
   if (!parsed.success)
-    return c.json(apiError("invalid", "Send { lastMessageId }"), 400);
+    return c.json(
+      apiError("invalid", "Send { lastMessageId, archivedAt }"),
+      400,
+    );
   return parsed.data;
 });
 
@@ -570,21 +576,23 @@ const deleteBody = validator("json", (value, c) => {
 const DELETE_MAX = 10_000;
 const deleteArchivedBody = validator("json", (value, c) => {
   const parsed = z
-    .object({
+    .strictObject({
+      // The archive the Operator confirmed; an entry of another is skipped.
+      scope: z.union([
+        z.strictObject({ factory: z.string().min(1) }),
+        z.strictObject({ home: z.literal(true) }),
+      ]),
       conversations: z
-        .array(
-          z.object({ id: z.number().int().positive(), lastMessageId }).strict(),
-        )
+        .array(seen.extend({ id: z.number().int().positive() }))
         .min(1)
         .max(DELETE_MAX),
     })
-    .strict()
     .safeParse(value);
   if (!parsed.success)
     return c.json(
       apiError(
         "invalid",
-        `Send { conversations: [{ id, lastMessageId }] }, 1 to ${DELETE_MAX}`,
+        `Send { scope: { factory } or { home: true }, conversations: [{ id, lastMessageId, archivedAt }] }, 1 to ${DELETE_MAX}`,
       ),
       400,
     );
@@ -901,10 +909,17 @@ export function conversationRoutes(registry: FactoryRegistry) {
       // Delete the archived Conversations a confirmation counted (#237), each
       // on its own: one that changed since, or fails, stops no other.
       .post("/conversations/delete-archived", deleteArchivedBody, async (c) => {
+        const { scope, conversations } = c.req.valid("json");
+        const owner = "factory" in scope ? factoryId(scope.factory) : null;
+        if (owner === undefined)
+          return c.json(apiError("not_found", "Factory not found"), 404);
         const result: DeleteArchivedDto = { deleted: [], skipped: [] };
-        for (const { id, lastMessageId } of c.req.valid("json").conversations)
+        for (const { id, ...seen } of conversations)
           try {
-            const done = await deleteConversation(registry, id, lastMessageId);
+            const done = await deleteConversation(registry, id, {
+              ...seen,
+              factoryId: owner,
+            });
             if (done.ok) result.deleted.push(id);
             else result.skipped.push({ id, reason: done.reason });
           } catch (error) {
@@ -993,7 +1008,7 @@ export function conversationRoutes(registry: FactoryRegistry) {
         const done = await deleteConversation(
           registry,
           id,
-          c.req.valid("json").lastMessageId,
+          c.req.valid("json"),
         );
         if (done.ok) return c.json({ deleted: id }, 200);
         return done.reason === "not_found"

@@ -125,6 +125,16 @@ export class ConversationFileRepository extends Repository {
     );
   }
 
+  /** Delete those of these files that no message has claimed; returns them, for their bytes. */
+  deletePending(ids: readonly number[]): ConversationFile[] {
+    return this.all<ConversationFile>(
+      `DELETE FROM conversation_files
+       WHERE id IN (SELECT value FROM json_each(?)) AND message_id IS NULL
+       RETURNING *`,
+      JSON.stringify(ids),
+    );
+  }
+
   /** Delete the pending files uploaded before `before`; returns them, for their bytes. */
   sweepPending(before: string): ConversationFile[] {
     const stale = this.all<ConversationFile>(

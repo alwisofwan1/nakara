@@ -19,6 +19,7 @@ import { answerCommand, CHAT_COMMANDS, parseCommand } from "../web/commands.ts";
 import {
   type ChatFile,
   ChatFileError,
+  discardFiles,
   keepChatFiles,
   MEDIA_UNSUPPORTED,
   refusedFiles,
@@ -734,8 +735,13 @@ export class TelegramBridge {
       undefined,
       files.map((f) => f.id),
     );
-    // Deleted while its files were downloaded (#237).
-    if (!asked) return this.say(DELETED_NOTICE);
+    // Deleted while its files were downloaded (#237): they go too.
+    if (!asked) {
+      await discardFiles(this.factories, files).catch((e: unknown) =>
+        this.failed("telegram.file_discard_failed", e),
+      );
+      return this.say(DELETED_NOTICE);
+    }
     const name =
       conversation.factory_id === null
         ? "Home"

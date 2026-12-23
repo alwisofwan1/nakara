@@ -49,12 +49,26 @@ export interface ConversationSummary extends Conversation {
   reply_count: number;
 }
 
-/** Why a Conversation is not deleted (#237): gone, back in the feed, answered since, or worked on. */
+/**
+ * Why a Conversation is not deleted (#237): gone, of another feed, back in
+ * the feed, answered since, archived anew since, or worked on.
+ */
 export type ConversationDeleteRefusal =
   | "not_found"
+  | "out_of_scope"
   | "not_archived"
   | "changed"
+  | "rearchived"
   | "busy";
+
+/** What the Operator saw of a Conversation when they confirmed its delete (#237). */
+export interface SeenConversation {
+  lastMessageId: number;
+  /** Exactly as stored: each archiving has its own. */
+  archivedAt: string;
+  /** The feed they confirmed (null: Home); left out when they confirmed this one Conversation. */
+  factoryId?: number | null;
+}
 
 /** A run of any role that is waiting or going in Conversation `c`. */
 const WORKING =
@@ -88,6 +102,22 @@ export class ConversationRepository extends Repository {
     this.notifier.notify({ type: "conversation", id: String(id) });
     this.notifier.notify({ type: "conversations", id: "global" });
   }
+
+  /**
+   * When something is archived now. Never the same twice, nor earlier than
+   * the one before, even within a millisecond or when the clock steps back:
+   * a delete tells one archiving from the next by it (#237).
+   */
+  private archiveTime(): string {
+    const at = now();
+    this.lastArchive =
+      at > this.lastArchive
+        ? at
+        : new Date(Date.parse(this.lastArchive) + 1).toISOString();
+    return this.lastArchive;
+  }
+
+  private lastArchive = "";
 
   /** Start a Conversation in a Factory (null: Home) with the Operator's first Message. */
   start(
@@ -436,7 +466,7 @@ export class ConversationRepository extends Repository {
       .prepare(
         "UPDATE conversations SET archived_at = ? WHERE id = ? AND archived_at IS NULL",
       )
-      .run(now(), id);
+      .run(this.archiveTime(), id);
     if (changes) this.changed(id);
     return changes > 0;
   }
@@ -471,7 +501,7 @@ export class ConversationRepository extends Repository {
                            WHERE r.conversation_id = c.id AND r.status IN ('queued', 'running'))`,
         before,
       );
-      const at = now();
+      const at = this.archiveTime();
       for (const { id } of rows)
         this.run(
           "UPDATE conversations SET archived_at = ? WHERE id = ?",
@@ -501,8 +531,8 @@ export class ConversationRepository extends Repository {
   /** Every archived Conversation of a feed (factory null: Home), or the one with this id if archived; no limit (#237). */
   archivedIn(
     scope: { id: number } | { factoryId: number | null },
-  ): (Conversation & { working: number })[] {
-    return this.all<Conversation & { working: number }>(
+  ): (Conversation & { archived_at: string; working: number })[] {
+    return this.all<Conversation & { archived_at: string; working: number }>(
       `SELECT c.*, ${WORKING} AS working FROM conversations c
        WHERE c.archived_at IS NOT NULL AND ${"id" in scope ? "c.id = ?" : "c.factory_id IS ?"}
        ORDER BY c.archived_at DESC, c.id DESC`,
@@ -545,17 +575,22 @@ export class ConversationRepository extends Repository {
   /**
    * Delete an archived Conversation for good (#237): its files' rows, its
    * messages and its runs; the Work Items made from it stay, without the
-   * link. Checked and written in one transaction: refused unless it is still
-   * archived, its newest message is still `lastMessageId`, and no run or
+   * link. Checked and written in one transaction: refused unless it is as
+   * `seen`, by its feed, its archiving and its newest message, and no run or
    * `held` work is left in it. `before` runs in that transaction while the
    * rows still exist; when it throws, nothing is deleted.
    */
   deleteArchived(
     id: number,
-    lastMessageId: number,
+    seen: SeenConversation,
     hooks: {
       held(): boolean;
-      before(rows: { files: ConversationFile[]; messageIds: number[] }): void;
+      before(rows: {
+        files: ConversationFile[];
+        messageIds: number[];
+        /** The sessions its claude and qwen runs recorded. */
+        sessions: string[];
+      }): void;
     },
   ): { reason: ConversationDeleteRefusal; working: boolean } | undefined {
     const refused = transaction(this.db, () => {
@@ -568,8 +603,11 @@ export class ConversationRepository extends Repository {
         working: Boolean(c?.working),
       });
       if (!c) return refuse("not_found");
+      if (seen.factoryId !== undefined && c.factory_id !== seen.factoryId)
+        return refuse("out_of_scope");
       if (c.archived_at === null) return refuse("not_archived");
-      if (c.last_message_id !== lastMessageId) return refuse("changed");
+      if (c.last_message_id !== seen.lastMessageId) return refuse("changed");
+      if (c.archived_at !== seen.archivedAt) return refuse("rearchived");
       if (c.working || hooks.held()) return refuse("busy");
       hooks.before({
         files: this.all<ConversationFile>(
@@ -580,6 +618,11 @@ export class ConversationRepository extends Repository {
           "SELECT id FROM conversation_messages WHERE conversation_id = ?",
           id,
         ).map((m) => m.id),
+        sessions: this.all<{ session_id: string }>(
+          `SELECT DISTINCT session_id FROM runs WHERE conversation_id = ?
+             AND harness IN ('claude', 'qwen') AND session_id IS NOT NULL`,
+          id,
+        ).map((r) => r.session_id),
       });
       // Children first: files name messages, and messages name runs.
       for (const table of [

@@ -1,5 +1,6 @@
-import { type TestContext, test } from "node:test";
+import { after, type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +10,7 @@ import { Store, stubFactorySeed } from "../db.ts";
 import { deleteConversation } from "../orchestrator/conversation-delete.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
+import { filesDir, storePending } from "../runner/attachments.ts";
 import { envSecrets, Logger } from "../telemetry/log.ts";
 import { Metrics } from "../telemetry/metrics.ts";
 import { type TelegramApi, TelegramBridge, telegramHtml } from "./telegram.ts";
@@ -17,6 +19,10 @@ import { type TelegramApi, TelegramBridge, telegramHtml } from "./telegram.ts";
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16]);
 
 /** A bridge over the in-memory default factory and, with `docs`, a second factory "Docs" (@docs). */
+// Never the default data directory: a delete removes files from it (#237).
+const DATA = mkdtempSync(join(tmpdir(), "nakara-telegram-"));
+after(() => rmSync(DATA, { recursive: true, force: true }));
+
 function setup(env: NodeJS.ProcessEnv = {}, { docs = false } = {}) {
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
   if (docs)
@@ -27,7 +33,10 @@ function setup(env: NodeJS.ProcessEnv = {}, { docs = false } = {}) {
       foreman_handle: "docs",
       definition_dir: "docs",
     });
-  const registry = new FactoryRegistry(store, loadConfig(env));
+  const registry = new FactoryRegistry(
+    store,
+    loadConfig({ NAKARA_DATA_DIR: mkdtempSync(join(DATA, "d-")), ...env }),
+  );
   for (const f of registry.factories) f.pump = async () => {}; // no foreman turns in tests
   registry.pump = async () => {}; // Conversation Turns stay queued for the test to read
   const factory = registry.default;
@@ -1025,12 +1034,53 @@ const conversationIds = (store: Store) =>
     }[]
   ).map((r) => r.id);
 
-const remove = ({ registry, store }: ReturnType<typeof setup>, id: number) =>
-  deleteConversation(
-    registry,
-    id,
-    store.repos.conversations.conversation(id)?.last_message_id ?? 0,
+const remove = ({ registry, store }: ReturnType<typeof setup>, id: number) => {
+  const now = store.repos.conversations.conversation(id);
+  return deleteConversation(registry, id, {
+    lastMessageId: now?.last_message_id ?? 0,
+    archivedAt: now?.archived_at ?? "",
+  });
+};
+
+test("a Conversation deleted while a reply's photo downloads keeps none of it, and takes none that a message has (#237)", async () => {
+  const s = setup();
+  const { id, standing } = await archivedTalk(s, "What is open?");
+  const { workDir } = s.registry.config;
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  // Another message has this one; nothing may take it.
+  const other = await storePending(s.store, workDir, {
+    name: "kept.png",
+    bytes: png,
+    source: "telegram",
+  });
+  assert.ok("id" in other);
+  s.registry.conversations.start(null, "Look", undefined, [other]);
+  const { api } = s.bridge;
+  s.bridge.api = async (method, ...rest) =>
+    method === "getFile" ? { file_path: "photos/1.png" } : api(method, ...rest);
+  // Held open across the delete.
+  let downloads = 0;
+  s.bridge.download = async () => {
+    downloads++;
+    assert.deepEqual(await remove(s, id), { ok: true });
+    return png;
+  };
+  const update = msg("And this?", 42, standing);
+  await s.bridge.handle({
+    ...update,
+    message: { ...update.message, photo: [{ file_id: "P1", file_size: 8 }] },
+  });
+  assert.equal(downloads, 1);
+  assert.equal(s.calls.at(-1)?.[1].text, DELETED);
+  assert.deepEqual(
+    s.store.db
+      .prepare("SELECT id FROM conversation_files")
+      .all()
+      .map((r) => r.id),
+    [other.id],
   );
+  assert.deepEqual(readdirSync(filesDir(workDir)), [`${other.id}-kept.png`]);
+});
 
 const DELETED =
   "This Conversation was deleted in Nakara. Ask again to start a new one.";

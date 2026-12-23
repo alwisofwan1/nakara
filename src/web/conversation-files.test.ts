@@ -275,6 +275,7 @@ test("a delete waits for a Work Item being made; then the Work Item keeps all it
     send(`/conversations/${id}/delete`, {
       lastMessageId:
         f.store.repos.conversations.conversation(id)?.last_message_id,
+      archivedAt: f.store.repos.conversations.conversation(id)?.archived_at,
     });
 
   // Making it stops at the copy of the file, until released.

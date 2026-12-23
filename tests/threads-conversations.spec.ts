@@ -2,6 +2,13 @@ import { expect, type Page, test } from "@playwright/test";
 import { loadHistory } from "./feed.ts";
 import { archivedTalk } from "./talks.ts";
 
+/** What a delete's preview shows of a Conversation, and a delete sends back (#237). */
+interface SeenConversation {
+  id: number;
+  lastMessageId: number;
+  archivedAt: string;
+}
+
 const THEME_KEY = "nakara:theme";
 
 type Summary = { id: number; title: string; replyCount: number };
@@ -719,6 +726,16 @@ test("Delete permanently takes one archived Conversation, after a confirmation (
     .click();
   const post = page.locator(`#conversation-${id}`);
   await expect(post).toBeVisible();
+
+  // ⌘K finds it now, and keeps the answer for a while.
+  const palette = page.getByRole("dialog", { name: "Search or jump to" });
+  const hit = palette.getByRole("option", { name: title });
+  await page.keyboard.press("ControlOrMeta+k");
+  await palette.getByRole("combobox").fill(title);
+  await expect(hit).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(palette).toHaveCount(0);
+
   await button.click();
   await dialog.getByRole("button", { name: "Delete permanently" }).click();
   await expect(page.locator(".toast")).toContainText("Conversation deleted");
@@ -726,10 +743,14 @@ test("Delete permanently takes one archived Conversation, after a confirmation (
   await expect(dialog).toHaveCount(0);
   await expect(panel).toHaveCount(0);
   await expect(post).toHaveCount(0);
+  // The same search is asked again, not answered from before the delete.
   await page.keyboard.press("ControlOrMeta+k");
-  const palette = page.getByRole("dialog");
+  const answered = page.waitForResponse((r) =>
+    r.url().includes(`search?q=${encodeURIComponent(title).slice(0, 6)}`),
+  );
   await palette.getByRole("combobox").fill(title);
-  await expect(palette.getByRole("option", { name: title })).toHaveCount(0);
+  expect((await (await answered).json()).conversations).toEqual([]);
+  await expect(hit).toHaveCount(0);
 });
 
 test("A new message refuses the delete the dialog asked for; once deleted, another tab and an old link say so (#237)", async ({
@@ -763,18 +784,83 @@ test("A new message refuses the delete the dialog asked for; once deleted, anoth
   await expect(
     panel.getByLabel("Reply to the Foreman of #default"),
   ).toBeVisible();
-  const detail = await page.request.get(`./api/conversations/${id}`);
-  const { messages } = (await detail.json()) as { messages: { id: number }[] };
+  // ⌘K, open there on its title.
+  const palette = other.getByRole("dialog", { name: "Search or jump to" });
+  const hit = palette.getByRole("option", { name: title });
+  await other.keyboard.press("ControlOrMeta+k");
+  await palette.getByRole("combobox").fill(title);
+  await expect(hit).toBeVisible();
+  const shown = await page.request.get(
+    `./api/conversations/delete-preview?id=${id}`,
+  );
+  const [seen] = (await shown.json()).conversations as SeenConversation[];
   const deleted = await page.request.post(`./api/conversations/${id}/delete`, {
-    data: { lastMessageId: messages.at(-1)?.id },
+    data: {
+      lastMessageId: seen?.lastMessageId,
+      archivedAt: seen?.archivedAt,
+    },
   });
   expect(deleted.status()).toBe(200);
+  await expect(hit).toHaveCount(0);
+  await other.keyboard.press("Escape");
   const gone = "This Conversation was deleted or does not exist.";
   await expect(panel).toContainText(gone);
   await expect(panel).not.toContainText(title);
   await expect(panel.getByRole("textbox")).toHaveCount(0);
   await other.goto(`./c/${id}`);
   await expect(other.getByText(gone)).toBeVisible();
+});
+
+test("A bulk delete that loses a later answer says what it did, what it does not know and what it did not try (#237)", async ({
+  page,
+}, testInfo) => {
+  const title = `Long archive (${testInfo.project.name})`;
+  const id = await archivedTalk(page, "default", title);
+  // A confirmation of 20,001: the real one, then ids that never existed.
+  await page.route("**/api/conversations/delete-preview?*", async (route) => {
+    const answer = await route.fetch();
+    const preview = await answer.json();
+    const [first] = (preview.conversations as SeenConversation[]).filter(
+      (c) => c.id === id,
+    );
+    preview.conversations = [
+      first,
+      ...Array.from({ length: 20_000 }, (_, i) => ({
+        ...first,
+        id: 1_000_000 + i,
+      })),
+    ];
+    await route.fulfill({ json: preview });
+  });
+  // The first request reaches the server; the second one's answer is lost.
+  let requests = 0;
+  await page.route("**/api/conversations/delete-archived", (route) =>
+    ++requests === 1 ? route.continue() : route.abort(),
+  );
+  await page.goto(`./f/default/threads?conversation=${id}`);
+  await page
+    .getByRole("radiogroup", { name: "Show" })
+    .getByRole("radio", { name: /^Archived/ })
+    .click();
+  await page.getByRole("button", { name: "Delete all archived" }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "Delete all archived Conversations of #default?",
+  });
+  await dialog.getByRole("button", { name: "Delete permanently" }).click();
+  const toast = page.locator(".toast.bad");
+  await expect(toast).toContainText("1 Conversation deleted, 9999 skipped");
+  await expect(toast).toContainText(
+    "No answer came for 10000 more: they may be deleted.",
+  );
+  await expect(toast).toContainText("1 was not tried.");
+  expect(requests).toBe(2);
+  // What it did shows: the dialog and the deleted one's panel are closed.
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/\/f\/default\/threads$/);
+  await expect(page.locator(`#conversation-${id}`)).toHaveCount(0);
+  expect((await page.request.get(`./api/conversations/${id}`)).status()).toBe(
+    404,
+  );
 });
 
 test("Delete all archived takes a factory's archive as the dialog counted it, and skips what came back (#237)", async ({

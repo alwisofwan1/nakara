@@ -311,9 +311,13 @@ test("a Conversation is held from a turn's launch until it settles, though its r
   assert.ok(turn);
   const id = turn.conversation_id;
   store.repos.conversations.archive(id);
-  const last = store.repos.conversations.conversation(id)?.last_message_id ?? 0;
+  const now = store.repos.conversations.conversation(id);
+  const seen = {
+    lastMessageId: now?.last_message_id ?? 0,
+    archivedAt: now?.archived_at ?? "",
+  };
   const remove = () =>
-    store.repos.conversations.deleteArchived(id, last, {
+    store.repos.conversations.deleteArchived(id, seen, {
       held: () => control.conversationHolds.held(id),
       before: () => {},
     });

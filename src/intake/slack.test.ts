@@ -1,5 +1,6 @@
 import { type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +10,11 @@ import { Store, stubFactorySeed } from "../db.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
 import { deleteConversation } from "../orchestrator/conversation-delete.ts";
+import {
+  discardPending,
+  filesDir,
+  storePending,
+} from "../runner/attachments.ts";
 import { Logger } from "../telemetry/log.ts";
 import { Metrics } from "../telemetry/metrics.ts";
 import {
@@ -57,10 +63,17 @@ function setup(
       definition_dir: "docs",
     });
   const lines: string[] = [];
-  const registry = new FactoryRegistry(store, loadConfig(env), {
-    log: new Logger({ write: (l) => lines.push(l) }),
-    metrics: new Metrics(),
-  });
+  // Never the default data directory: a delete removes files from it (#237).
+  const data = mkdtempSync(join(tmpdir(), "nakara-slack-"));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  const registry = new FactoryRegistry(
+    store,
+    loadConfig({ NAKARA_DATA_DIR: data, ...env }),
+    {
+      log: new Logger({ write: (l) => lines.push(l) }),
+      metrics: new Metrics(),
+    },
+  );
   for (const f of registry.factories) {
     f.pump = async () => {}; // no foreman turns in tests
     f.definition = automation([ALWI]);
@@ -1169,12 +1182,13 @@ async function archivedThread(
   return { id, thread: asked.ts, answer };
 }
 
-const remove = ({ registry, store }: ReturnType<typeof setup>, id: number) =>
-  deleteConversation(
-    registry,
-    id,
-    store.repos.conversations.conversation(id)?.last_message_id ?? 0,
-  );
+const remove = ({ registry, store }: ReturnType<typeof setup>, id: number) => {
+  const now = store.repos.conversations.conversation(id);
+  return deleteConversation(registry, id, {
+    lastMessageId: now?.last_message_id ?? 0,
+    archivedAt: now?.archived_at ?? "",
+  });
+};
 
 test("a reply in the thread of a deleted Conversation is told so, and starts nothing (#237, V21)", async (t) => {
   const s = setup(t);
@@ -1272,6 +1286,65 @@ test("a delete while the thread is being told something writes nothing of it bac
   assert.deepEqual(bound(), []);
   assert.equal(s.store.getKv(`slack:talk:C1:${asked.ts}`), "deleted");
   assert.deepEqual(s.store.repos.kv.kvKeys("slack:answer:"), []);
+});
+
+test("a thread deleted while a reply's files download keeps none of them, and takes none that a message has (#237)", async (t) => {
+  const s = setup(t);
+  s.registry.pump = async () => {};
+  const { id, thread } = await archivedThread(s, "What is open?");
+  const { workDir } = s.registry.config;
+  // Another message has this one; nothing may take it.
+  const other = await storePending(s.store, workDir, {
+    name: "kept.png",
+    bytes: PNG,
+    source: "slack",
+  });
+  assert.ok("id" in other);
+  s.registry.conversations.start(null, "Look", undefined, [other]);
+  s.posts.length = 0;
+  const file = (name: string) => ({
+    name,
+    size: 8,
+    url_private_download: `https://files.slack.com/${name}`,
+  });
+  // Held open across the delete: one file is stored, the next still comes.
+  let downloads = 0;
+  s.bridge.download = async () => {
+    if (++downloads === 2) assert.deepEqual(await remove(s, id), { ok: true });
+    return PNG;
+  };
+  await s.bridge.handleEvent({
+    ...reply(thread, "And this?"),
+    subtype: "file_share",
+    files: [file("one.png"), file("two.png")],
+  } as SlackEvent);
+  assert.equal(downloads, 2);
+  assert.match(String(s.posts.at(-1)?.text), /was deleted in Nakara/);
+  assert.deepEqual(
+    s.store.db
+      .prepare("SELECT id FROM conversation_files")
+      .all()
+      .map((r) => r.id),
+    [other.id],
+  );
+  assert.deepEqual(readdirSync(filesDir(workDir)), [`${other.id}-kept.png`]);
+});
+
+test("discarding a reply's files never takes one that a message has claimed (#237)", async (t) => {
+  const { store, registry } = setup(t);
+  const { workDir } = registry.config;
+  const [claimed, pending] = await Promise.all(
+    ["claimed.png", "pending.png"].map((name) =>
+      storePending(store, workDir, { name, bytes: PNG, source: "slack" }),
+    ),
+  );
+  assert.ok(claimed && "id" in claimed && pending && "id" in pending);
+  registry.conversations.start(null, "Look", undefined, [claimed]);
+  await discardPending(store, workDir, [claimed.id, pending.id]);
+  assert.ok(store.repos.conversationFiles.file(claimed.id));
+  assert.deepEqual(readdirSync(filesDir(workDir)), [
+    `${claimed.id}-claimed.png`,
+  ]);
 });
 
 const conversationIds = (store: Store) =>

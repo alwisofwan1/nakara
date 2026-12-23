@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +30,7 @@ import {
   deleteConversation,
   finishDeletes,
   previewDelete,
+  removeStaleIndexes,
 } from "./conversation-delete.ts";
 import { FactoryRegistry } from "./registry.ts";
 
@@ -66,7 +75,12 @@ async function fixture(t: TestContext) {
   const talks = store.repos.conversations;
 
   /** A turn of `factoryId` that ended now with an answer, and its folder on disk. */
-  const answered = (id: number, factoryId: number, costUsd = 0.5) => {
+  const answered = (
+    id: number,
+    factoryId: number,
+    costUsd = 0.5,
+    session: string | null = null,
+  ) => {
     const turn = store.repos.runs.createConversationTurn({
       conversation_id: id,
       factory_id: factoryId,
@@ -76,7 +90,7 @@ async function fixture(t: TestContext) {
       input: "",
       session_id: null,
     });
-    end(turn.id, costUsd);
+    end(turn.id, costUsd, session);
     talks.addMessage(id, {
       author: "foreman",
       factoryId,
@@ -86,7 +100,7 @@ async function fixture(t: TestContext) {
     onDisk(id, factoryId);
     return turn.id;
   };
-  const end = (runId: number, costUsd = 0) =>
+  const end = (runId: number, costUsd = 0, session: string | null = null) =>
     store.repos.runs.finishRun(runId, {
       status: "succeeded",
       result: "ok",
@@ -94,7 +108,7 @@ async function fixture(t: TestContext) {
       cost_usd: costUsd,
       num_turns: 1,
       duration_ms: 1,
-      session_id: null,
+      session_id: session,
       log_path: null,
     });
   const onDisk = (id: number, factoryId: number) => {
@@ -118,8 +132,13 @@ async function fixture(t: TestContext) {
   const start = (factoryId: number | null, text = "Hi") =>
     talks.start(factoryId, text).conversation.id;
   const last = (id: number) => talks.conversation(id)?.last_message_id ?? 0;
-  const remove = (id: number, seen = last(id)) =>
-    deleteConversation(registry, id, seen);
+  /** What a dialog opened now would send back. */
+  const seen = (id: number) => ({
+    lastMessageId: last(id),
+    archivedAt: talks.conversation(id)?.archived_at ?? "",
+  });
+  const remove = (id: number, shown = seen(id)) =>
+    deleteConversation(registry, id, shown);
   /** Every row that names the Conversation, by table. */
   const rows = (id: number) =>
     Object.fromEntries(
@@ -157,9 +176,11 @@ async function fixture(t: TestContext) {
     talks,
     answered,
     end,
+    onDisk,
     attach,
     start,
     last,
+    seen,
     remove,
     rows,
     counts,
@@ -295,6 +316,14 @@ test("refused, with nothing changed: not archived, answered since, a queued or r
       (id) => f.talks.addMessage(id, { author: "nakara", body: "New" }),
       /got a new message/,
     ],
+    [
+      "rearchived",
+      (id) => {
+        f.talks.unarchive(id);
+        f.talks.archive(id);
+      },
+      /brought back and archived again/,
+    ],
     ["busy", (id) => turn(id), /^A Foreman is still working/],
     [
       "busy",
@@ -326,7 +355,7 @@ test("refused, with nothing changed: not archived, answered since, a queued or r
     f.answered(id, f.main.id);
     const file = await f.attach(id);
     f.talks.archive(id);
-    const seen = f.last(id);
+    const seen = f.seen(id);
     change(id);
     const before = [f.rows(id), f.kv()];
     const result = await f.remove(id, seen);
@@ -336,7 +365,7 @@ test("refused, with nothing changed: not archived, answered since, a queued or r
     assert.deepEqual([f.rows(id), f.kv()], before);
     assert.ok(existsSync(file.path));
   }
-  const gone = await f.remove(9999, 1);
+  const gone = await f.remove(9999);
   assert.ok(!gone.ok && gone.reason === "not_found");
 });
 
@@ -425,12 +454,13 @@ test("when the disk refuses, the delete stands and its marker stays; finishDelet
   const marker = `${DELETE_MARKER}${id}`;
   assert.deepEqual(JSON.parse(f.store.getKv(marker) ?? ""), {
     files: [fileName(file.id, file.name)],
+    sessions: [],
   });
   assert.ok(
     f.lines.some(
       (l) =>
         l.includes("conversation.delete_cleanup_failed") &&
-        l.includes(`"conversation_id":${id}`),
+        l.includes(`"marker":"${marker}"`),
     ),
   );
   assert.equal(await finishDeletes(f.registry), 0);
@@ -445,6 +475,227 @@ test("when the disk refuses, the delete stands and its marker stays; finishDelet
   assert.equal(existsSync(file.path), false);
   assert.equal(existsSync(join(internal, "..")), false);
   assert.equal(f.store.getKv(marker), undefined);
+});
+
+test("a marker no delete would write removes nothing and stays (#237)", async (t) => {
+  const f = await fixture(t);
+  // Beside conversation-files/, in it, and what every Conversation shares.
+  const outside = join(f.workDir, "sentinel");
+  mkdirSync(filesDir(f.workDir), { recursive: true });
+  writeFileSync(outside, "keep");
+  const inside = join(filesDir(f.workDir), "77-keep.log");
+  writeFileSync(inside, "keep");
+  const alive = f.start(null);
+  const file = await f.attach(alive);
+  f.onDisk(alive, f.main.id);
+  f.onDisk(7, f.main.id);
+  const shared = join(conversationDirs(f.workDir, 7, f.main.id).root, "x");
+  writeFileSync(shared, "keep");
+  const good = { files: [] as string[], sessions: [] as string[] };
+  const bad: [string, string][] = [
+    ["7", JSON.stringify({ ...good, files: ["../sentinel"] })],
+    ["7", JSON.stringify({ ...good, files: ["1-x/../../sentinel"] })],
+    ["7", JSON.stringify({ ...good, files: [".."] })],
+    ["7", JSON.stringify({ ...good, files: ["1-a\u0000b"] })],
+    ["7", JSON.stringify({ ...good, files: [77] })],
+    ["7", JSON.stringify({ ...good, files: ["77-keep.log", "keep.log"] })],
+    ["7", JSON.stringify({ ...good, sessions: ["../../sentinel"] })],
+    // Another Conversation's file, by a name that is well formed.
+    ["7", JSON.stringify({ ...good, files: [`${file.id}-${file.name}`] })],
+    ["7", JSON.stringify({ files: [] })],
+    ["7", "[]"],
+    ["7", "not json"],
+    // Ids that Number() would turn into 7, 0 or another.
+    ...["07", " 7", "7.0", "0x7", "7e0", "+7", "0", "", "7-1", "-7"].map(
+      (id): [string, string] => [id, JSON.stringify(good)],
+    ),
+    // It still exists, as after a restore.
+    [String(alive), JSON.stringify(good)],
+  ];
+  for (const [id, value] of bad) {
+    const key = `${DELETE_MARKER}${id}`;
+    f.store.setKv(key, value);
+    assert.equal(await finishDeletes(f.registry), 0, `${key} ${value}`);
+    assert.equal(f.store.getKv(key), value);
+    f.store.repos.kv.deleteKv(key);
+    for (const path of [
+      outside,
+      inside,
+      file.path,
+      shared,
+      conversationDirs(f.workDir, 7, f.main.id).internal,
+      conversationDirs(f.workDir, alive, f.main.id).internal,
+    ])
+      assert.ok(existsSync(path), `${path} after ${key} ${value}`);
+  }
+});
+
+test("cleanup and the transcript sweep follow no link (#237)", async (t) => {
+  const f = await fixture(t);
+  const dir = join(f.workDir, "conversations");
+  const elsewhere = join(f.workDir, "elsewhere");
+  const index = (at: string, ...path: string[]) => {
+    mkdirSync(join(at, ...path), { recursive: true });
+    const file = join(at, ...path, "conversations.json");
+    writeFileSync(file, "keep");
+    return file;
+  };
+  // What each link points at has just the shape the sweep looks for.
+  const kept = [
+    index(elsewhere, "whole", "internal", "turn-1"),
+    index(elsewhere, "internal", "turn-1"),
+    index(elsewhere, "turn"),
+    // Not a Conversation's own folder.
+    index(dir, "factory-1", "internal", "turn-1"),
+    index(dir, "21-1", "internal", "other"),
+  ];
+  const stale = index(dir, "21-1", "internal", "turn-1");
+  mkdirSync(join(dir, "22-1"));
+  const link = (to: string, ...path: string[]) =>
+    symlinkSync(join(elsewhere, to), join(dir, ...path));
+  link("whole", "20-1");
+  link("internal", "22-1", "internal");
+  link("turn", "21-1", "internal", "turn-2");
+  await removeStaleIndexes(f.workDir);
+  assert.equal(existsSync(stale), false);
+  for (const file of kept) assert.ok(existsSync(file), file);
+
+  // A delete removes the link among its folders, not what it points at.
+  let id = 0;
+  while (id < 20) id = f.start(null);
+  f.talks.archive(id);
+  assert.ok((await f.remove(id)).ok);
+  assert.throws(() => lstatSync(join(dir, "20-1")));
+  for (const file of kept) assert.ok(existsSync(file), file);
+});
+
+test("the Claude sessions its runs recorded leave the host's store, by a retry too; every other stays (#237)", async (t) => {
+  const f = await fixture(t);
+  // The operator's own store, but a temporary one.
+  const home = await mkdtemp(join(tmpdir(), "nakara-delete-home-"));
+  const saved = process.env.HOME;
+  process.env.HOME = home;
+  t.after(async () => {
+    process.env.HOME = saved;
+    await rm(home, { recursive: true, force: true });
+  });
+  const claude = join(home, ".claude");
+  const uuid = (n: number) => `${n}0000000-0000-4000-8000-000000000000`;
+  const put = (path: string) => {
+    mkdirSync(join(claude, path, ".."), { recursive: true });
+    writeFileSync(join(claude, path), "x");
+  };
+  /** All a session leaves, as the CLI lays it out. */
+  const leave = (session: string, project = "-work-root") => {
+    put(`projects/${project}/${session}.jsonl`);
+    put(`projects/${project}/${session}/subagents/agent-1.jsonl`);
+    put(`session-env/${session}/env`);
+    put(`file-history/${session}/1`);
+    put(`todos/${session}-agent-${session}.json`);
+    put(`debug/${session}.txt`);
+  };
+  const files = () =>
+    readdirSync(claude, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => join(e.parentPath, e.name))
+      .sort();
+  const id = f.start(null);
+  const other = f.start(null);
+  f.answered(id, f.main.id, 0, uuid(1));
+  f.answered(id, f.docs.id, 0, uuid(2));
+  f.answered(other, f.main.id, 0, uuid(3));
+  // The Operator's own session, one that Nakara did not record, the login.
+  leave(uuid(3));
+  leave(uuid(4), "-home-operator");
+  put(".credentials.json");
+  put("settings.json");
+  put(`projects/-work-root/${uuid(1)}0.jsonl`);
+  const kept = files();
+  leave(uuid(1));
+  leave(uuid(2), "-work-other");
+
+  // The disk refuses once: a folder stands where the attachment was.
+  const attached = await f.attach(id);
+  f.talks.archive(id);
+  await rm(attached.path);
+  mkdirSync(attached.path);
+  assert.ok((await f.remove(id)).ok);
+  assert.deepEqual(
+    JSON.parse(f.store.getKv(`${DELETE_MARKER}${id}`) ?? "").sessions.sort(),
+    [uuid(1), uuid(2)],
+  );
+  // Its rows are gone: only the marker knows them now.
+  assert.deepEqual(f.counts(id), [0, 0, 0, 0]);
+  await rm(attached.path, { recursive: true });
+  assert.equal(await finishDeletes(f.registry), 1);
+  assert.deepEqual(files(), kept);
+});
+
+test("the totals leave out the busy Conversations, which are counted apart (#237)", async (t) => {
+  const f = await fixture(t);
+  const [free, busy] = [f.start(f.main.id), f.start(f.main.id)];
+  // The busy one has the only file, all the spend, the Work Item and the chat.
+  f.answered(busy, f.main.id, 0.9);
+  await f.attach(busy);
+  const item = f.store.createItem({
+    title: "W",
+    request: "W",
+    source: "manual",
+  });
+  f.store.db
+    .prepare("UPDATE work_items SET conversation_id = ? WHERE id = ?")
+    .run(busy, item.id);
+  f.store.setKv(`slack:conversation:${busy}`, "{}");
+  for (const id of [free, busy]) f.talks.archive(id);
+  const release = f.registry.conversationHolds.hold(busy);
+  const { conversations, ...totals } = previewDelete(f.registry, {
+    factoryId: f.main.id,
+  });
+  assert.deepEqual(
+    new Map(conversations.map((c) => [c.id, c.busy])),
+    new Map([
+      [free, false],
+      [busy, true],
+    ]),
+  );
+  assert.deepEqual(totals, {
+    messages: 1,
+    files: 0,
+    workItems: 0,
+    spentToday: [],
+    chat: false,
+  });
+  release();
+  const { messages, files, workItems, spentToday, chat } = previewDelete(
+    f.registry,
+    { factoryId: f.main.id },
+  );
+  assert.deepEqual(
+    [messages, files, workItems, spentToday.map((x) => ({ ...x })), chat],
+    [4, 1, 1, [{ factory: f.main.slug, usd: 0.9 }], true],
+  );
+});
+
+test("two archivings never share a time, in one millisecond or when the clock steps back (#237)", async (t) => {
+  const f = await fixture(t);
+  const id = f.start(null);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const archive = () => {
+    f.talks.archive(id);
+    return f.seen(id).archivedAt;
+  };
+  const seen = [archive()];
+  f.talks.unarchive(id);
+  seen.push(archive());
+  t.mock.timers.setTime(Date.now() - 60_000);
+  f.talks.unarchive(id);
+  seen.push(archive());
+  assert.deepEqual([...new Set(seen)].sort(), seen);
+  const refused = await f.remove(id, {
+    ...f.seen(id),
+    archivedAt: seen[0] ?? "",
+  });
+  assert.ok(!refused.ok && refused.reason === "rearchived");
 });
 
 test("finishDeletes works from markers only: files and folders of no known Conversation stay", async (t) => {
