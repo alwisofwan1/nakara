@@ -126,47 +126,104 @@ export async function writeWhole(path: string, bytes: Uint8Array) {
 /** A file uploaded but never sent is deleted after this long. */
 export const PENDING_MS = 24 * 60 * 60 * 1000;
 
-/** Delete files uploaded and never sent (#182), rows and bytes; returns how many. */
-export async function sweepPendingFiles(
-  store: {
-    repos: {
-      conversationFiles: {
-        sweepPending(before: string): { id: number; name: string }[];
-      };
+/** What removing pending files needs of the Store. */
+interface PendingStore {
+  transaction<T>(fn: () => T): T;
+  repos: {
+    conversationFiles: {
+      deletePending(ids: readonly number[]): { id: number; name: string }[];
+      sweepPending(before: string): { id: number; name: string }[];
+      unknown(ids: readonly number[]): number[];
     };
-  },
+    kv: {
+      kvKeys(prefix: string): string[];
+      getKv(key: string): string | undefined;
+      setKv(key: string, value: string): void;
+      deleteKv(key: string): void;
+    };
+  };
+}
+
+/** `file-discard:<file id>`: the name of a pending file whose row is gone and whose bytes may not be. */
+const DISCARD = "file-discard:";
+
+/**
+ * Delete the rows of pending files, and name their bytes in kv in the same
+ * transaction, so a crash or a failed unlink leaves them for the next sweep.
+ */
+function discard(
+  store: PendingStore,
+  rows: () => { id: number; name: string }[],
+): string[] {
+  return store.transaction(() =>
+    rows().map(({ id, name }) => {
+      store.repos.kv.setKv(`${DISCARD}${id}`, name);
+      return `${DISCARD}${id}`;
+    }),
+  );
+}
+
+/** Remove the bytes these markers name, each on its own; throws at the end when some are still to remove. */
+async function removeDiscarded(
+  { repos }: PendingStore,
+  workDir: string,
+  keys: readonly string[],
+): Promise<void> {
+  const errors: unknown[] = [];
+  for (const key of keys)
+    try {
+      const id = Number(/^[1-9]\d{0,14}$/.exec(key.slice(DISCARD.length))?.[0]);
+      const name = repos.kv.getKv(key);
+      if (name === undefined) continue;
+      if (
+        !id ||
+        /[/\\\0]/.test(name) ||
+        !repos.conversationFiles.unknown([id]).length
+      )
+        throw new Error(`${key} names no discarded file.`);
+      await rm(join(filesDir(workDir), fileName(id, name)), { force: true });
+      repos.kv.deleteKv(key);
+    } catch (error) {
+      errors.push(error);
+    }
+  if (errors.length)
+    throw new AggregateError(
+      errors,
+      `${errors.length} discarded files are still to remove: ${errors.map(String).join("; ").slice(0, 500)}`,
+    );
+}
+
+/**
+ * Delete files uploaded and never sent (#182), rows and bytes, and the bytes
+ * an earlier discard or sweep left; returns how many were never sent.
+ */
+export async function sweepPendingFiles(
+  store: PendingStore,
   workDir: string,
   at = Date.now(),
 ): Promise<number> {
-  const stale = store.repos.conversationFiles.sweepPending(
-    new Date(at - PENDING_MS).toISOString(),
+  const before = new Date(at - PENDING_MS).toISOString();
+  const stale = discard(store, () =>
+    store.repos.conversationFiles.sweepPending(before),
   );
-  for (const file of stale)
-    await rm(join(filesDir(workDir), fileName(file.id, file.name)), {
-      force: true,
-    });
+  await removeDiscarded(store, workDir, store.repos.kv.kvKeys(DISCARD));
   return stale.length;
 }
 
 /**
  * Delete pending files that no message will name any more, rows and bytes
- * (#237); one a message has claimed stays.
+ * (#237); one a message has claimed stays. Bytes that cannot be removed now
+ * are removed by a later sweep.
  */
 export async function discardPending(
-  store: {
-    repos: {
-      conversationFiles: {
-        deletePending(ids: readonly number[]): { id: number; name: string }[];
-      };
-    };
-  },
+  store: PendingStore,
   workDir: string,
   ids: readonly number[],
 ): Promise<void> {
-  for (const file of store.repos.conversationFiles.deletePending(ids))
-    await rm(join(filesDir(workDir), fileName(file.id, file.name)), {
-      force: true,
-    });
+  const keys = discard(store, () =>
+    store.repos.conversationFiles.deletePending(ids),
+  );
+  await removeDiscarded(store, workDir, keys);
 }
 
 /** What a pending file's store needs: its repository. */

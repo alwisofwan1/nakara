@@ -39,7 +39,11 @@ const Leftover = z.strictObject({
   /** Names in conversation-files/, `<file id>-<name>`: never a path. */
   // biome-ignore lint/suspicious/noControlCharactersInRegex: A NUL is what is refused.
   files: z.array(z.string().regex(/^[1-9]\d{0,14}-[^/\\\u0000]+$/)),
-  /** The Claude sessions its runs recorded, for turns that ran on the host. */
+  /**
+   * The Claude sessions its runs recorded and no other run names. A run does
+   * not record whether it ran on the host; a sandboxed one's session is not
+   * in the host's store, so there is nothing of it to remove.
+   */
   sessions: z.array(z.string().regex(SESSION_ID)),
 });
 
@@ -123,11 +127,12 @@ export async function deleteConversation(
   const refused = store.repos.conversations.deleteArchived(id, seen, {
     held: () => holds.held(id),
     before: ({ files, messageIds, sessions }) => {
+      const inUse = store.repos.runs.sessionsInUse(sessions, id);
       store.setKv(
         `${MARKER}${id}`,
         JSON.stringify({
           files: files.map((f) => fileName(f.id, f.name)),
-          sessions: sessions.filter((s) => SESSION_ID.test(s)),
+          sessions: sessions.filter((s) => SESSION_ID.test(s) && !inUse.has(s)),
         } satisfies z.infer<typeof Leftover>),
       );
       forgetConversation(store, id, messageIds);
@@ -177,7 +182,9 @@ async function cleanUp(registry: Registry, key: string): Promise<boolean> {
     const { id, files, sessions } = readMarker(registry, key);
     for (const name of files)
       await rm(join(filesDir(config.workDir), name), { force: true });
-    await removeHostSessions(sessions);
+    // Asked again: since the delete, a run elsewhere may have taken one up.
+    const inUse = store.repos.runs.sessionsInUse(sessions);
+    await removeHostSessions(sessions.filter((s) => !inUse.has(s)));
     const dir = join(config.workDir, "conversations");
     const own = new RegExp(`^${id}-\\d+$`);
     // rm removes a link itself, never what it points at.

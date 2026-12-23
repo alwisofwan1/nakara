@@ -66,6 +66,7 @@ test("busy Conversations are never said to be deleted", () => {
     ),
   ).toEqual([
     "Nothing in the archive of #harbor can be deleted now.",
+    expect.stringMatching(/^Database backups/),
     "2 Conversations are busy and will be skipped.",
   ]);
   // Its refusal is the dialog's own line.
@@ -74,7 +75,10 @@ test("busy Conversations are never said to be deleted", () => {
       { id: 1 },
       preview({ ...nothing, conversations: [talk(1, true)] }),
     ),
-  ).toEqual(["“Talk 1” cannot be deleted now."]);
+  ).toEqual([
+    "“Talk 1” cannot be deleted now.",
+    expect.stringMatching(/^Database backups/),
+  ]);
 });
 
 const all = { unknown: [], untried: [] };

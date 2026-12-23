@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import fs, { mkdtemp } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -197,6 +197,29 @@ test("files uploaded and never sent are swept after a day, rows and bytes", asyn
     f.store.repos.conversationFiles.file(up.body.file.id),
     undefined,
   );
+});
+
+test("a swept file whose bytes cannot be removed stops no other, and the next sweep removes it (#237)", async () => {
+  const f = await fixture();
+  const paths = [];
+  for (const name of ["stuck.png", "next.png"])
+    paths.push(
+      join(
+        filesDir(f.config.workDir),
+        fileName((await f.upload(name, PNG)).body.file.id, name),
+      ),
+    );
+  const [stuck, next] = paths;
+  assert.ok(stuck && next);
+  rmSync(stuck);
+  mkdirSync(stuck);
+  const later = Date.now() + 25 * 60 * 60 * 1000;
+  await assert.rejects(sweepPendingFiles(f.store, f.config.workDir, later));
+  assert.equal(existsSync(next), false);
+  rmSync(stuck, { recursive: true });
+  writeFileSync(stuck, PNG);
+  assert.equal(await sweepPendingFiles(f.store, f.config.workDir, later), 0);
+  assert.equal(existsSync(stuck), false);
 });
 
 test("a Work Item made from a Conversation keeps a copy of every file, says so in its request and transcript, lists and serves them (#182)", async () => {

@@ -1,7 +1,7 @@
 // The sessions Claude Code keeps on the host for turns that ran without a
 // sandbox (NAKARA_ALLOW_HOST_FOREMAN=1). A sandboxed turn's are in its own
 // container home, and codex and pi keep theirs in a folder Nakara gives them.
-import { readdir, rm } from "node:fs/promises";
+import { lstat, readdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -17,7 +17,8 @@ const BESIDE = ["session-env", "file-history", "tasks", "todos", "debug"];
  * transcripts under every project, and what is kept beside them. Only names
  * that are one of these ids, or start with it and `.` or `-`, are touched. A
  * host turn gets HOME and never CLAUDE_CONFIG_DIR (hostEnv), so its sessions
- * are in ~/.claude.
+ * are in ~/.claude. A link in place of `projects`, a project or a folder
+ * beside them is not followed: what it holds stays.
  */
 export async function removeHostSessions(
   ids: readonly string[],
@@ -26,14 +27,20 @@ export async function removeHostSessions(
   const own = new Set(ids.filter((id) => SESSION_ID.test(id)));
   if (!own.size) return;
   const projects = join(store, "projects");
-  const dirs = (await folder(projects))
+  const dirs = (await realFolder(projects))
     .filter((e) => e.isDirectory())
     .map((e) => join(projects, e.name));
   for (const dir of [...dirs, ...BESIDE.map((name) => join(store, name))])
-    for (const { name } of await folder(dir))
+    for (const { name } of await realFolder(dir))
       if (own.has(name.slice(0, 36)) && /^([.-]|$)/.test(name.slice(36)))
         await rm(join(dir, name), { recursive: true, force: true });
 }
+
+/** What a folder holds; nothing when a link stands there. */
+const realFolder = async (dir: string) =>
+  (await lstat(dir).catch(() => undefined))?.isSymbolicLink()
+    ? []
+    : folder(dir);
 
 /** What a folder holds; nothing when there is no such folder. */
 export const folder = async (dir: string) =>

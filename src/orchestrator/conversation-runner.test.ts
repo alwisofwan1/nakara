@@ -513,6 +513,24 @@ test("Stop while an answer streams keeps what was written, marked stopped, and b
   );
 });
 
+test("a turn's session is recorded as soon as the harness reports it, so a crash cannot lose it (#237)", async (t) => {
+  const f = await fixture(
+    t,
+    `${JSON.stringify({ type: "system", subtype: "init", session_id: "s-9" })}\n`,
+    { hang: true },
+  );
+  const run = f.turn();
+  const row = () => f.store.repos.runs.conversationTurn(run.id);
+  const turn = f.factory.conversationTurn(run);
+  for (let i = 0; i < 500 && !row()?.session_id; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  const during = row();
+  f.factory.stopRun(run.id);
+  await turn;
+  assert.equal(during?.status, "running");
+  assert.equal(during?.session_id, "s-9");
+});
+
 test("a second message's turn resumes the session the first one left, unasked", async (t) => {
   const f = await fixture(t, answered);
   await f.factory.conversationTurn(f.turn());

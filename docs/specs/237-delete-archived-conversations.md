@@ -219,7 +219,7 @@ turn can start in the middle.
 4. Read its `conversation_files` rows. Write kv
    `conversation-delete:<id>` = `{"files": ["<file id>-<name>", …],
    "sessions": ["<session id>", …]}`, with the Claude sessions that its runs
-   recorded. This marker makes the disk work repeatable.
+   recorded and that no other run or Work Item names. This marker makes the disk work repeatable.
 5. Remove the chat state (see section 4).
 6. Delete `conversation_files`, then `conversation_messages`, then `runs`, by
    `conversation_id`.
@@ -236,7 +236,11 @@ After the commit, the disk work does this:
 - Remove each `<workDir>/conversation-files/<name>` in the marker.
 - Remove each recorded session from the host's `~/.claude`, where a turn that
   ran without a sandbox (`NAKARA_ALLOW_HOST_FOREMAN=1`) leaves it. Only names
-  that are the session's id, or that start with it, are removed.
+  that are the session's id, or that start with it, are removed. Ask again
+  whether another run names the session, and leave it if one does. Follow no
+  link at `projects`, in it, or at the folders beside it. A run does not record
+  whether it ran on the host; the id of a sandboxed one matches nothing there.
+  A turn records its session as soon as the harness reports it.
 - Remove each folder in `<workDir>/conversations/` whose name matches
   `^<id>-\d+$`, whole. Read the folder names from disk, not from `runs`: a
   factory that was deleted earlier left a folder but no runs. Never touch
@@ -272,7 +276,9 @@ ended stale `running` rows by then.
   the text of behavior 19. Slack first checks that the user is allowed in some
   factory, as it does for a new thread. No file of the reply is stored. When
   the delete comes while the files of a reply download, the bridge removes
-  them, but never one that a message has claimed.
+  them, but never one that a message has claimed. Removing the rows writes a
+  kv marker `file-discard:<file id>` in the same transaction, so the hourly
+  sweep of unsent files removes bytes that a crash or an error left.
 - `flushConversations` in both files reads the map, awaits the chat API, then
   writes the whole old map back. A delete in between would come back. Replace
   the whole-map write with a helper that reads the map again, and writes the
@@ -410,6 +416,14 @@ interface DeletePreviewDto {
 - **Quotes in other places.** Another Conversation, a Foreman session or a run
   log can quote the deleted one, for example after `c#<id>`. A Work Item, a
   GitHub issue or a Pull Request can too. They stay.
+- **Limits the Operator accepted.**
+  - The server deletes a Conversation archived after the preview when a
+    hand-made request carries its current `archivedAt` and newest message. The
+    UI sends only what its preview listed.
+  - An old confirmation matches again if Nakara restarts, the clock steps back,
+    and the Conversation is archived anew in exactly the same millisecond.
+  - Cleanup follows a link when `conversations` or `conversation-files` itself
+    is one.
 - **Forensic erasure.** SQLite reuses freed pages later and does not overwrite
   them now. A browser can keep an attachment in its cache.
 
@@ -472,7 +486,8 @@ interface DeletePreviewDto {
   their reasons. One archived after the preview stays.
 - [x] V17. With 120 archived Conversations in a Factory, the preview lists
   120, and the bulk deletes 120. Home and another Factory keep theirs, even
-  when the request names them. So does one archived after the preview.
+  when the request names them. So does one archived after the preview, when the
+  request has a time that is not its own.
 - [x] V18. An open `/conversations/:id/events` stream gets
   `conversation_deleted` and closes, with no client disconnect. A reconnect
   gets 404.
@@ -485,6 +500,8 @@ interface DeletePreviewDto {
 
 - [x] V21. A reply to a deleted Conversation gets the text of behavior 19, and
   starts no Conversation, turn or file.
+  A file it was downloading leaves no row or bytes; when its bytes cannot be
+  removed, a later sweep removes them.
 - [x] V22. A delete of Conversation B while `flushConversations` awaits the
   chat API for Conversation A does not bring the entry of B back.
 
@@ -503,4 +520,5 @@ Visual proof, made with the computer-use tool:
 - [x] V26. An animated recording of V23 and V24, in a Factory and in Home.
 - [x] V27. Screenshots of both dialogs at desktop and mobile width, in the
   light and the dark theme, with every optional line shown. The single dialog
-  for a busy Conversation too, with its reason and the disabled button.
+  for a busy Conversation too, with its reason, the backup line and the
+  disabled button.

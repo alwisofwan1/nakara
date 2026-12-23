@@ -832,11 +832,21 @@ test("A bulk delete that loses a later answer says what it did, what it does not
     ];
     await route.fulfill({ json: preview });
   });
-  // The first request reaches the server; the second one's answer is lost.
+  // The server gets only the real one of the first request, and the answer for
+  // the others is made up: other tests share it. The second answer is lost.
   let requests = 0;
-  await page.route("**/api/conversations/delete-archived", (route) =>
-    ++requests === 1 ? route.continue() : route.abort(),
-  );
+  await page.route("**/api/conversations/delete-archived", async (route) => {
+    if (++requests > 1) return route.abort();
+    const { scope, conversations } = route.request().postDataJSON();
+    const [real, ...others] = conversations as SeenConversation[];
+    const answer = await route.fetch({
+      postData: { scope, conversations: [real] },
+    });
+    const done = await answer.json();
+    expect(done).toEqual({ deleted: [id], skipped: [] });
+    done.skipped = others.map((c) => ({ id: c.id, reason: "not_found" }));
+    await route.fulfill({ json: done });
+  });
   await page.goto(`./f/default/threads?conversation=${id}`);
   await page
     .getByRole("radiogroup", { name: "Show" })

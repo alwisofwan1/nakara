@@ -15,6 +15,7 @@ import { type TestContext, test } from "node:test";
 
 import { loadConfig } from "../config.ts";
 import { Store, stubFactorySeed } from "../db.ts";
+import { removeHostSessions } from "../harness/claude-sessions.ts";
 import { DELETED, TG_DELETED } from "../intake/conversation-keys.ts";
 import {
   fileName,
@@ -569,9 +570,10 @@ test("cleanup and the transcript sweep follow no link (#237)", async (t) => {
   for (const file of kept) assert.ok(existsSync(file), file);
 });
 
-test("the Claude sessions its runs recorded leave the host's store, by a retry too; every other stays (#237)", async (t) => {
-  const f = await fixture(t);
-  // The operator's own store, but a temporary one.
+const uuid = (n: number) => `${n}0000000-0000-4000-8000-000000000000`;
+
+/** The operator's own Claude folder, but in a temporary home. */
+async function hostStore(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "nakara-delete-home-"));
   const saved = process.env.HOME;
   process.env.HOME = home;
@@ -579,8 +581,12 @@ test("the Claude sessions its runs recorded leave the host's store, by a retry t
     process.env.HOME = saved;
     await rm(home, { recursive: true, force: true });
   });
-  const claude = join(home, ".claude");
-  const uuid = (n: number) => `${n}0000000-0000-4000-8000-000000000000`;
+  return join(home, ".claude");
+}
+
+test("the Claude sessions its runs recorded leave the host's store, by a retry too; every other stays (#237)", async (t) => {
+  const f = await fixture(t);
+  const claude = await hostStore(t);
   const put = (path: string) => {
     mkdirSync(join(claude, path, ".."), { recursive: true });
     writeFileSync(join(claude, path), "x");
@@ -629,6 +635,82 @@ test("the Claude sessions its runs recorded leave the host's store, by a retry t
   await rm(attached.path, { recursive: true });
   assert.equal(await finishDeletes(f.registry), 1);
   assert.deepEqual(files(), kept);
+});
+
+test("a session another run still names stays, whether it did at the delete or only by the retry (#237)", async (t) => {
+  const f = await fixture(t);
+  const claude = await hostStore(t);
+  const project = join(claude, "projects", "-work-root");
+  mkdirSync(project, { recursive: true });
+  for (const n of [1, 2, 3, 4])
+    writeFileSync(join(project, `${uuid(n)}.jsonl`), "x");
+  const id = f.start(null);
+  const other = f.start(null);
+  for (const n of [1, 2, 3, 4]) f.answered(id, f.main.id, 0, uuid(n));
+  // Another Conversation's run has the first, a Work Item's foreman the second.
+  f.answered(other, f.main.id, 0, uuid(1));
+  const item = f.store.createItem({
+    title: "Go",
+    request: "Go",
+    source: "manual",
+  });
+  f.store.updateItem(item.id, { foreman_session: uuid(2) });
+
+  const attached = await f.attach(id);
+  f.talks.archive(id);
+  await rm(attached.path);
+  mkdirSync(attached.path);
+  assert.ok((await f.remove(id)).ok);
+  const marker = `${DELETE_MARKER}${id}`;
+  assert.deepEqual(JSON.parse(f.store.getKv(marker) ?? "").sessions.sort(), [
+    uuid(3),
+    uuid(4),
+  ]);
+  // Before the retry, a run elsewhere takes up the third.
+  f.answered(other, f.main.id, 0, uuid(3));
+  await rm(attached.path, { recursive: true });
+  assert.equal(await finishDeletes(f.registry), 1);
+  assert.deepEqual(
+    readdirSync(project).sort(),
+    [1, 2, 3].map((n) => `${uuid(n)}.jsonl`),
+  );
+});
+
+test("a link in the host's Claude folder is not followed (#237)", async (t) => {
+  const claude = await hostStore(t);
+  const elsewhere = join(claude, "..", "elsewhere");
+  const put = (...path: string[]) => {
+    const file = join(...path);
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, "keep");
+    return file;
+  };
+  const kept = [put(elsewhere, "projects", "-p", `${uuid(1)}.jsonl`)];
+  mkdirSync(claude);
+  symlinkSync(join(elsewhere, "projects"), join(claude, "projects"));
+  for (const name of [
+    "session-env",
+    "file-history",
+    "tasks",
+    "todos",
+    "debug",
+  ]) {
+    kept.push(put(elsewhere, name, uuid(1), "sentinel"));
+    symlinkSync(join(elsewhere, name), join(claude, name));
+  }
+  await removeHostSessions([uuid(1)]);
+  for (const file of kept) assert.ok(existsSync(file), file);
+
+  // Nor a link among the projects; a real one beside it is cleaned.
+  await rm(join(claude, "projects"));
+  const own = put(claude, "projects", "-own", `${uuid(1)}.jsonl`);
+  symlinkSync(
+    join(elsewhere, "projects", "-p"),
+    join(claude, "projects", "-p"),
+  );
+  await removeHostSessions([uuid(1)]);
+  assert.equal(existsSync(own), false);
+  for (const file of kept) assert.ok(existsSync(file), file);
 });
 
 test("the totals leave out the busy Conversations, which are counted apart (#237)", async (t) => {

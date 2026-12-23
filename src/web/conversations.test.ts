@@ -1666,9 +1666,11 @@ test("delete all covers the archive past the 100 the list shows, and only its ow
   assert.equal(shown.conversations.length, 120);
   assert.equal(shown.messages, 120);
 
-  // Entries the confirmation never showed: of Home, of another factory, and
-  // one archived since. Each is exactly as it is now, but for the last, whose
-  // archiving nobody saw.
+  // Entries the confirmation never showed: of Home and of another factory,
+  // each exactly as it is now, and one archived since with a time that is not
+  // its own. That one proves only that a wrong time is refused: a hand-made
+  // request with its real time and newest message would delete it, a limit the
+  // Operator accepted. The UI sends only what its preview listed.
   const home = (await a.preview("home=1")).body as DeletePreviewDto;
   const harbor = (await a.preview("factory=harbor")).body as DeletePreviewDto;
   const late = a.archived(factoryId, "archived since");

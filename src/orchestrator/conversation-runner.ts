@@ -874,6 +874,9 @@ export class ConversationRunner {
           },
         }),
         signal: controller.signal,
+        // At once: a crash later in the turn must not lose it, for the next
+        // turn to resume and for a delete to remove (#237).
+        onSession: (id) => this.store.setRunSession(turn.id, id),
         onToolUse: (tool) => {
           tools[tool] = (tools[tool] ?? 0) + 1;
           this.store.countRunTool(turn.id, tool);

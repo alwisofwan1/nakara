@@ -17,6 +17,9 @@ const usd = (amount: number) =>
 export const scopeName = (slug: string | null) =>
   slug === null ? "Home" : `#${slug}`;
 
+const BACKUPS =
+  "Database backups made before now still hold the messages. Scheduled backups are replaced over time. Snapshots made before an upgrade or a factory delete stay until you remove them.";
+
 /**
  * The confirmation, a paragraph each; only the first and the backup line
  * always show. Busy Conversations are not deleted: the preview's totals leave
@@ -35,9 +38,10 @@ export function deleteLines(
     return all
       ? [
           `Nothing in the archive of ${scopeName(scope.slug)} can be deleted now.`,
+          BACKUPS,
           skipped,
         ]
-      : [`“${conversations[0]?.title ?? ""}” cannot be deleted now.`];
+      : [`“${conversations[0]?.title ?? ""}” cannot be deleted now.`, BACKUPS];
   const one = free === 1;
   const them = one ? "it" : "them";
   const held = `${plural(messages, "message")}${files ? ` and ${plural(files, "file")}` : ""}`;
@@ -62,9 +66,7 @@ export function deleteLines(
   }
   if (preview.chat)
     lines.push("Messages already in Slack or Telegram stay there.");
-  lines.push(
-    "Database backups made before now still hold the messages. Scheduled backups are replaced over time. Snapshots made before an upgrade or a factory delete stay until you remove them.",
-  );
+  lines.push(BACKUPS);
   if (busy) lines.push(skipped);
   return lines;
 }

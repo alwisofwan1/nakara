@@ -374,8 +374,9 @@ Conversation that a restore brings back has none. Text quoted elsewhere, in
 another Conversation, a run log, a GitHub issue or a pull request, stays too,
 and SQLite does not overwrite the freed space at once.
 With `NAKARA_ALLOW_HOST_FOREMAN=1`, the Claude sessions those turns recorded in
-`~/.claude` are removed too, by their exact ids; a turn that a crash of Nakara
-cut off recorded none, so its session stays there.
+`~/.claude` are removed too, by their exact ids, unless another run still uses
+one. A session that Claude never reported, because the turn or Nakara stopped
+first, is not known and stays there, and so does what a symlink there leads to.
 
 **Off-host copy.** Snapshots on the same disk do not survive losing the disk
 or the VPS. Replicate the database continuously to object storage with

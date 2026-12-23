@@ -1,6 +1,12 @@
 import { type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +18,7 @@ import { FactoryRegistry } from "../orchestrator/registry.ts";
 import { deleteConversation } from "../orchestrator/conversation-delete.ts";
 import {
   discardPending,
+  sweepPendingFiles,
   filesDir,
   storePending,
 } from "../runner/attachments.ts";
@@ -1345,6 +1352,54 @@ test("discarding a reply's files never takes one that a message has claimed (#23
   assert.deepEqual(readdirSync(filesDir(workDir)), [
     `${claimed.id}-claimed.png`,
   ]);
+});
+
+test("a discarded file whose bytes cannot be removed stops no other, and a later sweep removes it (#237)", async (t) => {
+  const { store, registry } = setup(t);
+  const { workDir } = registry.config;
+  const files = [];
+  for (const name of ["stuck.png", "next.png", "claimed.png"]) {
+    const file = await storePending(store, workDir, {
+      name,
+      bytes: PNG,
+      source: "slack",
+    });
+    assert.ok("id" in file);
+    files.push(file);
+  }
+  const [stuck, next, claimed] = files;
+  assert.ok(stuck && next && claimed);
+  registry.conversations.start(null, "Look", undefined, [claimed]);
+  // A folder where the first file was: rm without `recursive` refuses it.
+  const path = join(filesDir(workDir), `${stuck.id}-stuck.png`);
+  rmSync(path);
+  mkdirSync(path);
+  await assert.rejects(
+    discardPending(
+      store,
+      workDir,
+      files.map((f) => f.id),
+    ),
+    /1 discarded files are still to remove/,
+  );
+  const onDisk = () => readdirSync(filesDir(workDir)).sort();
+  assert.deepEqual(
+    onDisk(),
+    [`${stuck.id}-stuck.png`, `${claimed.id}-claimed.png`].sort(),
+  );
+  // No row names the bytes that are left; the marker does.
+  assert.equal(store.repos.conversationFiles.file(stuck.id), undefined);
+  assert.deepEqual(store.repos.kv.kvKeys("file-discard:"), [
+    `file-discard:${stuck.id}`,
+  ]);
+  // Not one a discard writes: a file a message has, and a path.
+  store.setKv(`file-discard:${claimed.id}`, "claimed.png");
+  store.setKv("file-discard:999", "/../../outside");
+  rmSync(path, { recursive: true });
+  writeFileSync(path, PNG);
+  await assert.rejects(sweepPendingFiles(store, workDir), /2 discarded files/);
+  assert.deepEqual(onDisk(), [`${claimed.id}-claimed.png`]);
+  assert.equal(store.getKv(`file-discard:${stuck.id}`), undefined);
 });
 
 const conversationIds = (store: Store) =>
