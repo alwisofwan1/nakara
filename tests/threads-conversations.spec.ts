@@ -787,7 +787,7 @@ test("Delete all archived takes a factory's archive as the dialog counted it, an
     ids.push(await archivedTalk(page, "harbor", `Harbor ${name}`));
   const [one, two, back] = ids as [number, number, number];
   const active = await archivedTalk(page, "harbor", "Harbor active", false);
-  const elsewhere = await archivedTalk(page, "quarry", "Quarry archived");
+  const elsewhere = await archivedTalk(page, "lighthouse", "Kept");
 
   await page.goto(`./f/harbor/threads?conversation=${one}`);
   const filter = page.getByRole("radiogroup", { name: "Show" });

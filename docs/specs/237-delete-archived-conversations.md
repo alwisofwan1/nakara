@@ -386,86 +386,86 @@ interface DeletePreviewDto {
 
 `src/db/migrate.test.ts` (`node --test src/db/migrate.test.ts`)
 
-- [ ] V1. Migration 037 keeps every `conversation_files` row, id and index,
+- [x] V1. Migration 037 keeps every `conversation_files` row, id and index,
   and `foreign_key_check` is empty.
-- [ ] V2. With file rows up to 3 and a `work_item_files.file_id` of 9, the
+- [x] V2. With file rows up to 3 and a `work_item_files.file_id` of 9, the
   next upload gets id 10. `migrateDown` to 36 works.
 
 `src/orchestrator/freed-ids.test.ts`
 
-- [ ] V3. With `conversation-files/20-a.png` on disk and no row, the next
+- [x] V3. With `conversation-files/20-a.png` on disk and no row, the next
   upload after `start()` gets an id above 20.
 
 `src/orchestrator/conversation-delete.test.ts` (new)
 
-- [ ] V4. A Home Conversation with messages, files, turns of two factories and
+- [x] V4. A Home Conversation with messages, files, turns of two factories and
   a title run is deleted. No row in `conversations`, `conversation_messages`,
   `conversation_files` or `runs` names it. `foreign_key_check` is empty. A
   second Conversation keeps all its rows and files.
-- [ ] V5. Its file bytes and both `<id>-<factory>` folders are gone.
+- [x] V5. Its file bytes and both `<id>-<factory>` folders are gone.
   `factory-<f>/root` stays, and so does the folder of Conversation 12 when
   Conversation 1 is deleted.
-- [ ] V6. After the newest Conversation, message, run and file are deleted,
+- [x] V6. After the newest Conversation, message, run and file are deleted,
   each next one gets a higher id.
-- [ ] V7. A Work Item made from it keeps `work_item_files`, the bytes in its
+- [x] V7. A Work Item made from it keeps `work_item_files`, the bytes in its
   own folder and the transcript in its `work_received` event. Its
   `conversation_id` is null.
-- [ ] V8. The delete is refused, and changes nothing, for each of: not
+- [x] V8. The delete is refused, and changes nothing, for each of: not
   archived; a new last message; a queued turn; a running turn; a running title
   run; a held Conversation.
-- [ ] V9. Every row of the table in section 4 holds after a delete, with a
+- [x] V9. Every row of the table in section 4 holds after a delete, with a
   second bound Conversation unchanged.
-- [ ] V10. When the disk removal fails, the marker stays, and
+- [x] V10. When the disk removal fails, the marker stays, and
   `finishDeletes` completes the work and removes the marker.
-- [ ] V11. `spentSince` drops by the cost of the deleted turns that ended
+- [x] V11. `spentSince` drops by the cost of the deleted turns that ended
   today, and `work_items.cost_usd` does not change (D3).
 
 `src/orchestrator/scheduler.test.ts`, `conversation-runner.test.ts`
 
-- [ ] V12. A delete during a turn's setup is refused. After the turn settles,
+- [x] V12. A delete during a turn's setup is refused. After the turn settles,
   the delete succeeds, and a pump starts nothing for that Conversation.
-- [ ] V13. With `titleSetupHold` open, the delete is refused with `busy`.
+- [x] V13. With `titleSetupHold` open, the delete is refused with `busy`.
   After it settles, the delete succeeds and no folder is left.
-- [ ] V14. `conversations.json` is gone after a turn that succeeds, fails or
+- [x] V14. `conversations.json` is gone after a turn that succeeds, fails or
   is refused. A stale one is gone after `start()`.
 
 `src/web/conversations.test.ts`, `conversation-files.test.ts`
 
-- [ ] V15. The single route gives 200, 404, and 409 for a Conversation that is
+- [x] V15. The single route gives 200, 404, and 409 for a Conversation that is
   not archived. Afterwards, the Conversation, its file and its run give 404.
-- [ ] V16. Bulk: of five previewed Conversations, one is unarchived, one gets
+- [x] V16. Bulk: of five previewed Conversations, one is unarchived, one gets
   a reply and is archived again, one gets a queued turn. The two others are
   deleted, and three are skipped with their reasons. One archived after the
   preview stays.
-- [ ] V17. With 120 archived Conversations in a Factory, the preview lists
+- [x] V17. With 120 archived Conversations in a Factory, the preview lists
   120, and the bulk deletes 120. Home and another Factory keep theirs.
-- [ ] V18. An open `/conversations/:id/events` stream gets
+- [x] V18. An open `/conversations/:id/events` stream gets
   `conversation_deleted` and closes, with no client disconnect. A reconnect
   gets 404.
-- [ ] V19. A delete while a Work Item is being made from the Conversation
+- [x] V19. A delete while a Work Item is being made from the Conversation
   gives 409, and the Work Item is complete.
-- [ ] V20. The item page read model loads for a Work Item whose Conversation
+- [x] V20. The item page read model loads for a Work Item whose Conversation
   was deleted, with `fromConversation` null.
 
 `src/intake/slack.test.ts`, `src/intake/telegram.test.ts`
 
-- [ ] V21. A reply to a deleted Conversation gets the text of behavior 19, and
+- [x] V21. A reply to a deleted Conversation gets the text of behavior 19, and
   starts no Conversation, turn or file.
-- [ ] V22. A delete of Conversation B while `flushConversations` awaits the
+- [x] V22. A delete of Conversation B while `flushConversations` awaits the
   chat API for Conversation A does not bring the entry of B back.
 
 `tests/threads-conversations.spec.ts`, `tests/home.spec.ts` (`npm run test:smoke`)
 
-- [ ] V23. Delete one from the panel: no button before archiving; Cancel keeps
+- [x] V23. Delete one from the panel: no button before archiving; Cancel keeps
   it; confirm removes it from the Archived list and from ⌘K, and closes the
   panel.
-- [ ] V24. Delete all in a Factory and in Home: the dialog shows the total;
+- [x] V24. Delete all in a Factory and in Home: the dialog shows the total;
   the archive empties; the other scope and the active feed do not change.
-- [ ] V25. A second tab with the panel open changes to the text of behavior 16
+- [x] V25. A second tab with the panel open changes to the text of behavior 16
   with no reply box.
 
 Visual proof, made with the computer-use tool:
 
 - [ ] V26. A video of V23 and V24, in a Factory and in Home.
-- [ ] V27. Screenshots of both dialogs at desktop and mobile width, in the
+- [x] V27. Screenshots of both dialogs at desktop and mobile width, in the
   light and the dark theme, with every optional line shown.
