@@ -1,5 +1,12 @@
 import { type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +15,13 @@ import { loadConfig } from "../config.ts";
 import { Store, stubFactorySeed } from "../db.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
+import { deleteConversation } from "../orchestrator/conversation-delete.ts";
+import {
+  discardPending,
+  sweepPendingFiles,
+  filesDir,
+  storePending,
+} from "../runner/attachments.ts";
 import { Logger } from "../telemetry/log.ts";
 import { Metrics } from "../telemetry/metrics.ts";
 import {
@@ -56,10 +70,17 @@ function setup(
       definition_dir: "docs",
     });
   const lines: string[] = [];
-  const registry = new FactoryRegistry(store, loadConfig(env), {
-    log: new Logger({ write: (l) => lines.push(l) }),
-    metrics: new Metrics(),
-  });
+  // Never the default data directory: a delete removes files from it (#237).
+  const data = mkdtempSync(join(tmpdir(), "nakara-slack-"));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  const registry = new FactoryRegistry(
+    store,
+    loadConfig({ NAKARA_DATA_DIR: data, ...env }),
+    {
+      log: new Logger({ write: (l) => lines.push(l) }),
+      metrics: new Metrics(),
+    },
+  );
   for (const f of registry.factories) {
     f.pump = async () => {}; // no foreman turns in tests
     f.definition = automation([ALWI]);
@@ -1136,3 +1157,254 @@ test("/nakara inbox, a Slack slash command, answers in its acknowledgement, only
   await slash("inbox", "U0STRANGER");
   assert.deepEqual(JSON.parse(sent.at(-1) ?? "{}"), { envelope_id: "s3" });
 });
+
+/** Ask in a new thread, answer it, and archive its Conversation. */
+async function archivedThread(
+  { store, bridge }: ReturnType<typeof setup>,
+  text: string,
+) {
+  const asked = mention(text);
+  await bridge.handleEvent(asked);
+  const id = conversationIds(store).at(-1) ?? 0;
+  const [turn] = store.repos.runs.conversationTurns(id);
+  assert.ok(turn);
+  store.repos.runs.finishRun(turn.id, {
+    status: "succeeded",
+    result: "ok",
+    error: null,
+    cost_usd: 0,
+    num_turns: 1,
+    duration_ms: 1,
+    session_id: null,
+    log_path: null,
+  });
+  const answer = () =>
+    store.repos.conversations.addMessage(id, {
+      author: "foreman",
+      factoryId: turn.factory_id,
+      runId: turn.id,
+      body: `Answer to ${text}`,
+    });
+  store.repos.conversations.archive(id);
+  return { id, thread: asked.ts, answer };
+}
+
+const remove = ({ registry, store }: ReturnType<typeof setup>, id: number) => {
+  const now = store.repos.conversations.conversation(id);
+  return deleteConversation(registry, id, {
+    lastMessageId: now?.last_message_id ?? 0,
+    archivedAt: now?.archived_at ?? "",
+  });
+};
+
+test("a reply in the thread of a deleted Conversation is told so, and starts nothing (#237, V21)", async (t) => {
+  const s = setup(t);
+  s.registry.pump = async () => {};
+  const { id, thread } = await archivedThread(s, "What is open?");
+  assert.deepEqual(await remove(s, id), { ok: true });
+  s.posts.length = 0;
+  let downloads = 0;
+  s.bridge.download = async () => {
+    downloads++;
+    return PNG;
+  };
+  await s.bridge.handleEvent({
+    ...reply(thread, "And stuck?"),
+    subtype: "file_share",
+    files: [
+      {
+        name: "shot.png",
+        size: 8,
+        url_private_download: "https://files.slack.com/shot.png",
+      },
+    ],
+  } as SlackEvent);
+  assert.deepEqual(
+    s.posts.map((p) => [p.thread_ts, p.text]),
+    [
+      [
+        thread,
+        "This Conversation was deleted in Nakara. Ask again to start a new one.",
+      ],
+    ],
+  );
+  // A stranger learns nothing.
+  await s.bridge.handleEvent(reply(thread, "Hello?", "U0STRANGER"));
+  assert.equal(s.posts.length, 1);
+  const count = (table: string) =>
+    s.store.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n;
+  for (const table of ["conversations", "conversation_files", "runs"])
+    assert.equal(count(table), 0, table);
+  assert.equal(downloads, 0);
+});
+
+test("a delete while the thread is being told something writes nothing of it back (#237, V22)", async (t) => {
+  const s = setup(t);
+  s.registry.pump = async () => {};
+  const a = await archivedThread(s, "A");
+  const b = await archivedThread(s, "B");
+  const bridge = s.bridge as { api: SlackApi };
+  const { api } = bridge;
+  /** Run `meanwhile` during the next call to Slack. */
+  const during = (meanwhile: () => Promise<unknown>) => {
+    bridge.api = async (...args) => {
+      bridge.api = api;
+      await meanwhile();
+      return api(...args);
+    };
+  };
+  const bound = () =>
+    Object.keys(JSON.parse(s.store.getKv("slack:conversations") ?? "{}"));
+  const left = (id: number) =>
+    s.store.db
+      .prepare(
+        "SELECT key FROM kv WHERE key IN (?, ?) OR (key LIKE 'slack:talk:%' AND value = ?)",
+      )
+      .all(`slack:answer:${id}`, `slack:conversation:${id}`, String(id));
+
+  // B goes while A's answer is delivered.
+  a.answer();
+  during(() => remove(s, b.id));
+  await s.bridge.flush();
+  assert.deepEqual(bound(), [String(a.id)]);
+  assert.deepEqual(left(b.id), []);
+
+  // A goes while its own answer is delivered: a second message is not sent.
+  a.answer();
+  a.answer();
+  s.posts.length = 0;
+  during(() => remove(s, a.id));
+  await s.bridge.flush();
+  assert.equal(s.posts.length, 1);
+  assert.deepEqual(bound(), []);
+  assert.deepEqual(left(a.id), []);
+
+  // C goes while the message that stands for its answer is posted.
+  const asked = mention("C");
+  during(async () => {
+    const id = conversationIds(s.store).at(-1) ?? 0;
+    const [turn] = s.store.repos.runs.conversationTurns(id);
+    s.registry.default.stopRun(turn?.id ?? 0);
+    s.store.repos.conversations.archive(id);
+    assert.deepEqual(await remove(s, id), { ok: true });
+  });
+  await s.bridge.handleEvent(asked);
+  assert.deepEqual(conversationIds(s.store), []);
+  assert.deepEqual(bound(), []);
+  assert.equal(s.store.getKv(`slack:talk:C1:${asked.ts}`), "deleted");
+  assert.deepEqual(s.store.repos.kv.kvKeys("slack:answer:"), []);
+});
+
+test("a thread deleted while a reply's files download keeps none of them, and takes none that a message has (#237)", async (t) => {
+  const s = setup(t);
+  s.registry.pump = async () => {};
+  const { id, thread } = await archivedThread(s, "What is open?");
+  const { workDir } = s.registry.config;
+  // Another message has this one; nothing may take it.
+  const other = await storePending(s.store, workDir, {
+    name: "kept.png",
+    bytes: PNG,
+    source: "slack",
+  });
+  assert.ok("id" in other);
+  s.registry.conversations.start(null, "Look", undefined, [other]);
+  s.posts.length = 0;
+  const file = (name: string) => ({
+    name,
+    size: 8,
+    url_private_download: `https://files.slack.com/${name}`,
+  });
+  // Held open across the delete: one file is stored, the next still comes.
+  let downloads = 0;
+  s.bridge.download = async () => {
+    if (++downloads === 2) assert.deepEqual(await remove(s, id), { ok: true });
+    return PNG;
+  };
+  await s.bridge.handleEvent({
+    ...reply(thread, "And this?"),
+    subtype: "file_share",
+    files: [file("one.png"), file("two.png")],
+  } as SlackEvent);
+  assert.equal(downloads, 2);
+  assert.match(String(s.posts.at(-1)?.text), /was deleted in Nakara/);
+  assert.deepEqual(
+    s.store.db
+      .prepare("SELECT id FROM conversation_files")
+      .all()
+      .map((r) => r.id),
+    [other.id],
+  );
+  assert.deepEqual(readdirSync(filesDir(workDir)), [`${other.id}-kept.png`]);
+});
+
+test("discarding a reply's files never takes one that a message has claimed (#237)", async (t) => {
+  const { store, registry } = setup(t);
+  const { workDir } = registry.config;
+  const [claimed, pending] = await Promise.all(
+    ["claimed.png", "pending.png"].map((name) =>
+      storePending(store, workDir, { name, bytes: PNG, source: "slack" }),
+    ),
+  );
+  assert.ok(claimed && "id" in claimed && pending && "id" in pending);
+  registry.conversations.start(null, "Look", undefined, [claimed]);
+  await discardPending(store, workDir, [claimed.id, pending.id]);
+  assert.ok(store.repos.conversationFiles.file(claimed.id));
+  assert.deepEqual(readdirSync(filesDir(workDir)), [
+    `${claimed.id}-claimed.png`,
+  ]);
+});
+
+test("a discarded file whose bytes cannot be removed stops no other, and a later sweep removes it (#237)", async (t) => {
+  const { store, registry } = setup(t);
+  const { workDir } = registry.config;
+  const files = [];
+  for (const name of ["stuck.png", "next.png", "claimed.png"]) {
+    const file = await storePending(store, workDir, {
+      name,
+      bytes: PNG,
+      source: "slack",
+    });
+    assert.ok("id" in file);
+    files.push(file);
+  }
+  const [stuck, next, claimed] = files;
+  assert.ok(stuck && next && claimed);
+  registry.conversations.start(null, "Look", undefined, [claimed]);
+  // A folder where the first file was: rm without `recursive` refuses it.
+  const path = join(filesDir(workDir), `${stuck.id}-stuck.png`);
+  rmSync(path);
+  mkdirSync(path);
+  await assert.rejects(
+    discardPending(
+      store,
+      workDir,
+      files.map((f) => f.id),
+    ),
+    /1 discarded files are still to remove/,
+  );
+  const onDisk = () => readdirSync(filesDir(workDir)).sort();
+  assert.deepEqual(
+    onDisk(),
+    [`${stuck.id}-stuck.png`, `${claimed.id}-claimed.png`].sort(),
+  );
+  // No row names the bytes that are left; the marker does.
+  assert.equal(store.repos.conversationFiles.file(stuck.id), undefined);
+  assert.deepEqual(store.repos.kv.kvKeys("file-discard:"), [
+    `file-discard:${stuck.id}`,
+  ]);
+  // Not one a discard writes: a file a message has, and a path.
+  store.setKv(`file-discard:${claimed.id}`, "claimed.png");
+  store.setKv("file-discard:999", "/../../outside");
+  rmSync(path, { recursive: true });
+  writeFileSync(path, PNG);
+  await assert.rejects(sweepPendingFiles(store, workDir), /2 discarded files/);
+  assert.deepEqual(onDisk(), [`${claimed.id}-claimed.png`]);
+  assert.equal(store.getKv(`file-discard:${stuck.id}`), undefined);
+});
+
+const conversationIds = (store: Store) =>
+  (
+    store.db.prepare("SELECT id FROM conversations ORDER BY id").all() as {
+      id: number;
+    }[]
+  ).map((r) => r.id);

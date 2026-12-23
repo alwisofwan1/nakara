@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { invalidateChange, revalidateLive } from "./events";
 
@@ -23,6 +23,38 @@ describe("event invalidation", () => {
       true,
     );
     client.clear();
+  });
+  it("asks ⌘K's search again when Conversations change, and drops the hits it is not showing (#237)", () => {
+    const client = new QueryClient();
+    const hits = { conversations: [{ id: 1, title: "Gone" }] };
+    const shown = ["conversation-search", "gone"];
+    const kept = ["conversation-search", "gon"];
+    for (const refresh of [
+      () =>
+        invalidateChange(
+          client,
+          JSON.stringify({ type: "conversations", id: "global" }),
+        ),
+      () => revalidateLive(client),
+    ]) {
+      client.setQueryData(shown, hits);
+      client.setQueryData(kept, hits);
+      let asked = 0;
+      const stop = new QueryObserver(client, {
+        queryKey: shown,
+        queryFn: () => {
+          asked++;
+          return { conversations: [] };
+        },
+        staleTime: 10_000,
+      }).subscribe(() => {});
+      expect(asked).toBe(0);
+      refresh();
+      expect(asked).toBe(1);
+      expect(client.getQueryData(kept)).toBeUndefined();
+      stop();
+      client.clear();
+    }
   });
   it("refreshes the New work form when a factory's settings change", () => {
     const client = new QueryClient();

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdtemp } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -198,6 +199,29 @@ test("files uploaded and never sent are swept after a day, rows and bytes", asyn
   );
 });
 
+test("a swept file whose bytes cannot be removed stops no other, and the next sweep removes it (#237)", async () => {
+  const f = await fixture();
+  const paths = [];
+  for (const name of ["stuck.png", "next.png"])
+    paths.push(
+      join(
+        filesDir(f.config.workDir),
+        fileName((await f.upload(name, PNG)).body.file.id, name),
+      ),
+    );
+  const [stuck, next] = paths;
+  assert.ok(stuck && next);
+  rmSync(stuck);
+  mkdirSync(stuck);
+  const later = Date.now() + 25 * 60 * 60 * 1000;
+  await assert.rejects(sweepPendingFiles(f.store, f.config.workDir, later));
+  assert.equal(existsSync(next), false);
+  rmSync(stuck, { recursive: true });
+  writeFileSync(stuck, PNG);
+  assert.equal(await sweepPendingFiles(f.store, f.config.workDir, later), 0);
+  assert.equal(existsSync(stuck), false);
+});
+
 test("a Work Item made from a Conversation keeps a copy of every file, says so in its request and transcript, lists and serves them (#182)", async () => {
   const f = await fixture();
   assert.ok((await f.registry.default.reloadDefinition()).ok);
@@ -255,4 +279,66 @@ test("a Work Item made from a Conversation keeps a copy of every file, says so i
   assert.equal(served.headers.get("content-type"), "image/png");
   assert.deepEqual(new Uint8Array(await served.arrayBuffer()), PNG);
   assert.equal((await f.request(`/items/${itemId}/files/999`)).status, 404);
+});
+
+test("a delete waits for a Work Item being made; then the Work Item keeps all it had and its page loads, and the file's address is gone (#237, V15, V19, V20)", async (t) => {
+  const f = await fixture();
+  assert.ok((await f.registry.default.reloadDefinition()).ok);
+  const shot = await f.upload("shot.png", PNG);
+  const send = (path: string, body: unknown = {}) =>
+    f.call(path, { method: "POST", body: JSON.stringify(body) });
+  const started = await send(`/f/${f.slug}/conversations`, {
+    message: "fix this",
+    files: [shot.body.file.id],
+  });
+  const id = started.body.conversation.id as number;
+  for (const turn of started.body.turns) f.registry.default.stopRun(turn);
+  f.store.repos.conversations.archive(id);
+  const remove = () =>
+    send(`/conversations/${id}/delete`, {
+      lastMessageId:
+        f.store.repos.conversations.conversation(id)?.last_message_id,
+      archivedAt: f.store.repos.conversations.conversation(id)?.archived_at,
+    });
+
+  // Making it stops at the copy of the file, until released.
+  const copyFile = fs.copyFile;
+  t.after(() => {
+    fs.copyFile = copyFile;
+    syncBuiltinESMExports();
+  });
+  let release = () => {};
+  const copying = new Promise<void>((reached) => {
+    fs.copyFile = async (...args) => {
+      reached();
+      await new Promise<void>((go) => {
+        release = go;
+      });
+      return copyFile(...args);
+    };
+  });
+  syncBuiltinESMExports();
+  const making = send(`/conversations/${id}/work-items`, {
+    title: "Fix the page",
+    request: "It is broken.",
+    repo: null,
+    spec: false,
+  });
+  await copying;
+  const refused = await remove();
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error.message, /^Nakara is still finishing work/);
+  release();
+  const made = await making;
+  assert.equal(made.status, 201);
+
+  assert.equal((await remove()).status, 200);
+  const page = await f.call(`/items/${made.body.item.id}`);
+  assert.equal(page.status, 200);
+  assert.equal(page.body.fromConversation, null);
+  assert.equal(page.body.files.length, 1);
+  const file = shot.body.file.id;
+  const copy = await f.request(`/items/${made.body.item.id}/files/${file}`);
+  assert.deepEqual(new Uint8Array(await copy.arrayBuffer()), PNG);
+  assert.equal((await f.request(`/conversation-files/${file}`)).status, 404);
 });

@@ -325,6 +325,21 @@ export class RunRepository extends Repository {
     )?.session_id;
   }
 
+  /** Of these harness sessions, those a run outside `conversationId`, or an item's foreman, still names. */
+  sessionsInUse(ids: readonly string[], conversationId = 0): Set<string> {
+    if (!ids.length) return new Set();
+    return new Set(
+      this.all<{ session: string }>(
+        `WITH asked AS (SELECT value FROM json_each(?))
+         SELECT session_id AS session FROM runs
+         WHERE session_id IN asked AND conversation_id IS NOT ?
+         UNION SELECT foreman_session FROM work_items WHERE foreman_session IN asked`,
+        JSON.stringify(ids),
+        conversationId,
+      ).map((r) => r.session),
+    );
+  }
+
   /** Point an item's run logs under `from` at the same files under `to`, once its internal files moved. */
   moveRunLogs(itemId: number, from: string, to: string): void {
     this.run(

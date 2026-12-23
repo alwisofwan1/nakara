@@ -28,7 +28,8 @@ const QUERY_KEYS: Record<ChangeEvent["type"], string[]> = {
   // The New work form starts from the factory's budget and Spec rule.
   factories: ["factories", "new-work"],
   // A factory's Threads feed and Home list Conversations beside Work Items.
-  conversations: ["conversations", "timeline"],
+  // Titles, new and deleted Conversations also change what ⌘K finds.
+  conversations: ["conversations", "timeline", "conversation-search"],
   conversation: ["conversation"],
 };
 
@@ -43,7 +44,18 @@ export function invalidateChange(client: QueryClient, data: string) {
     return;
   for (const key of QUERY_KEYS[event.type])
     if (key === "timeline") refreshTimeline(client);
+    else if (key === "conversation-search") refreshSearch(client);
     else void client.invalidateQueries({ queryKey: [key] });
+}
+
+/**
+ * Ask ⌘K's search again (#237). Hits kept for a search that is not on screen
+ * are dropped: opened again, it must not offer a deleted Conversation first.
+ */
+export function refreshSearch(client: QueryClient) {
+  const queryKey = ["conversation-search"];
+  client.removeQueries({ queryKey, type: "inactive" });
+  void client.invalidateQueries({ queryKey });
 }
 
 /** Per client: a timeline refresh running, and whether a change came meanwhile. */
@@ -73,6 +85,7 @@ function refreshTimeline(client: QueryClient) {
 
 /** On every (re)connect: changes may have been missed while offline, so refetch all live data. */
 export function revalidateLive(client: QueryClient) {
+  refreshSearch(client);
   for (const queryKey of [
     ["status"],
     ["runs"],

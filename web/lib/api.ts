@@ -15,6 +15,8 @@ import {
 import type {
   AppType,
   ConversationFileDto,
+  DeleteArchivedDto,
+  DeletePreviewDto,
   RunStatus,
 } from "../../src/web/api.ts";
 import { factories, serverUrl } from "../app/runtime";
@@ -513,6 +515,115 @@ export const archiveConversation = (id: number, archived: boolean) =>
       ? "Unable to archive the conversation"
       : "Unable to unarchive the conversation",
   );
+
+/**
+ * What a permanent delete would remove (#237), read once when its dialog
+ * opens: under a key of its own, so no live change refetches it meanwhile.
+ */
+export const deletePreviewQuery = (
+  scope: { id: number } | { slug: string | null },
+) =>
+  queryOptions({
+    queryKey: ["delete-preview", scope],
+    queryFn: () =>
+      body(
+        client.conversations["delete-preview"].$get({
+          query:
+            "id" in scope
+              ? { id: String(scope.id) }
+              : scope.slug === null
+                ? { home: "1" }
+                : { factory: scope.slug },
+        }),
+        "Unable to read what would be deleted",
+      ),
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+
+/** One Conversation as a delete's confirmation showed it (#237); any change since refuses it. */
+export type SeenConversation = Pick<
+  DeletePreviewDto["conversations"][number],
+  "id" | "lastMessageId" | "archivedAt"
+>;
+
+/** Delete an archived Conversation for good, if it is still as shown (#237). */
+export const deleteConversation = ({
+  id,
+  lastMessageId,
+  archivedAt,
+}: SeenConversation) =>
+  body(
+    client.conversations[":id"].delete.$post({
+      param: { id: String(id) },
+      json: { lastMessageId, archivedAt },
+    }),
+    "Unable to delete the conversation",
+  );
+
+/** The most Conversations the server takes in one bulk delete. */
+export const DELETE_BATCH = 10_000;
+
+/** What a bulk delete did (#237), as far as it is known. */
+export interface DeleteAllResult extends DeleteArchivedDto {
+  /** Sent, but no answer came: they may be deleted. */
+  unknown: number[];
+  /** Never sent, or refused before any was deleted. */
+  untried: number[];
+}
+
+/**
+ * Delete the archived Conversations a confirmation of this feed (null: Home)
+ * showed (#237); what changed since is skipped. A request that fails ends it,
+ * and the result keeps what the ones before it did.
+ */
+export async function deleteArchivedConversations(
+  slug: string | null,
+  conversations: readonly SeenConversation[],
+): Promise<DeleteAllResult> {
+  const result: DeleteAllResult = {
+    deleted: [],
+    skipped: [],
+    unknown: [],
+    untried: [],
+  };
+  const ids = conversations.map((c) => c.id);
+  for (let at = 0; at < conversations.length; at += DELETE_BATCH) {
+    const next = at + DELETE_BATCH;
+    try {
+      const done = await body(
+        client.conversations["delete-archived"].$post({
+          json: {
+            scope: slug === null ? { home: true } : { factory: slug },
+            conversations: conversations
+              .slice(at, next)
+              .map(({ id, lastMessageId, archivedAt }) => ({
+                id,
+                lastMessageId,
+                archivedAt,
+              })),
+          },
+        }),
+        "Unable to delete the archived conversations",
+      );
+      result.deleted.push(...done.deleted);
+      result.skipped.push(...done.skipped);
+    } catch (error) {
+      // The route answers these before it deletes anything.
+      const refused =
+        error instanceof ApiError &&
+        ["invalid", "not_found"].includes(error.code);
+      if (refused && at === 0) throw error;
+      if (!refused) result.unknown = ids.slice(at, next);
+      result.untried = ids.slice(refused ? at : next);
+      break;
+    }
+  }
+  return result;
+}
 
 /** Conversation titles for ⌘K (#183), archived ones included. */
 export const searchConversations = (q: string) =>

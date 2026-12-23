@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { archivedTalk } from "./talks.ts";
 
 // Home and @factory mentions (#147). Asking posts in the root server, so
 // the dev project, which shares it, skips those.
@@ -95,4 +96,39 @@ test("a Home message naming no Foreman asks who should answer", async ({
     },
   );
   await expect(panel.getByText("Foreman is thinking")).toHaveCount(0);
+});
+
+test("Delete all archived in Home takes Home's archive only (#237)", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name === "dev", "Shares the root server");
+  const ids = [
+    await archivedTalk(page, null, "Home one"),
+    await archivedTalk(page, null, "Home two"),
+  ];
+  const active = await archivedTalk(page, null, "Home active", false);
+  const lighthouse = await archivedTalk(page, "lighthouse", "Kept");
+  await page.goto("./home");
+  const filter = page.getByRole("radiogroup", { name: "Show" });
+  const open = page.getByRole("button", { name: "Delete all archived" });
+  await expect(filter).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await filter.getByRole("radio", { name: "Archived, 2" }).click();
+  await open.click();
+  const dialog = page.getByRole("dialog", {
+    name: "Delete all archived Conversations of Home?",
+  });
+  await expect(dialog).toContainText(
+    "2 archived Conversations of Home will be deleted with their 4 messages",
+  );
+  await dialog.getByRole("button", { name: "Delete permanently" }).click();
+  await expect(page.locator(".toast")).toContainText("2 Conversations deleted");
+  await expect(page.getByText("Nothing archived")).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await filter.getByRole("radio", { name: /^Conversations/ }).click();
+  await expect(page.locator(`#conversation-${active}`)).toBeVisible();
+  const status = async (id: number) =>
+    (await page.request.get(`./api/conversations/${id}`)).status();
+  for (const id of ids) expect(await status(id)).toBe(404);
+  for (const id of [active, lighthouse]) expect(await status(id)).toBe(200);
 });

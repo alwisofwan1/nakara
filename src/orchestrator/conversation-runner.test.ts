@@ -3,6 +3,7 @@ import {
   cpSync,
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -33,6 +34,7 @@ import {
   TITLE_SYSTEM_PROMPT,
   TRANSCRIPT_MESSAGES,
 } from "./conversation-runner.ts";
+import { deleteConversation } from "./conversation-delete.ts";
 import { dailySpend } from "./daily-budget.ts";
 import { fileName, filesDir, sha256 } from "../runner/attachments.ts";
 
@@ -240,6 +242,8 @@ async function fixture(
     offer === undefined
       ? ""
       : `cfg=$(awk 'p{print;exit} /^--mcp-config$/{p=1}' '${dir}/argv')\ncp '${dir}/offer.json' "$(sed -n 's/.*"NAKARA_OFFER": "\\([^"]*\\)".*/\\1/p' "$cfg")"\n`;
+  // A copy of the index of other Conversations, which goes with the turn.
+  const keepIndex = `cfg=$(awk 'p{print;exit} /^--mcp-config$/{p=1}' '${dir}/argv')\ncp "$(sed -n 's/.*"NAKARA_CONVERSATIONS": "\\([^"]*\\)".*/\\1/p' "$cfg")" '${dir}/conversations.json'\n`;
   // A title run has no MCP config: it records apart and prints `title`. As
   // the CLI would run the hooks in its home's settings, it leaves hook-ran.
   writeFileSync(join(dir, "title.jsonl"), title);
@@ -250,7 +254,7 @@ async function fixture(
   const fake = join(dir, "claude");
   writeFileSync(
     fake,
-    `#!/bin/sh\n${titleRun}printf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\n${leaveOffer}cat '${out}'\n${afterStop !== undefined ? `trap '' TERM\necho\nsleep 0.5\ncat '${dir}/after-stop.jsonl'\n` : ""}${hang ? "exec sleep 30\n" : ""}`,
+    `#!/bin/sh\n${titleRun}printf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\n${keepIndex}${leaveOffer}cat '${out}'\n${afterStop !== undefined ? `trap '' TERM\necho\nsleep 0.5\ncat '${dir}/after-stop.jsonl'\n` : ""}${hang ? "exec sleep 30\n" : ""}`,
     { mode: 0o755 },
   );
   if (docker) fakeDocker(t, dir, fake);
@@ -507,6 +511,24 @@ test("Stop while an answer streams keeps what was written, marked stopped, and b
     f.factory.conversationLive.streaming(run.conversation_id),
     undefined,
   );
+});
+
+test("a turn's session is recorded as soon as the harness reports it, so a crash cannot lose it (#237)", async (t) => {
+  const f = await fixture(
+    t,
+    `${JSON.stringify({ type: "system", subtype: "init", session_id: "s-9" })}\n`,
+    { hang: true },
+  );
+  const run = f.turn();
+  const row = () => f.store.repos.runs.conversationTurn(run.id);
+  const turn = f.factory.conversationTurn(run);
+  for (let i = 0; i < 500 && !row()?.session_id; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  const during = row();
+  f.factory.stopRun(run.id);
+  await turn;
+  assert.equal(during?.status, "running");
+  assert.equal(during?.session_id, "s-9");
 });
 
 test("a second message's turn resumes the session the first one left, unasked", async (t) => {
@@ -1717,6 +1739,112 @@ test("an answer that ends while the registry drains starts no title run", async 
   );
 });
 
+test("a delete waits for a title run in its setup, before its run row exists, then leaves no folder behind (#237, V13)", async (t) => {
+  const f = await registryFixture(t);
+  writeFileSync(join(f.dir, "title-gate"), "");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    f.registry.default["conversations"].titleSetupHold = () => {
+      resolve();
+      return new Promise<void>((r) => {
+        release = r;
+      });
+    };
+  });
+  writeFileSync(join(f.dir, "answer-gate"), "");
+  await held;
+  // The turn has settled; only the title run holds the Conversation.
+  await f.until(() => f.registry.inFlightCount === 0);
+  const { id } = f.conversation;
+  const { conversations, runs } = f.store.repos;
+  conversations.archive(id);
+  const remove = () =>
+    deleteConversation(f.registry, id, {
+      lastMessageId: conversations.conversation(id)?.last_message_id ?? 0,
+      archivedAt: conversations.conversation(id)?.archived_at ?? "",
+    });
+  assert.equal(runs.titleRuns(id).length, 0);
+  assert.ok(!runs.conversationTurns(id).some((r) => r.status === "running"));
+  const refused = await remove();
+  assert.ok(!refused.ok);
+  assert.equal(refused.reason, "busy");
+  assert.match(refused.message, /still finishing work/);
+  release();
+  await f.registry.default.conversationTitles();
+  assert.equal(runs.titleRuns(id).length, 1);
+  assert.deepEqual(await remove(), { ok: true });
+  assert.deepEqual(
+    readdirSync(join(f.registry.config.workDir, "conversations")).filter(
+      (name) => name.startsWith(`${id}-`),
+    ),
+    [],
+  );
+  // A queued turn's pump finds nothing of it.
+  await f.registry.pump();
+  assert.equal(runs.conversationTurns(id).length, 0);
+});
+
+test("a turn's copy of the other Conversations goes when it ends, whether it answers, fails or is refused; start() removes stale ones (#237, V14)", async (t) => {
+  const indexOf = (
+    f: { dir: string; conversation: { id: number } },
+    id: number,
+  ) =>
+    join(
+      f.dir,
+      "work",
+      "conversations",
+      `${f.conversation.id}-1`,
+      "internal",
+      `turn-${id}`,
+      "conversations.json",
+    );
+  for (const [transcript, status] of [
+    [answered, "succeeded"],
+    ["not a transcript", "failed"],
+  ] as const) {
+    const f = await fixture(t, transcript);
+    const turn = f.turn();
+    await f.factory.conversationTurn(turn);
+    assert.equal(f.store.repos.runs.conversationTurn(turn.id)?.status, status);
+    // It was there for the turn.
+    assert.ok(existsSync(join(f.dir, "conversations.json")));
+    assert.ok(existsSync(join(indexOf(f, turn.id), "..")));
+    assert.equal(existsSync(indexOf(f, turn.id)), false);
+  }
+
+  delete process.env.NAKARA_ALLOW_HOST_FOREMAN;
+  const refused = await fixture(t, answered, { host: false });
+  const turn = refused.turn();
+  const stale = indexOf(refused, turn.id);
+  mkdirSync(join(stale, ".."), { recursive: true });
+  writeFileSync(stale, "[]");
+  await refused.factory.conversationTurn(turn);
+  assert.equal(
+    refused.store.repos.runs.conversationTurn(turn.id)?.status,
+    "failed",
+  );
+  assert.equal(existsSync(stale), false);
+
+  // Left by a crash, or by a version that kept them.
+  const old = indexOf(refused, 999);
+  const log = join(old, "..", "state.json");
+  mkdirSync(join(old, ".."), { recursive: true });
+  for (const path of [old, log]) writeFileSync(path, "[]");
+  const registry = new FactoryRegistry(
+    refused.store,
+    loadConfig({
+      NAKARA_GITHUB_MIRROR: "false",
+      NAKARA_DATA_DIR: refused.dir,
+      NAKARA_CLAUDE_BIN: join(refused.dir, "claude"),
+      NAKARA_BACKUP_DIR: join(refused.dir, "backups"),
+    }),
+  );
+  await registry.start();
+  assert.equal(existsSync(old), false);
+  assert.ok(existsSync(log));
+  await registry.drain(1000);
+});
+
 test("a second shutdown signal stops a title run in flight: interrupted, no title", async (t) => {
   const f = await registryFixture(t);
   writeFileSync(join(f.dir, "answer-gate"), "");
@@ -1826,11 +1954,9 @@ test("a turn's index holds the Conversations its Foreman may read, never its own
   });
   conversations.start(null, "Home, not answered here");
   await f.factory.conversationTurn(f.turn());
-  const cfg = JSON.parse(
-    readFileSync(f.argv()[f.argv().indexOf("--mcp-config") + 1] ?? "", "utf8"),
-  );
+  // As the turn's MCP server read it; the turn's own copy is gone (#237).
   const index = JSON.parse(
-    readFileSync(cfg.mcpServers.nakara.env.NAKARA_CONVERSATIONS, "utf8"),
+    readFileSync(join(f.dir, "conversations.json"), "utf8"),
   ) as { id: number; title: string; archived: boolean; transcript: string }[];
   assert.deepEqual(
     index.map((c) => c.title),

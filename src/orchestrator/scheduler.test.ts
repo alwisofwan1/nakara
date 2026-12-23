@@ -9,7 +9,11 @@ import { RunControl } from "./run-support.ts";
 import { Scheduler, type SchedulerHooks } from "./scheduler.ts";
 
 /** A scheduler over an in-memory store; `hooks` start the work, `logged` collects what it logs. */
-function fixture(t: TestContext, hooks: Partial<SchedulerHooks>) {
+function fixture(
+  t: TestContext,
+  hooks: Partial<SchedulerHooks>,
+  control = new RunControl(),
+) {
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
   t.after(() => store.db.close());
   const logged: [string, Record<string, unknown>][] = [];
@@ -28,7 +32,7 @@ function fixture(t: TestContext, hooks: Partial<SchedulerHooks>) {
   const scheduler = new Scheduler(
     store,
     loadConfig({ NAKARA_DATA_DIR: "/tmp/nakara-scheduler-test" }),
-    new RunControl(),
+    control,
     {
       ready: () => true,
       pump: async () => {},
@@ -273,6 +277,63 @@ test("Conversation Turns start first, take no agent slot and have no cap; one pe
   await scheduler.pump();
   await settle();
   assert.ok(started.includes(`turn ${second?.id}`));
+});
+
+test("a Conversation is held from a turn's launch until it settles, though its run ended before; a delete waits (#237, V12)", async (t) => {
+  const steps: (() => void)[] = [];
+  const step = () => new Promise<void>((r) => steps.push(r));
+  const control = new RunControl();
+  const { store, scheduler, settle } = fixture(
+    t,
+    {
+      conversations: {
+        ready: () => true,
+        turn: async (turn) => {
+          await step(); // its setup: the run is still queued
+          store.markRunStarted(turn.id, "/tmp/log");
+          store.repos.runs.finishRun(turn.id, {
+            status: "succeeded",
+            result: "ok",
+            error: null,
+            cost_usd: 0,
+            num_turns: 1,
+            duration_ms: 1,
+            session_id: null,
+            log_path: null,
+          });
+          await step(); // its run has ended, its work has not
+        },
+      },
+    },
+    control,
+  );
+  const [turn] = turns(store, 1);
+  assert.ok(turn);
+  const id = turn.conversation_id;
+  store.repos.conversations.archive(id);
+  const now = store.repos.conversations.conversation(id);
+  const seen = {
+    lastMessageId: now?.last_message_id ?? 0,
+    archivedAt: now?.archived_at ?? "",
+  };
+  const remove = () =>
+    store.repos.conversations.deleteArchived(id, seen, {
+      held: () => control.conversationHolds.held(id),
+      before: () => {},
+    });
+  await scheduler.pump();
+  assert.deepEqual(remove(), { reason: "busy", working: true });
+  steps.shift()?.();
+  await settle();
+  assert.deepEqual(remove(), { reason: "busy", working: false });
+  steps.shift()?.();
+  await settle();
+  assert.equal(remove(), undefined);
+  assert.equal(store.repos.conversations.conversation(id), undefined);
+  // Nothing of it starts again.
+  await scheduler.pump();
+  await settle();
+  assert.equal(steps.length, 0);
 });
 
 test("a factory that cannot start work holds its turns queued", async (t) => {

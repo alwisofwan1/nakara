@@ -1728,6 +1728,8 @@ test("migration 024 keeps every row, id and foreign key, and a deleted row's id 
   // Nothing in the database shows the deleted rows, so each starts after its rows.
   assert.deepEqual(sequences(db), {
     approvals: 1,
+    // From 037, whose table has no rows here.
+    conversation_files: 0,
     events: 1,
     evidence: 1,
     factories: 2,
@@ -1763,6 +1765,8 @@ test("migration 024 starts each sequence after the ids the relay cursors, kv key
   migrate(db, { defaultBudgetUsd: 15 });
   assert.deepEqual(sequences(db), {
     approvals: 9,
+    // From 037, whose table has no rows here.
+    conversation_files: 0,
     events: 12,
     evidence: 30,
     factories: 2,
@@ -1784,6 +1788,8 @@ test("migration 024 ignores malformed and oversized relay cursors, and completes
   assert.equal(schemaVersion(db), MIGRATIONS.length);
   assert.deepEqual(sequences(db), {
     approvals: 1,
+    // From 037, whose table has no rows here.
+    conversation_files: 0,
     events: 1,
     evidence: 1,
     factories: 2,
@@ -1900,4 +1906,67 @@ test("migration 031 adds a Conversation's title source (given for Nakara posts a
   assert.deepEqual(rows(db), before);
   // Every Conversation stays, as it was before the upgrade.
   assert.deepEqual(conversations(), kept);
+});
+
+test("migration 037 keeps every attachment, its id and its indexes, and never hands a freed or copied id out again (#237, V1, V2)", (t) => {
+  const dir = tempDir(t);
+  const db = new DatabaseSync(join(dir, "nakara.db"));
+  t.after(() => db.close());
+  migrate(db, {
+    defaultBudgetUsd: 15,
+    factory: stubFactorySeed,
+    migrations: MIGRATIONS.slice(0, 36),
+  });
+  const version36 = schema(db);
+  db.exec(`
+    INSERT INTO conversations (factory_id, title, created_at, updated_at) VALUES (1, 'a', 't', 't');
+    INSERT INTO conversation_messages (conversation_id, author, body, created_at) VALUES (1, 'operator', 'a', 't');
+    INSERT INTO conversation_files (id, conversation_id, message_id, name, kind, mime, bytes, sha256, source, created_at) VALUES
+      (1, 1, 1, 'a.png', 'image', 'image/png', 1, 'x', 'web', 't'),
+      (3, NULL, NULL, 'b.txt', 'text', 'text/plain', 2, 'y', 'slack', 't');
+    INSERT INTO work_items (title, request, source, budget_usd, created_at, updated_at, factory_id) VALUES ('w', 'w', 'manual', 1, 't', 't', 1);
+    INSERT INTO work_item_files (item_id, file_id, name, kind, mime, bytes) VALUES (1, 9, 'gone.png', 'image', 'image/png', 1);`);
+  const files = () =>
+    db.prepare("SELECT * FROM conversation_files ORDER BY id").all();
+  const indexes = () =>
+    db
+      .prepare(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'conversation_files' ORDER BY name",
+      )
+      .all();
+  const before = files();
+  const indexed = indexes();
+  assert.equal(indexed.length, 2);
+  const upTo37 = {
+    defaultBudgetUsd: 15,
+    migrations: MIGRATIONS.slice(0, 37),
+  };
+  assert.equal(migrate(db, upTo37), 37);
+  assert.deepEqual(files(), before);
+  assert.deepEqual(indexes(), indexed);
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  assert.deepEqual(schema(db), schemaAt(37));
+
+  // Its messages still take their files with them, and the next id is new.
+  db.exec("PRAGMA foreign_keys = ON; DELETE FROM conversation_messages");
+  assert.deepEqual(
+    files().map((r) => r.id),
+    [3],
+  );
+  const insert = () =>
+    db
+      .prepare(
+        "INSERT INTO conversation_files (name, kind, mime, bytes, sha256, source, created_at) VALUES ('n', 'text', 't', 1, 'z', 'web', 't')",
+      )
+      .run().lastInsertRowid;
+  assert.equal(insert(), 10);
+  db.exec("DELETE FROM conversation_files WHERE id = 10");
+  assert.equal(insert(), 11);
+
+  const kept = files();
+  assert.equal(migrateDown(db, 36), 36);
+  assert.deepEqual(schema(db), version36);
+  assert.deepEqual(files(), kept);
+  migrate(db, upTo37);
+  assert.deepEqual(files(), kept);
 });

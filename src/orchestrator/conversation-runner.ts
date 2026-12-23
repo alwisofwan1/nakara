@@ -8,6 +8,7 @@
 import { conversationRefs } from "../domain/conversation-refs.ts";
 import { LEARNINGS_PATH } from "../definition/write.ts";
 import type { IndexedConversation } from "../mcp/conversation-search.ts";
+import { CONVERSATIONS_INDEX } from "./conversation-delete.ts";
 import { transcript } from "./conversation-transcript.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { copyFile, link, mkdir, readFile, rm } from "node:fs/promises";
@@ -636,6 +637,28 @@ export class ConversationRunner {
 
   /** Run a queued turn to its end; it settles in the database whatever happens. */
   async run(scheduled: ScheduledTurn): Promise<void> {
+    try {
+      await this.answer(scheduled);
+    } finally {
+      // The transcripts of other Conversations go with the turn, so none
+      // stays readable here after its delete (#237).
+      const { internal } = conversationDirs(
+        this.config.workDir,
+        scheduled.conversation_id,
+        scheduled.factory_id,
+      );
+      await rm(join(internal, `turn-${scheduled.id}`, CONVERSATIONS_INDEX), {
+        force: true,
+      }).catch((error: unknown) =>
+        this.telemetry.log.warn("conversation.index_cleanup_failed", {
+          run_id: scheduled.id,
+          error,
+        }),
+      );
+    }
+  }
+
+  private async answer(scheduled: ScheduledTurn): Promise<void> {
     const turn = this.store.repos.runs.conversationTurn(scheduled.id);
     if (!turn || turn.status !== "queued") return;
     const def = this.definition();
@@ -748,7 +771,7 @@ export class ConversationRunner {
       ),
     );
     // Earlier Conversations the Foreman may search and read (#184).
-    const conversationsPath = join(turnDir, "conversations.json");
+    const conversationsPath = join(turnDir, CONVERSATIONS_INDEX);
     await writeInternal(
       conversationsPath,
       JSON.stringify(
@@ -851,6 +874,9 @@ export class ConversationRunner {
           },
         }),
         signal: controller.signal,
+        // At once: a crash later in the turn must not lose it, for the next
+        // turn to resume and for a delete to remove (#237).
+        onSession: (id) => this.store.setRunSession(turn.id, id),
         onToolUse: (tool) => {
           tools[tool] = (tools[tool] ?? 0) + 1;
           this.store.countRunTool(turn.id, tool);
@@ -1037,6 +1063,9 @@ export class ConversationRunner {
     );
     const question = messages.find((m) => m.author === "operator");
     if (first?.id !== answer.id || !question) return;
+    // Before its first await: until it settles a delete waits, though the
+    // answer's run has ended and its own run has no row yet (#237).
+    const release = this.control.conversationHolds.hold(turn.conversation_id);
     // Registered before any setup, so a shutdown that comes during it stops it too.
     const controller = new AbortController();
     if (this.stoppingTitles) controller.abort();
@@ -1057,6 +1086,7 @@ export class ConversationRunner {
       .finally(() => {
         this.titleControllers.delete(controller);
         this.titling.delete(running);
+        release();
       });
     this.titling.add(running);
   }

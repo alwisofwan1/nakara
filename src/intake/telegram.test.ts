@@ -1,13 +1,16 @@
-import { type TestContext, test } from "node:test";
+import { after, type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { loadConfig } from "../config.ts";
 import { Store, stubFactorySeed } from "../db.ts";
+import { deleteConversation } from "../orchestrator/conversation-delete.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
+import { filesDir, storePending } from "../runner/attachments.ts";
 import { envSecrets, Logger } from "../telemetry/log.ts";
 import { Metrics } from "../telemetry/metrics.ts";
 import { type TelegramApi, TelegramBridge, telegramHtml } from "./telegram.ts";
@@ -16,6 +19,10 @@ import { type TelegramApi, TelegramBridge, telegramHtml } from "./telegram.ts";
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16]);
 
 /** A bridge over the in-memory default factory and, with `docs`, a second factory "Docs" (@docs). */
+// Never the default data directory: a delete removes files from it (#237).
+const DATA = mkdtempSync(join(tmpdir(), "nakara-telegram-"));
+after(() => rmSync(DATA, { recursive: true, force: true }));
+
 function setup(env: NodeJS.ProcessEnv = {}, { docs = false } = {}) {
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
   if (docs)
@@ -26,7 +33,10 @@ function setup(env: NodeJS.ProcessEnv = {}, { docs = false } = {}) {
       foreman_handle: "docs",
       definition_dir: "docs",
     });
-  const registry = new FactoryRegistry(store, loadConfig(env));
+  const registry = new FactoryRegistry(
+    store,
+    loadConfig({ NAKARA_DATA_DIR: mkdtempSync(join(DATA, "d-")), ...env }),
+  );
   for (const f of registry.factories) f.pump = async () => {}; // no foreman turns in tests
   registry.pump = async () => {}; // Conversation Turns stay queued for the test to read
   const factory = registry.default;
@@ -987,4 +997,176 @@ test("on start the bot sets its command menu, every command the chat answers (#1
     "new",
   ])
     assert.ok(names.includes(name), name);
+});
+
+/** Ask from the chat, end the turn, and archive its Conversation. */
+async function archivedTalk(s: ReturnType<typeof setup>, text: string) {
+  await s.bridge.handle(msg(`/new ${text}`));
+  const standing = 100 + s.calls.length - 1;
+  const id = conversationIds(s.store).at(-1) ?? 0;
+  const [turn] = s.store.repos.runs.conversationTurns(id);
+  assert.ok(turn);
+  s.store.repos.runs.finishRun(turn.id, {
+    status: "succeeded",
+    result: "ok",
+    error: null,
+    cost_usd: 0,
+    num_turns: 1,
+    duration_ms: 1,
+    session_id: null,
+    log_path: null,
+  });
+  const answer = () =>
+    s.store.repos.conversations.addMessage(id, {
+      author: "foreman",
+      factoryId: turn.factory_id,
+      runId: turn.id,
+      body: `Answer to ${text}`,
+    });
+  s.store.repos.conversations.archive(id);
+  return { id, standing, answer };
+}
+
+const conversationIds = (store: Store) =>
+  (
+    store.db.prepare("SELECT id FROM conversations ORDER BY id").all() as {
+      id: number;
+    }[]
+  ).map((r) => r.id);
+
+const remove = ({ registry, store }: ReturnType<typeof setup>, id: number) => {
+  const now = store.repos.conversations.conversation(id);
+  return deleteConversation(registry, id, {
+    lastMessageId: now?.last_message_id ?? 0,
+    archivedAt: now?.archived_at ?? "",
+  });
+};
+
+test("a Conversation deleted while a reply's photo downloads keeps none of it, and takes none that a message has (#237)", async () => {
+  const s = setup();
+  const { id, standing } = await archivedTalk(s, "What is open?");
+  const { workDir } = s.registry.config;
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  // Another message has this one; nothing may take it.
+  const other = await storePending(s.store, workDir, {
+    name: "kept.png",
+    bytes: png,
+    source: "telegram",
+  });
+  assert.ok("id" in other);
+  s.registry.conversations.start(null, "Look", undefined, [other]);
+  const { api } = s.bridge;
+  s.bridge.api = async (method, ...rest) =>
+    method === "getFile" ? { file_path: "photos/1.png" } : api(method, ...rest);
+  // Held open across the delete.
+  let downloads = 0;
+  s.bridge.download = async () => {
+    downloads++;
+    assert.deepEqual(await remove(s, id), { ok: true });
+    return png;
+  };
+  const update = msg("And this?", 42, standing);
+  await s.bridge.handle({
+    ...update,
+    message: { ...update.message, photo: [{ file_id: "P1", file_size: 8 }] },
+  });
+  assert.equal(downloads, 1);
+  assert.equal(s.calls.at(-1)?.[1].text, DELETED);
+  assert.deepEqual(
+    s.store.db
+      .prepare("SELECT id FROM conversation_files")
+      .all()
+      .map((r) => r.id),
+    [other.id],
+  );
+  assert.deepEqual(readdirSync(filesDir(workDir)), [`${other.id}-kept.png`]);
+});
+
+const DELETED =
+  "This Conversation was deleted in Nakara. Ask again to start a new one.";
+
+test("a reply to an answer of a deleted Conversation is told so, and starts nothing; a plain message starts anew (#237, V21)", async () => {
+  const s = setup();
+  const { id, standing } = await archivedTalk(s, "What is open?");
+  assert.deepEqual(await remove(s, id), { ok: true });
+  s.calls.length = 0;
+  const update = msg("And stuck?", 42, standing);
+  await s.bridge.handle({
+    ...update,
+    message: { ...update.message, photo: [{ file_id: "P1", file_size: 6 }] },
+  });
+  // No getFile: the photo is not even fetched.
+  assert.deepEqual(
+    s.calls.map(([method, body]) => [method, body.text]),
+    [["sendMessage", DELETED]],
+  );
+  for (const table of ["conversations", "conversation_files", "runs"])
+    assert.equal(
+      s.store.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n,
+      0,
+      table,
+    );
+  await s.bridge.handle(msg("Something else"));
+  assert.equal(conversationIds(s.store).length, 1);
+});
+
+test("a delete while the chat is being told something writes nothing of it back (#237, V22)", async () => {
+  const s = setup();
+  const a = await archivedTalk(s, "A");
+  const b = await archivedTalk(s, "B");
+  const { api } = s.bridge;
+  /** Run `meanwhile` during the next call to Telegram. */
+  const during = (meanwhile: () => Promise<unknown>) => {
+    s.bridge.api = async (...args) => {
+      s.bridge.api = api;
+      await meanwhile();
+      return api(...args);
+    };
+  };
+  const bound = () =>
+    Object.keys(JSON.parse(s.store.getKv("tg:conversations") ?? "{}"));
+  const links = (id: number) =>
+    s.store.repos.kv.kvKeysWithField("tg:m:", "conversation", id);
+
+  // B goes while A's answer is delivered.
+  a.answer();
+  during(() => remove(s, b.id));
+  await s.bridge.flush();
+  assert.deepEqual(bound(), [String(a.id)]);
+  assert.deepEqual(links(b.id), []);
+  assert.equal(s.store.getKv(`tg:answer:${b.id}`), undefined);
+
+  // A goes while its own next answer is delivered: a second one is not sent,
+  // and a reply to the one that arrived is told of the delete.
+  a.answer();
+  a.answer();
+  s.calls.length = 0;
+  during(() => remove(s, a.id));
+  await s.bridge.flush();
+  assert.deepEqual(
+    s.calls.map(([method]) => method),
+    ["sendMessage"],
+  );
+  assert.deepEqual(bound(), []);
+  assert.deepEqual(links(a.id), []);
+  assert.equal(s.store.getKv(`tg:answer:${a.id}`), undefined);
+  const delivered = s.store.repos.kv
+    .kvKeysWithValue("tg:m:", '{"deleted":true}')
+    .map((key) => Number(key.slice("tg:m:".length)));
+  await s.bridge.handle(msg("Thanks", 42, Math.max(...delivered)));
+  assert.equal(s.calls.at(-1)?.[1].text, DELETED);
+
+  // C goes while the message that stands for its answer is sent.
+  during(async () => {
+    const id = conversationIds(s.store).at(-1) ?? 0;
+    const [turn] = s.store.repos.runs.conversationTurns(id);
+    s.registry.default.stopRun(turn?.id ?? 0);
+    s.store.repos.conversations.archive(id);
+    assert.deepEqual(await remove(s, id), { ok: true });
+  });
+  await s.bridge.handle(msg("C"));
+  assert.deepEqual(conversationIds(s.store), []);
+  assert.deepEqual(bound(), []);
+  assert.deepEqual(s.store.repos.kv.kvKeys("tg:answer:"), []);
+  assert.equal(s.store.getKv("tg:last") ?? "", "");
 });

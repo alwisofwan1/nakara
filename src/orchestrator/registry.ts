@@ -4,6 +4,7 @@ import type { Config } from "../config.ts";
 import type { FactoryRecord, Store } from "../db.ts";
 import { repoClaims } from "../definition/load.ts";
 import { quietTelemetry, type Telemetry } from "../telemetry/metrics.ts";
+import { finishDeletes, removeStaleIndexes } from "./conversation-delete.ts";
 import { ConversationService } from "./conversations.ts";
 import { Factory, type SharedRuntime } from "./factory.ts";
 import { sweepFreedIds } from "./freed-ids.ts";
@@ -121,12 +122,17 @@ export class FactoryRegistry {
     return factory.holdReason;
   }
 
-  /** The orchestrator of the factory with this id. */
   /** What this process's Conversation Turns are writing right now (#144). */
   get conversationLive() {
     return this.control.live;
   }
 
+  /** The Conversations this process works on now, whatever their runs say (#237). */
+  get conversationHolds() {
+    return this.control.conversationHolds;
+  }
+
+  /** The orchestrator of the factory with this id. */
   byFactoryId(id: number): Factory | undefined {
     return this.byId.get(id);
   }
@@ -319,6 +325,12 @@ export class FactoryRegistry {
       this.telemetry,
     );
     await recoverOrphanedRuns(this.store, this.telemetry, this.config);
+    // No turn runs yet: what earlier ones left of other Conversations goes,
+    // and deletes a crash cut short are finished (#237).
+    await removeStaleIndexes(this.config.workDir).catch((error: unknown) =>
+      this.telemetry.log.warn("conversation.index_cleanup_failed", { error }),
+    );
+    await finishDeletes(this);
     this.scheduler.start();
   }
 

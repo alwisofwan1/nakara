@@ -7,6 +7,7 @@ import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { Throttle } from "../orchestrator/throttle.ts";
 import {
+  discardPending,
   FILE_MAX_BYTES,
   FILES_PER_MESSAGE,
   storePending,
@@ -15,6 +16,7 @@ import type { WorkItemOffer } from "../mcp/types.ts";
 import {
   type MadeWorkItems,
   makeConversationWorkItems,
+  type WorkRegistry,
 } from "../web/conversation-work.ts";
 
 /** Said for a voice note, video or audio (#182: out of scope). */
@@ -75,6 +77,17 @@ export async function keepChatFiles(
   }
   return { files: kept, refusals };
 }
+
+/** Remove the files kept for a message that is not posted after all (#237). */
+export const discardFiles = (
+  registry: Pick<FactoryRegistry, "store" | "config">,
+  files: readonly { id: number }[],
+): Promise<void> =>
+  discardPending(
+    registry.store,
+    registry.config.workDir,
+    files.map((f) => f.id),
+  );
 
 /** The chat's line for files it did not read, or null. */
 export const refusedFiles = (refusals: readonly string[]) =>
@@ -163,10 +176,7 @@ export function offerLabel(offer: WorkItemOffer): string {
  * offer drafts, as the Foreman drafted them, through the web thread's path.
  */
 export async function makeOfferedWorkItems(
-  registry: Pick<
-    FactoryRegistry,
-    "store" | "conversations" | "byFactoryId" | "config"
-  >,
+  registry: WorkRegistry,
   messageId: number,
 ): Promise<MadeWorkItems> {
   const store = registry.store;

@@ -1,4 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { usePageCrumbs } from "../app/shell";
+import { GONE } from "../features/threads/delete-text";
 import { conversationQuery, loadPage } from "../lib/api";
 
 /**
@@ -21,4 +23,11 @@ export const Route = createFileRoute("/c/$conversationId")({
           replace: true,
         });
   },
+  notFoundComponent: Gone,
 });
+
+/** A link to a Conversation that was deleted (#237), or never was. */
+function Gone() {
+  usePageCrumbs([{ label: "Conversation" }]);
+  return <p>{GONE}</p>;
+}

@@ -58,7 +58,8 @@ const PATHS: Record<
   | "pencil"
   | "archive"
   | "archive-restore"
-  | "paperclip",
+  | "paperclip"
+  | "trash",
   ReactNode
 > = {
   sparkles: (
@@ -104,6 +105,9 @@ const PATHS: Record<
       <rect width="20" height="5" x="2" y="3" rx="1" />
       <path d="M4 8v11a2 2 0 0 0 2 2h2M20 8v11a2 2 0 0 1-2 2h-2M9 15l3-3 3 3M12 12v9" />
     </>
+  ),
+  trash: (
+    <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6" />
   ),
   paperclip: (
     <path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" />

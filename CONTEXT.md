@@ -230,6 +230,7 @@ _Avoid_: Dependency, sub-task, blocked item
 - A **Work Item** belongs to exactly one **Factory** and has many **Events**, **Runs**, **Messages** and **Approvals**
 - A **Conversation** belongs to one **Factory** or to **Home**, and has many **Messages** and **Conversation Turns**
 - A **Conversation** may become zero or more **Work Items**; each such **Work Item** links back to it, carries the **Conversation**'s transcript to its first **Foreman Turn**, and shows live in the **Conversation**
+- The **Operator** can permanently delete an archived **Conversation**; its **Messages**, attachments and **Conversation Turns** go with it, and its **Work Items** stay without the link back
 - A **Conversation Turn** belongs to exactly one **Foreman**; a **Conversation** with **Mentions** of two **Factories** gets one turn from each **Foreman**, each billed to its own **Factory**
 - A **Work Item** waits for at most one other **Work Item**; the waits never form a cycle
 - A **Linked Work Item** starts when the other's **Pull Request** merges; if the other closes without merging, it waits for the **Operator** to go on without it or cancel it

@@ -1,13 +1,44 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { loadConfig } from "../config.ts";
 import { Store, stubFactorySeed } from "../db.ts";
+import { filesDir, storePending } from "../runner/attachments.ts";
+import { FactoryRegistry } from "./registry.ts";
 import { Logger } from "../telemetry/log.ts";
 import { sweepFreedIds } from "./freed-ids.ts";
+
+test("an attachment's id that only its bytes on disk show is not handed out again (#237, V3)", async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), "nakara-freed-files-"));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const config = loadConfig({
+    NAKARA_DATA_DIR: dataDir,
+    NAKARA_BACKUP_DIR: join(dataDir, "backups"),
+    NAKARA_GITHUB_MIRROR: "false",
+  });
+  await mkdir(filesDir(config.workDir), { recursive: true });
+  for (const name of ["20-a.png", "x-b.png", "0099-c.png"])
+    await writeFile(join(filesDir(config.workDir), name), "bytes");
+  const store = new Store(join(dataDir, "nakara.db"), {
+    defaultBudgetUsd: 15,
+    factory: stubFactorySeed,
+  });
+  t.after(() => store.close());
+  const registry = new FactoryRegistry(store, config);
+  await registry.start();
+  const next = await storePending(store, config.workDir, {
+    name: "next.txt",
+    bytes: new TextEncoder().encode("next"),
+    source: "web",
+  });
+  assert.ok("id" in next);
+  assert.equal(next.id, 21);
+  await registry.drain(1000);
+});
 
 test("the startup sweep reserves the ids folders show, and removes only the state of factories and items that are gone", async (t) => {
   const dataDir = await mkdtemp(join(tmpdir(), "nakara-freed-"));

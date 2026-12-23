@@ -15,6 +15,7 @@ import { GithubApp } from "./intake/github-app.ts";
 import { GithubPoller } from "./intake/github.ts";
 import { Scheduler } from "./intake/schedule.ts";
 import { slackBridge } from "./intake/slack.ts";
+import { finishDeletes } from "./orchestrator/conversation-delete.ts";
 import { EvidencePublisher } from "./orchestrator/evidence-publisher.ts";
 import {
   TelegramBridge,
@@ -107,6 +108,10 @@ const archiveSweep = () => {
   sweepPendingFiles(registry.store, config.workDir).then(
     (count) => count && log.info("conversation_files.swept", { count }),
     (error) => log.warn("conversation_files.sweep_failed", { error }),
+  );
+  // Files of deleted Conversations that could not be removed then (#237).
+  void finishDeletes(registry).then(
+    (count) => count && log.info("conversations.deletes_finished", { count }),
   );
 };
 archiveSweep();
