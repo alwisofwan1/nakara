@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
-import { runsQuery, setupQuery, statusQuery, unreadQuery } from "../lib/api";
+import { runsQuery, statusQuery, unreadQuery } from "../lib/api";
 import { Icon, type IconName } from "../ui/icons";
 import { useTheme } from "./theme";
 
@@ -17,7 +17,7 @@ function RailLink({
   mark,
   onNavigate,
 }: {
-  to: "/home" | "/inbox" | "/runs" | "/setup";
+  to: "/home" | "/inbox" | "/runs";
   icon: IconName;
   label: string;
   /** What the mark says, read after the name ("3 waiting"). */
@@ -33,13 +33,14 @@ function RailLink({
       activeOptions={{ includeSearch: false }}
       activeProps={{ "aria-current": "page" }}
       aria-describedby={note ? noteId : undefined}
+      title={label}
       onClick={onNavigate}
     >
       <span className="rail-tile">
         <Icon name={icon} className="size-icon-rail" />
         {note && mark}
       </span>
-      {label}
+      <span className="sr-only">{label}</span>
       {note && (
         <span id={noteId} hidden>
           {note}
@@ -68,7 +69,10 @@ function ThemeToggle() {
   );
 }
 
-/** The workspace's pages, New work, the theme switch and the Operator. */
+/**
+ * The workspace's three places (Home, Inbox, Runs), New work, the theme
+ * switch and the Operator. Setup lives in the top bar's health panel.
+ */
 export function Rail({
   onNewWork,
   onNavigate,
@@ -79,18 +83,9 @@ export function Rail({
   const status = useQuery(statusQuery).data;
   // As the Runs page's Running filter counts them, foreman runs included.
   const live = useQuery(runsQuery({ status: "running" })).data;
-  // The Setup page's checks run Docker on the server, so the rail asks once
-  // per load and then at most every five minutes; the Setup page itself
-  // always checks afresh.
-  const setup = useQuery({
-    ...setupQuery,
-    staleTime: 5 * 60_000,
-    refetchOnWindowFocus: false,
-  }).data;
   const waiting = status?.inbox ?? 0;
   const unreadHome = useQuery(unreadQuery).data?.home ?? 0;
   const running = live?.runs.length ?? 0;
-  const failing = setup?.counts.fail ?? 0;
   return (
     <nav className="rail" aria-label="Main">
       <Link
@@ -136,18 +131,6 @@ export function Rail({
             {running}
           </span>
         }
-        onNavigate={onNavigate}
-      />
-      <RailLink
-        to="/setup"
-        icon="wrench"
-        label="Setup"
-        note={
-          failing
-            ? `${failing} ${failing === 1 ? "check fails" : "checks fail"}`
-            : undefined
-        }
-        mark={<span className="rail-dot" aria-hidden="true" />}
         onNavigate={onNavigate}
       />
       <span className="flex-1" />

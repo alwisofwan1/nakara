@@ -1,7 +1,14 @@
 import { expect, type Page, test } from "@playwright/test";
 import { loadHistory, toFoot } from "./feed.ts";
 
-test("a stale backup is flagged in the footer and the shell", async ({
+/** The top bar's health pill, opened: GitHub, live, Telegram, slots, backup. */
+async function systemStatus(page: Page) {
+  const panel = page.getByRole("region", { name: "System status" });
+  if (!(await panel.isVisible())) await page.locator(".health-pill").click();
+  return panel;
+}
+
+test("a stale backup is flagged in the health pill and the shell", async ({
   page,
 }, testInfo) => {
   const status = await (await page.request.get("./api/status")).json();
@@ -10,7 +17,10 @@ test("a stale backup is flagged in the footer and the shell", async ({
     route.fulfill({ json: { ...status, backup: { at, intervalHours: 24 } } }),
   );
   await page.goto("./activity");
-  await expect(page.locator("footer")).toContainText("Backup · 3d ago · Stale");
+  await expect(page.locator(".health-pill")).toHaveText("Backup stale");
+  await expect(await systemStatus(page)).toContainText(
+    "Backup · 3d ago · Stale",
+  );
   // Lighthouse's banner (a broken fixture factory) is covered by factories.spec.ts.
   await expect(
     page.getByRole("alert").filter({ hasNotText: "Lighthouse" }),
@@ -94,11 +104,11 @@ test("Activity shows each scorer's judgments of sampled reports", async ({
     }),
   );
   await page.goto("./activity");
-  const strip = page
-    .getByRole("region", { name: "Scores" })
-    .getByLabel("Scorer implement-proof");
+  const scores = page.getByRole("region", { name: "Scores" });
+  await expect(scores).toContainText("Qualityimplement-proof");
+  await expect(scores).toContainText("9 sampled, 1 judging");
+  const strip = scores.getByLabel("Scorer implement-proof");
   for (const [label, value, note] of [
-    ["Scorer", "implement-proof", "9 sampled, 1 judging"],
     ["Pass rate", "71%", "5 of 7 judged"],
     ["Mean score", "0.79", "0 to 1"],
     ["Not judged", "1", "score runs without a label"],
@@ -148,19 +158,20 @@ test("shell, live status, legacy navigation and mobile menu", async ({
     page.getByRole("heading", { name: "Activity", exact: true }),
   ).toBeVisible();
   await expect(page).toHaveTitle("Activity · Default · Nakara");
-  await expect(page.locator("footer")).toContainText("Slots · 1/2 busy");
+  const status = await systemStatus(page);
+  await expect(status).toContainText("Slots · 1/2 busy");
   expect((await events).headers()["content-type"]).toContain(
     "text/event-stream",
   );
   // The fixture snapshots the database at startup; the suite runs for minutes.
-  await expect(page.locator("footer")).toContainText(
+  await expect(status).toContainText(
     /Backup · (just now|\d+m ago)(?! · Stale)/,
   );
   await expect(
     page.getByRole("alert").filter({ hasNotText: "Lighthouse" }),
   ).toHaveCount(0);
-  const time = page
-    .locator("footer div")
+  const time = status
+    .getByRole("listitem")
     .filter({ hasText: "GitHub poll" })
     .locator("time");
   await expect(time).toHaveAttribute("datetime", /T/);
@@ -299,13 +310,14 @@ async function activity(page: Page) {
   await expect(smoke).toContainText("Manual");
   await expect(smoke).not.toContainText("Spec needs approval");
 
-  await page.getByRole("button", { name: "Source: all" }).click();
-  await page.getByRole("menuitemradio", { name: "Telegram" }).click();
+  const source = page.getByRole("radiogroup", { name: "Source" });
+  await expect(source.getByRole("radio", { name: "All" })).toBeChecked();
+  await source.getByRole("radio", { name: "Telegram" }).check();
   await expect(page).toHaveURL(/source=telegram/);
   await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(1);
   await expect(group("Building")).toContainText("Daily digest");
-  await page.getByRole("button", { name: "Source: Telegram" }).click();
-  await page.getByRole("menuitemradio", { name: "All sources" }).click();
+  await source.getByRole("radio", { name: "All" }).check();
+  await expect(page).not.toHaveURL(/source=/);
   // Other specs add items to the shared fixture, so rows are found by content.
   await expect(smoke).toBeVisible();
   await expect(group("Building")).toContainText("Daily digest");
@@ -603,15 +615,19 @@ test("app shell: rail badges, current page, New work and the theme switch", asyn
   const rail = page.getByRole("navigation", { name: "Main" });
   const inbox = rail.getByRole("link", { name: "Inbox", exact: true });
   const runs = rail.getByRole("link", { name: "Runs", exact: true });
-  const setupLink = rail.getByRole("link", { name: "Setup", exact: true });
+  // Setup moved off the rail: the health pill names failing checks.
+  await expect(rail.getByRole("link", { name: "Setup" })).toHaveCount(0);
   // Counts are the links' descriptions, from the data the pages show.
   await expect(inbox).toHaveAccessibleDescription(`${status.inbox} waiting`);
   expect(live.runs.length).toBeGreaterThan(0);
   await expect(runs).toHaveAccessibleDescription(`${live.runs.length} running`);
   expect(setup.counts.fail).toBeGreaterThan(0);
-  await expect(setupLink).toHaveAccessibleDescription(
-    `${setup.counts.fail} ${setup.counts.fail === 1 ? "check fails" : "checks fail"}`,
-  );
+  const fails = `${setup.counts.fail} ${setup.counts.fail === 1 ? "check fails" : "checks fail"}`;
+  const setupLink = (await systemStatus(page)).getByRole("link", {
+    name: /^Setup/,
+  });
+  await expect(setupLink).toHaveText(`Setup${fails}`);
+  await page.keyboard.press("Escape");
   await expect(inbox).toHaveAttribute("aria-current", "page");
   await expect(runs).not.toHaveAttribute("aria-current");
   await runs.click();
@@ -672,7 +688,7 @@ test("app shell: rail badges, current page, New work and the theme switch", asyn
   await expect(drawer).toBeHidden();
 });
 
-test("sidebar: factories as channels, agents at work and the status footer", async ({
+test("sidebar: factories as channels, agents at work; status in the top bar", async ({
   page,
 }, testInfo) => {
   const live = await (
@@ -706,12 +722,19 @@ test("sidebar: factories as channels, agents at work and the status footer", asy
     ).toHaveAttribute("href", new RegExp(`/items/${run.itemId}$`));
   await expect(agents).not.toContainText("No agent is running");
 
-  // The footer keeps today's facts.
-  const footer = sidebar.locator("footer");
+  // The health panel keeps the old footer's facts.
+  await expect(sidebar.locator("footer")).toHaveCount(0);
+  const footer = await systemStatus(page);
   await expect(footer).toContainText("GitHub poll ·");
   await expect(footer).toContainText(/Telegram · (Not configured|Configured)/);
   await expect(footer).toContainText(/Slots · \d+\/\d+ busy/);
   await expect(footer).toContainText("Backup ·");
+  await expect(footer.getByRole("link", { name: /^Setup/ })).toHaveAttribute(
+    "href",
+    /\/setup$/,
+  );
+  await page.keyboard.press("Escape");
+  await expect(footer).toBeHidden();
 
   for (const theme of ["light", "dark"]) {
     await page.evaluate((t) => {
@@ -731,7 +754,7 @@ test("sidebar: factories as channels, agents at work and the status footer", asy
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
-test("channel header: every factory page's tabs, counts and phone scrolling", async ({
+test("channel header: one row of daily tabs, Configure for the rest, phone scrolling", async ({
   page,
 }, testInfo) => {
   const agents = await (
@@ -747,20 +770,28 @@ test("channel header: every factory page's tabs, counts and phone scrolling", as
   const tabs = page.getByRole("tablist", { name: "Factory pages" });
   const tab = (name: string) =>
     tabs.getByRole("tab", { name: new RegExp(`^${name}`) });
+  const configure = tabs.getByRole("button", { name: /^Configure/ });
   for (const [path, name] of [
     ["activity", "Activity"],
-    ["blueprint", "Blueprint"],
+    ["blueprint", null],
     ["agents", "Agents"],
     ["automations", "Automations"],
-    ["definition", "Definition"],
-    ["settings", "Settings"],
+    ["definition", null],
+    ["settings", null],
   ] as const) {
     await page.goto(`./f/default/${path}`);
     await expect(
       page.getByRole("heading", { name: "default", exact: true }),
     ).toBeVisible();
-    await expect(tab(name)).toHaveAttribute("aria-selected", "true");
-    await expect(tabs.locator('[aria-selected="true"]')).toHaveCount(1);
+    if (name) {
+      await expect(tab(name)).toHaveAttribute("aria-selected", "true");
+      await expect(tabs.locator('[aria-selected="true"]')).toHaveCount(1);
+      await expect(configure).not.toHaveAttribute("data-active");
+    } else {
+      // Blueprint, Definition and Settings sit behind Configure.
+      await expect(tabs.locator('[aria-selected="true"]')).toHaveCount(0);
+      await expect(configure).toHaveAttribute("data-active", "true");
+    }
     for (const theme of ["light", "dark"]) {
       await page.evaluate((t) => {
         document.documentElement.dataset.theme = t;
@@ -770,23 +801,37 @@ test("channel header: every factory page's tabs, counts and phone scrolling", as
       });
     }
   }
-  // Counts are what each tab lists.
+  // The header is one row: no search or settings icons beside the name.
+  await expect(
+    page.getByRole("link", { name: "Factory settings" }),
+  ).toHaveCount(0);
+  // Counts are what each tab lists; Definition's problems show on Configure.
   await expect(tab("Agents")).toHaveText(`Agents${agents.length}`);
   await expect(tab("Automations")).toHaveText(
     `Automations${automations.length}`,
   );
   const problems = definition.errors.length + definition.warnings.length;
-  await expect(tab("Definition")).toHaveText(
-    problems ? `Definition${problems}` : "Definition",
+  await expect(configure).toHaveText(
+    problems ? `Configure${problems}` : "Configure",
   );
-  // A nested page keeps its tab selected; links keep their URLs.
+  // A nested page keeps its tab selected; Configure's entries are links.
   await page.goto("./f/default/agents/review");
   await expect(tab("Agents")).toHaveAttribute("aria-selected", "true");
-  await tab("Blueprint").click();
+  await configure.click();
+  const menu = page.getByRole("menu");
+  for (const [name, path] of [
+    ["Blueprint", "blueprint"],
+    ["Connectors", "connectors"],
+    ["Definition", "definition"],
+    ["Settings", "settings"],
+  ])
+    await expect(
+      menu.getByRole("menuitem", { name: new RegExp(`^${name}`) }),
+    ).toHaveAttribute("href", new RegExp(`/f/default/${path}$`));
+  await page.screenshot({ path: testInfo.outputPath("configure-menu.png") });
+  await menu.getByRole("menuitem", { name: "Blueprint" }).click();
   await expect(page).toHaveURL(/\/f\/default\/blueprint$/);
-  await expect(
-    page.getByRole("link", { name: "Factory settings" }),
-  ).toHaveAttribute("href", /\/f\/default\/settings$/);
+  await expect(configure).toHaveAttribute("data-active", "true");
 
   // On a phone the tab row scrolls within itself, not the page.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -868,13 +913,11 @@ test("palette: Ctrl K and Cmd K, filter, keyboard choice and Escape", async ({
   await expect(palette).toBeHidden();
   await expect(search).toBeFocused();
 
-  // The sidebar's find button and the workspace name open it too.
+  // The workspace name opens it too; the top bar's is the one search box.
   const sidebar = page.locator(".desktop-sidebar");
-  await sidebar
-    .getByRole("button", { name: "Find a factory or Work Item…" })
-    .click();
-  await expect(palette).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(
+    sidebar.getByRole("button", { name: "Find a factory or Work Item…" }),
+  ).toHaveCount(0);
   await sidebar
     .getByRole("button", { name: "Nakara: search or jump to" })
     .click();

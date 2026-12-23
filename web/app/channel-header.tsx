@@ -1,5 +1,6 @@
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useMatchRoute } from "@tanstack/react-router";
 import type { FactoryDto } from "../../src/web/api.ts";
 import {
   activityQuery,
@@ -10,34 +11,24 @@ import {
 } from "../lib/api";
 import { Icon, type IconName } from "../ui/icons";
 import { FactoryAvatar, PausedChip } from "./factory";
-import { useOpenPalette } from "./palette";
 
 type TabRoute =
   | "/f/$slug/threads"
   | "/f/$slug/activity"
-  | "/f/$slug/blueprint"
   | "/f/$slug/agents"
-  | "/f/$slug/automations"
-  | "/f/$slug/connectors"
-  | "/f/$slug/definition"
-  | "/f/$slug/settings";
+  | "/f/$slug/automations";
 
 /** One page of the factory; its count, if any, is what the page lists. */
 function Tab({
   slug,
   to,
-  icon,
   label,
   count,
-  attention,
 }: {
   slug: string;
   to: TabRoute;
-  icon: IconName;
   label: string;
   count?: number | undefined;
-  /** The count asks for the Operator (Definition's warnings). */
-  attention?: boolean;
 }) {
   return (
     <Link
@@ -48,26 +39,101 @@ function Tab({
       aria-selected={false}
       activeProps={{ "aria-selected": true }}
     >
-      <Icon name={icon} className="channel-tab-icon" />
       {label}
-      {Boolean(count) && (
-        <span
-          className={attention ? "tab-count tab-count-attention" : "tab-count"}
-        >
-          {count}
-        </span>
-      )}
+      {Boolean(count) && <span className="tab-count">{count}</span>}
     </Link>
   );
 }
 
+type ConfigRoute =
+  | "/f/$slug/blueprint"
+  | "/f/$slug/connectors"
+  | "/f/$slug/definition"
+  | "/f/$slug/settings";
+
+/** The factory's setup pages, behind one Configure menu. */
+const CONFIG: { to: ConfigRoute; icon: IconName; label: string }[] = [
+  { to: "/f/$slug/blueprint", icon: "workflow", label: "Blueprint" },
+  { to: "/f/$slug/connectors", icon: "plug", label: "Connectors" },
+  { to: "/f/$slug/definition", icon: "code-xml", label: "Definition" },
+  { to: "/f/$slug/settings", icon: "sliders", label: "Settings" },
+];
+
 /**
- * Every factory page's header: the factory as a channel, and its pages as
- * tabs. Each tab is the page's own route, so links keep working.
+ * Blueprint, Connectors, Definition and Settings as one menu: pages the
+ * Operator sets up once, kept out of the daily tabs. Marked current while one
+ * of them is open; Definition's problems show on it, as they did on its tab.
+ */
+function ConfigureMenu({
+  slug,
+  connectors,
+  problems,
+}: {
+  slug: string;
+  connectors: number | undefined;
+  problems: number;
+}) {
+  const current = useMatchRoute();
+  const active = CONFIG.some(({ to }) =>
+    Boolean(current({ to, params: { slug }, fuzzy: true })),
+  );
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger
+        className="channel-tab"
+        data-active={active || undefined}
+        aria-describedby={problems ? `${slug}-config-problems` : undefined}
+      >
+        Configure
+        {problems > 0 && (
+          <span className="tab-count tab-count-attention" aria-hidden="true">
+            {problems}
+          </span>
+        )}
+        <Icon name="chevron-down" className="channel-tab-icon" />
+        {problems > 0 && (
+          <span id={`${slug}-config-problems`} hidden>
+            {problems} definition {problems === 1 ? "problem" : "problems"}
+          </span>
+        )}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="start" sideOffset={4} className="menu">
+          {CONFIG.map(({ to, icon, label }) => (
+            <DropdownMenu.Item key={to} asChild className="menu-item menu-link">
+              <Link to={to} params={{ slug }}>
+                <Icon
+                  name={icon}
+                  className="size-icon-sm shrink-0 text-muted"
+                />
+                <span className="flex-1">{label}</span>
+                {label === "Connectors" && Boolean(connectors) && (
+                  <span className="text-caption text-muted tabular-nums">
+                    {connectors}
+                  </span>
+                )}
+                {label === "Definition" && problems > 0 && (
+                  <span className="tab-count tab-count-attention">
+                    {problems}
+                  </span>
+                )}
+              </Link>
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+/**
+ * Every factory page's header, on one line: the factory as a channel, its
+ * daily pages as tabs and its setup pages behind Configure. Each tab is the
+ * page's own route, so links keep working. The description is the name's
+ * title; search is the top bar's.
  */
 export function ChannelHeader({ factory }: { factory: FactoryDto }) {
   const { slug } = factory;
-  const openPalette = useOpenPalette();
   const open = useQuery(activityQuery(slug)).data?.summary.open;
   const agents = useQuery(agentsQuery(slug)).data;
   const automations = useQuery(automationsQuery(slug)).data;
@@ -80,92 +146,42 @@ export function ChannelHeader({ factory }: { factory: FactoryDto }) {
     : 0;
   return (
     <header className="channel-header">
-      <div className="channel-top">
+      <h2
+        className="channel-name"
+        title={
+          factory.description
+            ? `${factory.name}: ${factory.description}`
+            : factory.name
+        }
+      >
         <FactoryAvatar
           name={factory.name}
           color={factory.avatarColor}
           size="md"
         />
-        <div className="min-w-0 flex-1">
-          <h2 className="channel-name" title={factory.name}>
-            {slug}
-            {factory.paused && <PausedChip />}
-          </h2>
-          {/* factory.yaml's description, under the name. */}
-          {factory.description && (
-            <p className="channel-description" title={factory.description}>
-              {factory.description}
-            </p>
-          )}
-        </div>
-        <button
-          type="button"
-          className="channel-icon"
-          aria-label="Search"
-          title="Search"
-          onClick={openPalette}
-        >
-          <Icon name="search" className="size-icon-rail" />
-        </button>
-        <Link
-          className="channel-icon"
-          to="/f/$slug/settings"
-          params={{ slug }}
-          aria-label="Factory settings"
-          title="Factory settings"
-        >
-          <Icon name="sliders" className="size-icon-rail" />
-        </Link>
-      </div>
+        {slug}
+        {factory.paused && <PausedChip />}
+      </h2>
       <div className="channel-tabs" role="tablist" aria-label="Factory pages">
-        <Tab
-          slug={slug}
-          to="/f/$slug/threads"
-          icon="message-square"
-          label="Threads"
-          count={open}
-        />
-        <Tab slug={slug} to="/f/$slug/activity" icon="chart" label="Activity" />
-        <Tab
-          slug={slug}
-          to="/f/$slug/blueprint"
-          icon="workflow"
-          label="Blueprint"
-        />
+        <Tab slug={slug} to="/f/$slug/threads" label="Threads" count={open} />
+        <Tab slug={slug} to="/f/$slug/activity" label="Activity" />
         <Tab
           slug={slug}
           to="/f/$slug/agents"
-          icon="bot"
           label="Agents"
           count={agents?.length}
         />
         <Tab
           slug={slug}
           to="/f/$slug/automations"
-          icon="zap"
           label="Automations"
           count={automations?.length}
         />
-        <Tab
+        <span className="channel-tab-sep" aria-hidden="true" />
+        <ConfigureMenu
           slug={slug}
-          to="/f/$slug/connectors"
-          icon="plug"
-          label="Connectors"
-          count={connectors}
-        />
-        <Tab
-          slug={slug}
-          to="/f/$slug/definition"
-          icon="code-xml"
-          label="Definition"
-          count={problems}
-          attention
-        />
-        <Tab
-          slug={slug}
-          to="/f/$slug/settings"
-          icon="sliders"
-          label="Settings"
+          connectors={connectors}
+          problems={problems}
         />
       </div>
     </header>

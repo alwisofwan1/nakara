@@ -12,10 +12,11 @@ test("the Connectors tab lists the catalog and, for a repository-owned definitio
   await expect(
     page.getByRole("heading", { name: "Connectors", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("tab", { name: /Connectors/ })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  await expect(
+    page
+      .getByRole("tablist", { name: "Factory pages" })
+      .getByRole("button", { name: /^Configure/ }),
+  ).toHaveAttribute("data-active", "true");
   await expect(
     page.getByText("None yet. Add one from the catalog below."),
   ).toBeVisible();

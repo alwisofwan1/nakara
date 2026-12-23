@@ -1,16 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLiveState } from "./live-events";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import type { AgentType } from "../../src/web/api.ts";
-import {
-  inboxQuery,
-  pollGithub,
-  runsQuery,
-  statusQuery,
-  unreadQuery,
-} from "../lib/api";
-import { backupStale, relativeTime } from "../lib/format";
+import { inboxQuery, runsQuery, statusQuery, unreadQuery } from "../lib/api";
 import { Icon } from "../ui/icons";
 import { useFactories } from "./factory";
 import { useOpenPalette } from "./palette";
@@ -113,10 +105,7 @@ function AgentsAtWork({ onNavigate }: { onNavigate?: () => void }) {
   return (
     // Not a labelled region: its name would match the Runs page's Agent filter.
     <section className="sidebar-section">
-      <h2 className="sidebar-heading">
-        <Icon name="bot" className="size-icon shrink-0" />
-        Agents at work
-      </h2>
+      <h2 className="sidebar-heading">Agents at work</h2>
       {data && runs.length === 0 && (
         <p className="sidebar-empty">No agent is running</p>
       )}
@@ -167,166 +156,16 @@ function AgentsAtWork({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-/** One footer line, led by a dot in its state's colour. */
-function StatusLine({
-  tone,
-  children,
-}: {
-  tone: "ok" | "bad" | "idle";
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="status-line">
-      <span className={`status-dot status-dot-${tone}`} aria-hidden="true" />
-      <span>{children}</span>
-    </div>
-  );
-}
-
-/** Whether live updates arrive (#167); while lost, pages refetch by polling. */
-function LiveLine() {
-  const state = useLiveState();
-  return (
-    <StatusLine
-      tone={state === "live" ? "ok" : state === "lost" ? "bad" : "idle"}
-    >
-      Live ·{" "}
-      {state === "live"
-        ? "Connected"
-        : state === "lost"
-          ? "Reconnecting, polling meanwhile"
-          : "Connecting"}
-    </StatusLine>
-  );
-}
-
-type GithubPoll = { at: string; error: string | null } | null;
-type Bucket = { limit: number; remaining: number };
-type Quotas = { core?: Bucket; graphql?: Bucket };
-type Quota = (Quotas & { app?: Quotas }) | null;
-
-const left = (name: string, q: Quotas) =>
-  q.core && q.graphql
-    ? `${name} core ${q.core.remaining.toLocaleString()}/${q.core.limit.toLocaleString()}, GraphQL ${q.graphql.remaining.toLocaleString()}/${q.graphql.limit.toLocaleString()}`
-    : null;
-
-/** The API quotas left, as a short line (#178, #187). */
-const quotaText = (quota: Quota) => {
-  if (!quota) return undefined;
-  const parts = [
-    left("Your login:", quota),
-    quota.app ? left("GitHub App:", quota.app) : null,
-  ].filter(Boolean);
-  return parts.length ? `API quota left. ${parts.join(". ")}` : undefined;
-};
-
-/**
- * The last GitHub poll. A failed one opens to its error and a Retry (#178):
- * a red dot alone does not say what broke or what to do.
- */
-function GithubLine({ github, quota }: { github: GithubPoll; quota: Quota }) {
-  const client = useQueryClient();
-  const retry = useMutation({
-    mutationFn: pollGithub,
-    onSuccess: ({ github: poll }) =>
-      client.setQueryData(
-        statusQuery.queryKey,
-        (current) => current && { ...current, github: poll },
-      ),
-  });
-  const line = (
-    <>
-      GitHub poll ·{" "}
-      {github ? (
-        <>
-          <time dateTime={github.at} title={github.at}>
-            {new Date(github.at).toLocaleTimeString()}
-          </time>
-          {github.error ? " · Failed" : ""}
-        </>
-      ) : (
-        "Not yet polled"
-      )}
-    </>
-  );
-  if (!github?.error)
-    return (
-      <div title={quotaText(quota)}>
-        <StatusLine tone={github ? "ok" : "idle"}>{line}</StatusLine>
-      </div>
-    );
-  return (
-    <details className="status-details">
-      <summary className="status-line">
-        <span className="status-dot status-dot-bad" aria-hidden="true" />
-        <span>{line}</span>
-      </summary>
-      <div className="status-details-body">
-        <pre className="status-error">{github.error}</pre>
-        {quota && <p>{quotaText(quota)}</p>}
-        <button
-          type="button"
-          className="ghost"
-          disabled={retry.isPending}
-          onClick={() => retry.mutate()}
-        >
-          {retry.isPending ? "Polling GitHub…" : "Retry"}
-        </button>
-        {retry.isError && <p role="alert">{retry.error.message}</p>}
-      </div>
-    </details>
-  );
-}
-
-function StatusFooter() {
-  const { data, isError } = useQuery(statusQuery);
-  if (!data)
-    return (
-      <footer className="sidebar-footer">
-        <p role="status">
-          {isError ? "Status unavailable. Reconnecting…" : "Loading status…"}
-        </p>
-      </footer>
-    );
-  const stale = backupStale(data.backup);
-  return (
-    <footer className="sidebar-footer">
-      <GithubLine github={data.github} quota={data.githubQuota} />
-      <LiveLine />
-      <StatusLine tone={data.telegram.configured ? "ok" : "idle"}>
-        Telegram · {data.telegram.configured ? "Configured" : "Not configured"}
-      </StatusLine>
-      <StatusLine tone="idle">
-        Slots · {data.slots.busy}/{data.slots.total} busy
-      </StatusLine>
-      <StatusLine tone={!data.backup.at || stale ? "bad" : "ok"}>
-        Backup ·{" "}
-        {data.backup.at ? (
-          <>
-            <time dateTime={data.backup.at} title={data.backup.at}>
-              {relativeTime(data.backup.at)}
-            </time>
-            {stale ? " · Stale" : ""}
-          </>
-        ) : (
-          "None yet"
-        )}
-      </StatusLine>
-    </footer>
-  );
-}
-
 /**
  * The channel list: factories like channels, the runs going on now and the
- * instance's status. `current` is the open factory, if any.
+ * workspace pages. The instance's status is the top bar's health pill.
+ * `current` is the open factory, if any.
  */
 export function Sidebar({
   current,
-  onNewWork,
   onNavigate,
 }: {
   current: string | undefined;
-  onNewWork: () => void;
   onNavigate?: () => void;
 }) {
   const { data } = useQuery(statusQuery);
@@ -347,32 +186,9 @@ export function Sidebar({
           Nakara
           <Icon name="chevron-down" className="size-icon-sm" />
         </button>
-        <Link
-          className="sidebar-icon"
-          to="/setup"
-          aria-label="Setup"
-          title="Setup"
-          onClick={onNavigate}
-        >
-          <Icon name="wrench" className="size-icon-sm" />
-        </Link>
-        <button
-          type="button"
-          className="sidebar-icon"
-          aria-label="New work"
-          title="New work"
-          onClick={onNewWork}
-        >
-          <Icon name="plus" className="size-icon-sm" />
-        </button>
       </div>
-      <button type="button" className="sidebar-find" onClick={openPalette}>
-        <Icon name="search" className="size-icon-sm shrink-0" />
-        Find a factory or Work Item…
-      </button>
       <nav className="sidebar-section" aria-labelledby={headingId}>
         <div className="sidebar-heading">
-          <Icon name="hash" className="size-icon shrink-0" />
           <h2 id={headingId} className="flex-1">
             Factories
           </h2>
@@ -434,7 +250,6 @@ export function Sidebar({
           Settings
         </Link>
       </nav>
-      <StatusFooter />
     </>
   );
 }

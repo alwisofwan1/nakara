@@ -42,17 +42,16 @@
     height: calc(100dvh - var(--spacing-top-bar));
   }
   .rail {
-    @apply flex h-full flex-col items-center gap-3 bg-chrome pt-1 pb-3;
+    @apply flex h-full flex-col items-center gap-2 bg-chrome pt-1 pb-3;
     width: var(--spacing-rail);
     overflow-y: auto;
   }
   .rail-logo {
     @apply mb-1 flex size-tile shrink-0 items-center justify-center rounded-tile bg-text text-bg;
   }
+  /* A destination is its tile alone; the name is its label and title. */
   .rail-item {
-    @apply flex flex-col items-center gap-1 font-semibold text-muted;
-    font-size: var(--text-label);
-    line-height: var(--text-label--line-height);
+    @apply flex items-center text-muted;
   }
   .rail-tile {
     @apply relative flex size-tile items-center justify-center rounded-tile;
@@ -161,12 +160,6 @@
   .workspace-name:hover {
     @apply bg-hover;
   }
-  .sidebar-find {
-    @apply mx-1 flex h-control-sm items-center gap-2 rounded-control-sm border border-line bg-soft px-inset-control-sm text-control text-muted;
-  }
-  .sidebar-find:hover {
-    @apply text-text;
-  }
   .sidebar-icon {
     @apply flex size-icon-button-sm shrink-0 items-center justify-center rounded-control-sm text-muted;
   }
@@ -176,8 +169,9 @@
   .sidebar-section ul {
     @apply grid gap-px;
   }
+  /* Section names as small uppercase labels, so the rows lead. */
   .sidebar-heading {
-    @apply mb-1 flex h-row items-center gap-2 px-inset-row text-nav text-muted;
+    @apply mb-0.5 flex h-row items-center gap-2 px-inset-row text-label text-faint uppercase;
   }
   .sidebar-row {
     @apply flex h-row items-center gap-2 rounded-row px-inset-row text-nav text-muted;
@@ -193,9 +187,10 @@
   .sidebar-row[aria-current] {
     @apply font-semibold text-text;
   }
+  /* The open factory: the violet wash of a selected row, not a fill. */
   .sidebar-row[data-current],
   .sidebar-row[data-current]:hover {
-    @apply bg-accent-btn text-on-accent;
+    @apply bg-accent-soft font-semibold text-text;
   }
   .sidebar-add {
     @apply text-faint;
@@ -224,20 +219,14 @@
   .factory-avatar-md {
     @apply size-avatar-md rounded-row;
   }
-  /* A factory page's header: the factory as a channel, its pages as tabs. */
+  /* A factory page's header, one row: the factory, then its pages as tabs. */
   .channel-header {
-    @apply border-line border-b px-inset-page pt-3;
-  }
-  .channel-top {
-    @apply flex min-h-tile items-center gap-3;
+    @apply flex min-h-header items-center gap-6 border-line border-b px-inset-page;
   }
   .channel-name {
-    @apply flex items-center gap-2 text-heading text-text;
-    overflow-wrap: anywhere;
+    @apply flex shrink-0 items-center gap-2 text-title text-text;
   }
-  .channel-description {
-    @apply truncate text-caption text-muted;
-  }
+  /* Panel close and open-as-page buttons in thread headers. */
   .channel-icon {
     @apply flex size-icon-button shrink-0 items-center justify-center rounded-control-sm text-muted;
   }
@@ -246,36 +235,71 @@
   }
   /* Scrolls within itself on a phone, with no visible scrollbar. */
   .channel-tabs {
-    @apply -mb-px mt-2 flex gap-4 overflow-x-auto;
+    @apply -mb-px flex min-w-0 flex-1 items-stretch gap-5 self-stretch overflow-x-auto;
     scrollbar-width: none;
   }
   .channel-tabs::-webkit-scrollbar {
     display: none;
   }
   .channel-tab {
-    @apply flex h-tab shrink-0 items-center gap-1.5 whitespace-nowrap border-transparent border-b-2 text-muted text-tab;
+    @apply flex shrink-0 items-center gap-1.5 whitespace-nowrap border-transparent border-b-2 text-muted text-tab;
+    transition: color var(--duration-fast) var(--ease-out-quart);
   }
   .channel-tab:hover {
     @apply text-text;
   }
-  .channel-tab[aria-selected="true"] {
+  .channel-tab[aria-selected="true"],
+  .channel-tab[data-active],
+  .channel-tab[data-state="open"] {
     @apply border-accent text-text;
+  }
+  .channel-tab[data-state="open"]:not([data-active]) {
+    @apply border-transparent;
   }
   .channel-tab-icon {
     @apply size-icon-sm shrink-0;
   }
-  .channel-tab[aria-selected="true"] .channel-tab-icon {
-    @apply text-accent;
+  .channel-tab-sep {
+    @apply my-4 w-px shrink-0 bg-line;
   }
   .tab-count {
-    @apply rounded-full bg-soft px-1.5 font-semibold text-muted tabular-nums;
-    font-size: var(--text-label);
+    @apply font-normal text-caption text-faint tabular-nums;
   }
   .tab-count-attention {
-    @apply bg-attn-dot text-on-attn;
+    @apply rounded-full bg-attn-dot px-1.5 font-semibold text-on-attn;
+    font-size: var(--text-label);
   }
-  .sidebar-footer {
-    @apply grid gap-1 border-line border-t px-inset-row pt-3 text-caption text-faint;
+  /* A menu entry that is a link (Configure): icon, name, count. */
+  .menu-link {
+    @apply flex items-center gap-2 text-text;
+  }
+  /* The instance's health in the top bar (was the sidebar footer). */
+  .health {
+    @apply relative shrink-0;
+  }
+  .health-pill {
+    @apply flex h-icon-button-sm items-center gap-2 rounded-full px-inset-control-sm text-meta text-muted;
+  }
+  .health-pill:hover,
+  .health-pill[aria-expanded="true"] {
+    @apply bg-hover text-text;
+  }
+  .health-pill[data-tone="bad"] {
+    @apply text-bad;
+  }
+  .health-panel {
+    @apply absolute right-0 grid w-drawer gap-3 rounded-frame border border-line bg-bg p-3 text-caption text-muted shadow-float;
+    top: calc(100% + --spacing(1));
+    z-index: var(--z-popover);
+  }
+  .health-panel[hidden] {
+    display: none;
+  }
+  .health-setup {
+    @apply flex items-center gap-2 rounded-row border-line border-t px-1 pt-3 text-meta text-text;
+  }
+  .health-setup:hover {
+    @apply text-accent;
   }
   .status-line {
     @apply flex items-center gap-2;
@@ -385,7 +409,8 @@
       @apply size-control justify-center rounded-full border-0 bg-transparent p-0;
     }
     .search-label,
-    .search-kbd {
+    .search-kbd,
+    .health-label {
       display: none;
     }
     .frame {
@@ -394,8 +419,12 @@
     }
   }
   @media (max-width: 700px) {
-    .page-header {
+    .page-header,
+    .channel-header {
       @apply px-4;
+    }
+    .channel-header {
+      @apply gap-4;
     }
     main {
       @apply px-4;
