@@ -131,9 +131,10 @@ test("factory settings: rename, managed history, delete refused, move and delete
   expect(await saveDefaults("25")).toBe(200);
   await expect(defaults.getByRole("alert")).toHaveCount(0);
   await page.unroute("**/api/f/quarry/settings");
-  await expect(page.locator(".channel-description")).toHaveText(
-    "Quarry digs gravel and sand.",
-  );
+  // The header carries the description as the avatar's title.
+  await expect(
+    page.locator(".channel-name span[title]").first(),
+  ).toHaveAttribute("title", "Quarry digs gravel and sand.");
   const stored = await (await request.get("./api/f/quarry/settings")).json();
   expect(stored.factoryFile.description).toBe("Quarry digs gravel and sand.");
   expect(stored.factoryFile.agentDefaults.idleTimeoutMinutes).toBe(25);
