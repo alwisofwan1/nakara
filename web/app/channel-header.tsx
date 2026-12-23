@@ -146,19 +146,15 @@ export function ChannelHeader({ factory }: { factory: FactoryDto }) {
     : 0;
   return (
     <header className="channel-header">
-      <h2
-        className="channel-name"
-        title={
-          factory.description
-            ? `${factory.name}: ${factory.description}`
-            : factory.name
-        }
-      >
-        <FactoryAvatar
-          name={factory.name}
-          color={factory.avatarColor}
-          size="md"
-        />
+      {/* The name's title is the factory's name; the description is the avatar's. */}
+      <h2 className="channel-name" title={factory.name}>
+        <span title={factory.description || undefined} className="flex">
+          <FactoryAvatar
+            name={factory.name}
+            color={factory.avatarColor}
+            size="md"
+          />
+        </span>
         {slug}
         {factory.paused && <PausedChip />}
       </h2>

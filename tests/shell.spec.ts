@@ -249,7 +249,8 @@ test("shell, live status, legacy navigation and mobile menu", async ({
     page.getByText("Page not found.", { exact: true }),
   ).toBeVisible();
   await expect(page).toHaveTitle("Page not found · Default · Nakara");
-  await expect(page.locator("footer")).toContainText("Slots · 1/2 busy");
+  await expect(await systemStatus(page)).toContainText("Slots · 1/2 busy");
+  await page.keyboard.press("Escape");
   await expect(page.locator(".desktop-sidebar")).toHaveCSS("width", "256px");
   await page.goto("./");
   await page.setViewportSize({ width: 390, height: 844 });
@@ -262,7 +263,11 @@ test("shell, live status, legacy navigation and mobile menu", async ({
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Navigation" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator("footer")).toContainText("Slots · 1/2 busy");
+  // Status lives in the top bar now, not in the drawer.
+  await expect(dialog.locator("footer")).toHaveCount(0);
+  await expect(
+    dialog.getByRole("navigation", { name: "Factories" }),
+  ).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("mobile-menu.png"),
     fullPage: true,
