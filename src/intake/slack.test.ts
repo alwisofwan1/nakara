@@ -1222,11 +1222,12 @@ test("a delete while the thread is being told something writes nothing of it bac
   s.registry.pump = async () => {};
   const a = await archivedThread(s, "A");
   const b = await archivedThread(s, "B");
-  const { api } = s.bridge;
+  const bridge = s.bridge as { api: SlackApi };
+  const { api } = bridge;
   /** Run `meanwhile` during the next call to Slack. */
   const during = (meanwhile: () => Promise<unknown>) => {
-    s.bridge.api = async (...args) => {
-      s.bridge.api = api;
+    bridge.api = async (...args) => {
+      bridge.api = api;
       await meanwhile();
       return api(...args);
     };

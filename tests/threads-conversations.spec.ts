@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { loadHistory } from "./feed.ts";
+import { archivedTalk } from "./talks.ts";
 
 const THEME_KEY = "nakara:theme";
 
@@ -668,4 +669,168 @@ test("a link to a post past the first page loads older pages until it is there (
   await expect(
     page.getByRole("complementary", { name: `Conversation #${oldest.id}` }),
   ).toBeVisible();
+});
+
+test("Delete permanently takes one archived Conversation, after a confirmation (#237)", async ({
+  page,
+}, testInfo) => {
+  const title = `Delete me (${testInfo.project.name})`;
+  const id = await archivedTalk(page, "default", title, false);
+  const url = `./f/default/threads?conversation=${id}`;
+  await page.goto(url);
+  const panel = page.getByRole("complementary", {
+    name: `Conversation #${id}`,
+  });
+  // Only an archived one can be deleted.
+  const button = panel.getByRole("button", { name: "Delete permanently" });
+  await expect(
+    panel.getByRole("button", { name: "Archive", exact: true }),
+  ).toBeVisible();
+  await expect(button).toHaveCount(0);
+  await panel.getByRole("button", { name: "Archive", exact: true }).click();
+
+  // Cancel has the focus, and it and Escape delete nothing.
+  const dialog = page.getByRole("dialog", {
+    name: "Delete this Conversation permanently?",
+  });
+  await button.click();
+  await expect(dialog).toContainText(
+    `“${title}” will be deleted with its 2 messages`,
+  );
+  await expect(dialog).toContainText("This cannot be undone.");
+  await expect(dialog).toContainText("Database backups made before now");
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  await expect(cancel).toBeFocused();
+  await cancel.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await button.click();
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(panel).toContainText(title);
+  expect((await page.request.get(`./api/conversations/${id}`)).status()).toBe(
+    200,
+  );
+
+  await page
+    .getByRole("radiogroup", { name: "Show" })
+    .getByRole("radio", { name: /^Archived/ })
+    .click();
+  const post = page.locator(`#conversation-${id}`);
+  await expect(post).toBeVisible();
+  await button.click();
+  await dialog.getByRole("button", { name: "Delete permanently" }).click();
+  await expect(page.locator(".toast")).toContainText("Conversation deleted");
+  await expect(page).toHaveURL(/\/f\/default\/threads$/);
+  await expect(dialog).toHaveCount(0);
+  await expect(panel).toHaveCount(0);
+  await expect(post).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog");
+  await palette.getByRole("combobox").fill(title);
+  await expect(palette.getByRole("option", { name: title })).toHaveCount(0);
+});
+
+test("A new message refuses the delete the dialog asked for; once deleted, another tab and an old link say so (#237)", async ({
+  page,
+  context,
+}, testInfo) => {
+  const title = `Gone (${testInfo.project.name})`;
+  const id = await archivedTalk(page, "default", title);
+  const url = `./f/default/threads?conversation=${id}`;
+  const panelOf = (tab: Page) =>
+    tab.getByRole("complementary", { name: `Conversation #${id}` });
+  await page.goto(url);
+  await panelOf(page)
+    .getByRole("button", { name: "Delete permanently" })
+    .click();
+  const dialog = page.getByRole("dialog", {
+    name: "Delete this Conversation permanently?",
+  });
+  const confirm = dialog.getByRole("button", { name: "Delete permanently" });
+  await expect(confirm).toBeEnabled();
+  await page.request.post(`./api/conversations/${id}/messages`, {
+    data: { message: "/inbox" },
+  });
+  await page.request.post(`./api/conversations/${id}/archive`);
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toContainText("got a new message");
+
+  const other = await context.newPage();
+  await other.goto(url);
+  const panel = panelOf(other);
+  await expect(
+    panel.getByLabel("Reply to the Foreman of #default"),
+  ).toBeVisible();
+  const detail = await page.request.get(`./api/conversations/${id}`);
+  const { messages } = (await detail.json()) as { messages: { id: number }[] };
+  const deleted = await page.request.post(`./api/conversations/${id}/delete`, {
+    data: { lastMessageId: messages.at(-1)?.id },
+  });
+  expect(deleted.status()).toBe(200);
+  const gone = "This Conversation was deleted or does not exist.";
+  await expect(panel).toContainText(gone);
+  await expect(panel).not.toContainText(title);
+  await expect(panel.getByRole("textbox")).toHaveCount(0);
+  await other.goto(`./c/${id}`);
+  await expect(other.getByText(gone)).toBeVisible();
+});
+
+test("Delete all archived takes a factory's archive as the dialog counted it, and skips what came back (#237)", async ({
+  page,
+}, testInfo) => {
+  // It empties an archive, so it must not race its twin on the same server.
+  test.skip(testInfo.project.name === "dev", "Shares the root server");
+  const ids: number[] = [];
+  for (const name of ["one", "two", "three"])
+    ids.push(await archivedTalk(page, "harbor", `Harbor ${name}`));
+  const [one, two, back] = ids as [number, number, number];
+  const active = await archivedTalk(page, "harbor", "Harbor active", false);
+  const elsewhere = await archivedTalk(page, "quarry", "Quarry archived");
+
+  await page.goto(`./f/harbor/threads?conversation=${one}`);
+  const filter = page.getByRole("radiogroup", { name: "Show" });
+  const open = page.getByRole("button", { name: "Delete all archived" });
+  await expect(filter).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await filter.getByRole("radio", { name: "Archived, 3" }).click();
+  await open.click();
+  const dialog = page.getByRole("dialog", {
+    name: "Delete all archived Conversations of #harbor?",
+  });
+  await expect(dialog).toContainText(
+    "3 archived Conversations of #harbor will be deleted with their 6 messages",
+  );
+  await expect(dialog).toContainText(
+    "Conversations that Nakara archived automatically",
+  );
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+
+  // One comes back to the feed, and one more is archived, meanwhile.
+  await page.request.post(`./api/conversations/${back}/unarchive`);
+  const late = await archivedTalk(page, "harbor", "Harbor late");
+  await dialog.getByRole("button", { name: "Delete permanently" }).click();
+  await expect(page.locator(".toast")).toContainText(
+    "2 Conversations deleted, 1 skipped",
+  );
+  await expect(page.locator(".toast")).toContainText("1 is back in the feed");
+  // The panel showed one of them.
+  await expect(page).toHaveURL(/\/f\/harbor\/threads$/);
+  await expect(page.locator(`#conversation-${late}`)).toBeVisible();
+  for (const id of [one, two])
+    await expect(page.locator(`#conversation-${id}`)).toHaveCount(0);
+
+  await open.click();
+  await expect(dialog).toContainText("1 archived Conversation of #harbor");
+  await dialog.getByRole("button", { name: "Delete permanently" }).click();
+  await expect(page.getByText("Nothing archived")).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await filter.getByRole("radio", { name: /^All/ }).click();
+  await expect(page.locator(`#conversation-${active}`)).toBeVisible();
+  await expect(page.locator(`#conversation-${back}`)).toBeVisible();
+  for (const id of [active, back, elsewhere])
+    expect((await page.request.get(`./api/conversations/${id}`)).status()).toBe(
+      200,
+    );
 });

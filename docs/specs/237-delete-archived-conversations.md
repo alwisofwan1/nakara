@@ -1,8 +1,7 @@
 # Permanently delete archived Conversations (#237)
 
-> **Status: DRAFT, waiting for the Operator's approval.** The six
-> [proposed defaults](#proposed-defaults-awaiting-approval) are not decided
-> yet. The Operator can change each one.
+> **Status: approved.** The Operator approved the six
+> [defaults](#approved-defaults) as proposed.
 
 ## Summary
 
@@ -17,9 +16,9 @@ Already agreed by the Operator: archived only; a single delete and a delete
 all; a confirmation for each; the cleanup includes attachments and all data of
 the thread.
 
-## Proposed defaults awaiting approval
+## Approved defaults
 
-| # | Question | Proposed default | Alternative |
+| # | Question | Default | Alternative |
 |---|---|---|---|
 | D1 | Work Items made from a deleted Conversation | They stay, with their own file copies and their copy of the transcript. Only the link is cleared. So text from the Conversation survives in those Work Items. | Refuse the delete while such a Work Item exists. |
 | D2 | Scope of "Delete all archived" | The archive on screen: one Factory, or Home. It covers every archived Conversation of that scope, also those past the 100 that the list shows. | Every archived Conversation in Nakara. |
