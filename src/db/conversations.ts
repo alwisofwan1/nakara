@@ -1,3 +1,4 @@
+import type { ConversationFile } from "./conversation-files.ts";
 import { now, Repository, transaction } from "./repository.ts";
 
 /** A read-only talk between the Operator and one or more Foremen (ADR 0007). */
@@ -47,6 +48,17 @@ export interface ConversationSummary extends Conversation {
   /** Messages after the first one. */
   reply_count: number;
 }
+
+/** Why a Conversation is not deleted (#237): gone, back in the feed, answered since, or worked on. */
+export type ConversationDeleteRefusal =
+  | "not_found"
+  | "not_archived"
+  | "changed"
+  | "busy";
+
+/** A run of any role that is waiting or going in Conversation `c`. */
+const WORKING =
+  "EXISTS (SELECT 1 FROM runs r WHERE r.conversation_id = c.id AND r.status IN ('queued', 'running'))";
 
 /** What a new Message says and who wrote it. */
 export type NewConversationMessage =
@@ -484,6 +496,110 @@ export class ConversationRepository extends Repository {
       escaped,
       limit,
     );
+  }
+
+  /** Every archived Conversation of a feed (factory null: Home), or the one with this id if archived; no limit (#237). */
+  archivedIn(
+    scope: { id: number } | { factoryId: number | null },
+  ): (Conversation & { working: number })[] {
+    return this.all<Conversation & { working: number }>(
+      `SELECT c.*, ${WORKING} AS working FROM conversations c
+       WHERE c.archived_at IS NOT NULL AND ${"id" in scope ? "c.id = ?" : "c.factory_id IS ?"}
+       ORDER BY c.archived_at DESC, c.id DESC`,
+      "id" in scope ? scope.id : scope.factoryId,
+    );
+  }
+
+  /** What these Conversations hold, and what their runs that ended at or after `since` cost each factory (#237). */
+  deleteTotals(
+    ids: readonly number[],
+    since: string,
+  ): {
+    messages: number;
+    files: number;
+    workItems: number;
+    spentToday: { factory: string; usd: number }[];
+  } {
+    const list = JSON.stringify(ids);
+    const count = (table: string) =>
+      this.get<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM ${table}
+         WHERE conversation_id IN (SELECT value FROM json_each(?))`,
+        list,
+      )?.n ?? 0;
+    return {
+      messages: count("conversation_messages"),
+      files: count("conversation_files"),
+      workItems: count("work_items"),
+      spentToday: this.all<{ factory: string; usd: number }>(
+        `SELECT f.slug AS factory, SUM(r.cost_usd) AS usd FROM runs r
+         JOIN factories f ON f.id = r.factory_id
+         WHERE r.conversation_id IN (SELECT value FROM json_each(?)) AND r.ended_at >= ?
+         GROUP BY f.id HAVING SUM(r.cost_usd) > 0 ORDER BY f.id`,
+        list,
+        since,
+      ),
+    };
+  }
+
+  /**
+   * Delete an archived Conversation for good (#237): its files' rows, its
+   * messages and its runs; the Work Items made from it stay, without the
+   * link. Checked and written in one transaction: refused unless it is still
+   * archived, its newest message is still `lastMessageId`, and no run or
+   * `held` work is left in it. `before` runs in that transaction while the
+   * rows still exist; when it throws, nothing is deleted.
+   */
+  deleteArchived(
+    id: number,
+    lastMessageId: number,
+    hooks: {
+      held(): boolean;
+      before(rows: { files: ConversationFile[]; messageIds: number[] }): void;
+    },
+  ): { reason: ConversationDeleteRefusal; working: boolean } | undefined {
+    const refused = transaction(this.db, () => {
+      const c = this.get<Conversation & { working: number }>(
+        `SELECT c.*, ${WORKING} AS working FROM conversations c WHERE c.id = ?`,
+        id,
+      );
+      const refuse = (reason: ConversationDeleteRefusal) => ({
+        reason,
+        working: Boolean(c?.working),
+      });
+      if (!c) return refuse("not_found");
+      if (c.archived_at === null) return refuse("not_archived");
+      if (c.last_message_id !== lastMessageId) return refuse("changed");
+      if (c.working || hooks.held()) return refuse("busy");
+      hooks.before({
+        files: this.all<ConversationFile>(
+          "SELECT * FROM conversation_files WHERE conversation_id = ? ORDER BY id",
+          id,
+        ),
+        messageIds: this.all<{ id: number }>(
+          "SELECT id FROM conversation_messages WHERE conversation_id = ?",
+          id,
+        ).map((m) => m.id),
+      });
+      // Children first: files name messages, and messages name runs.
+      for (const table of [
+        "conversation_files",
+        "conversation_messages",
+        "runs",
+      ])
+        this.run(`DELETE FROM ${table} WHERE conversation_id = ?`, id);
+      this.run(
+        "UPDATE work_items SET conversation_id = NULL WHERE conversation_id = ?",
+        id,
+      );
+      this.run("DELETE FROM conversations WHERE id = ?", id);
+      return undefined;
+    });
+    if (refused) return refused;
+    this.changed(id);
+    for (const type of ["runs", "items", "status"] as const)
+      this.notifier.notify({ type, id: "global" });
+    return undefined;
   }
 
   private touch(id: number, message: ConversationMessage, at: string): void {

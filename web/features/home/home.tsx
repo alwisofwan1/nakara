@@ -28,6 +28,10 @@ import {
   ConversationPost,
   conversationPostId,
 } from "../threads/conversation-thread";
+import {
+  DeleteArchivedButton,
+  DeleteConversationsDialog,
+} from "../threads/delete-conversations";
 import { useFactoryMention } from "../threads/factory-mention";
 import { NewBelow } from "../threads/new-below";
 import { loadedPosts, Older } from "../threads/older";
@@ -54,6 +58,9 @@ export function Home({ selected }: { selected: number | undefined }) {
     useQuery(archivedHomeConversationsQuery()).data?.conversations ?? [];
   // The feed, or the archived Conversations (#183).
   const [view, setView] = useState<"feed" | "archived">("feed");
+  // The confirmation of Delete all archived (#237).
+  const [deleting, setDeleting] = useState(false);
+  const navigate = useNavigate();
   // Chat order, as the Threads feed (#230): oldest at the top, the newest by
   // the composer, each where it began.
   const days =
@@ -160,6 +167,15 @@ export function Home({ selected }: { selected: number | undefined }) {
               Automations.
             </EmptyState>
           )}
+          {view === "archived" && archived.length > 0 && (
+            <div className="thread-section-head">
+              <h2 className="thread-section-label">
+                <Icon name="archive" className="size-icon-sm" />
+                Archived
+              </h2>
+              <DeleteArchivedButton onClick={() => setDeleting(true)} />
+            </div>
+          )}
           {days.map((day) => (
             <section
               key={day.label}
@@ -191,6 +207,15 @@ export function Home({ selected }: { selected: number | undefined }) {
       {selected !== undefined && (
         <ConversationPanel key={selected} slug={null} id={selected} />
       )}
+      <DeleteConversationsDialog
+        open={deleting}
+        scope={{ slug: null }}
+        onOpenChange={setDeleting}
+        onDeleted={(ids) => {
+          if (selected !== undefined && ids.includes(selected))
+            void navigate({ to: "/home", search: {}, resetScroll: false });
+        }}
+      />
     </div>
   );
 }

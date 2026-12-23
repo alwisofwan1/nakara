@@ -248,8 +248,11 @@ export class Scheduler {
       if (this.turnsInFlight.has(key) || !conversations.ready(turn.factory_id))
         continue;
       this.turnsInFlight.add(key);
+      // Until it settles, whatever its run says: a delete waits (#237).
+      const release = this.control.conversationHolds.hold(turn.conversation_id);
       void this.launchTurn(turn, () => conversations.turn(turn)).finally(() => {
         this.turnsInFlight.delete(key);
+        release();
         this.repump();
       });
     }

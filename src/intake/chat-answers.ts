@@ -15,6 +15,7 @@ import type { WorkItemOffer } from "../mcp/types.ts";
 import {
   type MadeWorkItems,
   makeConversationWorkItems,
+  type WorkRegistry,
 } from "../web/conversation-work.ts";
 
 /** Said for a voice note, video or audio (#182: out of scope). */
@@ -163,10 +164,7 @@ export function offerLabel(offer: WorkItemOffer): string {
  * offer drafts, as the Foreman drafted them, through the web thread's path.
  */
 export async function makeOfferedWorkItems(
-  registry: Pick<
-    FactoryRegistry,
-    "store" | "conversations" | "byFactoryId" | "config"
-  >,
+  registry: WorkRegistry,
   messageId: number,
 ): Promise<MadeWorkItems> {
   const store = registry.store;

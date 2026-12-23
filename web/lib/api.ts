@@ -15,6 +15,7 @@ import {
 import type {
   AppType,
   ConversationFileDto,
+  DeleteArchivedDto,
   RunStatus,
 } from "../../src/web/api.ts";
 import { factories, serverUrl } from "../app/runtime";
@@ -513,6 +514,65 @@ export const archiveConversation = (id: number, archived: boolean) =>
       ? "Unable to archive the conversation"
       : "Unable to unarchive the conversation",
   );
+
+/**
+ * What a permanent delete would remove (#237), read once when its dialog
+ * opens: under a key of its own, so no live change refetches it meanwhile.
+ */
+export const deletePreviewQuery = (
+  scope: { id: number } | { slug: string | null },
+) =>
+  queryOptions({
+    queryKey: ["delete-preview", scope],
+    queryFn: () =>
+      body(
+        client.conversations["delete-preview"].$get({
+          query:
+            "id" in scope
+              ? { id: String(scope.id) }
+              : scope.slug === null
+                ? { home: "1" }
+                : { factory: scope.slug },
+        }),
+        "Unable to read what would be deleted",
+      ),
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+
+/** Delete an archived Conversation for good, if `lastMessageId` is still its newest message (#237). */
+export const deleteConversation = (id: number, lastMessageId: number) =>
+  body(
+    client.conversations[":id"].delete.$post({
+      param: { id: String(id) },
+      json: { lastMessageId },
+    }),
+    "Unable to delete the conversation",
+  );
+
+/** The most Conversations the server takes in one bulk delete. */
+const DELETE_BATCH = 10_000;
+
+/** Delete the archived Conversations a confirmation showed (#237); what changed since is skipped. */
+export async function deleteArchivedConversations(
+  conversations: { id: number; lastMessageId: number }[],
+): Promise<DeleteArchivedDto> {
+  const result: DeleteArchivedDto = { deleted: [], skipped: [] };
+  for (let at = 0; at < conversations.length; at += DELETE_BATCH) {
+    const done = await body(
+      client.conversations["delete-archived"].$post({
+        json: { conversations: conversations.slice(at, at + DELETE_BATCH) },
+      }),
+      "Unable to delete the archived conversations",
+    );
+    result.deleted.push(...done.deleted);
+    result.skipped.push(...done.skipped);
+  }
+  return result;
+}
 
 /** Conversation titles for ⌘K (#183), archived ones included. */
 export const searchConversations = (q: string) =>

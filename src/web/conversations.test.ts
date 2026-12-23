@@ -16,6 +16,8 @@ import type {
   ConversationDetailDto,
   ConversationMessageDto,
   ConversationSummaryDto,
+  DeleteArchivedDto,
+  DeletePreviewDto,
 } from "./conversations.ts";
 import { createApp } from "./test-support.ts";
 
@@ -1402,4 +1404,232 @@ test("the timeline routes page a factory's feed and Home's; a cursor that is not
   assert.equal(home.body.posts[0].conversation.title, "At Home");
   assert.equal((await f.call(`/f/${f.slug}/timeline?before=x`)).status, 400);
   assert.equal((await f.call("/f/nope/timeline")).status, 404);
+});
+
+/** Archived Conversations through the API, with the calls a delete's dialog makes (#237). */
+function archives(f: ReturnType<typeof fixture>) {
+  const talks = f.store.repos.conversations;
+  const archived = (factoryId: number | null, title: string) => {
+    const { conversation } = talks.start(factoryId, title);
+    talks.archive(conversation.id);
+    return conversation.id;
+  };
+  const preview = (query: string) =>
+    f.call(`/conversations/delete-preview?${query}`);
+  const send = (path: string, body: unknown) =>
+    f.call(path, { method: "POST", body: JSON.stringify(body) });
+  const remove = (id: number, lastMessageId?: number) =>
+    send(`/conversations/${id}/delete`, {
+      lastMessageId:
+        lastMessageId ?? talks.conversation(id)?.last_message_id ?? 0,
+    });
+  /** What the dialog sends back of what it was shown. */
+  const removeAll = (shown: DeletePreviewDto) =>
+    send("/conversations/delete-archived", {
+      conversations: shown.conversations.map(({ id, lastMessageId }) => ({
+        id,
+        lastMessageId,
+      })),
+    });
+  return { talks, archived, preview, send, remove, removeAll };
+}
+
+test("deleting one Conversation: refused until it is archived, then it and its run are gone (#237, V15)", async () => {
+  const f = fixture();
+  const a = archives(f);
+  const factoryId = f.store.repos.factories.defaultFactory().id;
+  const { conversation } = a.talks.start(factoryId, "Old plan");
+  const id = conversation.id;
+  const turn = f.store.repos.runs.createConversationTurn({
+    conversation_id: id,
+    factory_id: factoryId,
+    agent: "foreman",
+    harness: "claude",
+    model: null,
+    input: "",
+    session_id: null,
+  });
+  const early = await a.remove(id);
+  assert.equal(early.status, 409);
+  assert.equal(early.body.error.code, "policy");
+  assert.match(early.body.error.message, /Only an archived Conversation/);
+  assert.equal((await a.preview(`id=${id}`)).status, 409);
+
+  a.talks.archive(id);
+  const busy = await a.preview(`id=${id}`);
+  assert.equal(busy.body.conversations[0].busy, true);
+  assert.match(
+    busy.body.conversations[0].refusal,
+    /^A Foreman is still working/,
+  );
+  const refused = await a.remove(id);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error.message, busy.body.conversations[0].refusal);
+  // Stop cancels the waiting turn, with a word: the dialog must look again.
+  assert.equal((await f.post(`/conversations/${id}/stop`, "")).status, 202);
+  assert.equal((await a.remove(id, conversation.last_message_id)).status, 409);
+  const shown = (await a.preview(`id=${id}`)).body as DeletePreviewDto;
+  assert.deepEqual(shown, {
+    conversations: [
+      {
+        id,
+        title: "Old plan",
+        lastMessageId: a.talks.conversation(id)?.last_message_id,
+        busy: false,
+        refusal: null,
+      },
+    ],
+    messages: a.talks.messages(id).length,
+    files: 0,
+    workItems: 0,
+    spentToday: [],
+    chat: false,
+  });
+  const done = await a.remove(id);
+  assert.equal(done.status, 200);
+  assert.deepEqual(done.body, { deleted: id });
+
+  assert.equal((await a.remove(id, 1)).status, 404);
+  assert.equal((await a.preview(`id=${id}`)).status, 404);
+  for (const path of [`/conversations/${id}`, `/runs/${turn.id}`])
+    assert.equal((await f.call(path)).status, 404, path);
+  assert.deepEqual(
+    (await f.call("/conversations/search?q=Old plan")).body.conversations,
+    [],
+  );
+});
+
+test("a delete names exactly one scope and the messages it saw", async () => {
+  const f = fixture();
+  const a = archives(f);
+  for (const query of ["", "id=1&home=1", "home=2", "id=x", "factory="])
+    assert.equal((await a.preview(query)).status, 400, query);
+  assert.equal((await a.preview("factory=nowhere")).status, 404);
+  const entry = { id: 1, lastMessageId: 1 };
+  for (const conversations of [
+    [],
+    [{ id: 1 }],
+    Array.from({ length: 10_001 }, () => entry),
+  ])
+    assert.equal(
+      (await a.send("/conversations/delete-archived", { conversations }))
+        .status,
+      400,
+    );
+  assert.equal((await a.send("/conversations/1/delete", {})).status, 400);
+});
+
+test("delete all: only what the dialog showed and what has not changed since; the rest is skipped with its reason (#237, V16)", async () => {
+  const f = fixture();
+  f.registry.holdReason = () => null;
+  const a = archives(f);
+  const factoryId = f.store.repos.factories.defaultFactory().id;
+  const [one, two, back, replied, waiting] = ["a", "b", "c", "d", "e"].map(
+    (title) => a.archived(factoryId, title),
+  ) as [number, number, number, number, number];
+  const shown = (await a.preview(`factory=${f.slug}`)).body as DeletePreviewDto;
+  assert.equal(shown.conversations.length, 5);
+
+  a.talks.unarchive(back);
+  a.talks.addMessage(replied, { author: "operator", body: "One more thing" });
+  a.talks.archive(replied);
+  f.store.repos.runs.createConversationTurn({
+    conversation_id: waiting,
+    factory_id: factoryId,
+    agent: "foreman",
+    harness: "claude",
+    model: null,
+    input: "",
+    session_id: null,
+  });
+  const late = a.archived(factoryId, "archived after the dialog opened");
+
+  const result = await a.removeAll(shown);
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.deleted.sort(), [one, two]);
+  assert.deepEqual(
+    new Map(
+      (result.body as DeleteArchivedDto).skipped.map((s) => [s.id, s.reason]),
+    ),
+    new Map([
+      [waiting, "busy"],
+      [replied, "changed"],
+      [back, "not_archived"],
+    ]),
+  );
+  for (const id of [back, replied, waiting, late])
+    assert.ok(a.talks.conversation(id), String(id));
+  // Sent twice, the deleted ones are only reported.
+  assert.deepEqual((await a.removeAll(shown)).body.deleted, []);
+});
+
+test("one failure in a bulk delete stops no other, and undoes only itself", async () => {
+  const f = fixture();
+  const a = archives(f);
+  const [first, broken, last] = ["a", "b", "c"].map((title) =>
+    a.archived(null, title),
+  ) as [number, number, number];
+  const shown = (await a.preview("home=1")).body as DeletePreviewDto;
+  f.store.db.exec(
+    `CREATE TRIGGER refuse BEFORE DELETE ON conversations WHEN OLD.id = ${broken}
+     BEGIN SELECT RAISE(ABORT, 'no'); END`,
+  );
+  const result = (await a.removeAll(shown)).body as DeleteArchivedDto;
+  assert.deepEqual(result.deleted.sort(), [first, last]);
+  assert.deepEqual(result.skipped, [{ id: broken, reason: "error" }]);
+  assert.equal(a.talks.messages(broken).length, 1);
+  assert.deepEqual(f.store.repos.kv.kvKeys("conversation-delete:"), []);
+});
+
+test("delete all covers the archive past the 100 the list shows, and only its own scope (#237, V17)", async () => {
+  const f = fixture();
+  const a = archives(f);
+  const factoryId = f.store.repos.factories.defaultFactory().id;
+  const other = f.store.repos.factories.createFactory({
+    ...stubFactorySeed(),
+    slug: "harbor",
+    name: "Harbor",
+    foreman_handle: "harbor",
+    definition_dir: "harbor",
+  });
+  for (let i = 0; i < 120; i++) a.archived(factoryId, `talk ${i}`);
+  const active = a.talks.start(factoryId, "active").conversation.id;
+  const kept = [a.archived(null, "home"), a.archived(other.id, "harbor")];
+  const shown = (await a.preview(`factory=${f.slug}`)).body as DeletePreviewDto;
+  assert.equal(shown.conversations.length, 120);
+  assert.equal(shown.messages, 120);
+  assert.equal((await a.removeAll(shown)).body.deleted.length, 120);
+  assert.deepEqual(
+    (await a.preview(`factory=${f.slug}`)).body.conversations,
+    [],
+  );
+  for (const id of [active, ...kept]) assert.ok(a.talks.conversation(id));
+  const home = (await a.preview("home=1")).body as DeletePreviewDto;
+  assert.deepEqual(
+    home.conversations.map((c) => c.id),
+    [kept[0]],
+  );
+});
+
+test("an open message stream says that its Conversation was deleted, and ends; a reconnect gets 404 (#237, V18)", async () => {
+  const f = fixture();
+  const a = archives(f);
+  const id = a.archived(null, "Hi");
+  const open = () =>
+    f.app.request(`/api/conversations/${id}/events`, {}, bindings());
+  const reader = (await open()).body?.getReader();
+  assert.ok(reader);
+  const decoder = new TextDecoder();
+  let seen = "";
+  while (!seen.includes('"body":"Hi"'))
+    seen += decoder.decode((await reader.read()).value);
+  assert.equal((await a.remove(id)).status, 200);
+  // To its end: the server closes it, this client never does.
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    seen += decoder.decode(value);
+  }
+  assert.match(seen, /event: conversation_deleted\ndata: \{"id":\d+\}/);
+  assert.equal((await open()).status, 404);
 });

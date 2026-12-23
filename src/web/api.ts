@@ -218,6 +218,8 @@ export type {
   ConversationSummaryDto,
   ConversationTurnDto,
   ConversationWorkItemDto,
+  DeleteArchivedDto,
+  DeletePreviewDto,
   UnreadDto,
 } from "./conversations.ts";
 export type { ReportDto } from "./report.ts";

@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import { loadConfig } from "../config.ts";
 import { Store, stubFactorySeed } from "../db.ts";
+import { deleteConversation } from "../orchestrator/conversation-delete.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
 import { envSecrets, Logger } from "../telemetry/log.ts";
@@ -987,4 +988,135 @@ test("on start the bot sets its command menu, every command the chat answers (#1
     "new",
   ])
     assert.ok(names.includes(name), name);
+});
+
+/** Ask from the chat, end the turn, and archive its Conversation. */
+async function archivedTalk(s: ReturnType<typeof setup>, text: string) {
+  await s.bridge.handle(msg(`/new ${text}`));
+  const standing = 100 + s.calls.length - 1;
+  const id = conversationIds(s.store).at(-1) ?? 0;
+  const [turn] = s.store.repos.runs.conversationTurns(id);
+  assert.ok(turn);
+  s.store.repos.runs.finishRun(turn.id, {
+    status: "succeeded",
+    result: "ok",
+    error: null,
+    cost_usd: 0,
+    num_turns: 1,
+    duration_ms: 1,
+    session_id: null,
+    log_path: null,
+  });
+  const answer = () =>
+    s.store.repos.conversations.addMessage(id, {
+      author: "foreman",
+      factoryId: turn.factory_id,
+      runId: turn.id,
+      body: `Answer to ${text}`,
+    });
+  s.store.repos.conversations.archive(id);
+  return { id, standing, answer };
+}
+
+const conversationIds = (store: Store) =>
+  (
+    store.db.prepare("SELECT id FROM conversations ORDER BY id").all() as {
+      id: number;
+    }[]
+  ).map((r) => r.id);
+
+const remove = ({ registry, store }: ReturnType<typeof setup>, id: number) =>
+  deleteConversation(
+    registry,
+    id,
+    store.repos.conversations.conversation(id)?.last_message_id ?? 0,
+  );
+
+const DELETED =
+  "This Conversation was deleted in Nakara. Ask again to start a new one.";
+
+test("a reply to an answer of a deleted Conversation is told so, and starts nothing; a plain message starts anew (#237, V21)", async () => {
+  const s = setup();
+  const { id, standing } = await archivedTalk(s, "What is open?");
+  assert.deepEqual(await remove(s, id), { ok: true });
+  s.calls.length = 0;
+  const update = msg("And stuck?", 42, standing);
+  await s.bridge.handle({
+    ...update,
+    message: { ...update.message, photo: [{ file_id: "P1", file_size: 6 }] },
+  });
+  // No getFile: the photo is not even fetched.
+  assert.deepEqual(
+    s.calls.map(([method, body]) => [method, body.text]),
+    [["sendMessage", DELETED]],
+  );
+  for (const table of ["conversations", "conversation_files", "runs"])
+    assert.equal(
+      s.store.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n,
+      0,
+      table,
+    );
+  await s.bridge.handle(msg("Something else"));
+  assert.equal(conversationIds(s.store).length, 1);
+});
+
+test("a delete while the chat is being told something writes nothing of it back (#237, V22)", async () => {
+  const s = setup();
+  const a = await archivedTalk(s, "A");
+  const b = await archivedTalk(s, "B");
+  const { api } = s.bridge;
+  /** Run `meanwhile` during the next call to Telegram. */
+  const during = (meanwhile: () => Promise<unknown>) => {
+    s.bridge.api = async (...args) => {
+      s.bridge.api = api;
+      await meanwhile();
+      return api(...args);
+    };
+  };
+  const bound = () =>
+    Object.keys(JSON.parse(s.store.getKv("tg:conversations") ?? "{}"));
+  const links = (id: number) =>
+    s.store.repos.kv.kvKeysWithField("tg:m:", "conversation", id);
+
+  // B goes while A's answer is delivered.
+  a.answer();
+  during(() => remove(s, b.id));
+  await s.bridge.flush();
+  assert.deepEqual(bound(), [String(a.id)]);
+  assert.deepEqual(links(b.id), []);
+  assert.equal(s.store.getKv(`tg:answer:${b.id}`), undefined);
+
+  // A goes while its own next answer is delivered: a second one is not sent,
+  // and a reply to the one that arrived is told of the delete.
+  a.answer();
+  a.answer();
+  s.calls.length = 0;
+  during(() => remove(s, a.id));
+  await s.bridge.flush();
+  assert.deepEqual(
+    s.calls.map(([method]) => method),
+    ["sendMessage"],
+  );
+  assert.deepEqual(bound(), []);
+  assert.deepEqual(links(a.id), []);
+  assert.equal(s.store.getKv(`tg:answer:${a.id}`), undefined);
+  const delivered = s.store.repos.kv
+    .kvKeysWithValue("tg:m:", '{"deleted":true}')
+    .map((key) => Number(key.slice("tg:m:".length)));
+  await s.bridge.handle(msg("Thanks", 42, Math.max(...delivered)));
+  assert.equal(s.calls.at(-1)?.[1].text, DELETED);
+
+  // C goes while the message that stands for its answer is sent.
+  during(async () => {
+    const id = conversationIds(s.store).at(-1) ?? 0;
+    const [turn] = s.store.repos.runs.conversationTurns(id);
+    s.registry.default.stopRun(turn?.id ?? 0);
+    s.store.repos.conversations.archive(id);
+    assert.deepEqual(await remove(s, id), { ok: true });
+  });
+  await s.bridge.handle(msg("C"));
+  assert.deepEqual(conversationIds(s.store), []);
+  assert.deepEqual(bound(), []);
+  assert.deepEqual(s.store.repos.kv.kvKeys("tg:answer:"), []);
+  assert.equal(s.store.getKv("tg:last") ?? "", "");
 });

@@ -41,6 +41,10 @@
   .thread-section-label {
     @apply my-2 flex items-center gap-1.5 px-3 font-semibold text-caption text-muted;
   }
+  /* The Archived heading beside Delete all archived (#237). */
+  .thread-section-head {
+    @apply flex flex-wrap items-center justify-between gap-2 pr-3;
+  }
   /* The feed's top (#234): older posts loading, or the channel's beginning. */
   .thread-older {
     @apply flex min-h-8 items-center justify-center gap-2 py-2 text-caption text-muted;

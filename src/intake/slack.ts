@@ -49,6 +49,18 @@ import {
   withRefLinks,
 } from "./chat-answers.ts";
 import {
+  conversationExists,
+  DELETED,
+  DELETED_NOTICE,
+  SLACK_CONVERSATIONS,
+  setDelivered,
+  slackAnswer,
+  slackConversation,
+  slackFilesScope,
+  slackMade,
+  slackTalk,
+} from "./conversation-keys.ts";
+import {
   HANDLE,
   monospaceTable,
   routeRequest,
@@ -226,7 +238,6 @@ const buttons = (approvalId: number) => ({
   ],
 });
 /** The Conversations bound to a Slack thread (#179), in kv. */
-const TALKS = "slack:conversations";
 /** Stop, while the Foreman answers in Conversation `id` (#179). */
 const stopActions = (id: number) => ({
   type: "actions",
@@ -337,9 +348,11 @@ export class SlackBridge implements SlackChannels {
     const kept = await keepChatFiles(this.factories, "slack", files);
     const scope = kept.refusals.some((r) => r.endsWith(FILES_SCOPE));
     const store = this.factory.store;
-    const said = `slack:files-scope:${thread.channel}:${thread.ts}`;
+    const said = slackFilesScope(thread.channel, thread.ts);
     if (scope && !store.getKv(said)) {
-      store.setKv(said, "1");
+      // Not for a thread whose Conversation was deleted during the download.
+      if (store.getKv(slackTalk(thread.channel, thread.ts)) !== DELETED)
+        store.setKv(said, "1");
       await this.post(thread, FILES_SCOPE);
     }
     const refused = refusedFiles(
@@ -698,7 +711,16 @@ export class SlackBridge implements SlackChannels {
     if (inThread) {
       // biome-ignore lint/style/noNonNullAssertion: inThread checked thread_ts.
       const bound = store.getKv(`slack:thread:${e.channel}:${e.thread_ts!}`);
-      const talk = store.getKv(`slack:talk:${e.channel}:${e.thread_ts}`);
+      const talk = store.getKv(slackTalk(e.channel, e.thread_ts));
+      // Its Conversation was deleted (#237); strangers learn nothing, as above.
+      if (!bound && talk === DELETED) {
+        if (!this.factories.factories.some((f) => this.allowed(f, e.user)))
+          return this.ignored(e);
+        return this.post(
+          { channel: e.channel, ts: e.thread_ts as string },
+          DELETED_NOTICE,
+        );
+      }
       // A thread bound to a Conversation goes on in it (#179).
       if (!bound && talk)
         return this.ask(
@@ -913,8 +935,8 @@ export class SlackBridge implements SlackChannels {
     );
     const id = started.conversation.id;
     const store = this.factory.store;
-    store.setKv(`slack:talk:${thread.channel}:${thread.ts}`, String(id));
-    store.setKv(`slack:conversation:${id}`, JSON.stringify(thread));
+    store.setKv(slackTalk(thread.channel, thread.ts), String(id));
+    store.setKv(slackConversation(id), JSON.stringify(thread));
     await this.answering(id, thread, factory.record.name, started.message.id);
   }
 
@@ -941,7 +963,8 @@ export class SlackBridge implements SlackChannels {
       undefined,
       files.map((f) => f.id),
     );
-    if (!asked) return;
+    // Deleted while its files were downloaded (#237).
+    if (!asked) return this.post(thread, DELETED_NOTICE);
     await this.answering(
       conversationId,
       thread,
@@ -971,16 +994,18 @@ export class SlackBridge implements SlackChannels {
       ],
     });
     const store = this.factory.store;
+    // Deleted during the call (#237): nothing of it is written back.
+    if (!conversationExists(store, conversationId)) return;
     if (typeof sent.ts === "string")
-      store.setKv(`slack:answer:${conversationId}`, sent.ts);
-    const bound = this.talks();
-    bound[conversationId] = Math.max(bound[conversationId] ?? 0, asked);
-    store.setKv(TALKS, JSON.stringify(bound));
+      store.setKv(slackAnswer(conversationId), sent.ts);
+    setDelivered(store, SLACK_CONVERSATIONS, conversationId, (was = 0) =>
+      Math.max(was, asked),
+    );
   }
 
   /** The Conversations bound to a thread, each with the last message the thread got (#179). */
   private talks(): Record<number, number> {
-    return JSON.parse(this.factory.store.getKv(TALKS) ?? "{}");
+    return JSON.parse(this.factory.store.getKv(SLACK_CONVERSATIONS) ?? "{}");
   }
 
   /**
@@ -992,7 +1017,7 @@ export class SlackBridge implements SlackChannels {
     this.unfollow = followAnswers(this.factories.conversationLive, {
       edit: (streaming) => {
         const store = this.factory.store;
-        const ts = store.getKv(`slack:answer:${streaming.conversationId}`);
+        const ts = store.getKv(slackAnswer(streaming.conversationId));
         const thread = this.talkThread(streaming.conversationId);
         if (!ts || !thread) return false;
         return this.api("chat.update", {
@@ -1010,7 +1035,7 @@ export class SlackBridge implements SlackChannels {
   private again = false;
 
   private talkThread(conversationId: number): Thread | undefined {
-    const v = this.factory.store.getKv(`slack:conversation:${conversationId}`);
+    const v = this.factory.store.getKv(slackConversation(conversationId));
     return v ? (JSON.parse(v) as Thread) : undefined;
   }
 
@@ -1021,8 +1046,7 @@ export class SlackBridge implements SlackChannels {
    */
   private async flushConversations(): Promise<void> {
     const store = this.factory.store;
-    const bound = this.talks();
-    for (const [key, after] of Object.entries(bound)) {
+    for (const [key, after] of Object.entries(this.talks())) {
       const id = Number(key);
       const thread = this.talkThread(id);
       for (const m of store.repos.conversations.messages(id, after)) {
@@ -1069,20 +1093,21 @@ export class SlackBridge implements SlackChannels {
           const held = Boolean(
             (JSON.parse(m.meta ?? "{}") as { held?: unknown }).held,
           );
-          const standing = held ? "" : store.getKv(`slack:answer:${id}`);
+          const standing = held ? "" : store.getKv(slackAnswer(id));
           if (standing) {
             await this.api("chat.update", {
               channel: thread.channel,
               ts: standing,
               ...message,
             });
-            store.setKv(`slack:answer:${id}`, "");
+            if (conversationExists(store, id)) store.setKv(slackAnswer(id), "");
           } else await this.post(thread, message);
+          // Deleted during the call (#237): the rest of it is not sent.
+          if (!conversationExists(store, id)) break;
           // Delivered into the thread, it counts as read (#183, Q9).
           store.repos.conversations.markRead(id, m.id);
         }
-        bound[id] = m.id;
-        store.setKv(TALKS, JSON.stringify(bound));
+        setDelivered(store, SLACK_CONVERSATIONS, id, () => m.id);
       }
     }
   }
@@ -1115,11 +1140,12 @@ export class SlackBridge implements SlackChannels {
       return;
     }
     const thread = this.talkThread(conversation.id);
-    if (store.getKv(`slack:made:${value}`))
+    if (store.getKv(slackMade(value)))
       return thread && this.post(thread, "That Work Item is already made.");
     const made = await makeOfferedWorkItems(this.factories, value);
     if (!made.ok) return thread && this.post(thread, made.error.message);
-    store.setKv(`slack:made:${value}`, String(made.item.id));
+    if (conversationExists(store, conversation.id))
+      store.setKv(slackMade(value), String(made.item.id));
     store.setKv(`slack:made-item:${made.item.id}`, "1");
     // The button gives way to who pressed it.
     if (p.container && p.message?.blocks)

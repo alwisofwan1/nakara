@@ -23,6 +23,7 @@ import { AGENT_TILE } from "../../app/sidebar";
 import { useToast } from "../../app/toast";
 import { useConversationDeltas } from "../../app/live-events";
 import {
+  ApiError,
   archiveConversation,
   conversationQuery,
   makeWorkItem,
@@ -39,6 +40,8 @@ import { money } from "../item/item-cards";
 import { useFactories } from "../../app/factory";
 import { useFactoryMention } from "./factory-mention";
 import { ConversationTitle } from "./conversation-title-view";
+import { DeleteConversationsDialog } from "./delete-conversations";
+import { GONE } from "./delete-text";
 import { ReportCard, reportOf } from "./report-card";
 import { newLineBefore, readUpTo } from "./unread";
 import { WorkItemCards } from "./work-item-cards";
@@ -403,7 +406,13 @@ export function ConversationPanel({
   slug: string | null;
   id: number;
 }) {
-  const { data, error } = useQuery(conversationQuery(id));
+  const query = useQuery(conversationQuery(id));
+  const { error } = query;
+  // Deleted (#237), here or in another tab: a failed refetch keeps the last
+  // data, which must not stay on screen.
+  const gone = error instanceof ApiError && error.code === "not_found";
+  const data = gone ? undefined : query.data;
+  const [deleting, setDeleting] = useState(false);
   const [streaming, setStreaming] = useState<ConversationDeltaDto | null>(null);
   // A Work Item drafted from an answer; nothing is stored until Create.
   const [draft, setDraft] = useState<WorkItemDraft | null>(null);
@@ -501,6 +510,17 @@ export function ConversationPanel({
             archived={data.conversation.archivedAt !== null}
           />
         )}
+        {data && data.conversation.archivedAt !== null && (
+          <button
+            type="button"
+            className="channel-icon"
+            aria-label="Delete permanently"
+            title="Delete permanently"
+            onClick={() => setDeleting(true)}
+          >
+            <Icon name="trash" className="size-icon" />
+          </button>
+        )}
         <FeedLink
           slug={slug}
           className="channel-icon thread-close"
@@ -513,7 +533,7 @@ export function ConversationPanel({
       <div className="thread-panel-body conversation-thread">
         {!data ? (
           <p className="text-meta text-muted" role="status">
-            {error ? error.message : "Loading…"}
+            {gone ? GONE : error ? error.message : "Loading…"}
           </p>
         ) : (
           <>
@@ -636,6 +656,12 @@ export function ConversationPanel({
         )}
       </div>
       {data && <ReplyComposer id={id} slug={slug} answering={answering} />}
+      <DeleteConversationsDialog
+        open={deleting}
+        scope={{ id }}
+        onOpenChange={setDeleting}
+        onDeleted={close}
+      />
     </aside>
   );
 }

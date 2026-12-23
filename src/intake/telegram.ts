@@ -29,6 +29,16 @@ import {
   offerOf,
   stopAnswering,
 } from "./chat-answers.ts";
+import {
+  conversationExists,
+  DELETED_NOTICE,
+  setDelivered,
+  TG_CONVERSATIONS,
+  TG_LAST,
+  tgAnswer,
+  tgLink,
+  tgMade,
+} from "./conversation-keys.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { itemView, stateLabel } from "../web/items.ts";
 
@@ -100,7 +110,11 @@ interface TgUpdate {
   callback_query?: { id: string; data?: string; message?: TgMessage };
 }
 /** What a bot message points at, keyed by its message_id. */
-type Link = ItemLink | { conversation: number };
+type Link =
+  | ItemLink
+  | { conversation: number }
+  /** Its Conversation was deleted (#237). */
+  | { deleted: true };
 interface ItemLink {
   item: number;
   approval?: number;
@@ -113,8 +127,6 @@ const HELP =
 
 /** `/new [question]`: a new Conversation (#179). */
 const NEW = /^\/new(?:\s+([\s\S]+))?$/i;
-/** The chat's last Conversation and when it last spoke in it (#179). */
-const LAST = "tg:last";
 /** How long a message without a reply goes on in the last Conversation. */
 export const GOES_ON_MS = 2 * 60 * 60 * 1000;
 
@@ -137,7 +149,12 @@ export type TelegramFactories = Pick<
 export type TelegramRegistry = TelegramFactories &
   Pick<
     FactoryRegistry,
-    "byFactoryId" | "conversations" | "conversationLive" | "store" | "config"
+    | "byFactoryId"
+    | "conversations"
+    | "conversationHolds"
+    | "conversationLive"
+    | "store"
+    | "config"
   >;
 
 /**
@@ -196,9 +213,6 @@ export function unknownHandle(
     .join(", ");
   return `Unknown handle @${handle}. Start a request with one of ${handles}, or with no handle for ${factories.default.record?.name}.`;
 }
-
-/** The Conversations the chat is bound to (#179), in kv. */
-const BOUND = "tg:conversations";
 
 /** A Markdown table: a header row, its |---| line, and the rows after it. */
 export const TABLE =
@@ -591,6 +605,7 @@ export class TelegramBridge {
       this.factory.telemetry.log.info("telegram.unknown_reply", {
         message_id: m.reply_to_message.message_id,
       });
+    if (replied && "deleted" in replied) return this.say(DELETED_NOTICE);
     // A reply to the Foreman's answer goes on in its Conversation (#179).
     if (replied && "conversation" in replied)
       return this.ask(replied.conversation, text, m);
@@ -630,7 +645,7 @@ export class TelegramBridge {
     // /new [question]: the chat's next question starts a new Conversation.
     const fresh = NEW.exec(text);
     if (fresh) {
-      this.factory.store.setKv(LAST, "");
+      this.factory.store.setKv(TG_LAST, "");
       return fresh[1]
         ? this.startConversation(fresh[1].trim(), m)
         : this.say("The next message starts a new Conversation.");
@@ -719,7 +734,8 @@ export class TelegramBridge {
       undefined,
       files.map((f) => f.id),
     );
-    if (!asked) return this.say("That Conversation is gone.");
+    // Deleted while its files were downloaded (#237).
+    if (!asked) return this.say(DELETED_NOTICE);
     const name =
       conversation.factory_id === null
         ? "Home"
@@ -745,17 +761,19 @@ export class TelegramBridge {
       text: `Asking the Foreman of ${name}…`,
       reply_markup: stopButton(conversationId),
     })) as TgMessage;
-    this.link(sent.message_id, { conversation: conversationId });
+    this.linkConversation(sent.message_id, conversationId);
     const store = this.factory.store;
-    store.setKv(`tg:answer:${conversationId}`, String(sent.message_id));
+    // Deleted during the call (#237): nothing of it is written back.
+    if (!conversationExists(store, conversationId)) return;
+    store.setKv(tgAnswer(conversationId), String(sent.message_id));
     store.setKv(
-      LAST,
+      TG_LAST,
       JSON.stringify({ conversation: conversationId, at: Date.now() }),
     );
     // Bound: what is said in it after the Operator's message comes here.
-    const bound = this.bound();
-    bound[conversationId] = Math.max(bound[conversationId] ?? 0, asked);
-    store.setKv(BOUND, JSON.stringify(bound));
+    setDelivered(store, TG_CONVERSATIONS, conversationId, (was = 0) =>
+      Math.max(was, asked),
+    );
   }
 
   /** Stop on an answer: stop the turns answering in the Conversation, as the web's Stop does (#179). */
@@ -775,11 +793,12 @@ export class TelegramBridge {
     tapped: number | undefined,
   ): Promise<void> {
     const store = this.factory.store;
-    if (store.getKv(`tg:made:${messageId}`))
+    if (store.getKv(tgMade(messageId)))
       return this.say("That Work Item is already made.");
     const made = await makeOfferedWorkItems(this.factories, messageId);
     if (!made.ok) return this.say(made.error.message);
-    store.setKv(`tg:made:${messageId}`, String(made.item.id));
+    if (store.repos.conversations.messagesById([messageId]).size)
+      store.setKv(tgMade(messageId), String(made.item.id));
     if (tapped !== undefined)
       await this.api("editMessageReplyMarkup", {
         chat_id: this.chatId,
@@ -790,7 +809,7 @@ export class TelegramBridge {
 
   /** The chat's last Conversation, while it spoke there less than GOES_ON_MS ago. */
   private lastConversation(): number | undefined {
-    const raw = this.factory.store.getKv(LAST);
+    const raw = this.factory.store.getKv(TG_LAST);
     if (!raw) return undefined;
     const last = JSON.parse(raw) as { conversation: number; at: number };
     return Date.now() - last.at < GOES_ON_MS &&
@@ -827,7 +846,7 @@ export class TelegramBridge {
 
   /** The Conversations the chat is bound to, each with the last message it got (#179). */
   private bound(): Record<number, number> {
-    return JSON.parse(this.factory.store.getKv(BOUND) ?? "{}");
+    return JSON.parse(this.factory.store.getKv(TG_CONVERSATIONS) ?? "{}");
   }
 
   /**
@@ -839,7 +858,7 @@ export class TelegramBridge {
     this.unfollow = followAnswers(this.factories.conversationLive, {
       edit: (streaming) => {
         const message = this.factory.store.getKv(
-          `tg:answer:${streaming.conversationId}`,
+          tgAnswer(streaming.conversationId),
         );
         if (!message) return false;
         return this.rich("editMessageText", streamingText(streaming), {
@@ -860,8 +879,7 @@ export class TelegramBridge {
    */
   private async flushConversations(): Promise<void> {
     const store = this.factory.store;
-    const bound = this.bound();
-    for (const [key, after] of Object.entries(bound)) {
+    for (const [key, after] of Object.entries(this.bound())) {
       const id = Number(key);
       for (const m of store.repos.conversations.messages(id, after)) {
         if (m.author !== "operator") {
@@ -870,7 +888,7 @@ export class TelegramBridge {
           const held = Boolean(
             (JSON.parse(m.meta ?? "{}") as { held?: unknown }).held,
           );
-          const standing = held ? "" : store.getKv(`tg:answer:${id}`);
+          const standing = held ? "" : store.getKv(tgAnswer(id));
           const text = withRefLinks(
             shorten(m.body, LIMIT),
             this.factory.config.publicUrl,
@@ -881,7 +899,7 @@ export class TelegramBridge {
               message_id: Number(standing),
               reply_markup: offer ?? { inline_keyboard: [] },
             });
-            store.setKv(`tg:answer:${id}`, "");
+            if (conversationExists(store, id)) store.setKv(tgAnswer(id), "");
             delivered = Number(standing);
           } else {
             const sent = (await this.rich("sendMessage", text, {
@@ -889,12 +907,13 @@ export class TelegramBridge {
             })) as TgMessage;
             delivered = sent.message_id;
           }
-          this.link(delivered, { conversation: id });
+          this.linkConversation(delivered, id);
+          // Deleted during the call (#237): the rest of it is not sent.
+          if (!conversationExists(store, id)) break;
           // Delivered into the chat, it counts as read (#183, Q9).
           store.repos.conversations.markRead(id, m.id);
         }
-        bound[id] = m.id;
-        store.setKv(BOUND, JSON.stringify(bound));
+        setDelivered(store, TG_CONVERSATIONS, id, () => m.id);
       }
     }
   }
@@ -911,11 +930,21 @@ export class TelegramBridge {
   }
 
   private link(messageId: number, link: Link): void {
-    this.factory.store.setKv(`tg:m:${messageId}`, JSON.stringify(link));
+    this.factory.store.setKv(tgLink(messageId), JSON.stringify(link));
+  }
+
+  /** Point a message at its Conversation, or at none when it was deleted meanwhile (#237). */
+  private linkConversation(messageId: number, id: number): void {
+    this.link(
+      messageId,
+      conversationExists(this.factory.store, id)
+        ? { conversation: id }
+        : { deleted: true },
+    );
   }
 
   private links(messageId: number): Link | undefined {
-    const v = this.factory.store.getKv(`tg:m:${messageId}`);
+    const v = this.factory.store.getKv(tgLink(messageId));
     return v ? (JSON.parse(v) as Link) : undefined;
   }
 }

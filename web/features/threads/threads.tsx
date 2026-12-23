@@ -45,6 +45,10 @@ import {
   ConversationPost,
   conversationPostId,
 } from "./conversation-thread";
+import {
+  DeleteArchivedButton,
+  DeleteConversationsDialog,
+} from "./delete-conversations";
 import { useFactoryMention } from "./factory-mention";
 import { loadedPosts, Older } from "./older";
 import { useFactories } from "../../app/factory";
@@ -137,6 +141,9 @@ export function Threads({
   const operator = useQuery(newWorkQuery(slug)).data?.defaults.requester;
   const now = useNow(60_000);
   const [filter, setFilter] = useState<Filter>("all");
+  // The confirmation of Delete all archived (#237).
+  const [deleting, setDeleting] = useState(false);
+  const navigate = useNavigate();
   const { items: allItems, conversations: allTalks } = loadedPosts(data);
   const totals = data?.pages[0]?.totals ?? { items: 0, conversations: 0 };
   const timeline = feedTimeline(allItems, allTalks, filter, now);
@@ -348,10 +355,16 @@ export function Threads({
                   className="thread-section"
                   aria-labelledby={`${slug}-archived`}
                 >
-                  <h2 id={`${slug}-archived`} className="thread-section-label">
-                    <Icon name="archive" className="size-icon-sm" />
-                    Archived
-                  </h2>
+                  <div className="thread-section-head">
+                    <h2
+                      id={`${slug}-archived`}
+                      className="thread-section-label"
+                    >
+                      <Icon name="archive" className="size-icon-sm" />
+                      Archived
+                    </h2>
+                    <DeleteArchivedButton onClick={() => setDeleting(true)} />
+                  </div>
                   {timelineDays}
                 </section>
               )
@@ -373,6 +386,23 @@ export function Threads({
           />
         )
       )}
+      <DeleteConversationsDialog
+        open={deleting}
+        scope={{ slug }}
+        onOpenChange={setDeleting}
+        onDeleted={(ids) => {
+          if (
+            selectedConversation !== undefined &&
+            ids.includes(selectedConversation)
+          )
+            void navigate({
+              to: "/f/$slug/threads",
+              params: { slug },
+              search: {},
+              resetScroll: false,
+            });
+        }}
+      />
     </div>
   );
 }

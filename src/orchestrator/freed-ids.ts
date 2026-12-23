@@ -7,6 +7,7 @@ import { join } from "node:path";
 
 import type { Config } from "../config.ts";
 import type { Store } from "../db.ts";
+import { filesDir } from "../runner/attachments.ts";
 import type { Logger } from "../telemetry/log.ts";
 import { ITEM_KV_PREFIXES } from "./item-keys.ts";
 
@@ -37,9 +38,9 @@ const highest = (ids: (number | undefined)[]): number =>
 
 /**
  * Before the factories load: reserve the factory ids of the applied/
- * folders and the item ids of the work/ folders, then remove the applied/
- * folders and the kv keys of factories and items that no longer exist,
- * logging each. A factory or item that exists is never touched. An item's
+ * folders, the item ids of the work/ folders and the ids of the files in
+ * conversation-files/, then remove the applied/ folders and the kv keys of
+ * factories and items that no longer exist, logging each. A factory or item that exists is never touched. An item's
  * work/ folders stay: its logs are kept, as for any closed item, in case a
  * snapshot from before the delete is restored.
  */
@@ -53,6 +54,11 @@ export async function sweepFreedIds(
     await readdir(dirs.workDir).catch(() => [] as string[])
   ).map((name) => parseId(/^item-([^.]*)(\.nakara|\.home)?$/.exec(name)?.[1]));
   store.repos.factories.reserveIds("work_items", highest(itemDirs));
+  // A factory delete removes its Conversations' file rows and leaves the bytes.
+  const files = (
+    await readdir(filesDir(dirs.workDir)).catch(() => [] as string[])
+  ).map((name) => parseId(/^([^-]*)-/.exec(name)?.[1]));
+  store.repos.factories.reserveIds("conversation_files", highest(files));
   const factories = new Set(store.repos.factories.factories().map((f) => f.id));
   const applied = (
     await readdir(join(dataDir, "applied")).catch(() => [] as string[])

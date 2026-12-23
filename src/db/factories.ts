@@ -208,11 +208,15 @@ export class FactoryRepository extends Repository {
   }
 
   /**
-   * Hand out factory or item ids above `used` from now on, so an id that
-   * only a folder on disk still shows (applied/<id>, work/item-<id>) is not
-   * reused either. Ids already above it stay as they are.
+   * Hand out factory, item or Conversation file ids above `used` from now on,
+   * so an id that only the disk still shows (applied/<id>, work/item-<id>,
+   * conversation-files/<id>-<name>) is not reused either. Ids already above
+   * it stay as they are.
    */
-  reserveIds(table: "factories" | "work_items", used: number): void {
+  reserveIds(
+    table: "factories" | "work_items" | "conversation_files",
+    used: number,
+  ): void {
     const seq =
       this.get<{ seq: number }>(
         "SELECT seq FROM sqlite_sequence WHERE name = ?",

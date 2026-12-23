@@ -21,6 +21,13 @@ import type {
 import { TITLE_LENGTH } from "../db/conversations.ts";
 import type { ConversationFile } from "../db/conversation-files.ts";
 import { dailySpend } from "../orchestrator/daily-budget.ts";
+import {
+  type DeletePreview,
+  type DeleteRefusal,
+  deleteConversation,
+  previewDelete,
+  REFUSALS,
+} from "../orchestrator/conversation-delete.ts";
 import type { Streaming } from "../orchestrator/conversation-live.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { answerCommand, type Command, parseCommand } from "./commands.ts";
@@ -533,6 +540,67 @@ const homeQuery = validator("query", (value, c) => {
   return parsed.data;
 });
 
+/** What a delete's confirmation reads (#237): one Conversation, a factory's archive, or Home's. */
+const previewQuery = validator("query", (value, c) => {
+  const parsed = z
+    .union([
+      z.object({ id: z.coerce.number().int().positive() }).strict(),
+      z.object({ factory: z.string().min(1) }).strict(),
+      z.object({ home: z.literal("1") }).strict(),
+    ])
+    .safeParse(value);
+  if (!parsed.success)
+    return c.json(
+      apiError("invalid", "Name one of ?id=<id>, ?factory=<slug> or ?home=1"),
+      400,
+    );
+  return parsed.data;
+});
+
+/** The newest message the confirmation saw; a newer one refuses the delete (#237). */
+const lastMessageId = z.number().int().nonnegative();
+const deleteBody = validator("json", (value, c) => {
+  const parsed = z.object({ lastMessageId }).strict().safeParse(value);
+  if (!parsed.success)
+    return c.json(apiError("invalid", "Send { lastMessageId }"), 400);
+  return parsed.data;
+});
+
+/** The most Conversations one bulk delete names. */
+const DELETE_MAX = 10_000;
+const deleteArchivedBody = validator("json", (value, c) => {
+  const parsed = z
+    .object({
+      conversations: z
+        .array(
+          z.object({ id: z.number().int().positive(), lastMessageId }).strict(),
+        )
+        .min(1)
+        .max(DELETE_MAX),
+    })
+    .strict()
+    .safeParse(value);
+  if (!parsed.success)
+    return c.json(
+      apiError(
+        "invalid",
+        `Send { conversations: [{ id, lastMessageId }] }, 1 to ${DELETE_MAX}`,
+      ),
+      400,
+    );
+  return parsed.data;
+});
+
+/** What a delete's confirmation shows (#237). */
+export type DeletePreviewDto = DeletePreview;
+
+/** A bulk delete's result (#237): each one stands on its own. */
+export interface DeleteArchivedDto {
+  deleted: number[];
+  /** `error`: it failed unexpectedly and is logged. */
+  skipped: { id: number; reason: DeleteRefusal | "error" }[];
+}
+
 /** The cursor of a message stream: Last-Event-ID on a reconnect, else ?after, else 0. */
 const cursor = (header: string | undefined, after: string | undefined) => {
   const value = Number(header ?? after ?? 0);
@@ -811,6 +879,43 @@ export function conversationRoutes(registry: FactoryRegistry) {
               }));
         return c.json({ conversations }, 200);
       })
+      // What a permanent delete would remove and leave (#237).
+      .get("/conversations/delete-preview", previewQuery, (c) => {
+        const query = c.req.valid("query");
+        if ("id" in query) {
+          if (!store.repos.conversations.conversation(query.id))
+            return c.json(apiError("not_found", "Conversation not found"), 404);
+          const one: DeletePreviewDto = previewDelete(registry, query);
+          if (!one.conversations.length)
+            return c.json(apiError("policy", REFUSALS.not_archived), 409);
+          return c.json(one, 200);
+        }
+        const id = "factory" in query ? factoryId(query.factory) : null;
+        if (id === undefined)
+          return c.json(apiError("not_found", "Factory not found"), 404);
+        const all: DeletePreviewDto = previewDelete(registry, {
+          factoryId: id,
+        });
+        return c.json(all, 200);
+      })
+      // Delete the archived Conversations a confirmation counted (#237), each
+      // on its own: one that changed since, or fails, stops no other.
+      .post("/conversations/delete-archived", deleteArchivedBody, async (c) => {
+        const result: DeleteArchivedDto = { deleted: [], skipped: [] };
+        for (const { id, lastMessageId } of c.req.valid("json").conversations)
+          try {
+            const done = await deleteConversation(registry, id, lastMessageId);
+            if (done.ok) result.deleted.push(id);
+            else result.skipped.push({ id, reason: done.reason });
+          } catch (error) {
+            registry.telemetry.log.error("conversation.delete_failed", {
+              conversation_id: id,
+              error,
+            });
+            result.skipped.push({ id, reason: "error" });
+          }
+        return c.json(result, 200);
+      })
       .post("/conversations", messageBody, (c) =>
         (() => {
           const { message, files } = c.req.valid("json");
@@ -881,6 +986,19 @@ export function conversationRoutes(registry: FactoryRegistry) {
           { conversation: conversationDto(back, slugsOf(store)) },
           200,
         );
+      })
+      // Delete an archived Conversation for good (#237).
+      .post("/conversations/:id/delete", idParam, deleteBody, async (c) => {
+        const { id } = c.req.valid("param");
+        const done = await deleteConversation(
+          registry,
+          id,
+          c.req.valid("json").lastMessageId,
+        );
+        if (done.ok) return c.json({ deleted: id }, 200);
+        return done.reason === "not_found"
+          ? c.json(apiError("not_found", done.message), 404)
+          : c.json(apiError("policy", done.message), 409);
       })
       .post("/conversations/:id/messages", idParam, messageBody, (c) => {
         const { id } = c.req.valid("param");
@@ -1002,6 +1120,15 @@ export function conversationRoutes(registry: FactoryRegistry) {
           try {
             while (!stream.aborted) {
               dirty = false;
+              // Deleted (#237): the stream says so and ends; a reconnect gets
+              // the 404 above, which ends an EventSource.
+              if (!store.repos.conversations.conversation(id)) {
+                await stream.writeSSE({
+                  event: "conversation_deleted",
+                  data: JSON.stringify({ id }),
+                });
+                return;
+              }
               const slugs = slugsOf(store);
               for (const m of messageDtos(
                 store,

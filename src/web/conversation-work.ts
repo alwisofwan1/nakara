@@ -16,6 +16,12 @@ import { internalDir } from "../runner/workspace.ts";
 import type { Telemetry } from "../telemetry/metrics.ts";
 import { createNewWork, readNewWorkOptions } from "./newWork.ts";
 
+/** What making Work Items from a Conversation needs of the registry. */
+export type WorkRegistry = Pick<
+  FactoryRegistry,
+  "store" | "conversations" | "conversationHolds" | "byFactoryId" | "config"
+>;
+
 /** One Work Item as the Operator left the draft. */
 export interface WorkDraft {
   title: string;
@@ -50,10 +56,21 @@ const refuse = (
  * each carrying the transcript (#180); the Conversation says what was made.
  */
 export async function makeConversationWorkItems(
-  registry: Pick<
-    FactoryRegistry,
-    "store" | "conversations" | "byFactoryId" | "config"
-  >,
+  registry: WorkRegistry,
+  id: number,
+  draft: WorkDraft & { linked: WorkDraft[] },
+): Promise<MadeWorkItems> {
+  // It reads and writes the Conversation across awaits: a delete waits (#237).
+  const release = registry.conversationHolds.hold(id);
+  try {
+    return await makeWorkItems(registry, id, draft);
+  } finally {
+    release();
+  }
+}
+
+async function makeWorkItems(
+  registry: WorkRegistry,
   id: number,
   draft: WorkDraft & { linked: WorkDraft[] },
 ): Promise<MadeWorkItems> {

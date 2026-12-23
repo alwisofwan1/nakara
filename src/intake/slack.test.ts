@@ -8,6 +8,7 @@ import { loadConfig } from "../config.ts";
 import { Store, stubFactorySeed } from "../db.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
+import { deleteConversation } from "../orchestrator/conversation-delete.ts";
 import { Logger } from "../telemetry/log.ts";
 import { Metrics } from "../telemetry/metrics.ts";
 import {
@@ -1136,3 +1137,145 @@ test("/nakara inbox, a Slack slash command, answers in its acknowledgement, only
   await slash("inbox", "U0STRANGER");
   assert.deepEqual(JSON.parse(sent.at(-1) ?? "{}"), { envelope_id: "s3" });
 });
+
+/** Ask in a new thread, answer it, and archive its Conversation. */
+async function archivedThread(
+  { store, bridge }: ReturnType<typeof setup>,
+  text: string,
+) {
+  const asked = mention(text);
+  await bridge.handleEvent(asked);
+  const id = conversationIds(store).at(-1) ?? 0;
+  const [turn] = store.repos.runs.conversationTurns(id);
+  assert.ok(turn);
+  store.repos.runs.finishRun(turn.id, {
+    status: "succeeded",
+    result: "ok",
+    error: null,
+    cost_usd: 0,
+    num_turns: 1,
+    duration_ms: 1,
+    session_id: null,
+    log_path: null,
+  });
+  const answer = () =>
+    store.repos.conversations.addMessage(id, {
+      author: "foreman",
+      factoryId: turn.factory_id,
+      runId: turn.id,
+      body: `Answer to ${text}`,
+    });
+  store.repos.conversations.archive(id);
+  return { id, thread: asked.ts, answer };
+}
+
+const remove = ({ registry, store }: ReturnType<typeof setup>, id: number) =>
+  deleteConversation(
+    registry,
+    id,
+    store.repos.conversations.conversation(id)?.last_message_id ?? 0,
+  );
+
+test("a reply in the thread of a deleted Conversation is told so, and starts nothing (#237, V21)", async (t) => {
+  const s = setup(t);
+  s.registry.pump = async () => {};
+  const { id, thread } = await archivedThread(s, "What is open?");
+  assert.deepEqual(await remove(s, id), { ok: true });
+  s.posts.length = 0;
+  let downloads = 0;
+  s.bridge.download = async () => {
+    downloads++;
+    return PNG;
+  };
+  await s.bridge.handleEvent({
+    ...reply(thread, "And stuck?"),
+    subtype: "file_share",
+    files: [
+      {
+        name: "shot.png",
+        size: 8,
+        url_private_download: "https://files.slack.com/shot.png",
+      },
+    ],
+  } as SlackEvent);
+  assert.deepEqual(
+    s.posts.map((p) => [p.thread_ts, p.text]),
+    [
+      [
+        thread,
+        "This Conversation was deleted in Nakara. Ask again to start a new one.",
+      ],
+    ],
+  );
+  // A stranger learns nothing.
+  await s.bridge.handleEvent(reply(thread, "Hello?", "U0STRANGER"));
+  assert.equal(s.posts.length, 1);
+  const count = (table: string) =>
+    s.store.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n;
+  for (const table of ["conversations", "conversation_files", "runs"])
+    assert.equal(count(table), 0, table);
+  assert.equal(downloads, 0);
+});
+
+test("a delete while the thread is being told something writes nothing of it back (#237, V22)", async (t) => {
+  const s = setup(t);
+  s.registry.pump = async () => {};
+  const a = await archivedThread(s, "A");
+  const b = await archivedThread(s, "B");
+  const { api } = s.bridge;
+  /** Run `meanwhile` during the next call to Slack. */
+  const during = (meanwhile: () => Promise<unknown>) => {
+    s.bridge.api = async (...args) => {
+      s.bridge.api = api;
+      await meanwhile();
+      return api(...args);
+    };
+  };
+  const bound = () =>
+    Object.keys(JSON.parse(s.store.getKv("slack:conversations") ?? "{}"));
+  const left = (id: number) =>
+    s.store.db
+      .prepare(
+        "SELECT key FROM kv WHERE key IN (?, ?) OR (key LIKE 'slack:talk:%' AND value = ?)",
+      )
+      .all(`slack:answer:${id}`, `slack:conversation:${id}`, String(id));
+
+  // B goes while A's answer is delivered.
+  a.answer();
+  during(() => remove(s, b.id));
+  await s.bridge.flush();
+  assert.deepEqual(bound(), [String(a.id)]);
+  assert.deepEqual(left(b.id), []);
+
+  // A goes while its own answer is delivered: a second message is not sent.
+  a.answer();
+  a.answer();
+  s.posts.length = 0;
+  during(() => remove(s, a.id));
+  await s.bridge.flush();
+  assert.equal(s.posts.length, 1);
+  assert.deepEqual(bound(), []);
+  assert.deepEqual(left(a.id), []);
+
+  // C goes while the message that stands for its answer is posted.
+  const asked = mention("C");
+  during(async () => {
+    const id = conversationIds(s.store).at(-1) ?? 0;
+    const [turn] = s.store.repos.runs.conversationTurns(id);
+    s.registry.default.stopRun(turn?.id ?? 0);
+    s.store.repos.conversations.archive(id);
+    assert.deepEqual(await remove(s, id), { ok: true });
+  });
+  await s.bridge.handleEvent(asked);
+  assert.deepEqual(conversationIds(s.store), []);
+  assert.deepEqual(bound(), []);
+  assert.equal(s.store.getKv(`slack:talk:C1:${asked.ts}`), "deleted");
+  assert.deepEqual(s.store.repos.kv.kvKeys("slack:answer:"), []);
+});
+
+const conversationIds = (store: Store) =>
+  (
+    store.db.prepare("SELECT id FROM conversations ORDER BY id").all() as {
+      id: number;
+    }[]
+  ).map((r) => r.id);
