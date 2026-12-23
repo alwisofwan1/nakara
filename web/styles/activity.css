@@ -1,18 +1,127 @@
-/* Activity page: outcome tiles. */
+/* Activity page: one quiet strip of outcomes, the Work Items by stage, then
+   quality, learning and the lessons. */
 @layer components {
-  /* Outcome tiles on Activity: as many columns as fit, hairlines between. */
-  .outcomes {
-    @apply grid overflow-hidden rounded-control border border-line bg-line;
+  .activity {
+    @apply mx-auto flex max-w-page flex-col gap-8;
+  }
+  .activity-head {
+    @apply flex flex-wrap items-end gap-3;
+  }
+  /* Takes the row on a phone, so the filters wrap below it. */
+  .activity-title {
+    @apply min-w-0;
+    flex: 1 1 calc(var(--spacing) * 60);
+  }
+  .activity-head .segmented {
+    @apply max-w-full overflow-x-auto;
+  }
+
+  /* A figure: small label, the value, what it counts. */
+  .stat-label {
+    @apply text-caption font-normal text-muted;
+  }
+  .stat-value {
+    @apply m-0 text-heading tabular-nums;
+  }
+  .stat-note {
+    @apply m-0 text-caption text-muted;
+  }
+
+  /* Outcomes as one strip between hairlines, not a row of cards. */
+  .outcome-strip {
+    @apply m-0 grid border-line border-y;
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 1px;
+  }
+  .outcome-strip > div {
+    @apply grid content-start gap-0.5 px-4 py-3;
+    box-shadow: inset var(--stroke-hairline) 0 var(--color-line);
+  }
+  .outcome-strip > div:first-child {
+    @apply pl-0;
+    box-shadow: none;
+  }
+
+  /* A stage's name: a small uppercase label that folds its rows. */
+  .stage-toggle {
+    @apply flex items-center gap-1.5 py-1 text-label text-faint uppercase;
+  }
+  .stage-toggle:hover {
+    @apply text-text;
+  }
+  .stage-chevron {
+    @apply size-icon-sm;
+    transition: rotate var(--duration-toggle) var(--ease-out-quart);
+  }
+  .stage-toggle[aria-expanded="false"] .stage-chevron {
+    rotate: -90deg;
+  }
+
+  .activity-row {
+    @apply -mx-3 flex items-center gap-3 rounded-tile px-3 py-2;
+    transition: background-color var(--duration-fast) var(--ease-out-quart);
+  }
+  .activity-row:hover {
+    @apply bg-panel;
+  }
+  .activity-row-title {
+    @apply font-medium text-text;
+  }
+  .activity-row-title:hover {
+    @apply underline;
+  }
+  /* Done work: faint text at full opacity (D5). */
+  .activity-row[data-complete] .activity-row-title {
+    @apply font-normal text-faint;
+  }
+
+  /* Quality and Learning side by side; stacked below the panel breakpoint. */
+  .activity-pair {
+    @apply grid gap-4;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  }
+  .activity-card {
+    @apply grid content-start gap-3 rounded-card border border-line p-inset-card;
+  }
+  .card-stats {
+    @apply m-0 grid grid-cols-3 gap-2;
+  }
+  .card-stats dd {
     margin: 0;
   }
-  .outcomes > div {
-    @apply grid gap-1 bg-bg px-4 py-3;
+
+  /* Lessons: the rule leads, the how follows at reading width. */
+  .lesson-list {
+    @apply grid border-line border-b;
   }
-  .outcomes dd {
-    margin: 0;
+  .lesson {
+    @apply flex gap-3.5 border-line border-t py-3.5;
   }
+  .lesson-count {
+    @apply flex h-tag min-w-8 shrink-0 items-center justify-center rounded-sm bg-soft px-inset-tag text-caption text-text tabular-nums;
+  }
+  .lesson-count[data-zero] {
+    @apply bg-transparent text-muted;
+    box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-line);
+  }
+  .lesson-body {
+    @apply grid max-w-message gap-1;
+  }
+  .lesson-why {
+    @apply text-caption text-muted;
+  }
+  .lesson-why summary {
+    @apply w-max cursor-pointer text-accent;
+  }
+  .lesson-why p {
+    @apply mt-1;
+  }
+  .link-button {
+    @apply w-max text-meta font-semibold text-accent;
+  }
+  .link-button:hover {
+    @apply underline;
+  }
+
   /* Best-of-N (#23): outcomes side by side, single attempt and best of N. */
   .outcome-split {
     @apply w-full overflow-hidden rounded-control border border-line text-meta;

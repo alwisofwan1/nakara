@@ -320,8 +320,8 @@ components:
     backgroundColor: "{colors.hover}"
     textColor: "{colors.text}"
   sidebar-row-current:
-    backgroundColor: "{colors.accent-btn}"
-    textColor: "{colors.on-accent}"
+    backgroundColor: "{colors.accent-soft}"
+    textColor: "{colors.text}"
   rail-tile:
     textColor: "{colors.muted}"
     rounded: "{rounded.tile}"
@@ -425,6 +425,8 @@ this file is the one to fix. General design-skill rules never override this file
 | D9 | Odd 1px gaps and paddings (3, 5, 7, 9, 11, 13px) | snapped to the spacing scale and its `inset-*` tokens | one scale instead of seventeen values | #102 |
 | D10 | The mockup's factory avatar palette | the existing `AVATAR_COLORS` | the colour is stored data on each factory; changing the picker is not part of a look-only epic | none |
 | D11 | `ok-soft` (light) at 4.499:1 under `ok` text | a touch lighter | 4.5:1 | #102 |
+| D12 | Current factory row in `accent-btn`; rail captions; Setup on the rail; a three-row channel header with eight tabs; a sidebar search and status footer | `accent-soft` row; tiles only; Setup and status in the top bar's health pill; one-row header with four tabs and Configure; one search in the top bar | the shell said each thing two or three times; the revamp keeps one way to each place (`docs/design/revamp-shell-activity.html`) | revamp |
+| D13 | Activity opened on rows of outcome, scorer and lesson tiles | one outcome strip, then the Work Items, then Quality and Learning cards and a lessons list | the tiles were the SaaS hero-metric row `PRODUCT.md` rules out | revamp |
 
 Radii, type sizes and component dimensions keep the mockup's values exactly; D9 touches insets and
 gaps only.
@@ -524,10 +526,9 @@ labels for stage and outcome. Strategy: **Restrained**.
 - **Foreman Violet** (`accent`): links, the current tab's underline and icon, the current rail
   tile's icon, focus rings, the planning stage, selection text. Never a fill for large areas.
 - **Violet Button** (`accent-btn`, hover `accent-btn-hover`, text `on-accent`): the one filled
-  action per view (Send, Approve Spec, Start), the current factory's sidebar row, switches that are
-  on.
+  action per view (Send, Approve Spec, Start), switches that are on.
 - **Violet Wash** (`accent-soft`) with **Violet Edge** (`accent-line`): the selected row in lists
-  and the palette, the focus halo around inputs and the composer.
+  and the palette, the current factory's sidebar row, the focus halo around inputs and the composer.
 
 ### Secondary
 
@@ -630,10 +631,11 @@ values.
 - **`tab`**: channel tabs, table cells, settings labels.
 - **`control`**: small buttons, chips, segmented controls, search text.
 - **`meta`**: facts rows, hints, field errors.
-- **`caption`**: timestamps, tags, status pills (650), run status, the status footer.
-- **`label`**: uppercase group labels, table heads, ask card labels; rail labels use its size at
-  600 without uppercase; count pills at 650.
-- **`stat`**, **`stat-lg`**: numbers on Activity and Blueprint nodes, always tabular.
+- **`caption`**: timestamps, tags, status pills (650), run status, the health panel's lines.
+- **`label`**: uppercase group labels (sidebar sections, Activity's stages), table heads, ask card
+  labels; count pills at 650.
+- **`heading`**: also the values of Activity's outcome strip and cards, tabular.
+- **`stat`**, **`stat-lg`**: numbers on Blueprint nodes, always tabular.
 - **`mono`**, **`log`**: code and Definition files; the run log.
 
 Weights in use: 400, 550, 600, 650, 700, and 750 for unread row titles only. Numbers that change or
@@ -739,19 +741,32 @@ Compact and familiar; they look like buttons in Linear or GitHub, nothing more.
 
 ### Navigation
 
+One way to each place: one search, one place for status, one row of tabs.
+
 - **Top bar** (`top-bar`, `chrome`): a centred "Search Nakara" button up to `search` wide, at
-  `control-sm`, `bg` fill, `line` border, `rounded-control-sm`, with a ⌘K hint in a mono kbd.
-- **Icon rail** (`rail`, `chrome`): logo tile, then Inbox (`badge`), Runs (`badge-live`), Setup
-  (attention `dot`), a spacer, New work and the theme switch as round buttons, the Operator avatar.
-  Each item is a `rail-tile` over a `label`-size caption; the current item is `rail-tile-current`
-  with `--shadow-seat` and an inset `line`.
-- **Sidebar** (`sidebar`, `bg`, inside the frame): workspace name in `heading` with a chevron; a
-  "Find a factory or Work Item…" button; groups of `sidebar-row`s (hover `sidebar-row-hover`, bold
-  when items wait, `sidebar-row-current` for the current factory). Section headers show their "+"
-  on hover or focus. The status footer is `caption` lines in `faint`, each led by a `dot-sm`.
-- **Channel tabs** (`tab`, current `tab-current` with an `indicator` underline and icon in `accent`):
-  counts in a `soft` pill, or `badge` colours for pending warnings. Horizontally scrollable with no
-  visible scrollbar.
+  `control-sm`, `bg` fill, `line` border, `rounded-control-sm`, with a ⌘K hint in a mono kbd; it is
+  the only search box. On the right, the **health pill**: a `dot-sm` and the first problem in
+  `meta` ("GitHub poll failed", "Reconnecting", "Backup stale", "2 setup checks fail"), or "All
+  systems normal"; `bad` text when something is wrong. It opens a popover (`bg`, `line`,
+  `rounded-frame`, `--shadow-float`) with the GitHub, Live, Telegram, Slots and Backup lines in
+  `caption`, each led by a `dot-sm`, and a Setup link with its failing checks. On a phone only the
+  dot shows.
+- **Icon rail** (`rail`, `chrome`): logo tile, then Home, Inbox (`badge`), Runs (`badge-live`), a
+  spacer, New work and the theme switch as round buttons, the Operator avatar. Tiles only: each
+  name is its link's label and title. The current item is `rail-tile-current` with
+  `--shadow-seat` and an inset `line`.
+- **Sidebar** (`sidebar`, `bg`, inside the frame): workspace name in `heading` with a chevron (it
+  opens the palette); sections named by uppercase `label`s in `faint`; groups of `sidebar-row`s
+  (hover `sidebar-row-hover`, bold when items wait, `sidebar-row-current` for the current
+  factory). Section headers show their "+" on hover or focus. Connectors and Settings sit at the
+  bottom.
+- **Channel header** (one row, `header` high): factory avatar and slug in `title` (the description
+  is its title), then the tabs Threads, Activity, Agents and Automations, a hairline, and
+  **Configure**, a menu of Blueprint, Connectors, Definition and Settings. Configure carries the
+  current underline while one of those is open, and Definition's problems as a `badge`-coloured
+  count.
+- **Channel tabs** (`tab`, current `tab-current` with an `indicator` underline in `accent`): counts
+  as plain `caption` numbers in `faint`. Horizontally scrollable with no visible scrollbar.
 - **Mobile** (below `--breakpoint-drawer`): rail and sidebar slide in as one drawer from the left
   over `scrim` (`--duration-panel`); a menu button in the top bar opens it, and the scrim or any
   navigation closes it.

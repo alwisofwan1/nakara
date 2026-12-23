@@ -18,8 +18,8 @@ test("definition page: repositories, defaults, files, validate and reload", asyn
   await expect(
     page
       .getByRole("tablist", { name: "Factory pages" })
-      .getByRole("tab", { name: /^Definition/ }),
-  ).toHaveAttribute("aria-selected", "true");
+      .getByRole("button", { name: /^Configure/ }),
+  ).toHaveAttribute("data-active", "true");
   const repositories = page.getByRole("region", { name: "Repositories" });
   await expect(repositories).toContainText(
     /acme\/widgets\s*main\s*cloned · fetched/,
@@ -98,9 +98,11 @@ test("definition page: repositories, defaults, files, validate and reload", asyn
     ).toHaveClass(/\bbroken\b/);
     // The factory keeps running the last valid definition.
     await expect(repositories).toContainText("acme/widgets");
-    await expect(page.locator(".desktop-sidebar footer")).toContainText(
-      "Slots · 1/2 busy",
-    );
+    await page.locator(".health-pill").click();
+    await expect(
+      page.getByRole("region", { name: "System status" }),
+    ).toContainText("Slots · 1/2 busy");
+    await page.keyboard.press("Escape");
     await page.screenshot({
       path: testInfo.outputPath("definition-error-desktop.png"),
       fullPage: true,

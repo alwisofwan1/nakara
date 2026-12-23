@@ -21,6 +21,7 @@ import { backupStale, plural, relativeTime } from "../lib/format";
 import { PausedChip, useFactories } from "./factory";
 import { Icon } from "../ui/icons";
 import { ChannelHeader } from "./channel-header";
+import { Health } from "./health";
 import { PALETTE_KEY, PaletteProvider, useOpenPalette } from "./palette";
 import { Rail } from "./rail";
 import { Sidebar } from "./sidebar";
@@ -192,14 +193,7 @@ export function Shell({ children }: { children: ReactNode }) {
                     <Dialog.Close className="ghost close-menu">
                       Close menu
                     </Dialog.Close>
-                    <Sidebar
-                      current={slug}
-                      onNewWork={() => {
-                        setOpen(false);
-                        setNewWork(true);
-                      }}
-                      onNavigate={() => setOpen(false)}
-                    />
+                    <Sidebar current={slug} onNavigate={() => setOpen(false)} />
                   </div>
                 </Dialog.Content>
               </Dialog.Portal>
@@ -214,6 +208,7 @@ export function Shell({ children }: { children: ReactNode }) {
             >
               <Icon name="plus" className="size-icon-rail" />
             </button>
+            <Health />
           </header>
           <div className="desktop-rail">
             <Rail onNewWork={() => setNewWork(true)} />
@@ -222,7 +217,7 @@ export function Shell({ children }: { children: ReactNode }) {
             {/* The column runs the frame's height; the sidebar stays in view. */}
             <div className="sidebar-column">
               <aside className="sidebar desktop-sidebar" aria-label="Sidebar">
-                <Sidebar current={slug} onNewWork={() => setNewWork(true)} />
+                <Sidebar current={slug} />
               </aside>
               <ResizeHandle
                 size={SIDEBAR}

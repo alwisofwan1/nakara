@@ -1,4 +1,3 @@
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -14,6 +13,12 @@ import type {
 import { activityQuery, statusQuery } from "../lib/api";
 import { EmptyState } from "../ui/empty-state";
 import { Icon } from "../ui/icons";
+import { Segmented } from "../ui/segmented";
+import {
+  LESSONS_SHOWN,
+  lessonView,
+  sortLessons,
+} from "../features/activity/lessons";
 import { TONE } from "../ui/tone";
 
 const SOURCES = ["github", "telegram", "schedule", "manual"] as const;
@@ -24,13 +29,17 @@ const SOURCE_LABEL: Record<Source, string> = {
   schedule: "Schedule",
   manual: "Manual",
 };
-const GROUPS: { group: StageGroup; label: string; tone: Tone }[] = [
-  { group: "triage", label: "Triage", tone: "muted" },
-  { group: "planning", label: "Planning", tone: "muted" },
-  { group: "building", label: "Building", tone: "building" },
-  { group: "reviewing", label: "Reviewing", tone: "reviewing" },
-  { group: "handoff", label: "Handoff", tone: "handoff" },
-  { group: "complete", label: "Complete", tone: "muted" },
+const SOURCE_OPTIONS = [
+  { value: "all", label: "All" },
+  ...SOURCES.map((value) => ({ value, label: SOURCE_LABEL[value] })),
+] as const;
+const GROUPS: { group: StageGroup; label: string }[] = [
+  { group: "triage", label: "Triage" },
+  { group: "planning", label: "Planning" },
+  { group: "building", label: "Building" },
+  { group: "reviewing", label: "Reviewing" },
+  { group: "handoff", label: "Handoff" },
+  { group: "complete", label: "Complete" },
 ];
 const NEEDS_YOU_TONE: Record<ItemViewDto["needsYou"]["kind"], Tone> = {
   spec: "attention",
@@ -89,71 +98,53 @@ function Activity() {
       !(hideComplete && item.group === "complete"),
   );
 
+  const setSource = (value: Source | "all") =>
+    navigate({
+      search: (prev) => ({
+        ...prev,
+        source: value === "all" ? undefined : value,
+      }),
+    });
+
   return (
-    <section className="grid gap-4">
-      <div className="flex flex-wrap items-baseline gap-3">
-        <h1 className="text-page-title font-bold">Activity</h1>
-        {data && (
-          <p className="text-meta text-muted">
-            {data.summary.open} open · {data.summary.needsYou} need you · $
-            {data.summary.costUsd.toFixed(2)} total
-          </p>
-        )}
-        <div className="ml-auto flex flex-wrap gap-2">
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger className="filter-button">
-              <Icon name="list-filter" className="h-3 w-3 text-muted" />
-              Source: {source ? SOURCE_LABEL[source] : "all"}
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content align="end" className="menu">
-                <DropdownMenu.RadioGroup
-                  value={source ?? "all"}
-                  onValueChange={(value) =>
-                    navigate({
-                      search: (prev) => ({
-                        ...prev,
-                        source: value === "all" ? undefined : (value as Source),
-                      }),
-                    })
-                  }
-                >
-                  {(["all", ...SOURCES] as const).map((value) => (
-                    <DropdownMenu.RadioItem
-                      key={value}
-                      value={value}
-                      className="menu-item"
-                    >
-                      {value === "all" ? "All sources" : SOURCE_LABEL[value]}
-                    </DropdownMenu.RadioItem>
-                  ))}
-                </DropdownMenu.RadioGroup>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Root>
-          <button
-            type="button"
-            className="filter-button"
-            aria-pressed={Boolean(hideComplete)}
-            onClick={() =>
-              navigate({
-                search: (prev) => ({
-                  ...prev,
-                  hideComplete: hideComplete ? undefined : true,
-                }),
-              })
-            }
-          >
-            <Icon name="eye-off" className="h-3 w-3 text-muted" />
-            Hide complete
-          </button>
+    <section className="activity">
+      <div className="activity-head">
+        <div className="activity-title">
+          <h1 className="text-page-title">Activity</h1>
+          {data && (
+            <p className="text-meta text-muted tabular-nums">
+              {data.summary.open} open ·{" "}
+              {data.summary.needsYou
+                ? `${data.summary.needsYou} need you`
+                : "nothing needs you"}{" "}
+              · ${data.summary.costUsd.toFixed(2)} spent
+            </p>
+          )}
         </div>
+        <Segmented
+          label="Source"
+          options={SOURCE_OPTIONS}
+          value={source ?? "all"}
+          onChange={setSource}
+        />
+        <button
+          type="button"
+          className="filter-button"
+          aria-pressed={Boolean(hideComplete)}
+          onClick={() =>
+            navigate({
+              search: (prev) => ({
+                ...prev,
+                hideComplete: hideComplete ? undefined : true,
+              }),
+            })
+          }
+        >
+          <Icon name="eye-off" className="size-icon-sm text-muted" />
+          Hide complete
+        </button>
       </div>
       {data && data.outcomes.prs > 0 && <Outcomes outcomes={data.outcomes} />}
-      {data && data.scores.length > 0 && <Scores scores={data.scores} />}
-      {data && data.lessons.length > 0 && (
-        <Lessons lessons={data.lessons} unchecked={data.uncheckedCorrections} />
-      )}
       {repositories === 0 && (
         <EmptyState
           icon="folder-git-2"
@@ -201,33 +192,27 @@ function Activity() {
       ) : items.length === 0 ? (
         <p className="text-muted">No work items match these filters.</p>
       ) : (
-        <div className="grid gap-1">
-          {GROUPS.map(({ group, label, tone }) => {
+        <div className="grid gap-3">
+          <h2 className="text-title">Work Items</h2>
+          {GROUPS.map(({ group, label }) => {
             const rows = items.filter((item) => item.group === group);
             if (rows.length === 0) return null;
             const expanded = !collapsed.has(group);
             return (
               <section key={group} aria-label={label} className="grid gap-1">
-                <h2>
+                <h3>
                   <button
                     type="button"
                     aria-expanded={expanded}
                     aria-controls={`group-${group}`}
                     onClick={() => toggle(group)}
-                    className={`flex w-full items-center gap-2 rounded-control px-3 py-2 text-body font-semibold ${TONE[tone]}`}
+                    className="stage-toggle"
                   >
-                    <Icon
-                      name="chevron-down"
-                      className={`h-4 w-4 ${expanded ? "" : "-rotate-90"}`}
-                    />
-                    {label} <span className="font-normal">{rows.length}</span>
+                    <Icon name="chevron-down" className="stage-chevron" />
+                    {label} <span className="tabular-nums">{rows.length}</span>
                   </button>
-                </h2>
-                <ul
-                  id={`group-${group}`}
-                  hidden={!expanded}
-                  className="grid gap-1"
-                >
+                </h3>
+                <ul id={`group-${group}`} hidden={!expanded} className="grid">
                   {rows.map((item) => (
                     <Row key={item.id} item={item} />
                   ))}
@@ -237,6 +222,18 @@ function Activity() {
           })}
         </div>
       )}
+      {data && (data.scores.length > 0 || data.lessons.length > 0) && (
+        <div className="activity-pair">
+          {data.scores.length > 0 && <Scores scores={data.scores} />}
+          {data.lessons.length > 0 && (
+            <Learning
+              lessons={data.lessons}
+              unchecked={data.uncheckedCorrections}
+            />
+          )}
+        </div>
+      )}
+      {data && data.lessons.length > 0 && <Lessons lessons={data.lessons} />}
     </section>
   );
 }
@@ -289,12 +286,12 @@ function Outcomes({ outcomes: o }: { outcomes: OutcomesDto }) {
   ];
   return (
     <section aria-label="Outcomes" className="grid gap-2">
-      <dl className="outcomes">
+      <dl className="outcome-strip">
         {stats.map((s) => (
           <div key={s.label} title={s.title}>
-            <dt className="text-meta text-muted">{s.label}</dt>
-            <dd className="text-heading font-bold tabular-nums">{s.value}</dd>
-            <dd className="text-caption text-muted">{s.note}</dd>
+            <dt className="stat-label">{s.label}</dt>
+            <dd className="stat-value">{s.value}</dd>
+            <dd className="stat-note">{s.note}</dd>
           </div>
         ))}
       </dl>
@@ -378,70 +375,80 @@ function OutcomeSplit({ split }: { split: NonNullable<OutcomesDto["split"]> }) {
 const rate = (r: number | null) =>
   r === null ? "—" : `${Math.round(r * 100)}%`;
 
+/** One figure in a card: label, value and what it counts. */
+function Stat({
+  label,
+  value,
+  note,
+  title,
+}: {
+  label: string;
+  value: string;
+  note?: string;
+  title?: string;
+}) {
+  return (
+    <div title={title}>
+      <dt className="stat-label">{label}</dt>
+      <dd className="stat-value">{value}</dd>
+      {note && <dd className="stat-note">{note}</dd>}
+    </div>
+  );
+}
+
 /** Each scorer's judgments of sampled agent reports: does the work prove itself? */
 function Scores({ scores }: { scores: ScorerDto[] }) {
   return (
-    <section aria-label="Scores" className="grid gap-2">
+    <section aria-label="Scores" className="grid gap-4">
       {scores.map((s) => (
-        <dl
-          key={s.scorer}
-          className="outcomes"
-          aria-label={`Scorer ${s.scorer}`}
-        >
-          <div>
-            <dt className="text-meta text-muted">Scorer</dt>
-            <dd className="text-heading font-bold">{s.scorer}</dd>
-            <dd className="text-caption text-muted">
-              {s.sampled} sampled
-              {s.sampled - s.scored - s.failed > 0
-                ? `, ${s.sampled - s.scored - s.failed} judging`
-                : ""}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-meta text-muted">Pass rate</dt>
-            <dd className="text-heading font-bold tabular-nums">
-              {s.passRate === null ? "—" : `${Math.round(s.passRate * 100)}%`}
-            </dd>
-            <dd className="text-caption text-muted">
-              {s.passed} of {s.scored} judged
-            </dd>
+        <div key={s.scorer} className="activity-card">
+          <h2 className="flex flex-wrap items-baseline gap-2 text-title">
+            Quality
+            <span className="font-mono text-caption font-normal text-muted">
+              {s.scorer}
+            </span>
+          </h2>
+          <dl className="card-stats" aria-label={`Scorer ${s.scorer}`}>
+            <Stat
+              label="Pass rate"
+              value={
+                s.passRate === null ? "—" : `${Math.round(s.passRate * 100)}%`
+              }
+              note={`${s.passed} of ${s.scored} judged`}
+            />
+            <Stat
+              label="Mean score"
+              value={s.meanScore === null ? "—" : s.meanScore.toFixed(2)}
+              note="0 to 1"
+            />
+            <Stat
+              label="Not judged"
+              value={String(s.failed)}
+              note="score runs without a label"
+              title="The score run failed, was stopped, or its report named no label of the scorer."
+            />
+          </dl>
+          <p className="stat-note">
+            {s.sampled} sampled
+            {s.sampled - s.scored - s.failed > 0
+              ? `, ${s.sampled - s.scored - s.failed} judging`
+              : ""}
             {s.split && (
-              <dd
-                className="text-caption text-muted"
-                title="Items that ran one implement, and those that ran Best-of-N attempts; only a picked attempt is judged."
-              >
-                single {rate(s.split.single.passRate)} · best of N{" "}
+              <span title="Items that ran one implement, and those that ran Best-of-N attempts; only a picked attempt is judged.">
+                {" "}
+                · single {rate(s.split.single.passRate)} · best of N{" "}
                 {rate(s.split.bestOfN.passRate)}
-              </dd>
+              </span>
             )}
-          </div>
-          <div>
-            <dt className="text-meta text-muted">Mean score</dt>
-            <dd className="text-heading font-bold tabular-nums">
-              {s.meanScore === null ? "—" : s.meanScore.toFixed(2)}
-            </dd>
-            <dd className="text-caption text-muted">0 to 1</dd>
-          </div>
-          <div title="The score run failed, was stopped, or its report named no label of the scorer.">
-            <dt className="text-meta text-muted">Not judged</dt>
-            <dd
-              className={`text-heading font-bold tabular-nums ${s.failed ? "text-attn" : ""}`}
-            >
-              {s.failed}
-            </dd>
-            <dd className="text-caption text-muted">
-              score runs without a label
-            </dd>
-          </div>
-        </dl>
+          </p>
+        </div>
       ))}
     </section>
   );
 }
 
 /** Approved lessons and their recurrences: T4 is done at 3 lessons whose mistakes stay at 0. */
-function Lessons({
+function Learning({
   lessons,
   unchecked,
 }: {
@@ -450,52 +457,78 @@ function Lessons({
 }) {
   const recurrences = lessons.reduce((sum, l) => sum + l.recurrences, 0);
   return (
-    <section aria-label="Lessons" className="grid gap-2">
-      <dl className="outcomes">
-        <div>
-          <dt className="text-meta text-muted">Approved lessons</dt>
-          <dd className="text-heading font-bold tabular-nums">
-            {lessons.length}
-          </dd>
-          <dd className="text-caption text-muted">in the learnings skill</dd>
-        </div>
-        <div>
-          <dt className="text-meta text-muted">Recurrences</dt>
-          <dd
-            className={`text-heading font-bold tabular-nums ${recurrences ? "text-bad" : ""}`}
-          >
-            {recurrences}
-          </dd>
-          <dd className="text-caption text-muted">mistakes that came back</dd>
-        </div>
-        <div title="A proposal still waited, the budget was spent, the reflect run failed, or the factory had no reflect agent. Check these corrections yourself before trusting 0 recurrences.">
-          <dt className="text-meta text-muted">Not checked</dt>
-          <dd
-            className={`text-heading font-bold tabular-nums ${unchecked ? "text-attn" : ""}`}
-          >
-            {unchecked}
-          </dd>
-          <dd className="text-caption text-muted">
-            corrections no reflect run saw
-          </dd>
-        </div>
+    <section aria-label="Learning" className="activity-card">
+      <h2 className="text-title">Learning</h2>
+      <dl className="card-stats">
+        <Stat
+          label="Approved lessons"
+          value={String(lessons.length)}
+          note="in the learnings skill"
+        />
+        <Stat
+          label="Recurrences"
+          value={String(recurrences)}
+          note="mistakes that came back"
+        />
+        <Stat
+          label="Not checked"
+          value={String(unchecked)}
+          note="corrections no reflect run saw"
+          title="A proposal still waited, the budget was spent, the reflect run failed, or the factory had no reflect agent. Check these corrections yourself before trusting 0 recurrences."
+        />
       </dl>
-      <ul className="grid gap-1 text-meta">
-        {lessons.map((l) => (
-          <li key={l.id} className="flex items-baseline gap-2">
-            <span
-              className={`shrink-0 tabular-nums ${l.recurrences ? "text-bad" : "text-muted"}`}
-              title="Recurrences"
-            >
-              ×{l.recurrences}
-            </span>
-            <span className="min-w-0">
-              {l.lines.join(" ")}{" "}
-              <span className="text-muted">({l.mistake})</span>
-            </span>
-          </li>
-        ))}
+    </section>
+  );
+}
+
+function Lessons({ lessons }: { lessons: LessonDto[] }) {
+  const [all, setAll] = useState(false);
+  const sorted = sortLessons(lessons);
+  const shown = all ? sorted : sorted.slice(0, LESSONS_SHOWN);
+  return (
+    <section aria-label="Lessons" className="grid gap-2">
+      <h2 className="flex flex-wrap items-baseline gap-2 text-title">
+        Lessons
+        <span className="text-meta font-normal text-muted">
+          most repeated first
+        </span>
+      </h2>
+      <ul className="lesson-list">
+        {shown.map((l) => {
+          const { rule, how, why } = lessonView(l);
+          return (
+            <li key={l.id} className="lesson">
+              <span
+                className="lesson-count"
+                data-zero={l.recurrences === 0 || undefined}
+                title={`Came back ${l.recurrences} ${l.recurrences === 1 ? "time" : "times"}`}
+              >
+                ×{l.recurrences}
+              </span>
+              <div className="lesson-body">
+                <p className="font-semibold">{rule}</p>
+                {how && <p className="text-meta text-muted">{how}</p>}
+                {why && (
+                  <details className="lesson-why">
+                    <summary>Why this lesson exists</summary>
+                    <p>{why}</p>
+                  </details>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
+      {sorted.length > LESSONS_SHOWN && (
+        <button
+          type="button"
+          className="link-button"
+          aria-expanded={all}
+          onClick={() => setAll((v) => !v)}
+        >
+          {all ? "Show fewer lessons" : `Show all ${sorted.length} lessons`}
+        </button>
+      )}
     </section>
   );
 }
@@ -503,19 +536,24 @@ function Lessons({
 function Row({ item }: { item: ItemViewDto }) {
   const { agent, needsYou } = item;
   return (
-    <li className="flex items-center gap-3 rounded-control px-3 py-2 hover:bg-soft">
+    <li
+      className="activity-row"
+      data-complete={item.group === "complete" || undefined}
+    >
       <span
-        className={`flex h-tile w-tile shrink-0 items-center justify-center rounded-control ${TONE[agent.tone]}`}
+        className={`size-avatar-sm flex shrink-0 items-center justify-center rounded-row ${TONE[agent.tone]}`}
         title={`${agent.name}${agent.running ? " (running)" : ""}`}
       >
-        <Icon name={agent.icon} className="h-4 w-4" />
+        <Icon name={agent.icon} className="size-icon-sm" />
         <span className="sr-only">{agent.name}</span>
       </span>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
         <p className="min-w-0 grow basis-title">
-          <span className="mr-3 text-meta text-muted">#{item.id}</span>
+          <span className="mr-3 font-mono text-caption text-muted">
+            #{item.id}
+          </span>
           <Link
-            className="font-medium hover:underline"
+            className="activity-row-title"
             to="/items/$itemId"
             params={{ itemId: String(item.id) }}
           >
@@ -527,7 +565,7 @@ function Row({ item }: { item: ItemViewDto }) {
             <span
               className={`chip font-medium ${TONE[NEEDS_YOU_TONE[needsYou.kind]]}`}
             >
-              <Icon name="circle-alert" className="h-3 w-3" />
+              <Icon name="circle-alert" className="size-icon-sm" />
               {needsYou.label}
             </span>
           )}
@@ -535,15 +573,15 @@ function Row({ item }: { item: ItemViewDto }) {
             chip.url ? (
               <a
                 key={chip.kind}
-                className="chip border border-line hover:underline"
+                className="chip bg-soft text-muted hover:text-text"
                 href={chip.url}
               >
-                <Icon name={chip.icon} className="h-3 w-3" />
+                <Icon name={chip.icon} className="size-icon-sm" />
                 {chip.label}
               </a>
             ) : (
-              <span key={chip.kind} className="chip border border-line">
-                <Icon name={chip.icon} className="h-3 w-3" />
+              <span key={chip.kind} className="chip bg-soft text-muted">
+                <Icon name={chip.icon} className="size-icon-sm" />
                 {chip.label}
               </span>
             ),

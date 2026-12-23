@@ -31,8 +31,8 @@ test("factory settings: rename, managed history, delete refused, move and delete
   ).toBeVisible();
   const tabs = page.getByRole("tablist", { name: "Factory pages" });
   await expect(
-    tabs.getByRole("tab", { name: "Settings", exact: true }),
-  ).toHaveAttribute("aria-selected", "true");
+    tabs.getByRole("button", { name: /^Configure/ }),
+  ).toHaveAttribute("data-active", "true");
   const definition = page.getByRole("region", { name: "Definition" });
   await expect(definition).toContainText("Nakara-managed");
   await page.screenshot({
@@ -80,7 +80,8 @@ test("factory settings: rename, managed history, delete refused, move and delete
   await expect(
     page.locator(".toast").getByText("Agent created", { exact: true }),
   ).toBeVisible();
-  await tabs.getByRole("tab", { name: "Settings", exact: true }).click();
+  await tabs.getByRole("button", { name: /^Configure/ }).click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
   const history = page.getByRole("list", { name: "Definition history" });
   await expect(history.getByRole("listitem")).toHaveText([
     /Create agent surveyor/,
@@ -130,9 +131,10 @@ test("factory settings: rename, managed history, delete refused, move and delete
   expect(await saveDefaults("25")).toBe(200);
   await expect(defaults.getByRole("alert")).toHaveCount(0);
   await page.unroute("**/api/f/quarry/settings");
-  await expect(page.locator(".channel-description")).toHaveText(
-    "Quarry digs gravel and sand.",
-  );
+  // The header carries the description as the avatar's title.
+  await expect(
+    page.locator(".channel-name span[title]").first(),
+  ).toHaveAttribute("title", "Quarry digs gravel and sand.");
   const stored = await (await request.get("./api/f/quarry/settings")).json();
   expect(stored.factoryFile.description).toBe("Quarry digs gravel and sand.");
   expect(stored.factoryFile.agentDefaults.idleTimeoutMinutes).toBe(25);
