@@ -500,7 +500,7 @@ removes all of it.
 |---|---|---|
 | `--z-sticky` | `2` | sticky list heads |
 | `--z-popover` | `5` | @mention list, menus |
-| `--z-overlay` | `50` | palette, drawers |
+| `--z-overlay` | `50` | palette, drawers, dialogs |
 | `--z-nav-scrim` | `55` | mobile navigation scrim |
 | `--z-nav` | `60` | mobile navigation drawer |
 | `--z-toast` | `70` | toasts |

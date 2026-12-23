@@ -799,6 +799,8 @@ test("Delete all archived takes a factory's archive as the dialog counted it, an
   const dialog = page.getByRole("dialog", {
     name: "Delete all archived Conversations of #harbor?",
   });
+  // Over the feed's sticky filter and composer, which clicks pass through.
+  await expect(dialog).toHaveCSS("z-index", "50");
   await expect(dialog).toContainText(
     "3 archived Conversations of #harbor will be deleted with their 6 messages",
   );
