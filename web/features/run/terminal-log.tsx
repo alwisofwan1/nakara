@@ -172,7 +172,12 @@ export function TerminalLog({
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
-      terminal.dispose();
+      // Two frames later: xterm 6.0.0's viewport sync, already queued for the
+      // next frame, reads the renderer's dimensions, which dispose() removes,
+      // and throws "reading 'dimensions'".
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => terminal.dispose()),
+      );
       term.current = null;
       search.current = null;
     };
