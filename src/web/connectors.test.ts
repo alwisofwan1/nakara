@@ -15,6 +15,9 @@ import {
   keepConnectorRead,
 } from "../orchestrator/conversation-connectors.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
+import { fakeOAuth } from "../mcp/fixtures/fake-oauth-server.ts";
+import { oauthRecord } from "../orchestrator/connector-oauth.ts";
+import { readSecrets } from "../secrets.ts";
 import { createApp } from "./test-support.ts";
 
 /** Harbor, a managed factory from the bundled definition, and a secrets file holding SENTRY_AUTH_TOKEN. */
@@ -84,7 +87,7 @@ async function setup(t: TestContext) {
     // biome-ignore lint/suspicious/noExplicitAny: Asserted field by field below.
     return { status: response.status, body: (await response.json()) as any };
   };
-  return { call, yaml, store, registry };
+  return { call, yaml, store, registry, app, secretsPath };
 }
 
 test("adding Sentry from the catalog writes factory.yaml and waits for approval in the tab; approving applies it (#188)", async (t) => {
@@ -556,4 +559,106 @@ test("a failing Connector shows once in the Inbox: dismissed, it stays away unti
     (await call("POST", "inbox/connectors/harbor/nope/dismiss")).status,
     404,
   );
+});
+
+test("OAuth: the catalog's hosted server names its token by secret; sign-in, the callback and sign-out work through the API (#243, slice 3)", async (t) => {
+  const { call, yaml, store, app, secretsPath } = await setup(t);
+  const fake = await fakeOAuth();
+  t.after(() => fake.close());
+
+  // Linear signed in with OAuth: the hosted server, its header naming the token.
+  let revision = (await call("GET", "f/harbor/connectors")).body.revision;
+  const linear = await call("PUT", "f/harbor/connectors/linear", {
+    revision,
+    catalog: "linear",
+    oauth: true,
+    conversation: true,
+    agents: false,
+  });
+  assert.equal(linear.status, 200, JSON.stringify(linear.body));
+  const text = await readFile(yaml, "utf8");
+  assert.match(text, /url: https:\/\/mcp\.linear\.app\/mcp/);
+  assert.match(text, /Bearer \{\{LINEAR_OAUTH_ACCESS\}\}/);
+  assert.doesNotMatch(text, /LINEAR_API_KEY|OAUTH_REFRESH/);
+  let listed = (await call("GET", "f/harbor/connectors")).body.servers;
+  assert.deepEqual(listed[0].secrets, ["LINEAR_OAUTH_ACCESS"]);
+  assert.deepEqual(listed[0].oauth, {
+    signedIn: false,
+    expiresAt: null,
+    signedInAt: null,
+    problem: null,
+  });
+  // Sentry's stdio server signs in otherwise.
+  assert.equal(
+    (await call("POST", "f/harbor/connectors/linear-nope/oauth")).status,
+    404,
+  );
+
+  // A server at the fake vendor, signed in end to end.
+  revision = (await call("GET", "f/harbor/connectors")).body.revision;
+  assert.equal(
+    (
+      await call("PUT", "f/harbor/connectors/tracker", {
+        revision,
+        server: {
+          url: fake.mcpUrl,
+          headers: { Authorization: "Bearer {{TRACKER_OAUTH_ACCESS}}" },
+        },
+        tools: ["list_issues"],
+        conversation: true,
+        agents: false,
+      })
+    ).status,
+    200,
+  );
+  const started = await call("POST", "f/harbor/connectors/tracker/oauth");
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const consent = new URL(started.body.url);
+  assert.equal(
+    consent.searchParams.get("redirect_uri"),
+    "http://localhost:7788/api/connectors/oauth/callback",
+  );
+  const back = fake.approve(started.body.url);
+  const request = (path: string) =>
+    app.request(`http://localhost/api/${path}`, {}, {
+      incoming: { socket: { remoteAddress: "127.0.0.1" } },
+    } as HttpBindings);
+  const callback = await request(
+    `connectors/oauth/callback?code=${back.code}&state=${back.state}`,
+  );
+  assert.equal(callback.status, 302);
+  assert.equal(
+    callback.headers.get("location"),
+    "/f/harbor/connectors#connector-tracker",
+  );
+  const stored = await readSecrets(secretsPath);
+  assert.equal(stored.TRACKER_OAUTH_ACCESS, "access-1");
+  assert.equal(stored.TRACKER_OAUTH_REFRESH, "refresh-1");
+  listed = (await call("GET", "f/harbor/connectors")).body.servers;
+  const tracker = listed.find((s: { name: string }) => s.name === "tracker");
+  assert.equal(tracker.oauth.signedIn, true);
+  assert.deepEqual(tracker.missingSecrets, []);
+  // No token in any response.
+  assert.doesNotMatch(JSON.stringify(listed), /access-1|refresh-1/);
+
+  // The same link again, or a refusal at the vendor, is a page that says so.
+  const reused = await request(
+    `connectors/oauth/callback?code=${back.code}&state=${back.state}`,
+  );
+  assert.equal(reused.status, 400);
+  assert.match(await reused.text(), /not one Nakara started/);
+  const denied = await request(
+    "connectors/oauth/callback?error=access_denied&error_description=%3Cb%3Eno%3C%2Fb%3E",
+  );
+  assert.equal(denied.status, 400);
+  assert.match(await denied.text(), /did not finish: &lt;b&gt;no&lt;\/b&gt;/);
+
+  const out = await call("POST", "f/harbor/connectors/tracker/sign-out");
+  assert.deepEqual(out.body, { revoked: true });
+  assert.equal(
+    (await readSecrets(secretsPath)).TRACKER_OAUTH_ACCESS,
+    undefined,
+  );
+  const harbor = store.repos.factories.factory("harbor")?.id ?? 0;
+  assert.equal(oauthRecord(store, harbor, "tracker"), null);
 });

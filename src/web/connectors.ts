@@ -29,6 +29,18 @@ import {
   type TestTarget,
   testConnector,
 } from "../orchestrator/connector-test.ts";
+import {
+  accessSecret,
+  type ConnectorOAuthDto,
+  finishSignIn,
+  oauthBase,
+  oauthDto,
+  oauthRecord,
+  refreshIfDue,
+  secretBase,
+  signOut,
+  startSignIn,
+} from "../orchestrator/connector-oauth.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { readSecrets } from "../secrets.ts";
@@ -57,6 +69,8 @@ export interface ConnectorDto {
   healthSince: string | null;
   /** Calls over the last USAGE_DAYS days, from Conversations and agent runs. */
   usage: ConnectorUsage;
+  /** Its OAuth sign-in, for a hosted server whose header names a {{…_OAUTH_ACCESS}} secret; else null (#243). */
+  oauth: ConnectorOAuthDto | null;
 }
 
 export type ConnectorHealth = "ok" | "failing" | "untested" | "waiting";
@@ -239,6 +253,14 @@ export async function readConnectors(factory: Factory): Promise<ConnectorsDto> {
             factoryId === undefined
               ? EMPTY_USAGE
               : store.repos.connectorCalls.usage(factoryId, name, since),
+          oauth: oauthBase(s)
+            ? oauthDto(
+                factoryId === undefined
+                  ? null
+                  : oauthRecord(store, factoryId, name),
+                stored,
+              )
+            : null,
         };
       }),
   };
@@ -257,6 +279,8 @@ const putBody = z
     revision: z.string(),
     /** Fill the transport, secrets, hosts and default tools from a catalog entry. */
     catalog: z.string().optional(),
+    /** With `catalog`: the vendor's hosted server, signed in with OAuth (#243). */
+    oauth: z.boolean().optional(),
     server: z
       .union([
         z
@@ -284,9 +308,29 @@ const putBody = z
 /** The write a body asks for; null for an unknown catalog entry. */
 function connectorEdit(
   body: Omit<z.infer<typeof putBody>, "revision">,
+  name: string,
 ): ConnectorEdit | null {
   const entry = body.catalog ? catalogEntry(body.catalog) : undefined;
   if (body.catalog && !entry) return null;
+  if (body.oauth) {
+    if (!entry?.oauth) return null;
+    // The hosted server; its header names the token by secret, so the
+    // sign-in fills it like any secret (ADR 0005).
+    const server = {
+      url: entry.oauth.url,
+      headers: {
+        Authorization: `Bearer {{${accessSecret(secretBase(name))}}}`,
+      },
+    };
+    return {
+      server,
+      tools: body.tools ?? entry.oauth.tools,
+      conversation: body.conversation,
+      agents: body.agents,
+      egress: body.egress,
+      secrets: secretsOf(server),
+    };
+  }
   const server = body.server ?? entry?.server;
   return {
     server,
@@ -329,8 +373,21 @@ async function runTest(
   const def = factory.definition;
   const log = factory.telemetry.log;
   const result: ConnectorTest = def
-    ? await testConnector(def, factory.config, target, (value) =>
-        log.addSecret(value),
+    ? await testConnector(
+        def,
+        factory.config,
+        target,
+        (value) => log.addSecret(value),
+        async () => {
+          const id = factory.record?.id;
+          if (keep && id !== undefined)
+            await refreshIfDue(
+              factory.store,
+              factory.config.secretsPath,
+              id,
+              target.name,
+            );
+        },
       )
     : {
         connector: target.name,
@@ -377,7 +434,7 @@ export function connectorRoutes() {
         }),
         async (c) => {
           const { name, ...body } = c.req.valid("json");
-          const edit = connectorEdit(body);
+          const edit = connectorEdit(body, name);
           if (!edit?.server)
             return c.json(
               apiError("invalid", "Give the server's command or URL."),
@@ -406,6 +463,64 @@ export function connectorRoutes() {
           return c.json(apiError("not_found", `No server ${name}.`), 404);
         return c.json(await runTest(c.var.factory, target, true), 200);
       })
+      // Sign in with OAuth (#243, slice 3): where the Operator's browser goes.
+      .post("/:name/oauth", nameParam, async (c) => {
+        const { name } = c.req.valid("param");
+        const factory = c.var.factory;
+        const raw = (await fileServers(factory)).servers[name];
+        const id = factory.record?.id;
+        if (!raw || typeof raw !== "object" || id === undefined)
+          return c.json(apiError("not_found", `No server ${name}.`), 404);
+        const server = raw as { url?: unknown; headers?: unknown };
+        if (typeof server.url !== "string" || !oauthBase(server))
+          return c.json(
+            apiError("invalid", `${name} does not sign in with OAuth.`),
+            400,
+          );
+        const entry = CONNECTOR_CATALOG.find(
+          (e) => e.oauth?.url === server.url,
+        );
+        try {
+          const url = await startSignIn(factory.store, {
+            factoryId: id,
+            name,
+            server: {
+              url: server.url,
+              headers: server.headers as Record<string, string>,
+            },
+            redirectUri: `${rootUrl(c.req.raw, factory.config)}/api/connectors/oauth/callback`,
+            scope: entry?.oauth?.scope ?? null,
+          });
+          return c.json({ url }, 200);
+        } catch (error) {
+          return c.json(
+            apiError(
+              "oauth",
+              error instanceof Error ? error.message : String(error),
+            ),
+            502,
+          );
+        }
+      })
+      // Sign out: revoke at the vendor where it can, and forget the tokens.
+      .post("/:name/sign-out", nameParam, async (c) => {
+        const { name } = c.req.valid("param");
+        const factory = c.var.factory;
+        const id = factory.record?.id;
+        if (id === undefined)
+          return c.json(apiError("not_found", `No server ${name}.`), 404);
+        const result = await signOut(
+          factory.store,
+          factory.config.secretsPath,
+          id,
+          name,
+        );
+        factory.telemetry.log.info("connector.signed_out", {
+          connector: name,
+          revoked: result.revoked,
+        });
+        return c.json(result, 200);
+      })
       .put(
         "/:name",
         nameParam,
@@ -432,7 +547,7 @@ export function connectorRoutes() {
               ),
               409,
             );
-          const edit = connectorEdit(body);
+          const edit = connectorEdit(body, name);
           if (!edit)
             return c.json(
               apiError("invalid", `No catalog entry ${body.catalog}.`),
@@ -549,81 +664,126 @@ const homePutBody = putBody
  * on its own; one that refuses does not stop the others.
  */
 export function homeConnectorRoutes(registry: FactoryRegistry) {
-  return new Hono()
-    .get("/", async (c) => {
-      const factories: FactoryConnectorsDto[] = [];
-      for (const factory of registry.factories) {
-        const read = await readConnectors(factory);
-        factories.push({
-          slug: factory.record?.slug ?? "",
-          name: factory.record?.name ?? "",
-          editable: read.editable,
-          servers: read.servers,
-          pending: read.pending,
-        });
-      }
-      return c.json({ factories, catalog: [...CONNECTOR_CATALOG] }, 200);
-    })
-    .put(
-      "/:name",
-      nameParam,
-      validator("json", (value, c) => {
-        const parsed = homePutBody.safeParse(value);
-        if (!parsed.success)
-          return c.json(
-            apiError(
-              "invalid",
-              parsed.error.issues[0]?.message ?? "Invalid connector",
-            ),
+  return (
+    new Hono()
+      // The vendor sends the Operator's browser back here (#243, slice 3).
+      .get("/oauth/callback", async (c) => {
+        const base = registry.config.basePath;
+        const page = (message: string, status: 400) =>
+          c.html(
+            `<!doctype html><meta charset="utf-8"><title>Sign-in</title><p>${escapeHtml(message)}</p><p><a href="${base}/home/connectors">Back to Connectors</a></p>`,
+            status,
+          );
+        const refused = c.req.query("error");
+        if (refused)
+          return page(
+            `The sign-in did not finish: ${c.req.query("error_description") ?? refused}.`,
             400,
           );
-        return parsed.data;
-      }),
-      async (c) => {
-        const { name } = c.req.valid("param");
-        const { factories: slugs, ...body } = c.req.valid("json");
-        const edit = connectorEdit(body);
-        if (!edit)
-          return c.json(
-            apiError("invalid", `No catalog entry ${body.catalog}.`),
+        try {
+          const done = await finishSignIn(
+            registry.store,
+            registry.config.secretsPath,
+            {
+              state: c.req.query("state") ?? "",
+              code: c.req.query("code") ?? "",
+            },
+          );
+          const factory = registry.factories.find(
+            (f) => f.record?.id === done.factoryId,
+          );
+          factory?.telemetry.log.info("connector.signed_in", {
+            connector: done.name,
+          });
+          const slug = factory?.record?.slug;
+          return c.redirect(
+            slug
+              ? `${base}/f/${slug}/connectors#connector-${done.name}`
+              : `${base}/home/connectors`,
+            302,
+          );
+        } catch (error) {
+          return page(
+            error instanceof Error ? error.message : String(error),
             400,
           );
-        const results: ConnectorAddResult[] = [];
-        for (const slug of new Set(slugs)) {
-          const factory = registry.get(slug);
-          const failed = (error: string) =>
-            results.push({ slug, ok: false, pending: null, error });
-          if (!factory) {
-            failed("No such factory.");
-            continue;
-          }
-          if (factory.record?.definition_mode !== "managed") {
-            failed("Its definition lives in its repository.");
-            continue;
-          }
-          const { revision } = await readConnectors(factory);
-          const result = await factory.saveConnector(
-            name,
-            edit,
-            revision ?? "",
-          );
-          if (!result.ok)
-            failed(
-              result.code === "conflict"
-                ? result.message
-                : result.errors.map((e) => e.message).join("; "),
-            );
-          else
-            results.push({
-              slug,
-              ok: true,
-              pending: factory.pendingReach(),
-              error: null,
-            });
         }
-        return c.json({ results }, 200);
-      },
-    );
+      })
+      .get("/", async (c) => {
+        const factories: FactoryConnectorsDto[] = [];
+        for (const factory of registry.factories) {
+          const read = await readConnectors(factory);
+          factories.push({
+            slug: factory.record?.slug ?? "",
+            name: factory.record?.name ?? "",
+            editable: read.editable,
+            servers: read.servers,
+            pending: read.pending,
+          });
+        }
+        return c.json({ factories, catalog: [...CONNECTOR_CATALOG] }, 200);
+      })
+      .put(
+        "/:name",
+        nameParam,
+        validator("json", (value, c) => {
+          const parsed = homePutBody.safeParse(value);
+          if (!parsed.success)
+            return c.json(
+              apiError(
+                "invalid",
+                parsed.error.issues[0]?.message ?? "Invalid connector",
+              ),
+              400,
+            );
+          return parsed.data;
+        }),
+        async (c) => {
+          const { name } = c.req.valid("param");
+          const { factories: slugs, ...body } = c.req.valid("json");
+          const edit = connectorEdit(body, name);
+          if (!edit)
+            return c.json(
+              apiError("invalid", `No catalog entry ${body.catalog}.`),
+              400,
+            );
+          const results: ConnectorAddResult[] = [];
+          for (const slug of new Set(slugs)) {
+            const factory = registry.get(slug);
+            const failed = (error: string) =>
+              results.push({ slug, ok: false, pending: null, error });
+            if (!factory) {
+              failed("No such factory.");
+              continue;
+            }
+            if (factory.record?.definition_mode !== "managed") {
+              failed("Its definition lives in its repository.");
+              continue;
+            }
+            const { revision } = await readConnectors(factory);
+            const result = await factory.saveConnector(
+              name,
+              edit,
+              revision ?? "",
+            );
+            if (!result.ok)
+              failed(
+                result.code === "conflict"
+                  ? result.message
+                  : result.errors.map((e) => e.message).join("; "),
+              );
+            else
+              results.push({
+                slug,
+                ok: true,
+                pending: factory.pendingReach(),
+                error: null,
+              });
+          }
+          return c.json({ results }, 200);
+        },
+      )
+  );
 }
 
 export interface ConnectorsSummaryDto {
@@ -668,4 +828,26 @@ export function connectorsSummary(
   }
   out.failing.sort((a, b) => a.since.localeCompare(b.since));
   return out;
+}
+
+const escapeHtml = (text: string) =>
+  text.replace(
+    /[&<>"']/g,
+    (ch) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        ch
+      ] ?? ch,
+  );
+
+/** Nakara's own URL as the browser sees it: the public URL, else this request's origin. */
+function rootUrl(
+  request: Request,
+  config: { publicUrl?: string | undefined; basePath: string },
+): string {
+  if (config.publicUrl) return config.publicUrl.replace(/\/$/, "");
+  const url = new URL(request.url);
+  const host = request.headers.get("host") ?? url.host;
+  const proto =
+    request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
+  return `${proto}://${host}${config.basePath}`;
 }

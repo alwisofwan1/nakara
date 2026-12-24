@@ -1093,6 +1093,24 @@ name (#243):
   or the first failing one, linking to the Hub. A failing Connector also
   shows once in the Inbox; Dismiss hides it until it recovers and fails
   again. No Telegram or Slack message is sent.
+- **OAuth sign-in.** Linear, Notion and Sentry run hosted MCP servers that
+  sign in with OAuth. Adding one from the catalog offers **Sign in with
+  <vendor>** beside the token; the Connector's card then has **Sign in**.
+  - Nakara is an OAuth 2.1 public client: it finds the server's authorization
+    server, registers itself there, and uses PKCE (S256). The vendor sends
+    the browser back to `<Nakara's URL>/api/connectors/oauth/callback`, so
+    no public route is needed. Set `NAKARA_PUBLIC_URL` when the browser
+    reaches Nakara through a proxy.
+  - The tokens are secrets in the secrets file: `<NAME>_OAUTH_ACCESS`, which
+    the Connector's header names, and `<NAME>_OAUTH_REFRESH`.
+  - Before a turn, a Test or an agent run, Nakara refreshes a token that
+    expires within two minutes. The refresh runs on the host, so the refresh
+    token never enters a sandbox. A refresh that fails marks the Connector
+    failing ("sign in again"), and the Inbox shows it once.
+  - **Sign out** revokes the tokens at the vendor where it can, and removes
+    them from the secrets file.
+  - GitHub's hosted server does not let Nakara register itself, so GitHub
+    stays token-only.
 
 ## Security
 

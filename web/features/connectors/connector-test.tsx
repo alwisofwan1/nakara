@@ -9,6 +9,8 @@ import {
   removeSecret,
   saveSecret,
   secretsQuery,
+  signInConnector,
+  signOutConnector,
   testConnector,
 } from "../../lib/api";
 import { relativeTime, timeOfDay } from "../../lib/format";
@@ -383,6 +385,84 @@ export function UsageSummary({
             ` and ${u.conversationCount - u.conversations.length} more`}
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * A Connector signed in with OAuth (#243, slice 3): its token is a secret
+ * Nakara fills and renews, so the card offers Sign in and Sign out instead of
+ * a paste field. Sign-in leaves the page for the vendor's consent and comes
+ * back to this tab.
+ */
+export function OAuthField({ slug, server }: { slug: string; server: Server }) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const oauth = server.oauth;
+  const signIn = useMutation({
+    mutationFn: () => signInConnector(slug, server.name),
+    onSuccess: ({ url }) => window.location.assign(url),
+  });
+  const signOut = useMutation({
+    mutationFn: () => signOutConnector(slug, server.name),
+    onSuccess: ({ revoked }) => {
+      for (const queryKey of [["connectors"], ["secrets"], ["status"]])
+        void client.invalidateQueries({ queryKey });
+      toast({
+        title: `Signed out of ${server.title}.`,
+        description: revoked
+          ? "The vendor revoked its tokens."
+          : "Its tokens are gone from the secrets file; the vendor offers no way to revoke them, so they lapse on their own.",
+        tone: "ok",
+      });
+    },
+  });
+  const pending = signIn.isPending || signOut.isPending;
+  const error = signIn.error ?? signOut.error;
+  return (
+    <div className="secret-field" data-testid={`oauth-${server.name}`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-semibold">Sign-in</span>
+        {oauth?.problem ? (
+          <span className="text-caption text-bad">
+            Sign in again: {oauth.problem}
+          </span>
+        ) : oauth?.signedIn ? (
+          <span className="text-caption text-ok">
+            Signed in
+            {oauth.signedInAt && ` ${relativeTime(oauth.signedInAt)}`}
+            {oauth.expiresAt &&
+              ` · renews on its own before ${timeOfDay(oauth.expiresAt)}`}
+          </span>
+        ) : (
+          <span className="text-caption text-attn">Not signed in</span>
+        )}
+        <span className="ml-auto flex gap-2">
+          {oauth?.signedIn && (
+            <button
+              type="button"
+              className="ghost"
+              disabled={pending}
+              onClick={() => signOut.mutate()}
+            >
+              {signOut.isPending ? "Signing out…" : "Sign out"}
+            </button>
+          )}
+          <button
+            type="button"
+            className={oauth?.signedIn && !oauth.problem ? "ghost" : "primary"}
+            disabled={pending}
+            onClick={() => signIn.mutate()}
+          >
+            {signIn.isPending
+              ? "Opening…"
+              : oauth?.signedIn && !oauth.problem
+                ? "Sign in again"
+                : `Sign in with ${server.title}`}
+          </button>
+        </span>
+      </div>
+      {error && <p className="form-error">{error.message}</p>}
     </div>
   );
 }

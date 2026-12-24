@@ -47,6 +47,8 @@ export async function turnConnectors(
   def: Definition,
   secretsPath: string,
   turnDir: string,
+  /** Refreshes a Connector's OAuth sign-in when due, on the host (#243). */
+  refresh: (name: string) => Promise<void> = async () => {},
 ): Promise<TurnConnectors> {
   const out: TurnConnectors = {
     mcp: {},
@@ -62,6 +64,7 @@ export async function turnConnectors(
     if (c.name === "nakara") continue;
     let secrets: Record<string, string>;
     try {
+      await refresh(c.name);
       secrets = await pickSecrets(secretsPath, secretNames(c.server));
     } catch (error) {
       out.failed.push({
