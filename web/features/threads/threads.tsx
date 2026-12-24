@@ -37,8 +37,9 @@ import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icons";
 import { Segmented } from "../../ui/segmented";
 import { TONE, TONE_FILL } from "../../ui/tone";
-import { useNow } from "../item/item-cards";
-import { ItemView } from "../item/item-view";
+import { type Item, useNow } from "../item/item-cards";
+import { ItemView, Properties } from "../item/item-view";
+import { Popover } from "../../ui/popover";
 import { NewWorkDialog } from "../new-work/newWork";
 import {
   ConversationPanel,
@@ -697,6 +698,16 @@ function ThreadPanel({ slug, id }: { slug: string; id: number }) {
         <span className="thread-panel-label">
           Thread <span className="text-muted">#{id}</span>
         </span>
+        {data && (
+          <Popover
+            label="Details"
+            title="Details: status, budget, runs"
+            className="item-details-popover"
+            button={<Icon name="info" className="size-icon" />}
+          >
+            <PanelDetails item={data} />
+          </Popover>
+        )}
         <Link
           className="channel-icon"
           to="/items/$itemId"
@@ -718,9 +729,9 @@ function ThreadPanel({ slug, id }: { slug: string; id: number }) {
           <Icon name="x" className="size-icon-rail" />
         </Link>
       </div>
-      <div className="thread-panel-body">
+      <div className="thread-panel-body thread-panel-body-item">
         {data ? (
-          <ItemView key={data.id} item={data} />
+          <ItemView key={data.id} item={data} panel />
         ) : (
           <p className="text-meta text-muted" role="status">
             {error ? error.message : "Loading…"}
@@ -729,6 +740,12 @@ function ThreadPanel({ slug, id }: { slug: string; id: number }) {
       </div>
     </aside>
   );
+}
+
+/** The panel's Details: the item page's Properties, in a popover. */
+function PanelDetails({ item }: { item: Item }) {
+  const now = useNow(30_000);
+  return <Properties item={item} now={now} />;
 }
 
 type Mode = "ask" | "work";

@@ -321,6 +321,13 @@
     @apply flex-1 overflow-y-auto p-inset-thread;
     overscroll-behavior: contain;
   }
+  /* A work item scrolls inside (item.css: .item-panel); the bar stays. */
+  .thread-panel-body-item {
+    @apply flex min-h-0 flex-col overflow-hidden p-0;
+  }
+  .thread-panel-body-item > [role="status"] {
+    @apply p-inset-thread;
+  }
   /* A choice of a few, as a radio group: the filter and the composer's mode. */
   .segmented {
     @apply inline-flex items-center gap-0.5 rounded-control border border-line bg-soft p-0.5;
@@ -632,10 +639,15 @@
     .thread-panel {
       @apply static h-auto border-l-0;
     }
+    /* A work item: full screen under the top bar; the thread scrolls, the composer stays. */
+    .thread-panel:has(> .thread-panel-body-item) {
+      @apply sticky;
+      height: calc(100dvh - var(--spacing-top-bar));
+    }
     .thread-panel .resize-rail {
       display: none;
     }
-    .thread-panel-body {
+    .thread-panel-body:not(.thread-panel-body-item) {
       @apply overflow-visible px-4;
     }
     .thread-back {

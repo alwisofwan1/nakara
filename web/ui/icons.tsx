@@ -5,6 +5,7 @@ import type { Icon as ViewIcon } from "../../src/web/api.ts";
 const PATHS: Record<
   | ViewIcon
   | "chevron-down"
+  | "chevron-up"
   | "arrow-down"
   | "list-filter"
   | "eye"
@@ -141,6 +142,7 @@ const PATHS: Record<
     </>
   ),
   "chevron-down": <path d="m6 9 6 6 6-6" />,
+  "chevron-up": <path d="m18 15-6-6-6 6" />,
   "arrow-down": <path d="M12 5v14m7-7-7 7-7-7" />,
   "list-filter": <path d="M3 6h18M7 12h10M10 18h4" />,
   link: (

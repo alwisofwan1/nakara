@@ -25,7 +25,17 @@ export function mentionAt(text: string, caret: number) {
  * Enter sends, Shift+Enter adds a line, and `@` offers the factory's agents,
  * each with its presence on this item.
  */
-export function Composer({ item }: { item: Item }) {
+export function Composer({
+  item,
+  onUpFromEmpty,
+}: {
+  item: Item;
+  /**
+   * ArrowUp in an empty composer: the Threads panel takes the Operator to
+   * the newest message, as Slack and cookout do.
+   */
+  onUpFromEmpty?: () => void;
+}) {
   const id = useId();
   const listId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -109,6 +119,16 @@ export function Composer({ item }: { item: Item }) {
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
+    if (
+      onUpFromEmpty &&
+      !open &&
+      event.key === "ArrowUp" &&
+      event.currentTarget.value === ""
+    ) {
+      event.preventDefault();
+      onUpFromEmpty();
+      return;
+    }
     if (open) {
       if (event.key === "Escape") {
         event.preventDefault();

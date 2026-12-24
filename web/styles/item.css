@@ -198,3 +198,96 @@
     }
   }
 }
+/* A work item in the Threads panel, as a Slack thread: a compact header, the
+   conversation scrolling on its own from its newest message, and the ask card
+   and composer pinned under it. */
+@layer components {
+  /* A card's buttons (item-cards.tsx: Actions). */
+  .card-actions {
+    @apply flex flex-wrap gap-2;
+  }
+  .item-panel {
+    @apply flex min-h-0 flex-1 flex-col;
+  }
+  .thread-header-compact {
+    @apply shrink-0 gap-2 px-inset-thread pt-4 pb-3;
+  }
+  .thread-header-compact .thread-header-title {
+    @apply text-heading;
+    flex-basis: auto;
+  }
+  .thread-step-dot {
+    @apply inline-block size-dot-sm shrink-0 rounded-full bg-accent;
+  }
+  .item-panel-scroll {
+    @apply min-h-0 flex-1 overflow-y-auto px-inset-thread pt-2 pb-4 outline-none;
+    overscroll-behavior: contain;
+  }
+  .item-panel-scroll:focus-visible {
+    box-shadow: inset 0 0 0 var(--stroke-indicator) var(--color-accent-line);
+  }
+  /* Pinned under the thread; tall cards scroll inside it, not past the composer. */
+  .item-panel-foot {
+    @apply relative grid shrink-0 gap-3 border-line border-t bg-bg px-inset-thread pt-3 pb-4;
+  }
+  .item-panel-actions {
+    @apply grid gap-3 overflow-y-auto;
+    max-height: 45dvh;
+    overscroll-behavior: contain;
+  }
+  /* On a phone the thread keeps most of the screen: a tighter header, cards
+     and composer, card buttons on one row that scrolls sideways, and tall
+     cards scroll inside a lower cap. */
+  @variant max-drawer {
+    .thread-header-compact {
+      @apply gap-1.5 pt-3 pb-2;
+    }
+    .item-panel-foot {
+      @apply gap-2 pt-2 pb-3;
+    }
+    .item-panel-actions {
+      max-height: 28dvh;
+    }
+    .item-panel-actions .ask-card {
+      @apply m-0 gap-2 p-3;
+    }
+    .item-panel-actions .card-actions {
+      @apply flex-nowrap overflow-x-auto;
+      scrollbar-width: none;
+    }
+    .item-panel-actions .card-actions > * {
+      @apply shrink-0;
+    }
+    .item-panel-foot .composer {
+      @apply gap-1 p-2;
+    }
+  }
+  .item-panel-actions:empty {
+    display: none;
+  }
+  /* "Show N earlier messages" over a long thread's newest rows. */
+  .conversation-fold {
+    @apply mx-auto mb-2 flex items-center gap-1.5 rounded-full border border-line bg-bg px-3 py-1 text-caption font-semibold text-muted;
+  }
+  .conversation-fold:hover {
+    @apply bg-soft text-text;
+  }
+  /* A button's small panel (ui/popover.tsx): Details in the thread bar. */
+  .popover {
+    @apply relative;
+  }
+  .popover-panel {
+    @apply absolute top-full right-0 mt-1 overflow-y-auto rounded-frame border border-line bg-bg p-4 shadow-float outline-none;
+    z-index: var(--z-popover);
+    max-height: calc(100dvh - var(--spacing-top-bar) * 3);
+  }
+  .popover-panel[hidden] {
+    display: none;
+  }
+  .item-details-popover {
+    @apply w-panel max-w-drawer;
+  }
+  .item-details-popover .item-properties {
+    @apply border-0 p-0;
+  }
+}
