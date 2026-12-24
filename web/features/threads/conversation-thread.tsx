@@ -54,6 +54,8 @@ import {
   useAttachments,
 } from "./composer-files";
 import { connectorProblems, toolLabel, toolsOf } from "./tools";
+import { actionsOf, doneActions } from "./action-text";
+import { OfferedActions } from "./offered-actions";
 
 export { conversationPostId };
 
@@ -476,6 +478,10 @@ export function ConversationPanel({
       setReadAtOpen((was) => (was === undefined ? openedRead : was));
   }, [openedRead]);
   const newLine = newLineBefore(data?.messages ?? [], readAtOpen);
+  const done = useMemo(
+    () => doneActions(data?.messages ?? []),
+    [data?.messages],
+  );
   useMarkRead(id, data?.messages, openedRead);
   return (
     <aside
@@ -580,6 +586,8 @@ export function ConversationPanel({
                     </p>
                   )}
                   <MessageRow
+                    conversation={id}
+                    done={done}
                     message={message}
                     home={slug === null}
                     onDraft={(offer) =>
@@ -729,10 +737,15 @@ const offerOf = (meta: unknown): Offer | undefined => {
 };
 
 function MessageRow({
+  conversation,
+  done,
   message,
   home = false,
   onDraft,
 }: {
+  conversation: number;
+  /** The offered actions already done, as doneActions() names them. */
+  done: ReadonlySet<string>;
   message: ConversationMessageDto;
   /** At Home each Foreman wears its factory's colour (#147). */
   home?: boolean;
@@ -776,10 +789,13 @@ function MessageRow({
       );
     }
     const made = (message.meta as { workItem?: number } | null)?.workItem;
+    const acted = Boolean(
+      (message.meta as { action?: unknown } | null)?.action,
+    );
     return (
       <p className="event-line">
         <Icon
-          name={made ? "circle-check" : "info"}
+          name={made || acted ? "circle-check" : "info"}
           className="size-icon-sm shrink-0"
         />
         <span className="min-w-0">
@@ -805,6 +821,7 @@ function MessageRow({
   const tools = foreman ? toolsOf(message.meta) : [];
   const unread = foreman ? connectorProblems(message.meta) : [];
   const offer = foreman ? offerOf(message.meta) : undefined;
+  const actions = foreman ? actionsOf(message.meta) : [];
   return (
     <article className="message">
       <span aria-hidden="true">
@@ -886,6 +903,14 @@ function MessageRow({
               </li>
             ))}
           </ul>
+        )}
+        {actions.length > 0 && (
+          <OfferedActions
+            conversation={conversation}
+            message={message.id}
+            actions={actions}
+            done={done}
+          />
         )}
         {offer && (
           <button

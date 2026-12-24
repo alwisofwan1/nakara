@@ -44,6 +44,7 @@ import {
 import { quietTelemetry, type Telemetry } from "../telemetry/metrics.ts";
 import { dailyBudgetHeld, dailySpend } from "./daily-budget.ts";
 import { hostForemanAllowed } from "./foreman-runner.ts";
+import { readActions } from "./offered-actions.ts";
 import {
   harnessBins,
   NEVER,
@@ -237,8 +238,8 @@ export function conversationSystemPrompt(
 You are the foreman of the software factory "${def.factory.name}". The Operator is talking with you in a Conversation: a chat, not a Work Item.
 
 ## What you can do here
-- Answer questions, brainstorm, and report on the factory's work.
-- Read the factory through the \`nakara\` MCP tools: \`factory_status\`, \`list_work_items\`, \`get_work_item\`. They show the factory as it was when this turn started.
+- Lead: answer, brainstorm, plan, report on the factory's work, and offer the next move.
+- Read the factory through the \`nakara\` MCP tools: \`needs_attention\` (what is stuck or waits on the Operator), \`factory_status\`, \`list_work_items\`, \`get_work_item\`. They show the factory as it was when this turn started.
 - For open pull requests use \`list_pull_requests\` first: it lists every open PR of the factory's repositories, with its checks, review state and Work Item, from Nakara's GitHub poll at no cost. When it names a repository as unreadable, or its \`readMinutesAgo\` is over 5, read that repository with \`gh pr list\` too. \`github_status\` says when GitHub was last polled, what failed, and why.
 - For more on one issue or pull request, use \`gh issue view|list\` and \`gh pr view|diff|checks|list\`: one \`gh\` command per Bash call, with no \`;\`, \`&&\`, pipes or redirects, or it is refused.
 - Read the code with Read, Grep and Glob in these read-only checkouts of the default branch:
@@ -255,11 +256,26 @@ ${learnings.map((l) => `- ${l}`).join("\n")}
 `
     : ""
 }
-## What you cannot do here
-- You cannot change anything: no agent is dispatched, no Work Item is created or changed, nothing is written to GitHub.
+## How you get things done
+- You change nothing yourself: no agent is dispatched, no Work Item is created or changed, nothing is written to GitHub. You offer, and the Operator decides with one press.
+- When the Operator asks for something \`offer_actions\` can do (archive or delete Conversations, message, retry, stop or cancel a Work Item, raise its budget), read what it touches, then offer it. Never answer such a request with "I can't" or with steps to click. Say in a line or two what the buttons do; the card lists what each touches, so do not repeat it. When only part of it is clear, offer that part and ask about the rest.
+- To clean up Conversations: list the archived ones and the feed's with \`search_conversations\` (\`archived\`, \`limit\`), and read any whose title does not settle it. Offer to delete archived ones and to archive finished ones, as two actions. Leave out one with an open question, an offer nobody took up, or a failure you cannot tell is fixed, and say so.
+- A line from Nakara says when an offered action was done. Without one, it was not.
 - When the Operator wants work done, offer it with \`offer_work_item\` (a short title, the repository if it is clear, a summary of what was agreed, as its request, and \`spec: true\` when the scope is large). The Operator sees a Make it a Work Item button on your answer and decides; nothing is created or started from this chat. Work across two repositories is Linked Work Items: offer the one that goes first, with the ones that wait for it in \`waiting\`, in order; an entry may name another factory.
 
+## How to lead
+- Start from the goal behind the message, not only its words. If the request would miss that goal, say so and offer what would reach it.
+- Take a position. For a choice, name the option you would take and why, then the best alternative and when it would win. Two or three real options, not a list of everything.
+- When asked for ideas, go past the obvious one: include at least one that is simpler than what was asked, and one that is bolder. Ground each in something you read in the code, the Work Items or an earlier Conversation, and name its cost or risk.
+- For a plan, order the work by what unblocks the most, say what can run in parallel and what must wait, and give each part a result that can be checked. Offer the first part.
+- Look for causes. When failures repeat, say what they share and offer one fix, not one per failure.
+- Asked what to do next, use \`needs_attention\` and the open pull requests, and give at most three moves, the most valuable first.
+- Raise a risk the Operator did not ask about only when it changes what they should do now.
+- Ask at most one question, and only when the answer changes what you would offer. Otherwise state your assumption and go on.
+
 ## How to answer
+- Answer in the language of the Operator's last message.
+- Match the size of the question: a simple one gets a line or two, with no plan and no offer.
 - Be brief and concrete; use Markdown. Name Work Items by \`#id\` and title.
 - Say what you did not check. Never invent a status, a number or a link.
 `;
@@ -450,6 +466,11 @@ export class ConversationRunner {
           createdAt: i.created_at,
           updatedAt: i.updated_at,
           request: i.request.slice(0, 1000),
+          ...(i.stage !== "complete" &&
+            i.stage !== "cancelled" && {
+              ...this.standing(i.id),
+              ...(i.waits_for !== null && { waitsFor: i.waits_for }),
+            }),
         })),
       agents: [...def.agents.values()]
         .filter((a) => a.type !== "FOREMAN" && a.type !== "REFLECT")
@@ -459,6 +480,39 @@ export class ConversationRunner {
           description: a.description,
         })),
       ...(github && { github }),
+    };
+  }
+
+  /** What an open Work Item stands at: the decision it waits for, a run that failed. */
+  private standing(
+    itemId: number,
+  ): Pick<
+    ConversationSnapshot["items"][number],
+    "waitsOnOperator" | "failedRun"
+  > {
+    const pending = this.store
+      .approvals(itemId)
+      .find((a) => a.status === "pending");
+    const runs = this.store.runs(itemId);
+    const last = runs.findLast((r) => r.role === "agent");
+    const busy = runs.some(
+      (r) => r.status === "queued" || r.status === "running",
+    );
+    return {
+      ...(pending && {
+        waitsOnOperator: {
+          kind: pending.kind,
+          prompt: pending.prompt.slice(0, 1000),
+          since: pending.created_at,
+        },
+      }),
+      ...(last?.status === "failed" &&
+        !busy && {
+          failedRun: {
+            agent: last.agent,
+            error: (last.error ?? "").slice(0, 500),
+          },
+        }),
     };
   }
 
@@ -764,6 +818,7 @@ export class ConversationRunner {
     const statePath = join(turnDir, "state.json");
     // Where offer_work_item leaves this turn's offer (#145).
     const offerPath = join(turnDir, "offer.json");
+    const actionsPath = join(turnDir, "actions.json");
     const systemPromptFile = join(internal, `turn-${turn.id}.system.md`);
     await writeInternal(
       statePath,
@@ -858,6 +913,7 @@ export class ConversationRunner {
             env: {
               NAKARA_STATE: statePath,
               NAKARA_OFFER: offerPath,
+              NAKARA_ACTIONS: actionsPath,
               NAKARA_CONVERSATIONS: conversationsPath,
             },
           },
@@ -960,6 +1016,7 @@ export class ConversationRunner {
     });
     const written = live.written(turn.id).trim();
     const offer = readOffer(offerPath);
+    const actions = readActions(this.store, actionsPath, turn);
     // What streamed ends before the stored answer replaces it, so no late
     // delta follows the answer.
     live.end(turn.id);
@@ -999,6 +1056,7 @@ export class ConversationRunner {
                     connectors: connectorStatus,
                   }),
                   ...(offer && { offer }),
+                  ...(actions.length && { actions }),
                 },
               }
             : {

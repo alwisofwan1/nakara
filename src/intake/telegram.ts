@@ -26,6 +26,7 @@ import {
   withRefLinks,
   followAnswers,
   makeOfferedWorkItems,
+  chatBody,
   offerLabel,
   offerOf,
   stopAnswering,
@@ -896,7 +897,10 @@ export class TelegramBridge {
           );
           const standing = held ? "" : store.getKv(tgAnswer(id));
           const text = withRefLinks(
-            shorten(m.body, LIMIT),
+            shorten(
+              chatBody(m, this.factory.config.publicUrl ?? undefined),
+              LIMIT,
+            ),
             this.factory.config.publicUrl,
           );
           let delivered: number;

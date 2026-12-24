@@ -29,6 +29,7 @@ import {
   REFUSALS,
 } from "../orchestrator/conversation-delete.ts";
 import type { Streaming } from "../orchestrator/conversation-live.ts";
+import { doOfferedAction } from "../orchestrator/offered-actions.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { answerCommand, type Command, parseCommand } from "./commands.ts";
 import { makeConversationWorkItems } from "./conversation-work.ts";
@@ -53,6 +54,8 @@ import {
   postReport,
   type ReportDto,
 } from "./report.ts";
+
+export type { StoredAction } from "../mcp/offered-actions.ts";
 
 /** How often an open stream writes a comment, so proxies keep it open. */
 const HEARTBEAT_MS = 15_000;
@@ -525,6 +528,20 @@ const idParam = validator("param", (value, c) => {
   if (!parsed.success)
     return c.json(apiError("invalid", "Conversation id must be a number"), 400);
   return { id: parsed.data };
+});
+
+/** An action of an answer: the Conversation, the message and the action's place in it. */
+const actionParam = validator("param", (value, c) => {
+  const parsed = z
+    .object({
+      id: z.coerce.number().int().positive(),
+      message: z.coerce.number().int().positive(),
+      index: z.coerce.number().int().nonnegative(),
+    })
+    .safeParse(value);
+  if (!parsed.success)
+    return c.json(apiError("invalid", "Invalid action"), 400);
+  return parsed.data;
 });
 
 const homeQuery = validator("query", (value, c) => {
@@ -1081,6 +1098,23 @@ export function conversationRoutes(registry: FactoryRegistry) {
         if (!made.ok) return c.json({ error: made.error }, made.status);
         return c.json({ item: made.item, items: made.items }, 201);
       })
+      // Do an action a Foreman's answer offers: the Operator pressed its button.
+      .post(
+        "/conversations/:id/messages/:message/actions/:index",
+        actionParam,
+        async (c) => {
+          const { id, message, index } = c.req.valid("param");
+          const done = await doOfferedAction(registry, id, message, index);
+          if (done.ok)
+            return c.json(
+              { message: messageDto(done.message, slugsOf(store)) },
+              200,
+            );
+          return done.code === "not_found"
+            ? c.json(apiError("not_found", done.reason), 404)
+            : c.json(apiError("policy", done.reason), 409);
+        },
+      )
       // Stop the turn answering in this Conversation (#144), as Stop on its
       // run page does: a running one keeps what it wrote.
       .post("/conversations/:id/stop", idParam, (c) => {

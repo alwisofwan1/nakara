@@ -196,6 +196,7 @@ async function fixture(
     hang = false,
     afterStop,
     offer,
+    actions,
     title = titled("Weekly shipping report"),
     titleExit = 0,
     titleGate = false,
@@ -207,6 +208,8 @@ async function fixture(
     hang?: boolean;
     /** Left where the turn's MCP server would leave an offer_work_item call. */
     offer?: unknown;
+    /** Likewise for offer_actions, made once the Conversation exists. */
+    actions?: (store: Store) => unknown;
     /** Printed half a second after `transcript`, as a CLI that finishes anyway. */
     afterStop?: string;
     /** What a title run prints. */
@@ -242,6 +245,9 @@ async function fixture(
     offer === undefined
       ? ""
       : `cfg=$(awk 'p{print;exit} /^--mcp-config$/{p=1}' '${dir}/argv')\ncp '${dir}/offer.json' "$(sed -n 's/.*"NAKARA_OFFER": "\\([^"]*\\)".*/\\1/p' "$cfg")"\n`;
+  const leaveActions = actions
+    ? `cfg=$(awk 'p{print;exit} /^--mcp-config$/{p=1}' '${dir}/argv')\ncp '${dir}/actions.json' "$(sed -n 's/.*"NAKARA_ACTIONS": "\\([^"]*\\)".*/\\1/p' "$cfg")"\n`
+    : "";
   // A copy of the index of other Conversations, which goes with the turn.
   const keepIndex = `cfg=$(awk 'p{print;exit} /^--mcp-config$/{p=1}' '${dir}/argv')\ncp "$(sed -n 's/.*"NAKARA_CONVERSATIONS": "\\([^"]*\\)".*/\\1/p' "$cfg")" '${dir}/conversations.json'\n`;
   // A title run has no MCP config: it records apart and prints `title`. As
@@ -254,7 +260,7 @@ async function fixture(
   const fake = join(dir, "claude");
   writeFileSync(
     fake,
-    `#!/bin/sh\n${titleRun}printf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\n${keepIndex}${leaveOffer}cat '${out}'\n${afterStop !== undefined ? `trap '' TERM\necho\nsleep 0.5\ncat '${dir}/after-stop.jsonl'\n` : ""}${hang ? "exec sleep 30\n" : ""}`,
+    `#!/bin/sh\n${titleRun}printf '%s\\n' "$@" > '${dir}/argv'\ncat > '${dir}/stdin'\n${keepIndex}${leaveOffer}${leaveActions}cat '${out}'\n${afterStop !== undefined ? `trap '' TERM\necho\nsleep 0.5\ncat '${dir}/after-stop.jsonl'\n` : ""}${hang ? "exec sleep 30\n" : ""}`,
     { mode: 0o755 },
   );
   if (docker) fakeDocker(t, dir, fake);
@@ -295,6 +301,8 @@ async function fixture(
     factoryId,
     "What shipped this week?",
   );
+  if (actions)
+    writeFileSync(join(dir, "actions.json"), JSON.stringify(actions(store)));
   const turn = (session: string | null = null) =>
     store.repos.runs.createConversationTurn({
       conversation_id: conversation.id,
@@ -2042,4 +2050,49 @@ test("a message naming c#12 reads that Conversation under it, at most three; one
     new RegExp(`\\[c#${b.id}: not read here; read it with get_conversation\\]`),
   );
   assert.doesNotMatch(prompt, /\*\*Operator:\*\* Third/);
+});
+
+test("offered actions go on the answer with what they name read from the database; one that names nothing of the factory's is dropped", async (t) => {
+  let archived = 0;
+  let open = 0;
+  const f = await fixture(t, answered, {
+    actions: (store) => {
+      const { id } = store.repos.factories.defaultFactory();
+      const start = (title: string) =>
+        store.repos.conversations.start(id, title).conversation.id;
+      archived = start("Old greeting");
+      store.repos.conversations.archive(archived);
+      open = start("Still open");
+      const home = store.repos.conversations.start(null, "Home").conversation;
+      store.repos.conversations.archive(home.id);
+      return [
+        {
+          kind: "delete_conversations",
+          // One not archived, one of Home's and an unknown one are left out.
+          conversations: [archived, archived, open, home.id, 999],
+          reason: "Only a greeting",
+        },
+        { kind: "cancel", workItem: 999, reason: "No such item" },
+      ];
+    },
+  });
+  await f.factory.conversationTurn(f.turn());
+  const { actions } = JSON.parse(f.thread().at(-1)?.meta ?? "{}");
+  const c = f.store.repos.conversations.conversation(archived);
+  assert.deepEqual(actions, [
+    {
+      kind: "delete_conversations",
+      conversations: [
+        {
+          id: archived,
+          title: "Old greeting",
+          lastMessageId: c?.last_message_id,
+          archivedAt: c?.archived_at,
+        },
+      ],
+      reason: "Only a greeting",
+    },
+  ]);
+  // Offered, not done.
+  assert.ok(c);
 });

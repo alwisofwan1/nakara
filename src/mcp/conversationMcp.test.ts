@@ -69,6 +69,7 @@ async function connect(
       env: {
         NAKARA_STATE: state,
         NAKARA_OFFER: join(dir, "offer.json"),
+        NAKARA_ACTIONS: join(dir, "actions.json"),
         NAKARA_CONVERSATIONS: index,
       },
     }),
@@ -79,11 +80,13 @@ async function connect(
     const [content] = result.content as { text: string }[];
     return { error: result.isError === true, text: content?.text ?? "" };
   };
-  const offer = () => {
-    const path = join(dir, "offer.json");
+  const left = (name: string) => {
+    const path = join(dir, name);
     return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
   };
-  return { client, call, offer };
+  const offer = () => left("offer.json");
+  const actions = () => left("actions.json");
+  return { client, call, offer, actions };
 }
 
 test("the conversation server offers reads, and an offer that creates nothing", async (t) => {
@@ -96,6 +99,8 @@ test("the conversation server offers reads, and an offer that creates nothing", 
     "github_status",
     "list_pull_requests",
     "list_work_items",
+    "needs_attention",
+    "offer_actions",
     "offer_work_item",
     "search_conversations",
   ]);
@@ -310,4 +315,80 @@ test("search_conversations and get_conversation answer from the turn's index (#1
   const missing = await call("get_conversation", { id: 99 });
   assert.equal(missing.error, true);
   assert.match(missing.text, /no Conversation c#99 you can read/);
+});
+
+const talk = (id: number, archived: boolean, factory: string | null) => ({
+  id,
+  title: `Talk ${id}`,
+  factory,
+  createdAt: "2026-12-20",
+  updatedAt: "2026-12-20",
+  archived,
+  workItems: [],
+  transcript: "",
+});
+
+test("offer_actions leaves the actions for the host, and refuses what each does not apply to", async (t) => {
+  const { call, actions } = await connect(t, {}, [
+    talk(1, true, "nakara"),
+    talk(2, false, "nakara"),
+    talk(3, true, null),
+  ]);
+  const offer = (action: Record<string, unknown>) =>
+    call("offer_actions", { actions: [{ reason: "Why", ...action }] });
+  for (const [action, why] of [
+    [{ kind: "delete_conversations", conversations: [2] }, /not archived/],
+    [{ kind: "archive_conversations", conversations: [1] }, /already archived/],
+    [{ kind: "delete_conversations", conversations: [3] }, /this factory/],
+    [{ kind: "cancel", workItem: 1 }, /closed/],
+    [{ kind: "retry", workItem: 3 }, /nothing to retry/],
+    [{ kind: "stop", workItem: 99 }, /no Work Item #99/],
+    [{ kind: "merge", workItem: 3 }, /./],
+  ] as const) {
+    const refused = await offer(action);
+    assert.equal(refused.error, true, JSON.stringify(action));
+    assert.match(refused.text, why);
+  }
+  assert.equal(actions(), null);
+  const made = await offer({
+    kind: "delete_conversations",
+    conversations: [1],
+  });
+  assert.equal(made.error, false);
+  assert.match(made.text, /Nothing is done until the Operator presses it/);
+  assert.deepEqual(actions(), [
+    { kind: "delete_conversations", conversations: [1], reason: "Why" },
+  ]);
+});
+
+test("needs_attention lists only the open items that need a person, each with why", async (t) => {
+  const { call } = await connect(t, {
+    items: [
+      {
+        ...item(4, "spec"),
+        waitsOnOperator: { kind: "spec", prompt: "Approve?", since: "t" },
+      },
+      {
+        ...item(3, "implement"),
+        costUsd: 13,
+        failedRun: { agent: "implement", error: "boom" },
+      },
+      item(2, "review"),
+      { ...item(1, "complete"), status: "paused" },
+    ],
+  });
+  const { items } = JSON.parse((await call("needs_attention")).text);
+  assert.deepEqual(
+    items.map((i: { id: number; why: string[] }) => [i.id, i.why]),
+    [
+      [4, ["a Spec waits for the Operator's approval"]],
+      [
+        3,
+        [
+          "the last implement run failed",
+          "it spent $13.00 of its $15.00 budget",
+        ],
+      ],
+    ],
+  );
 });

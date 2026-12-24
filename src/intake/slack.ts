@@ -43,6 +43,7 @@ import {
   discardFiles,
   keepChatFiles,
   makeOfferedWorkItems,
+  chatBody,
   offerLabel,
   offerOf,
   refusedFiles,
@@ -1063,7 +1064,9 @@ export class SlackBridge implements SlackChannels {
           store.getKv(`slack:made-item:${note.workItem}`);
         if (thread && m.author !== "operator" && !said) {
           const offer = offerOf(m.meta);
-          const body = mrkdwn(m.body.trim());
+          const body = mrkdwn(
+            chatBody(m, this.factory.config.publicUrl ?? undefined).trim(),
+          );
           const message = {
             text: slackEscape(shorten(m.body.trim(), 150)),
             blocks: [
