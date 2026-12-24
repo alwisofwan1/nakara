@@ -7,6 +7,10 @@ import { z } from "zod";
 
 import type { Store } from "../db.ts";
 
+/** Where clients reach /mcp: publicUrl's, or null for the browser's own address. */
+export const mcpUrl = (publicUrl: string | undefined) =>
+  publicUrl ? `${publicUrl.replace(/\/$/, "")}/mcp` : null;
+
 const apiError = (code: string, message: string) => ({
   error: { code, message },
 });
@@ -29,9 +33,17 @@ const idParam = validator("param", (value, c) => {
   return parsed.data;
 });
 
-export function accessTokenRoutes(store: Store) {
+export function accessTokenRoutes(store: Store, publicUrl?: string) {
   return new Hono()
-    .get("/", (c) => c.json({ tokens: store.repos.accessTokens.tokens() }, 200))
+    .get("/", (c) =>
+      c.json(
+        {
+          tokens: store.repos.accessTokens.tokens(),
+          mcpUrl: mcpUrl(publicUrl),
+        },
+        200,
+      ),
+    )
     .post(
       "/",
       validator("json", (value, c) => {

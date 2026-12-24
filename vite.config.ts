@@ -42,7 +42,7 @@ export default defineConfig({
   build: { outDir: "../dist/web", emptyOutDir: true },
   server: {
     proxy: Object.fromEntries(
-      ["/api", "/healthz"].map((path) => [
+      ["/api", "/healthz", "/mcp"].map((path) => [
         `^${path}(?:/|$)`,
         {
           target: API_SERVER,

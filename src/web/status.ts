@@ -28,6 +28,8 @@ export interface StatusDto {
   inbox: number;
   /** The newest snapshot; stale once older than twice the interval. */
   backup: { at: string | null; intervalHours: number };
+  /** Access Tokens not revoked, and the newest call on /mcp (#242); null without any. */
+  mcp: { tokens: number; lastCallAt: string | null } | null;
 }
 
 /** Read-only projection; no clock, network, writes, or credentials in the DTO. */
@@ -42,6 +44,15 @@ export function readStatus(
 ): StatusDto {
   const poll = store.getKv("github:lastPoll");
   const quota = store.getKv(QUOTA);
+  const tokens = store.repos.accessTokens
+    .tokens()
+    .filter((token) => !token.revokedAt);
+  const lastCallAt =
+    tokens
+      .map((token) => token.lastUsedAt)
+      .filter((at): at is string => at !== null)
+      .sort()
+      .at(-1) ?? null;
   return {
     factories: options.factories,
     github: poll ? JSON.parse(poll) : null,
@@ -56,5 +67,6 @@ export function readStatus(
       at: latestSnapshot(options.backup.dir)?.at ?? null,
       intervalHours: options.backup.intervalHours,
     },
+    mcp: tokens.length ? { tokens: tokens.length, lastCallAt } : null,
   };
 }

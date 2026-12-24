@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { pollGithub, setupQuery, statusQuery } from "../lib/api";
-import { backupStale, relativeTime } from "../lib/format";
+import { backupStale, plural, relativeTime } from "../lib/format";
 import { Icon } from "../ui/icons";
 import { healthSummary, type Tone } from "./health-summary";
 import { useLiveState } from "./live-events";
@@ -197,6 +197,24 @@ export function Health() {
                 "None yet"
               )}
             </StatusLine>
+            {data.mcp && (
+              <StatusLine tone="idle">
+                MCP · {plural(data.mcp.tokens, "token")}
+                {data.mcp.lastCallAt ? (
+                  <>
+                    , last call{" "}
+                    <time
+                      dateTime={data.mcp.lastCallAt}
+                      title={data.mcp.lastCallAt}
+                    >
+                      {relativeTime(data.mcp.lastCallAt)}
+                    </time>
+                  </>
+                ) : (
+                  ", no call yet"
+                )}
+              </StatusLine>
+            )}
           </ul>
         ) : (
           <p role="status">

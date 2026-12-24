@@ -1060,7 +1060,7 @@ export function createApi(
       createFactoryApi(registry, fetchIssue, settings, models, wizard, slack),
     )
     // Access Tokens for /mcp (#242).
-    .route("/access-tokens", accessTokenRoutes(store))
+    .route("/access-tokens", accessTokenRoutes(store, config.publicUrl))
     .route(
       "/github-app",
       githubAppRoutes(registry, config, githubApp, retimePoll),

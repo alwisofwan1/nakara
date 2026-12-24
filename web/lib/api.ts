@@ -123,6 +123,31 @@ export const saveArchiveDays = (days: number | null) =>
     "Unable to save the archive setting",
   );
 
+/** The Access Tokens clients use on /mcp, and the URL they reach it at (#242). */
+export const accessTokensQuery = queryOptions({
+  queryKey: ["access-tokens"],
+  queryFn: () =>
+    body(client["access-tokens"].$get(), "Unable to load the access tokens"),
+});
+
+export type NewAccessToken = InferRequestType<
+  (typeof client)["access-tokens"]["$post"]
+>["json"];
+
+/** Makes an Access Token; the answer carries its value, the only time it is shown. */
+export const createAccessToken = (json: NewAccessToken) =>
+  body(
+    client["access-tokens"].$post({ json }),
+    "Unable to make the access token",
+  );
+
+/** Revokes an Access Token: its next call on /mcp is refused. */
+export const revokeAccessToken = (id: number) =>
+  body(
+    client["access-tokens"][":id"].$delete({ param: { id: String(id) } }),
+    "Unable to revoke the access token",
+  );
+
 /** Whether each harness's login works, and Codex's device login (#88). */
 export const harnessLoginsQuery = queryOptions({
   queryKey: ["harness-logins"],

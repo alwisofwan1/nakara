@@ -7,6 +7,7 @@ import {
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useToast } from "../app/toast";
+import { AccessSection } from "../features/settings/access-section";
 import { HarnessLoginsSection } from "../features/settings/harness-logins";
 import {
   instanceSettingsQuery,
@@ -39,6 +40,7 @@ function InstanceSettings() {
       <Runs />
       <ConversationsArchive />
       <HarnessLoginsSection />
+      <AccessSection />
     </section>
   );
 }

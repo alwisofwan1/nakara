@@ -969,8 +969,19 @@ implementation run on a repository that no longer lists `verify`.
 Nakara serves MCP at `/mcp` (Streamable HTTP), so Claude Code, Cursor, Claude
 Desktop or Codex can read your factories without opening the web UI (#242).
 The client proves it is you with an **Access Token**: named, `read` or `act`,
-optionally limited to some factories, with an optional expiry. Make one with
-the Operator token (the value is shown once; Nakara keeps only its hash):
+optionally limited to some factories, with an optional expiry. Make one in
+**Settings → Access → New token**: it shows the value once (Nakara keeps only
+its hash) with the setup snippet for Claude Code, Cursor and Claude Desktop,
+and Codex. The snippets use `NAKARA_PUBLIC_URL`, or the address the browser
+used. For Claude Code it is:
+
+```sh
+claude mcp add --transport http nakara http://127.0.0.1:7788/mcp \
+  --header "Authorization: Bearer nk_…"
+```
+
+Without the web UI, `POST /api/access-tokens` with the Operator token makes
+one too:
 
 ```sh
 curl -s -X POST http://127.0.0.1:7788/api/access-tokens \
@@ -979,17 +990,12 @@ curl -s -X POST http://127.0.0.1:7788/api/access-tokens \
   -d '{"name": "Claude Code on the laptop", "scope": "read"}'
 ```
 
-Then add it to the client:
-
-```sh
-claude mcp add --transport http nakara http://127.0.0.1:7788/mcp \
-  --header "Authorization: Bearer nk_…"
-```
-
 An Access Token works on `/mcp` only: the JSON API and the web UI refuse it.
 `GET /api/access-tokens` lists the tokens (never their values) with when and
 by which client each was last used; `DELETE /api/access-tokens/<id>` revokes
-one at once. Each token may make 120 tool calls a minute.
+one at once; Settings → Access lists them with a Revoke each. Once a token
+exists, the status panel in the top bar shows how many there are and when
+the last call came. Each token may make 120 tool calls a minute.
 
 The read tools are `list_factories`, `factory_status`, `inbox`,
 `list_work_items`, `get_work_item`, `list_pull_requests`,
