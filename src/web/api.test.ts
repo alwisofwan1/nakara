@@ -76,6 +76,7 @@ test("status projection exposes poll, configuration and agent slots without secr
     slots: { busy: 0, total: 2 },
     inbox: 0,
     backup: { at: null, intervalHours: 24 },
+    mcp: null,
   });
   const item = store.createItem({
     title: "Status",
@@ -106,6 +107,7 @@ test("status projection exposes poll, configuration and agent slots without secr
     slots: { busy: 1, total: 2 },
     inbox: 1,
     backup: { at: null, intervalHours: 24 },
+    mcp: null,
   });
   assert.ok(!JSON.stringify(dto).includes("secret"));
   assert.deepEqual(readStatus(store, options), dto);
@@ -131,6 +133,7 @@ for (const base of ["", "/proxy/7788"]) {
         slots: { busy: 0, total: 2 },
         inbox: 0,
         backup: { at: null, intervalHours: 24 },
+        mcp: null,
       });
     }
     for (const [peer, headers, status, code] of [

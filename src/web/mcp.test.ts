@@ -499,3 +499,38 @@ test("retry, stop and cancel say Policy's reason, and cancel records who cancell
     store.close();
   }
 });
+
+// ---------- slice 3: Settings → Access ----------
+
+test("status counts live tokens and the last call; access tokens name the /mcp URL", async () => {
+  const { store, get, call } = fixture();
+  try {
+    const status = async () =>
+      (
+        (await (await get("/api/status", OPERATOR)).json()) as {
+          mcp: { tokens: number; lastCallAt: string | null } | null;
+        }
+      ).mcp;
+    assert.equal(await status(), null);
+    const { value } = store.repos.accessTokens.createToken({
+      name: "Codex",
+      scope: "read",
+    });
+    const gone = store.repos.accessTokens.createToken({
+      name: "Old",
+      scope: "read",
+    });
+    store.repos.accessTokens.revokeToken(gone.token.id);
+    assert.deepEqual(await status(), { tokens: 1, lastCallAt: null });
+    await call(value, "inbox");
+    assert.ok((await status())?.lastCallAt);
+    const listed = (await (
+      await get("/api/access-tokens", OPERATOR)
+    ).json()) as {
+      mcpUrl: string | null;
+    };
+    assert.equal(listed.mcpUrl, null);
+  } finally {
+    store.close();
+  }
+});
