@@ -498,6 +498,7 @@ cookie set by `?token=` or as `Authorization: Bearer <token>`.
 | `nakara_items_over_budget_total` | counter | Times a work item's spend reached its budget |
 | `nakara_intake_poll_errors_total{source}` | counter | Failed GitHub polls, Telegram polls or deliveries, and Slack connections or deliveries |
 | `nakara_last_poll_timestamp{source}` | gauge | Unix time of the last completed GitHub and Telegram poll, or Slack envelope |
+| `nakara_mcp_calls_total{tool,outcome}` | counter | Tool calls on `/mcp`; `outcome` is `ok`, `error` or `limited` |
 
 Counters and histograms live in memory and start at zero on every restart,
 which `rate()` and `increase()` expect. Per-day and per-item spend stays in the
@@ -962,6 +963,39 @@ Settings page shows each repository's commands read-only; edit them in
 The latest result is kept per item in the `kv` table (`verify:<item>`, with
 the PR head it ran on); recording another PR clears it, and so does the next
 implementation run on a repository that no longer lists `verify`.
+
+### Using Nakara from an MCP client
+
+Nakara serves MCP at `/mcp` (Streamable HTTP), so Claude Code, Cursor, Claude
+Desktop or Codex can read your factories without opening the web UI (#242).
+The client proves it is you with an **Access Token**: named, `read` or `act`,
+optionally limited to some factories, with an optional expiry. Make one with
+the Operator token (the value is shown once; Nakara keeps only its hash):
+
+```sh
+curl -s -X POST http://127.0.0.1:7788/api/access-tokens \
+  -H "Authorization: Bearer $(cat "$NAKARA_DATA_DIR/token")" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Claude Code on the laptop", "scope": "read"}'
+```
+
+Then add it to the client:
+
+```sh
+claude mcp add --transport http nakara http://127.0.0.1:7788/mcp \
+  --header "Authorization: Bearer nk_…"
+```
+
+An Access Token works on `/mcp` only: the JSON API and the web UI refuse it.
+`GET /api/access-tokens` lists the tokens (never their values) with when and
+by which client each was last used; `DELETE /api/access-tokens/<id>` revokes
+one at once. Each token may make 120 tool calls a minute.
+
+The read tools are `list_factories`, `factory_status`, `inbox`,
+`list_work_items`, `get_work_item`, `list_pull_requests`,
+`search_conversations`, `get_conversation` and `report`. A remote client
+reaches `/mcp` as the web UI does: from an address in `NAKARA_ALLOW`, or
+through `NAKARA_PUBLIC_URL` behind Cloudflare Access or a tunnel.
 
 ### Giving the foreman tools
 

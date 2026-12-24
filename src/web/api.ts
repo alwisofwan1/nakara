@@ -94,6 +94,7 @@ import {
 } from "./inbox.ts";
 import { readSetup, repositoriesOf, verifyGithubToken } from "./setup.ts";
 import { readThreads } from "./thread.ts";
+import { accessTokenRoutes } from "./access-tokens.ts";
 import { readBlueprint } from "./blueprint.ts";
 import {
   type FetchPullRequest,
@@ -1058,6 +1059,8 @@ export function createApi(
       "/f/:slug",
       createFactoryApi(registry, fetchIssue, settings, models, wizard, slack),
     )
+    // Access Tokens for /mcp (#242).
+    .route("/access-tokens", accessTokenRoutes(store))
     .route(
       "/github-app",
       githubAppRoutes(registry, config, githubApp, retimePoll),

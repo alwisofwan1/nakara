@@ -37,5 +37,5 @@ test("the exposition ends with a newline and declares every metric once", () => 
   assert.ok(text.endsWith("\n"));
   const types = text.match(/^# TYPE \S+/gm) ?? [];
   assert.equal(new Set(types).size, types.length);
-  assert.equal(types.length, 8);
+  assert.equal(types.length, 9);
 });
