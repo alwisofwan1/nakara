@@ -533,6 +533,19 @@ export const makeWorkItem = (id: number, draft: WorkItemDraft) =>
     "Unable to create the Work Item",
   );
 
+/** Do an action a Foreman's answer offers. */
+export const doAction = (id: number, message: number, index: number) =>
+  body(
+    client.conversations[":id"].messages[":message"].actions[":index"].$post({
+      param: {
+        id: String(id),
+        message: String(message),
+        index: String(index),
+      },
+    }),
+    "Unable to do this",
+  );
+
 /** Rename a Conversation (#183); it gets no auto-title after. */
 export const renameConversation = (id: number, title: string) =>
   body(

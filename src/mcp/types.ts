@@ -71,6 +71,16 @@ export interface ConversationSnapshot {
     updatedAt: string;
     /** The first lines of the request. */
     request: string;
+    /** The decision an open item waits on the Operator for, if any. */
+    waitsOnOperator?: {
+      kind: "spec" | "question";
+      prompt: string;
+      since: string;
+    };
+    /** Its latest Agent Run, when that failed and nothing has run since. */
+    failedRun?: { agent: string; error: string };
+    /** The Work Item it waits for (#148). */
+    waitsFor?: number;
   }[];
   agents: { name: string; type: AgentType; description: string }[];
   /**

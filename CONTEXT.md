@@ -201,6 +201,10 @@ _Avoid_: Chat, DM, channel, session
 A **Run** in which a **Foreman** answers a **Conversation** with read-only tools; it handles no **Events**, takes no factory action and has no **Budget** of its own, but counts toward its **Factory**'s **Daily Budget**.
 _Avoid_: Chat turn, reply run
 
+**Offered Action**:
+Something a **Foreman** proposes to do to what exists (archive or delete **Conversations**, message, retry, stop or cancel a **Work Item**, raise its **Budget**), shown as a button on its answer. Nothing happens until the **Operator** presses it; then Nakara does it, not the **Foreman**.
+_Avoid_: Command, suggestion, action (alone: that is a **Foreman**'s move in a **Work Item**)
+
 **Connector**:
 An MCP server of a **Factory** marked for **Conversations**: a **Conversation Turn** reads through it, offered only the tools its server marks read-only, after the **Operator** approves it as any **Definition** change.
 _Avoid_: Integration, app, plugin

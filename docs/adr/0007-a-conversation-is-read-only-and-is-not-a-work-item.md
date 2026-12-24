@@ -67,3 +67,13 @@ A **Conversation** is a new thing beside the **Work Item**, not a kind of one. I
 ## Amendment: Connectors are read through a gate (#188)
 
 A **Conversation Turn** may read the systems a team works in through the factory's **Connectors**: factory MCP servers marked `conversation: true`, whose reach waits for the Operator's approval as any Definition change (ADR 0005). A Connector reaches the turn only through Nakara's read-only gate, inside the turn's sandbox (ADR 0003). The gate lists the server's tools, offers back only those the Operator listed **and** the server itself annotates `readOnlyHint: true`, and refuses any other name. A tool name that looks like a write is refused at load. A tool the server does not annotate is not offered, even when listed. The server's word decides, every turn, so an upgrade that turns a tool into a write loses it. Without the Foreman's sandbox, a turn gets no Connector. Rule 1 stands: what a Conversation can call is fixed by code (the constant tool list and the gate), never by the Foreman's instructions.
+
+## Amendment: Offered actions
+
+A **Foreman** that can only read answered "delete the ones I don't use" with steps for the Operator to click. It may now offer to act, as it offers a **Work Item**, with `offer_actions`: archive or delete **Conversations**, and message, retry, stop, cancel or raise the budget of a **Work Item**. Rule 1 stands: the turn still changes nothing.
+
+- **The Operator decides.** The tool leaves a file; the answer carries a button for each action; only a press does it. Deleting and cancelling ask once more.
+- **The card shows the truth.** When the turn ends, the host reads what each action names from the database and drops what is not the **Factory**'s own. Ids, titles and counts on the card come from there. The Foreman writes only the reason, and the text of a message, which is shown in full. Text it read somewhere can make it offer something wrong, not make a button do something other than it says.
+- **The same path as the web UI.** Each goes through the checks its own button has, so **Policy** holds. A delete keeps a **Conversation** that changed after the offer. Each is done at most once, and Nakara says so in the **Conversation**, which the Foreman reads in its next turn.
+- **Not offered.** Merging, approving a **Spec**, answering a question's **Approval** and changing the **Definition** stay with their own screens: there the Operator must read more than a card shows.
+- **Chats.** Slack and Telegram link to the **Conversation** in Nakara, for they show no card.

@@ -1,0 +1,28 @@
+/* The actions a Foreman's answer offers, each with its own button. */
+@layer components {
+  .offered-actions {
+    @apply mt-2 grid divide-y divide-line rounded-card border border-line bg-panel;
+  }
+  .offered-action {
+    @apply grid justify-items-start gap-2 p-3 text-meta;
+    overflow-wrap: anywhere;
+  }
+  .offered-action-details {
+    @apply text-caption text-muted;
+  }
+  .offered-action-details > ul {
+    @apply mt-1 grid gap-1 overflow-y-auto;
+    max-height: 12rem;
+  }
+  .offered-action-message {
+    @apply rounded-control bg-soft px-3 py-2;
+    white-space: pre-wrap;
+  }
+  .offered-action-done {
+    @apply inline-flex items-center gap-1.5 font-semibold text-caption text-muted;
+  }
+  .offered-action-confirm,
+  .offered-action-buttons {
+    @apply flex flex-wrap gap-2;
+  }
+}

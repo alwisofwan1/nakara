@@ -949,6 +949,62 @@ store.repos.conversations.addMessage(offerTalk.id, {
     },
   },
 });
+// A Conversation whose answer offers actions: one to undo, one permanent.
+const greeting = (title: string, archived: boolean) => {
+  const { id } = store.repos.conversations.start(quarry.id, title).conversation;
+  if (archived) store.repos.conversations.archive(id);
+  // biome-ignore lint/style/noNonNullAssertion: Started just above.
+  const c = store.repos.conversations.conversation(id)!;
+  return {
+    id,
+    title,
+    lastMessageId: c.last_message_id,
+    archivedAt: c.archived_at,
+  };
+};
+const cleanUp = store.repos.conversations.start(
+  quarry.id,
+  "Clean up what is unused",
+).conversation;
+const cleanUpTurn = store.repos.runs.createConversationTurn({
+  conversation_id: cleanUp.id,
+  factory_id: quarry.id,
+  agent: "foreman",
+  harness: "claude",
+  model: null,
+  input: "Clean up what is unused",
+  session_id: null,
+});
+store.repos.runs.finishRun(cleanUpTurn.id, {
+  status: "succeeded",
+  result: "Two actions.",
+  error: null,
+  cost_usd: 0.02,
+  num_turns: 1,
+  duration_ms: 1_000,
+  session_id: null,
+  log_path: null,
+});
+store.repos.conversations.addMessage(cleanUp.id, {
+  author: "foreman",
+  factoryId: quarry.id,
+  runId: cleanUpTurn.id,
+  body: "Three greetings are not in use. Two are archived already; one is still in the feed.",
+  meta: {
+    actions: [
+      {
+        kind: "delete_conversations",
+        conversations: [greeting("Old hello", true), greeting("Old hi", true)],
+        reason: "Only greetings, archived, with no decision in them.",
+      },
+      {
+        kind: "archive_conversations",
+        conversations: [greeting("Hello again", false)],
+        reason: "A greeting with nothing left open.",
+      },
+    ],
+  },
+});
 // A Conversation whose answer offers Linked Work Items across factories (#148).
 const linkedTalk = store.repos.conversations.start(
   factory.record?.id ?? null,

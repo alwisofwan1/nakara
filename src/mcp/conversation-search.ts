@@ -22,6 +22,8 @@ export interface SearchArgs {
   /** Only Conversations active before / after this ISO date or time. */
   before?: string;
   after?: string;
+  /** Only archived ones, or only those not archived. */
+  archived?: boolean;
   limit?: number;
 }
 
@@ -65,13 +67,14 @@ function snippet(line: string, at: number): string {
  */
 export function searchConversations(
   index: readonly IndexedConversation[],
-  { query, before, after, limit = 10 }: SearchArgs,
+  { query, before, after, archived, limit = 10 }: SearchArgs,
 ): SearchHit[] {
   const wanted = words(query ?? "");
   const ranked: { hit: SearchHit; title: number; lines: number }[] = [];
   for (const c of index) {
     if (after && c.updatedAt < after) continue;
     if (before && c.updatedAt >= before) continue;
+    if (archived !== undefined && c.archived !== archived) continue;
     const title = fold(c.title);
     const body = fold(c.transcript);
     if (!wanted.every((w) => title.includes(w) || body.includes(w))) continue;
@@ -112,5 +115,5 @@ export function searchConversations(
       Math.sign(b.lines) - Math.sign(a.lines) ||
       b.hit.updatedAt.localeCompare(a.hit.updatedAt),
   );
-  return ranked.slice(0, Math.max(1, Math.min(limit, 50))).map((r) => r.hit);
+  return ranked.slice(0, Math.max(1, Math.min(limit, 200))).map((r) => r.hit);
 }

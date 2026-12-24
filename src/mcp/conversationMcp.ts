@@ -1,7 +1,8 @@
 // Stdio MCP server that Claude Code spawns for one Conversation Turn (ADR
 // 0007). It is read-only by reach: it answers from the turn's snapshot, and
-// its one other tool, offer_work_item, only leaves an offer in a file for
-// the Operator to take up (#145), so no write can be made through it.
+// its two other tools, offer_work_item and offer_actions, only leave an offer
+// in a file for the Operator to take up (#145), so no write can be made
+// through it.
 import { readFileSync, writeFileSync } from "node:fs";
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -12,11 +13,18 @@ import {
   type IndexedConversation,
   searchConversations,
 } from "./conversation-search.ts";
+import {
+  ACTIONS_MAX,
+  type OfferedAction,
+  OfferedActions,
+} from "./offered-actions.ts";
 import type { ConversationSnapshot, WorkItemOffer } from "./types.ts";
 
 const statePath = process.env.NAKARA_STATE;
 /** Where an offer is left for the runner; set by it for each turn. */
 const offerPath = process.env.NAKARA_OFFER;
+/** Where offered actions are left, likewise. */
+const actionsPath = process.env.NAKARA_ACTIONS;
 if (!statePath) throw new Error("NAKARA_STATE is required");
 const snapshot = JSON.parse(
   readFileSync(statePath, "utf8"),
@@ -55,6 +63,40 @@ server.registerTool(
       open: { total: open.length, byStage },
       agents: snapshot.agents,
     });
+  },
+);
+
+server.registerTool(
+  "needs_attention",
+  {
+    description:
+      'What a lead looks at first: open Work Items that wait on the Operator (a Spec to approve, a question), whose latest run failed, that are paused, or that spent 80% or more of their budget, each with why. Start here for "what should I do", "what is stuck" or any plan for the day; read open pull requests with list_pull_requests too.',
+    inputSchema: {},
+  },
+  async () => {
+    const items = snapshot.items.flatMap((i) => {
+      if (i.stage === "complete" || i.stage === "cancelled") return [];
+      const why = [
+        ...(i.waitsOnOperator
+          ? [
+              i.waitsOnOperator.kind === "spec"
+                ? "a Spec waits for the Operator's approval"
+                : "a question waits for the Operator's answer",
+            ]
+          : []),
+        ...(i.failedRun ? [`the last ${i.failedRun.agent} run failed`] : []),
+        ...(i.status === "paused" ? ["it is paused"] : []),
+        ...(i.budgetUsd > 0 && i.costUsd >= i.budgetUsd * 0.8
+          ? [
+              `it spent $${i.costUsd.toFixed(2)} of its $${i.budgetUsd.toFixed(2)} budget`,
+            ]
+          : []),
+      ];
+      if (!why.length) return [];
+      const { request: _request, ...summary } = i;
+      return [{ why, ...summary }];
+    });
+    return json({ dailyBudget: snapshot.dailyBudget, items });
   },
 );
 
@@ -168,7 +210,13 @@ server.registerTool(
       query: z.string().max(200).optional(),
       after: z.string().max(40).optional(),
       before: z.string().max(40).optional(),
-      limit: z.number().int().min(1).max(50).optional(),
+      archived: z
+        .boolean()
+        .optional()
+        .describe(
+          "Only archived ones (true) or only those in the feed (false).",
+        ),
+      limit: z.number().int().min(1).max(200).optional(),
     },
   },
   async (args) => {
@@ -290,6 +338,59 @@ server.registerTool(
           text: linked
             ? `Offered ${entries.length} linked Work Items: your answer shows Make them Work Items. Nothing is created until the Operator does so.`
             : "Offered: your answer shows Make it a Work Item. Nothing is created until the Operator does so.",
+        },
+      ],
+    };
+  },
+);
+
+/** Why an action cannot be offered, or null. The host checks again, from the database. */
+function actionRefusal(action: OfferedAction): string | null {
+  if ("conversations" in action) {
+    const archived = action.kind === "delete_conversations";
+    for (const id of action.conversations) {
+      const c = conversations.find((c) => c.id === id);
+      if (!c || c.factory !== snapshot.factory.slug)
+        return `c#${id} is not another Conversation of this factory that you can read.`;
+      if (c.archived !== archived)
+        return archived
+          ? `c#${id} is not archived. Only an archived Conversation can be deleted: offer to archive it instead.`
+          : `c#${id} is already archived.`;
+    }
+    return null;
+  }
+  const item = snapshot.items.find((i) => i.id === action.workItem);
+  if (!item) return `There is no Work Item #${action.workItem} you can act on.`;
+  if (item.stage === "complete" || item.stage === "cancelled")
+    return `Work Item #${item.id} is closed.`;
+  if (action.kind === "retry" && !item.failedRun)
+    return `The latest run of #${item.id} did not fail: there is nothing to retry.`;
+  return null;
+}
+
+server.registerTool(
+  "offer_actions",
+  {
+    description: `Offer to act on what exists, 1 to ${ACTIONS_MAX} actions, best first: the Operator sees each as a button on your answer, with exactly what it touches, and decides. It does nothing by itself. Kinds: archive_conversations (reversible), delete_conversations (archived ones only, permanent), message_work_item (sends your text to the item's Foreman as the Operator's message), retry (its failed run), raise_budget (an item stopped by its budget), stop (its running runs), cancel (closes it unmerged). Read what an action names before you offer it. New work is offer_work_item, not this. A later call in the same turn replaces this one.`,
+    inputSchema: { actions: OfferedActions },
+  },
+  async ({ actions }) => {
+    for (const action of actions) {
+      const reason = actionRefusal(action);
+      if (reason)
+        return {
+          content: [
+            { type: "text" as const, text: `Nothing offered. ${reason}` },
+          ],
+          isError: true,
+        };
+    }
+    if (actionsPath) writeFileSync(actionsPath, JSON.stringify(actions));
+    return {
+      content: [
+        {
+          type: "text" as const,
+          text: `Offered ${actions.length} action${actions.length === 1 ? "" : "s"}: your answer shows a button for each. Nothing is done until the Operator presses it, so do not say it is done.`,
         },
       ],
     };

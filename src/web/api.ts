@@ -227,6 +227,7 @@ export type {
   ConversationSummaryDto,
   ConversationTurnDto,
   ConversationWorkItemDto,
+  StoredAction,
   DeleteArchivedDto,
   DeletePreviewDto,
   UnreadDto,

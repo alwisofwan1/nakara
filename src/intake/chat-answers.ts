@@ -13,6 +13,7 @@ import {
   storePending,
 } from "../runner/attachments.ts";
 import type { WorkItemOffer } from "../mcp/types.ts";
+import { actionsOf } from "../orchestrator/offered-actions.ts";
 import {
   type MadeWorkItems,
   makeConversationWorkItems,
@@ -161,6 +162,20 @@ export function followAnswers(
 /** The offer an answer carries, if it carries one. */
 export function offerOf(meta: string | null): WorkItemOffer | undefined {
   return (JSON.parse(meta ?? "{}") as { offer?: WorkItemOffer }).offer;
+}
+
+/**
+ * A message as a chat shows it: an answer that offers actions also says where
+ * they are done, for a chat shows no card of what each one touches.
+ */
+export function chatBody(
+  m: { conversation_id: number; body: string; meta: string | null },
+  publicUrl?: string,
+): string {
+  const actions = actionsOf(m.meta).length;
+  if (!actions) return m.body;
+  const ref = `c#${m.conversation_id}`;
+  return `${m.body.trimEnd()}\n\nOffered: ${actions} action${actions === 1 ? "" : "s"}. Look and decide in Nakara: ${publicUrl ? `${publicUrl}/c/${m.conversation_id}` : ref}`;
 }
 
 /** What Make it a Work Item says on its button. */
