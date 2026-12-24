@@ -254,6 +254,15 @@ export const saveConnector = (slug: string, name: string, json: ConnectorPut) =>
     "Unable to save the connector",
   );
 
+/** Hides a failing Connector's Inbox card until it recovers and fails again (#243). */
+export const dismissConnectorAlert = (factory: string, name: string) =>
+  body(
+    client.inbox.connectors[":factory"][":name"].dismiss.$post({
+      param: { factory, name },
+    }),
+    "Unable to dismiss",
+  );
+
 /** Tests a Connector as factory.yaml has it, in the Foreman's sandbox (#243); kept as its last read. */
 export const testConnector = (slug: string, name: string) =>
   body(

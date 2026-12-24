@@ -9,7 +9,11 @@ import { loadConfig } from "../config.ts";
 import { Store, stubFactorySeed } from "../db.ts";
 import { serializeConnector } from "../definition/write.ts";
 import { GithubPoller } from "../intake/github.ts";
-import { connectorReadKey } from "../orchestrator/conversation-connectors.ts";
+import {
+  connectorCallRecorder,
+  connectorReadKey,
+  keepConnectorRead,
+} from "../orchestrator/conversation-connectors.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
 import { createApp } from "./test-support.ts";
 
@@ -414,6 +418,142 @@ test("Test names a missing secret before any sandbox starts; a draft is tested t
   assert.match(draft.body.explain, /The secret \w+ is missing/);
   assert.equal(
     (await call("POST", "f/harbor/connectors/nope/test")).status,
+    404,
+  );
+});
+
+test("health and usage: waiting, untested, ok, failing since; calls by tool and the Conversations that made them (#243)", async (t) => {
+  const { call, store } = await setup(t);
+  const before = await call("GET", "f/harbor/connectors");
+  await call("PUT", "f/harbor/connectors/sentry", {
+    revision: before.body.revision,
+    catalog: "sentry",
+    conversation: true,
+    agents: false,
+  });
+  let sentry = (await call("GET", "f/harbor/connectors")).body.servers[0];
+  assert.equal(sentry.health, "waiting");
+  assert.equal(sentry.usage.calls, 0);
+  await call("POST", "f/harbor/definition/reach/approve");
+  sentry = (await call("GET", "f/harbor/connectors")).body.servers[0];
+  assert.equal(sentry.health, "untested");
+  assert.deepEqual((await call("GET", "status")).body.connectors, {
+    total: 1,
+    ok: 0,
+    untested: 1,
+    failing: [],
+  });
+
+  const harbor = store.repos.factories.factory("harbor")?.id ?? 0;
+  const { conversation } = store.repos.conversations.start(
+    harbor,
+    "What broke?",
+  );
+  const turn = connectorCallRecorder(
+    store,
+    { id: 41, factoryId: harbor, conversationId: conversation.id },
+    ["sentry"],
+  );
+  turn.onUse("mcp__sentry__search_issues");
+  turn.onUse("mcp__sentry__search_issues");
+  turn.onUse("mcp__sentry__whoami");
+  turn.onError("mcp__sentry__whoami");
+  turn.onUse("mcp__nakara__report");
+  turn.onUse("Read");
+  const agent = connectorCallRecorder(
+    store,
+    { id: 42, factoryId: harbor, conversationId: null },
+    ["sentry"],
+  );
+  agent.onUse("mcp__sentry__get_issue_details");
+
+  keepConnectorRead(store, harbor, {
+    connector: "sentry",
+    offered: ["search_issues"],
+    withheld: [],
+    at: "2026-12-24T09:00:00.000Z",
+  });
+  sentry = (await call("GET", "f/harbor/connectors")).body.servers[0];
+  assert.equal(sentry.health, "ok");
+  assert.equal(sentry.healthSince, "2026-12-24T09:00:00.000Z");
+  assert.deepEqual(sentry.usage, {
+    calls: 4,
+    errors: 1,
+    byTool: [
+      { tool: "search_issues", calls: 2, errors: 0 },
+      { tool: "get_issue_details", calls: 1, errors: 0 },
+      { tool: "whoami", calls: 1, errors: 1 },
+    ],
+    conversations: [
+      { id: conversation.id, at: sentry.usage.conversations[0]?.at },
+    ],
+    conversationCount: 1,
+    agentRuns: 1,
+  });
+
+  for (const at of ["2026-12-24T09:14:00.000Z", "2026-12-24T09:30:00.000Z"])
+    keepConnectorRead(store, harbor, {
+      connector: "sentry",
+      offered: [],
+      withheld: [],
+      error: "HTTP 401",
+      at,
+    });
+  sentry = (await call("GET", "f/harbor/connectors")).body.servers[0];
+  assert.equal(sentry.health, "failing");
+  assert.equal(sentry.healthSince, "2026-12-24T09:14:00.000Z");
+  assert.deepEqual((await call("GET", "status")).body.connectors, {
+    total: 1,
+    ok: 0,
+    untested: 0,
+    failing: [
+      {
+        factory: "harbor",
+        name: "sentry",
+        title: "Sentry",
+        since: "2026-12-24T09:14:00.000Z",
+      },
+    ],
+  });
+});
+
+test("a failing Connector shows once in the Inbox: dismissed, it stays away until it recovers and fails again (#243, Q6)", async (t) => {
+  const { call, store } = await setup(t);
+  const harbor = store.repos.factories.factory("harbor")?.id ?? 0;
+  const read = (at: string, error?: string) =>
+    keepConnectorRead(store, harbor, {
+      connector: "sentry",
+      offered: error ? [] : ["search_issues"],
+      withheld: [],
+      ...(error && { error }),
+      at,
+    });
+  const cards = async () => (await call("GET", "inbox")).body.connectors;
+  read("2026-12-24T09:00:00.000Z");
+  assert.deepEqual(await cards(), []);
+  read("2026-12-24T09:14:00.000Z", "HTTP 401");
+  const base = (await call("GET", "inbox")).body.counts.all;
+  assert.deepEqual(await cards(), [
+    {
+      factory: "harbor",
+      connector: "sentry",
+      reason: "HTTP 401",
+      since: "2026-12-24T09:14:00.000Z",
+    },
+  ]);
+  assert.equal(
+    (await call("POST", "inbox/connectors/harbor/sentry/dismiss")).status,
+    200,
+  );
+  assert.deepEqual(await cards(), []);
+  assert.equal((await call("GET", "inbox")).body.counts.all, base - 1);
+  read("2026-12-24T09:30:00.000Z", "HTTP 401");
+  assert.deepEqual(await cards(), []);
+  read("2026-12-24T10:00:00.000Z");
+  read("2026-12-24T11:00:00.000Z", "HTTP 500");
+  assert.equal((await cards())[0]?.since, "2026-12-24T11:00:00.000Z");
+  assert.equal(
+    (await call("POST", "inbox/connectors/harbor/nope/dismiss")).status,
     404,
   );
 });

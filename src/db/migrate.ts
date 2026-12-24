@@ -44,6 +44,7 @@ import { feedTimeline } from "./migrations/036-feed-timeline.ts";
 import { conversationFileIds } from "./migrations/037-conversation-file-ids.ts";
 import { accessTokens } from "./migrations/038-access-tokens.ts";
 import { secretsMeta } from "./migrations/039-secrets-meta.ts";
+import { connectorCalls } from "./migrations/040-connector-calls.ts";
 
 export interface MigrationContext {
   /** The budget of items that predate per-item budgets. */
@@ -111,6 +112,7 @@ export const MIGRATIONS: readonly Migration[] = [
   conversationFileIds,
   accessTokens,
   secretsMeta,
+  connectorCalls,
 ];
 
 export const schemaVersion = (db: DatabaseSync): number =>

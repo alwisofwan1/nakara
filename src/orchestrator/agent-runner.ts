@@ -3,7 +3,9 @@ import {
   itemFilesDir,
   stageAttachments,
 } from "../runner/attachments.ts";
+import { connectorsOf } from "../definition/connectors.ts";
 import { pickSecrets } from "../secrets.ts";
+import { connectorCallRecorder } from "./conversation-connectors.ts";
 import { isAuthFailure } from "../harness/auth.ts";
 import { mcpTool, writesLike } from "../domain/write-tools.ts";
 import { join } from "node:path";
@@ -547,6 +549,14 @@ export class AgentRunner {
         : (this.store.latestAgentSession(item.id, agent.name, queued.id) ??
           queued.session_id)
       : undefined;
+    // Calls through the factory's Connectors that this agent gets (#243).
+    const connectorCalls = connectorCallRecorder(
+      this.store,
+      { id: queued.id, factoryId: item.factory_id, conversationId: null },
+      connectorsOf(def)
+        .map((c) => c.name)
+        .filter((name) => name in agent.mcpServers),
+    );
     const outcome = await this.turn(
       {
         harness: harness.kind,
@@ -563,7 +573,9 @@ export class AgentRunner {
             ...(writesLike(mcpTool(tool)) && { write: true }),
           });
           this.store.countRunTool(queued.id, tool);
+          connectorCalls.onUse(tool);
         },
+        onToolError: (tool) => connectorCalls.onError(tool),
         mcpConfig: Object.keys(agent.mcpServers).length
           ? resolveMcp(agent.mcpServers, secrets)
           : undefined,

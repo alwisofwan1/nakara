@@ -90,6 +90,30 @@ function GithubLine({ github, quota }: { github: GithubPoll; quota: Quota }) {
   );
 }
 
+/** The Connectors across factories (#243): all healthy, or the first failing one, linking to the Hub. */
+function ConnectorsLine({
+  summary,
+  onOpen,
+}: {
+  summary: NonNullable<Status["connectors"]>;
+  onOpen: () => void;
+}) {
+  const first = summary.failing[0];
+  const more = summary.failing.length - 1;
+  return (
+    <StatusLine tone={first ? "bad" : summary.untested ? "idle" : "ok"}>
+      <Link to="/home/connectors" onClick={onOpen} className="health-link">
+        Connectors ·{" "}
+        {first
+          ? `${first.title} failing in ${first.factory}${more > 0 ? ` and ${more} more` : ""}`
+          : summary.untested
+            ? `${summary.ok} healthy, ${summary.untested} untested`
+            : `All ${summary.total} healthy`}
+      </Link>
+    </StatusLine>
+  );
+}
+
 /**
  * The instance's health in the top bar: one pill that names the first
  * problem, and opens to every line (GitHub, live updates, Telegram, slots,
@@ -197,6 +221,12 @@ export function Health() {
                 "None yet"
               )}
             </StatusLine>
+            {data.connectors && (
+              <ConnectorsLine
+                summary={data.connectors}
+                onOpen={() => setOpen(false)}
+              />
+            )}
             {data.mcp && (
               <StatusLine tone="idle">
                 MCP · {plural(data.mcp.tokens, "token")}

@@ -3,13 +3,18 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type {
   InboxBudgetDto,
+  InboxConnectorDto,
   InboxLessonDto,
   InboxLoginDto,
   InboxReachDto,
 } from "../../../src/web/api.ts";
 import { FactoryTag } from "../../app/factory";
 import { useToast } from "../../app/toast";
-import { decideLesson, decideReach } from "../../lib/api";
+import {
+  decideLesson,
+  decideReach,
+  dismissConnectorAlert,
+} from "../../lib/api";
 import { timeOfDay } from "../../lib/format";
 import { Icon } from "../../ui/icons";
 import {
@@ -117,6 +122,49 @@ export function LoginRow({ login }: { login: InboxLoginDto }) {
           How to log in again
         </Link>
       )}
+    </section>
+  );
+}
+
+/** A Connector whose reads fail (#243, Q6): shown once, until it recovers and fails again. */
+export function ConnectorAlertRow({ alert }: { alert: InboxConnectorDto }) {
+  const client = useQueryClient();
+  const dismiss = useMutation({
+    mutationFn: () => dismissConnectorAlert(alert.factory, alert.connector),
+    onSuccess: () => {
+      for (const queryKey of [["inbox"], ["status"]])
+        void client.invalidateQueries({ queryKey });
+    },
+  });
+  return (
+    <section className="grid gap-2 rounded-control bg-soft p-3">
+      <h3 className="flex items-center gap-2 text-meta font-semibold text-bad">
+        <Icon name="plug" className="h-3 w-3" />
+        {alert.connector} is failing
+        <FactoryTag slug={alert.factory} />
+      </h3>
+      <p className="text-meta text-muted">
+        Since {timeOfDay(alert.since)}: {alert.reason}
+        {/[.!?]$/.test(alert.reason) ? "" : "."} Conversations go on without it
+        until it works again.
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <Link
+          to="/f/$slug/connectors"
+          params={{ slug: alert.factory }}
+          className="text-meta font-medium text-accent"
+        >
+          Open Connectors to test it
+        </Link>
+        <button
+          type="button"
+          className="ghost ml-auto"
+          disabled={dismiss.isPending}
+          onClick={() => dismiss.mutate()}
+        >
+          Dismiss
+        </button>
+      </div>
     </section>
   );
 }

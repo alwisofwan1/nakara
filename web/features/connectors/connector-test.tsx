@@ -1,6 +1,7 @@
 // A Connector's secrets and Test (#243, slice 1): a write-only field per
 // secret, and what a Test found, in the Operator's words.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { useToast } from "../../app/toast";
@@ -10,7 +11,7 @@ import {
   secretsQuery,
   testConnector,
 } from "../../lib/api";
-import { relativeTime } from "../../lib/format";
+import { relativeTime, timeOfDay } from "../../lib/format";
 import type { Server } from "./connector-form";
 
 export type Read = NonNullable<Server["lastRead"]>;
@@ -140,6 +141,8 @@ export function useConnectorTest(slug: string, name: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => testConnector(slug, name),
+    onSettled: () =>
+      void client.invalidateQueries({ queryKey: ["connectors", "home"] }),
     onSuccess: (result) =>
       client.setQueryData(
         ["connectors", slug],
@@ -276,5 +279,110 @@ export function UnusedSecrets() {
         ))}
       </ul>
     </section>
+  );
+}
+
+const HEALTH_TONE = {
+  ok: "ok",
+  failing: "bad",
+  untested: "idle",
+  waiting: "idle",
+} as const;
+
+/** When, short: the time today, else the date. */
+const sinceLabel = (iso: string) =>
+  new Date(iso).toDateString() === new Date().toDateString()
+    ? timeOfDay(iso)
+    : new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" });
+
+/** A Connector's health, as a dot and a line (#243): "OK · read 12m ago", "Failing since 09:14: …". */
+export function HealthLine({ server }: { server: Server }) {
+  const read = server.lastRead;
+  const text =
+    server.health === "ok" && server.healthSince
+      ? `OK · ${read?.test ? "tested" : "read"} ${relativeTime(server.healthSince)}`
+      : server.health === "failing"
+        ? `Failing since ${sinceLabel(server.healthSince ?? read?.at ?? "")}: ${read?.explain ?? read?.error ?? "it could not be read"}`
+        : server.health === "waiting"
+          ? "Waiting for approval"
+          : "Untested: never read";
+  return (
+    <p
+      className={`health-line health-${server.health}`}
+      data-testid={`health-${server.name}`}
+    >
+      <span
+        className={`status-dot status-dot-${HEALTH_TONE[server.health]}`}
+        aria-hidden="true"
+      />
+      <span>{text}</span>
+    </p>
+  );
+}
+
+/** Calls in the last 7 days: by tool, errors, and the Conversations that made them (#243). */
+export function UsageSummary({
+  server,
+  slug,
+}: {
+  server: Server;
+  slug: string;
+}) {
+  const u = server.usage;
+  if (!u.calls)
+    return <p className="text-meta text-muted">No calls in the last 7 days.</p>;
+  return (
+    <div className="grid gap-1 text-meta" data-testid={`usage-${server.name}`}>
+      <p>
+        <span className="font-semibold">
+          {u.calls} {u.calls === 1 ? "call" : "calls"}
+        </span>
+        <span className="text-muted"> in 7 days</span>
+        {u.errors > 0 && (
+          <span className="text-bad">
+            {" "}
+            · {u.errors} {u.errors === 1 ? "error" : "errors"}
+          </span>
+        )}
+        {u.agentRuns > 0 && (
+          <span className="text-muted">
+            {" "}
+            · {u.agentRuns} agent {u.agentRuns === 1 ? "run" : "runs"}
+          </span>
+        )}
+      </p>
+      <ul className="read-tools" aria-label={`${server.title} calls by tool`}>
+        {u.byTool.map((t) => (
+          <li key={t.tool} className="read-tool">
+            <span className="font-mono">{t.tool}</span>
+            <span className="read-tool-tag tabular-nums">
+              {t.calls}
+              {t.errors > 0 && (
+                <span className="text-bad"> · {t.errors} failed</span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {u.conversations.length > 0 && (
+        <p className="text-muted">
+          Used in{" "}
+          {u.conversations.map((c, i) => (
+            <span key={c.id}>
+              {i > 0 && ", "}
+              <Link
+                to="/f/$slug/threads"
+                params={{ slug }}
+                search={{ conversation: c.id }}
+              >
+                c#{c.id}
+              </Link>
+            </span>
+          ))}
+          {u.conversationCount > u.conversations.length &&
+            ` and ${u.conversationCount - u.conversations.length} more`}
+        </p>
+      )}
+    </div>
   );
 }

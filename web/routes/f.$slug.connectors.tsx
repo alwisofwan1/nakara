@@ -28,10 +28,12 @@ import {
 } from "../features/connectors/connector-form";
 import {
   type Read,
+  HealthLine,
   ReadResult,
   SecretField,
   UnusedSecrets,
   useConnectorTest,
+  UsageSummary,
   useSecretTimes,
 } from "../features/connectors/connector-test";
 
@@ -393,6 +395,7 @@ function ConnectorCard({
           )}
         </span>
       </div>
+      <HealthLine server={server} />
       <p className="text-meta text-muted">
         {SCOPES.find((s) => s.value === scopeOf(server))?.label}
         {server.hosts.length > 0 && ` · reaches ${server.hosts.join(", ")}`}
@@ -428,9 +431,17 @@ function ConnectorCard({
         </p>
       ) : test.error ? (
         <p className="form-error">{test.error.message}</p>
+      ) : last && !last.error ? (
+        <ReadResult read={last} />
       ) : (
-        last && <ReadResult read={last} />
+        last?.error && (
+          <details className="text-caption text-muted">
+            <summary>Details of the last failure</summary>
+            <pre className="break-all whitespace-pre-wrap">{last.error}</pre>
+          </details>
+        )
       )}
+      <UsageSummary server={server} slug={slug} />
     </li>
   );
 }

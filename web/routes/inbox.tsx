@@ -17,6 +17,7 @@ import {
   LessonRow,
   LoginRow,
   ReachRow,
+  ConnectorAlertRow,
 } from "../features/inbox/notices";
 import { activityQuery, inboxQuery } from "../lib/api";
 
@@ -139,7 +140,10 @@ function Inbox() {
         ) : (
           <>
             {!kind &&
-              data.reach.length + data.logins.length + data.budget.length >
+              data.reach.length +
+                data.logins.length +
+                data.budget.length +
+                data.connectors.length >
                 0 && (
                 <div className="inbox-notices">
                   {data.reach.length > 0 && (
@@ -156,6 +160,15 @@ function Inbox() {
                       {data.logins.map((login) => (
                         <li key={login.harness}>
                           <LoginRow login={login} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {data.connectors.length > 0 && (
+                    <ul className="grid gap-2" aria-label="Failing connectors">
+                      {data.connectors.map((alert) => (
+                        <li key={`${alert.factory}-${alert.connector}`}>
+                          <ConnectorAlertRow alert={alert} />
                         </li>
                       ))}
                     </ul>

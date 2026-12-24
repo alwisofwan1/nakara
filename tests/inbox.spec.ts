@@ -247,6 +247,7 @@ test("an empty inbox says nothing waits on you", async ({ page }, testInfo) => {
         budget: [],
         lessons: [],
         logins: [],
+        connectors: [],
         counts: { all: 0, question: 0, spec: 0, pr: 0, failed: 0 },
       },
     }),
@@ -300,6 +301,7 @@ test("a proposed lesson is approved with edited lines, or rejected with a reason
         budget: [],
         lessons: [lesson],
         logins: [],
+        connectors: [],
         counts: { all: 1, question: 0, spec: 0, pr: 0, failed: 0 },
       },
     }),
@@ -354,6 +356,7 @@ test("a factory held by its daily budget shows in the Inbox with a link to raise
         ],
         lessons: [],
         logins: [],
+        connectors: [],
         counts: { all: 1, question: 0, spec: 0, pr: 0, failed: 0 },
       },
     }),
@@ -392,6 +395,7 @@ test("a harness that needs a new login shows in the Inbox, and Codex logs in the
         logins: loggedIn
           ? []
           : [{ harness: "codex", factory: "default", ...failure }],
+        connectors: [],
         counts: {
           all: loggedIn ? 0 : 1,
           question: 0,

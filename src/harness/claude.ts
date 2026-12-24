@@ -75,6 +75,8 @@ export interface TurnRequest {
   onTool?: ((tool: string) => void) | undefined;
   /** Called once for every tool call, Nakara's own and built-in ones too (Bash, Read, …). */
   onToolUse?: ((tool: string) => void) | undefined;
+  /** Called when a tool call fails, with the tool's name (claude and pi; #243). */
+  onToolError?: ((tool: string) => void) | undefined;
   /**
    * Called with each piece of the answer's text as it is written (claude and
    * pi): claude is asked for partial messages; neither's stay in the log.
@@ -426,6 +428,7 @@ async function turn(
   const streamed = new StreamCost();
   const seenTools = new Set<string>();
   const seenUses = new Set<string>();
+  const useNames = new Map<string, string>();
   /** pi's run so far: its priced usage, its answers, and how its last one ended. */
   const piRun = {
     costUsd: 0,
@@ -450,7 +453,7 @@ async function turn(
       streamed.add(partial.event);
       if (partial.text) req.onText?.(partial.text);
       if (req.onToolUse)
-        for (const t of toolUses(line, seenUses)) req.onToolUse(t);
+        for (const t of toolUses(line, seenUses, useNames)) req.onToolUse(t);
       return;
     }
     log.write(`${line}\n`);
@@ -518,7 +521,9 @@ async function turn(
     if (!knownSession && initSession) req.onSession?.(initSession);
     if (req.onTool) for (const t of toolCalls(line, seenTools)) req.onTool(t);
     if (req.onToolUse)
-      for (const t of toolUses(line, seenUses)) req.onToolUse(t);
+      for (const t of toolUses(line, seenUses, useNames)) req.onToolUse(t);
+    if (req.onToolError)
+      for (const t of toolErrors(line, useNames)) req.onToolError(t);
   });
 
   // A harness that exits before reading its prompt breaks the pipe (EPIPE); the exit code reports it.
@@ -698,7 +703,12 @@ export function streamEvent(
 }
 
 /** Every tool a stream line calls, each call once (`seen` holds call ids). */
-export function toolUses(line: string, seen: Set<string>): string[] {
+export function toolUses(
+  line: string,
+  seen: Set<string>,
+  /** Filled with each call's id and tool name, for toolErrors. */
+  names?: Map<string, string>,
+): string[] {
   let event: {
     type?: string;
     message?: { content?: { type?: string; id?: string; name?: string }[] };
@@ -744,8 +754,48 @@ export function toolUses(line: string, seen: Set<string>): string[] {
     if (id) {
       if (seen.has(id)) return [];
       seen.add(id);
+      names?.set(id, name);
     }
     return [name];
+  });
+}
+
+/**
+ * The tools whose calls a stream line reports as failed (#243): claude's
+ * tool_result with is_error, pi's tool_execution_end with isError. `names`
+ * maps call ids to tools, as toolUses filled it.
+ */
+export function toolErrors(
+  line: string,
+  names: ReadonlyMap<string, string>,
+): string[] {
+  if (!line.includes("is_error") && !line.includes("isError")) return [];
+  let event: {
+    type?: string;
+    message?: {
+      content?: { type?: string; tool_use_id?: string; is_error?: boolean }[];
+    };
+    toolCallId?: string;
+    isError?: boolean;
+  };
+  try {
+    event = JSON.parse(line);
+  } catch {
+    return [];
+  }
+  const ids =
+    event.type === "tool_execution_end"
+      ? event.isError === true && event.toolCallId
+        ? [event.toolCallId]
+        : []
+      : event.type === "user" && Array.isArray(event.message?.content)
+        ? event.message.content
+            .filter((c) => c.type === "tool_result" && c.is_error === true)
+            .flatMap((c) => (c.tool_use_id ? [c.tool_use_id] : []))
+        : [];
+  return ids.flatMap((id) => {
+    const name = names.get(id);
+    return name ? [name] : [];
   });
 }
 

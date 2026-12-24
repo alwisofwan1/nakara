@@ -327,6 +327,9 @@
   .status-dot-bad {
     @apply bg-bad;
   }
+  .health-link {
+    @apply text-inherit hover:underline;
+  }
   .status-dot-idle {
     @apply bg-faint;
   }

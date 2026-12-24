@@ -12,6 +12,10 @@ import {
   scopeKeys,
   ToolPicker,
 } from "../features/connectors/connector-form";
+import {
+  HealthLine,
+  useConnectorTest,
+} from "../features/connectors/connector-test";
 import { homeConnectorsQuery, saveHomeConnector } from "../lib/api";
 import { Icon } from "../ui/icons";
 
@@ -27,6 +31,7 @@ type Data = Awaited<
   ReturnType<NonNullable<typeof homeConnectorsQuery.queryFn>>
 >;
 type Factory = Data["factories"][number];
+type Server = Factory["servers"][number];
 
 const STATUS = {
   applied: "applied",
@@ -62,14 +67,27 @@ function HomeConnectors() {
         })),
       ]
     : [];
+  // Failing first, then waiting, then in use, then the rest of the catalog (#243).
+  const rank = (row: (typeof rows)[number]) => {
+    const healths = row.uses.map((u) => u.server.health);
+    return healths.includes("failing")
+      ? 0
+      : healths.includes("waiting")
+        ? 1
+        : healths.length
+          ? 2
+          : 3;
+  };
+  rows.sort((a, b) => rank(a) - rank(b));
   const waiting = data?.factories.filter((f) => f.pending) ?? [];
   return (
     <section className="connectors">
       <h1 className="mb-3 text-page-title font-semibold">Connectors</h1>
       <p className="mb-6 text-muted">
         Every factory's Connectors: the MCP servers its Foreman reads in
-        Conversations, only their read-only tools. Add one to several factories
-        at once; each waits for its own approval.
+        Conversations, only their read-only tools, with their health and use
+        over the last 7 days. Failing ones come first. Add one to several
+        factories at once; each waits for its own approval.
       </p>
       {isError && (
         <p role="alert">
@@ -129,23 +147,13 @@ function HomeConnectors() {
                 )}
               </div>
               {row.uses.length ? (
-                <ul
-                  className="flex flex-wrap gap-2"
-                  aria-label={`${row.title} in`}
-                >
+                <ul className="hub-uses" aria-label={`${row.title} in`}>
                   {row.uses.map(({ factory, server }) => (
-                    <li key={factory.slug}>
-                      <Link
-                        className="trigger-chip"
-                        to="/f/$slug/connectors"
-                        params={{ slug: factory.slug }}
-                      >
-                        {factory.slug} · {STATUS[server.status]}
-                        {!server.conversation && " · agents only"}
-                        {server.missingSecrets.length > 0 &&
-                          " · secret missing"}
-                      </Link>
-                    </li>
+                    <HubUse
+                      key={factory.slug}
+                      slug={factory.slug}
+                      server={server}
+                    />
                   ))}
                 </ul>
               ) : (
@@ -163,6 +171,46 @@ function HomeConnectors() {
         />
       )}
     </section>
+  );
+}
+
+/** One factory's copy of a Connector: health, usage and Test (#243). */
+function HubUse({ slug, server }: { slug: string; server: Server }) {
+  const test = useConnectorTest(slug, server.name);
+  const u = server.usage;
+  return (
+    <li className="hub-use" data-testid={`hub-${slug}-${server.name}`}>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <Link
+          className="font-semibold"
+          to="/f/$slug/connectors"
+          params={{ slug }}
+        >
+          # {slug}
+        </Link>
+        <span className="text-caption text-muted">
+          {STATUS[server.status]}
+          {!server.conversation && " · agents only"}
+          {server.missingSecrets.length > 0 && " · secret missing"}
+        </span>
+        <span className="ml-auto text-caption text-muted tabular-nums">
+          {u.calls} {u.calls === 1 ? "call" : "calls"} in 7 days
+          {u.errors > 0 && (
+            <span className="text-bad"> · {u.errors} failed</span>
+          )}
+        </span>
+        <button
+          type="button"
+          className="ghost"
+          disabled={test.isPending || server.missingSecrets.length > 0}
+          onClick={() => test.mutate()}
+        >
+          {test.isPending ? "Testing…" : "Test"}
+        </button>
+      </div>
+      <HealthLine server={server} />
+      {test.error && <p className="form-error">{test.error.message}</p>}
+    </li>
   );
 }
 

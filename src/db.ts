@@ -25,6 +25,7 @@ import {
 import { ItemRepository, policyState, type WorkItem } from "./db/items.ts";
 import { AccessTokenRepository } from "./db/access-tokens.ts";
 import { SecretsMetaRepository } from "./db/secrets-meta.ts";
+import { ConnectorCallRepository } from "./db/connector-calls.ts";
 import { KvRepository } from "./db/kv.ts";
 import { LearningRepository } from "./db/learnings.ts";
 import { ScoreRepository } from "./db/scores.ts";
@@ -95,6 +96,7 @@ export interface Repositories {
   kv: KvRepository;
   accessTokens: AccessTokenRepository;
   secretsMeta: SecretsMetaRepository;
+  connectorCalls: ConnectorCallRepository;
 }
 
 /** The first factory of an in-memory database; databases on disk need a seed from the definition. */
@@ -241,6 +243,7 @@ export class Store {
       kv: new KvRepository(db, this.notifier),
       accessTokens: new AccessTokenRepository(db, this.notifier),
       secretsMeta: new SecretsMetaRepository(db, this.notifier),
+      connectorCalls: new ConnectorCallRepository(db, this.notifier),
     };
   }
 

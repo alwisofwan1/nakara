@@ -1079,6 +1079,20 @@ name (#243):
   A Test runs on its own once its last missing secret is saved, and beside
   **Approve** while a new Connector waits; it never blocks approval. The add
   dialog tests a draft before Save.
+- **Health and usage.** Each Connector shows its health: `ok` (its last read
+  or Test served tools), `failing` (since when, and why), `untested` or
+  `waiting` for approval. Under it, its calls over the last 7 days by tool,
+  with errors, the Conversations that made them and the agent runs. Calls are
+  counted from Conversation turns and from agent runs whose harness reports
+  MCP calls (claude, qwen, pi); errors from claude's and pi's tool results.
+  Calls are kept 30 days.
+- **The Hub.** `/home/connectors` lists every Connector across factories by
+  catalog entry, failing ones first, each factory's copy with its health,
+  calls and a Test.
+- **Alerts.** The top bar's status panel has a Connectors line: all healthy,
+  or the first failing one, linking to the Hub. A failing Connector also
+  shows once in the Inbox; Dismiss hides it until it recovers and fails
+  again. No Telegram or Slack message is sent.
 
 ## Security
 

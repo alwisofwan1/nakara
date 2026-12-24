@@ -32,6 +32,7 @@ function useWaiting(): Map<string, number> {
     ...data.budget,
     ...data.lessons,
     ...data.logins,
+    ...data.connectors,
   ])
     waiting.set(factory, (waiting.get(factory) ?? 0) + 1);
   return waiting;
