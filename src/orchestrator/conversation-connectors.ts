@@ -9,6 +9,7 @@ import { connectorsOf } from "../definition/connectors.ts";
 import { type Definition, SECRET_REF } from "../definition/load.ts";
 import { sandboxOf } from "../definition/reach.ts";
 import type { GateStatus } from "../mcp/read-only-gate.ts";
+import type { Store } from "../db.ts";
 import { pickSecrets } from "../secrets.ts";
 import { resolveMcp } from "./run-support.ts";
 
@@ -107,6 +108,8 @@ export type ConnectorRead = GateStatus & {
   served?: { tool: string; readOnly: boolean }[];
   /** A failed Test's reason in the Operator's words. */
   explain?: string;
+  /** When the reads began failing, while they still do. */
+  failingSince?: string;
 };
 
 /** What each Connector offered in the turn, or why it could not; empty without Connectors. */
@@ -132,4 +135,68 @@ export async function connectorStatuses(
     }),
   );
   return [...prepared.failed, ...read];
+}
+
+/**
+ * Counts tool calls through a factory's Connectors (#243): `onUse` and
+ * `onError` take the harness's tool names (`mcp__<connector>__<tool>`) and
+ * record those of a Connector; any other tool is ignored.
+ */
+export function connectorCallRecorder(
+  store: Store,
+  run: { id: number; factoryId: number; conversationId: number | null },
+  connectors: readonly string[],
+) {
+  const split = (name: string) => {
+    for (const connector of connectors) {
+      const prefix = `mcp__${connector}__`;
+      if (name.startsWith(prefix))
+        return { connector, tool: name.slice(prefix.length) };
+    }
+    return null;
+  };
+  return {
+    onUse(name: string) {
+      const call = split(name);
+      if (call)
+        store.repos.connectorCalls.recordCall({
+          factoryId: run.factoryId,
+          connector: call.connector,
+          tool: call.tool,
+          runId: run.id,
+          conversationId: run.conversationId,
+        });
+    },
+    onError(name: string) {
+      const call = split(name);
+      if (call)
+        store.repos.connectorCalls.markFailed(
+          run.id,
+          call.connector,
+          call.tool,
+        );
+    },
+  };
+}
+
+/**
+ * Keeps a read as the Connector's last one (#243). A failure after a failure
+ * keeps when the failing began, for "failing since".
+ */
+export function keepConnectorRead(
+  store: Store,
+  factoryId: number,
+  read: ConnectorRead,
+): void {
+  const key = connectorReadKey(factoryId, read.connector);
+  let since: string | undefined;
+  if (read.error) {
+    const previous = store.getKv(key);
+    const last = previous ? (JSON.parse(previous) as ConnectorRead) : null;
+    since = last?.error ? (last.failingSince ?? last.at) : read.at;
+  }
+  store.repos.kv.setKv(
+    key,
+    JSON.stringify({ ...read, ...(since && { failingSince: since }) }),
+  );
 }

@@ -88,6 +88,7 @@ import {
 import { readItem } from "./item-detail.ts";
 import {
   approvalDecision,
+  connectorDismissKey,
   inboxQuery,
   lessonDecision,
   readInbox,
@@ -116,7 +117,12 @@ import {
 import { definitionHistory } from "../definition/history.ts";
 import { FactorySettings } from "../orchestrator/settings.ts";
 import { readStatus } from "./status.ts";
-import { connectorRoutes, homeConnectorRoutes } from "./connectors.ts";
+import { connectorReadKey } from "../orchestrator/conversation-connectors.ts";
+import {
+  connectorRoutes,
+  connectorsSummary,
+  homeConnectorRoutes,
+} from "./connectors.ts";
 import { githubAppRoutes } from "./github-app.ts";
 import { GithubApp } from "../intake/github-app.ts";
 import {
@@ -192,6 +198,7 @@ export type {
 } from "./setup.ts";
 export type {
   InboxBudgetDto,
+  InboxConnectorDto,
   InboxDto,
   InboxEntryDto,
   InboxEventDto,
@@ -1092,6 +1099,7 @@ export function createApi(
             repositories: factory.definition?.factory.repositories.length ?? 0,
           })),
           backup: config.backup,
+          connectors: connectorsSummary(registry),
         }),
       ),
     )
@@ -1554,6 +1562,20 @@ export function createApi(
         return c.json(readInbox(store, { factoryId }), 200);
       },
     )
+    // A failing Connector's Inbox card, dismissed until it fails again (#243, Q6).
+    .post("/inbox/connectors/:factory/:name/dismiss", (c) => {
+      const factory = store.repos.factories.factory(c.req.param("factory"));
+      const name = c.req.param("name");
+      const raw = factory && store.getKv(connectorReadKey(factory.id, name));
+      if (!factory || !raw)
+        return c.json(apiError("not_found", "No such Connector read"), 404);
+      const read = JSON.parse(raw) as { at: string; failingSince?: string };
+      store.setKv(
+        connectorDismissKey(factory.id, name),
+        read.failingSince ?? read.at,
+      );
+      return c.json({ ok: true }, 200);
+    })
     .post("/approvals/:id", approvalParam, decisionBody, (c) => {
       const { id } = c.req.valid("param");
       const { decision, answer } = c.req.valid("json");

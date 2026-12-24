@@ -18,6 +18,7 @@ const noItems = (page: Page) =>
         },
         lessons: [],
         logins: [],
+        connectors: [],
         uncheckedCorrections: 0,
         scores: [],
       },

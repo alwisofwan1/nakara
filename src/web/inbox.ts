@@ -108,7 +108,68 @@ export interface InboxDto {
   lessons: InboxLessonDto[];
   /** Harnesses whose last run failed on their login (#88). */
   logins: InboxLoginDto[];
+  /** Connectors whose reads fail, once each time they begin failing (#243, Q6). */
+  connectors: InboxConnectorDto[];
   counts: Record<InboxKind | "all", number>;
+}
+
+/** A Connector whose last read or Test failed (#243, Q6). */
+export interface InboxConnectorDto {
+  factory: string;
+  connector: string;
+  /** Why, in the Operator's words when a Test said so; else the gate's error. */
+  reason: string;
+  /** When it began failing. */
+  since: string;
+}
+
+const CONNECTOR_READ = /^connector:(\d+):(.+):last$/;
+
+/** The kv key that remembers which failing a Connector's Inbox card was dismissed for. */
+export const connectorDismissKey = (factoryId: number, name: string) =>
+  `connector:${factoryId}:${name}:dismissed`;
+
+/**
+ * Connectors failing now, each shown once per failing: dismissing hides it
+ * until it recovers and fails again.
+ */
+function connectorsFailing(
+  store: Store,
+  factoryId: number | null | undefined,
+): InboxConnectorDto[] {
+  const slugs = new Map(
+    store.repos.factories.factories().map((f) => [f.id, f.slug]),
+  );
+  return store.repos.kv.kvKeys("connector:").flatMap((key) => {
+    const match = CONNECTOR_READ.exec(key);
+    if (!match) return [];
+    const id = Number(match[1]);
+    const name = match[2] ?? "";
+    const slug = slugs.get(id);
+    if (!slug || (factoryId != null && id !== factoryId)) return [];
+    let read: {
+      error?: string;
+      explain?: string;
+      at?: string;
+      failingSince?: string;
+    };
+    try {
+      read = JSON.parse(store.getKv(key) ?? "{}");
+    } catch {
+      return [];
+    }
+    if (!read.error) return [];
+    const since = read.failingSince ?? read.at ?? "";
+    if (store.getKv(connectorDismissKey(id, name)) === since) return [];
+    return [
+      {
+        factory: slug,
+        connector: name,
+        reason: read.explain ?? read.error,
+        since,
+      },
+    ];
+  });
 }
 
 export const RECENT_LIMIT = 5;
@@ -358,20 +419,22 @@ export function readInbox(
   const budget = heldByBudget(store, filter.factoryId, now);
   const lessons = pendingLessons(store, filter.factoryId);
   const logins = loginsNeeded(store, filter.factoryId);
+  const connectors = connectorsFailing(store, filter.factoryId);
   const counts = {
     all:
       entries.length +
       reach.length +
       budget.length +
       lessons.length +
-      logins.length,
+      logins.length +
+      connectors.length,
     question: 0,
     spec: 0,
     pr: 0,
     failed: 0,
   };
   for (const entry of entries) counts[entry.kind]++;
-  return { entries, reach, budget, lessons, logins, counts };
+  return { entries, reach, budget, lessons, logins, connectors, counts };
 }
 
 /** The sidebar badge: how many open items need you, without building the entries. */
@@ -381,6 +444,7 @@ export function inboxCount(store: Store, now: Date = new Date()): number {
     heldByBudget(store, null, now).length +
     store.pendingLearnings().length +
     loginsNeeded(store, null).length +
+    connectorsFailing(store, null).length +
     store
       .items({ open: true })
       .filter(

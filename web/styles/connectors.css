@@ -64,4 +64,25 @@
   .read-tool-unlisted {
     @apply text-muted;
   }
+  /* A Connector's health (#243). */
+  .health-line {
+    @apply flex items-start gap-2 text-meta;
+  }
+  .health-line .status-dot {
+    @apply mt-1.5;
+  }
+  .health-line.health-failing {
+    @apply text-bad;
+  }
+  .health-line.health-untested,
+  .health-line.health-waiting {
+    @apply text-muted;
+  }
+  /* The Hub: one row per factory a Connector is in (#243). */
+  .hub-uses {
+    @apply grid divide-y divide-line rounded-control border border-line;
+  }
+  .hub-use {
+    @apply grid gap-1 px-3 py-2;
+  }
 }

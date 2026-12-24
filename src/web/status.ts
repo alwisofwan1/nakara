@@ -1,6 +1,7 @@
 import { type BackupConfig, latestSnapshot } from "../backup.ts";
 import type { Store } from "../db.ts";
 import { type GithubQuota, QUOTA } from "../intake/github-quota.ts";
+import type { ConnectorsSummaryDto } from "./connectors.ts";
 import { inboxCount } from "./inbox.ts";
 
 export interface FactoryStatusDto {
@@ -30,6 +31,8 @@ export interface StatusDto {
   backup: { at: string | null; intervalHours: number };
   /** Access Tokens not revoked, and the newest call on /mcp (#242); null without any. */
   mcp: { tokens: number; lastCallAt: string | null } | null;
+  /** The running Connectors' health across factories (#243); null without any. */
+  connectors: ConnectorsSummaryDto | null;
 }
 
 /** Read-only projection; no clock, network, writes, or credentials in the DTO. */
@@ -40,6 +43,7 @@ export function readStatus(
     concurrency: number;
     factories: FactoryStatusDto[];
     backup: BackupConfig;
+    connectors?: ConnectorsSummaryDto;
   },
 ): StatusDto {
   const poll = store.getKv("github:lastPoll");
@@ -68,5 +72,6 @@ export function readStatus(
       intervalHours: options.backup.intervalHours,
     },
     mcp: tokens.length ? { tokens: tokens.length, lastCallAt } : null,
+    connectors: options.connectors?.total ? options.connectors : null,
   };
 }

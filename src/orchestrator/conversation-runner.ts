@@ -54,8 +54,9 @@ import {
 } from "./run-support.ts";
 
 import {
-  connectorReadKey,
+  connectorCallRecorder,
   connectorStatuses,
+  keepConnectorRead,
   turnConnectors,
 } from "./conversation-connectors.ts";
 
@@ -826,6 +827,16 @@ export class ConversationRunner {
     const controller = new AbortController();
     this.control.controllers.set(turn.id, controller);
     const tools: Record<string, number> = {};
+    // Calls through Connectors, for their usage (#243).
+    const calls = connectorCallRecorder(
+      this.store,
+      {
+        id: turn.id,
+        factoryId: turn.factory_id,
+        conversationId: turn.conversation_id,
+      },
+      sandbox ? Object.keys(connectors.mcp) : [],
+    );
     const live = this.control.live;
     live.begin(turn.conversation_id, turn.id);
     let firstToken = false;
@@ -880,8 +891,10 @@ export class ConversationRunner {
         onToolUse: (tool) => {
           tools[tool] = (tools[tool] ?? 0) + 1;
           this.store.countRunTool(turn.id, tool);
+          calls.onUse(tool);
           live.tool(turn.id, tool);
         },
+        onToolError: (tool) => calls.onError(tool),
         onText: (text) => {
           if (!firstToken) {
             firstToken = true;
@@ -902,10 +915,10 @@ export class ConversationRunner {
       ? await connectorStatuses(connectors, turnDir)
       : [];
     for (const c of connectorStatus)
-      this.store.repos.kv.setKv(
-        connectorReadKey(turn.factory_id, c.connector),
-        JSON.stringify({ ...c, at: new Date().toISOString() }),
-      );
+      keepConnectorRead(this.store, turn.factory_id, {
+        ...c,
+        at: new Date().toISOString(),
+      });
     for (const c of connectorStatus)
       if (c.error)
         log.warn("conversation.connector_failed", {

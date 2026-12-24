@@ -15,12 +15,15 @@ import {
   type CatalogEntry,
   catalogEntry,
 } from "../definition/connector-catalog.ts";
+import { connectorsOf } from "../definition/connectors.ts";
 import { fileRevision, SECRET_REF } from "../definition/load.ts";
 import { type ConnectorEdit, FACTORY_FILE } from "../definition/write.ts";
 import {
   type ConnectorRead,
   connectorReadKey,
+  keepConnectorRead,
 } from "../orchestrator/conversation-connectors.ts";
+import type { ConnectorUsage } from "../db/connector-calls.ts";
 import {
   type ConnectorTest,
   type TestTarget,
@@ -48,6 +51,38 @@ export interface ConnectorDto {
   /** applied: the running definition has it as written; waiting: for the Operator's approval; not applied: the last reload failed. */
   status: "applied" | "waiting" | "not applied";
   lastRead: ConnectorRead | null;
+  /** ok: its last read or Test served tools; failing: it failed; untested: never read; waiting: for approval (#243). */
+  health: ConnectorHealth;
+  /** When the health began: the last read, or when it began failing; null when untested or waiting. */
+  healthSince: string | null;
+  /** Calls over the last USAGE_DAYS days, from Conversations and agent runs. */
+  usage: ConnectorUsage;
+}
+
+export type ConnectorHealth = "ok" | "failing" | "untested" | "waiting";
+
+const EMPTY_USAGE: ConnectorUsage = {
+  calls: 0,
+  errors: 0,
+  byTool: [],
+  conversations: [],
+  conversationCount: 0,
+  agentRuns: 0,
+};
+
+/** The window a Connector's usage covers. */
+export const USAGE_DAYS = 7;
+
+/** A Connector's health from its status and last read (#243). */
+export function connectorHealth(
+  status: ConnectorDto["status"],
+  read: ConnectorRead | null,
+): { health: ConnectorHealth; healthSince: string | null } {
+  if (status === "waiting") return { health: "waiting", healthSince: null };
+  if (!read) return { health: "untested", healthSince: null };
+  if (read.error)
+    return { health: "failing", healthSince: read.failingSince ?? read.at };
+  return { health: "ok", healthSince: read.at };
 }
 
 export interface ConnectorsDto {
@@ -149,6 +184,7 @@ export async function readConnectors(factory: Factory): Promise<ConnectorsDto> {
   }
   const factoryId = factory.record?.id;
   const store = factory.store;
+  const since = new Date(Date.now() - USAGE_DAYS * 86_400_000).toISOString();
   return {
     editable: factory.record?.definition_mode === "managed",
     revision: bytes ? fileRevision(bytes) : null,
@@ -165,12 +201,18 @@ export async function readConnectors(factory: Factory): Promise<ConnectorsDto> {
           factoryId === undefined
             ? undefined
             : store.getKv(connectorReadKey(factoryId, name));
+        const lastRead = last ? (JSON.parse(last) as ConnectorRead) : null;
         const applied =
           name in running &&
           isDeepStrictEqual(
             JSON.parse(JSON.stringify(running[name])),
             JSON.parse(JSON.stringify(s)),
           );
+        const status: ConnectorDto["status"] = applied
+          ? "applied"
+          : pending
+            ? "waiting"
+            : "not applied";
         return {
           name,
           title: entry?.title ?? name,
@@ -190,8 +232,13 @@ export async function readConnectors(factory: Factory): Promise<ConnectorsDto> {
           missingSecrets: secretsProblem
             ? secrets
             : secrets.filter((n) => !stored[n]),
-          status: applied ? "applied" : pending ? "waiting" : "not applied",
-          lastRead: last ? (JSON.parse(last) as ConnectorRead) : null,
+          status,
+          lastRead,
+          ...connectorHealth(status, lastRead),
+          usage:
+            factoryId === undefined
+              ? EMPTY_USAGE
+              : store.repos.connectorCalls.usage(factoryId, name, since),
         };
       }),
   };
@@ -301,11 +348,7 @@ async function runTest(
     ms: result.ms,
   });
   const id = factory.record?.id;
-  if (keep && id !== undefined)
-    factory.store.repos.kv.setKv(
-      connectorReadKey(id, target.name),
-      JSON.stringify(result),
-    );
+  if (keep && id !== undefined) keepConnectorRead(factory.store, id, result);
   return result;
 }
 
@@ -464,6 +507,14 @@ export function connectorRoutes() {
               },
               422,
             );
+          // Its last read and Inbox card go with it (#243).
+          const id = c.var.factory.record?.id;
+          if (id !== undefined)
+            for (const key of [
+              connectorReadKey(id, name),
+              `connector:${id}:${name}:dismissed`,
+            ])
+              c.var.factory.store.repos.kv.deleteKv(key);
           return c.json({ ok: true, revision: result.revision ?? null }, 200);
         },
       )
@@ -573,4 +624,48 @@ export function homeConnectorRoutes(registry: FactoryRegistry) {
         return c.json({ results }, 200);
       },
     );
+}
+
+export interface ConnectorsSummaryDto {
+  /** Running Connectors across factories. */
+  total: number;
+  ok: number;
+  untested: number;
+  /** The failing ones, longest failing first. */
+  failing: { factory: string; name: string; title: string; since: string }[];
+}
+
+/** Every factory's running Connectors and their health, for the Health panel (#243). */
+export function connectorsSummary(
+  registry: FactoryRegistry,
+): ConnectorsSummaryDto {
+  const out: ConnectorsSummaryDto = {
+    total: 0,
+    ok: 0,
+    untested: 0,
+    failing: [],
+  };
+  for (const factory of registry.factories) {
+    const def = factory.definition;
+    const id = factory.record?.id;
+    if (!def || id === undefined) continue;
+    for (const c of connectorsOf(def)) {
+      if (c.name === "nakara") continue;
+      out.total++;
+      const raw = factory.store.getKv(connectorReadKey(id, c.name));
+      const read = raw ? (JSON.parse(raw) as ConnectorRead) : null;
+      const { health, healthSince } = connectorHealth("applied", read);
+      if (health === "ok") out.ok++;
+      else if (health === "untested") out.untested++;
+      else if (health === "failing")
+        out.failing.push({
+          factory: factory.record?.slug ?? "",
+          name: c.name,
+          title: catalogOf(c.name, c.server as RawServer)?.title ?? c.name,
+          since: healthSince ?? "",
+        });
+    }
+  }
+  out.failing.sort((a, b) => a.since.localeCompare(b.since));
+  return out;
 }
