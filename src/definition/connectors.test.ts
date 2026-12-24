@@ -4,6 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { Store } from "../db.ts";
+import { fakeOAuth } from "../mcp/fixtures/fake-oauth-server.ts";
+import {
+  finishSignIn,
+  refreshIfDue,
+  startSignIn,
+} from "../orchestrator/connector-oauth.ts";
 import { turnConnectors } from "../orchestrator/conversation-connectors.ts";
 import { connectorsOf } from "./connectors.ts";
 import { loadDefinition } from "./load.ts";
@@ -192,4 +199,75 @@ test("without the Foreman's sandbox a turn gets no Connector, and the definition
   const dir = await mkdtemp(join(tmpdir(), "nakara-turn-"));
   const turn = await turnConnectors(result.definition, join(dir, "none"), dir);
   assert.deepEqual(turn.mcp, {});
+});
+
+test("an OAuth Connector is refreshed on the host before its turn; the refresh token never reaches the turn, and a failed refresh leaves it out (#243, slice 3)", async (t) => {
+  const fake = await fakeOAuth();
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  t.after(async () => {
+    await fake.close();
+    store.close();
+  });
+  const result = await load({
+    "factory.yaml": factory(
+      `  linear:
+    url: ${fake.mcpUrl}
+    headers: { Authorization: "Bearer {{LINEAR_OAUTH_ACCESS}}" }
+    tools: [list_issues]
+    conversation: true
+    agents: false
+`,
+      "[LINEAR_OAUTH_ACCESS]",
+    ),
+  });
+  assert.ok(result.ok, JSON.stringify(!result.ok && result.errors));
+  const dir = await mkdtemp(join(tmpdir(), "nakara-turn-"));
+  const secretsPath = join(dir, "secrets.env");
+  let clock = Date.parse("2026-12-25T10:00:00Z");
+  const now = () => clock;
+  const server = {
+    url: fake.mcpUrl,
+    headers: { Authorization: "Bearer {{LINEAR_OAUTH_ACCESS}}" },
+  };
+  const url = await startSignIn(
+    store,
+    {
+      factoryId: 1,
+      name: "linear",
+      server,
+      redirectUri: "http://127.0.0.1/cb",
+    },
+    { now },
+  );
+  await finishSignIn(store, secretsPath, fake.approve(url), { now });
+
+  // The token expired: the turn refreshes first, and gets the new one only.
+  clock = Date.parse("2026-12-25T11:30:00Z");
+  const refresh = (name: string) =>
+    refreshIfDue(store, secretsPath, 1, name, { now });
+  const turn = await turnConnectors(
+    result.definition,
+    secretsPath,
+    dir,
+    refresh,
+  );
+  assert.deepEqual(turn.failed, []);
+  const env = (turn.mcp.linear as { env: Record<string, string> }).env;
+  assert.deepEqual(JSON.parse(env.NAKARA_CONNECTOR ?? "{}").server.headers, {
+    Authorization: "Bearer access-2",
+  });
+  assert.deepEqual(turn.secrets, ["access-2"]);
+  assert.doesNotMatch(JSON.stringify(turn), /refresh-\d/);
+
+  // The vendor refuses the next refresh: the turn goes on without it.
+  clock = Date.parse("2026-12-25T12:30:00Z");
+  fake.options.failRefresh = true;
+  const later = await turnConnectors(
+    result.definition,
+    secretsPath,
+    dir,
+    refresh,
+  );
+  assert.deepEqual(later.mcp, {});
+  assert.match(later.failed[0]?.error ?? "", /^Sign in to linear again: /);
 });

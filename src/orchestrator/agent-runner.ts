@@ -5,6 +5,7 @@ import {
 } from "../runner/attachments.ts";
 import { connectorsOf } from "../definition/connectors.ts";
 import { pickSecrets } from "../secrets.ts";
+import { refreshIfDue } from "./connector-oauth.ts";
 import { connectorCallRecorder } from "./conversation-connectors.ts";
 import { isAuthFailure } from "../harness/auth.ts";
 import { mcpTool, writesLike } from "../domain/write-tools.ts";
@@ -447,6 +448,16 @@ export class AgentRunner {
     }
     let secrets: Record<string, string>;
     try {
+      // The factory's Connectors this agent gets, signed in with OAuth, are
+      // refreshed here on the host when due (#243).
+      for (const c of connectorsOf(def))
+        if (c.name in agent.mcpServers)
+          await refreshIfDue(
+            this.store,
+            this.config.secretsPath,
+            item.factory_id,
+            c.name,
+          );
       secrets = await pickSecrets(this.config.secretsPath, agent.secrets);
     } catch (error) {
       return fail(

@@ -110,10 +110,13 @@ export async function testConnector(
   config: Pick<Config, "secretsPath" | "workDir" | "claudeBin">,
   target: TestTarget,
   redact: (value: string) => void = () => {},
+  /** Refreshes its OAuth sign-in when due, on the host (#243). */
+  refresh: () => Promise<void> = async () => {},
 ): Promise<ConnectorTest> {
   const started = Date.now();
   let secrets: Record<string, string>;
   try {
+    await refresh();
     secrets = await pickSecrets(config.secretsPath, secretNames(target.server));
   } catch (error) {
     return failed(target, started, String((error as Error).message ?? error));

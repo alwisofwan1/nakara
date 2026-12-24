@@ -5,6 +5,7 @@
 // Of the factory's external MCP servers it gets only its Connectors (#188),
 // through a gate that offers their read-only tools. Its cost counts toward
 // the factory's Daily Budget and toward no Work Item.
+import { refreshIfDue } from "./connector-oauth.ts";
 import { conversationRefs } from "../domain/conversation-refs.ts";
 import { LEARNINGS_PATH } from "../definition/write.ts";
 import type { IndexedConversation } from "../mcp/conversation-search.ts";
@@ -685,6 +686,13 @@ export class ConversationRunner {
       def,
       this.config.secretsPath,
       turnDir,
+      (name) =>
+        refreshIfDue(
+          this.store,
+          this.config.secretsPath,
+          turn.factory_id,
+          name,
+        ),
     );
     for (const value of connectors.secrets) log.addSecret(value);
     // Without the checkouts the Foreman still answers, from the snapshot and GitHub.

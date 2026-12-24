@@ -270,6 +270,20 @@ export const testConnector = (slug: string, name: string) =>
     "Unable to test the connector",
   );
 
+/** Begins an OAuth sign-in (#243): where the browser goes to consent. */
+export const signInConnector = (slug: string, name: string) =>
+  body(
+    factoryApi.connectors[":name"].oauth.$post({ param: { slug, name } }),
+    "Unable to start the sign-in",
+  );
+
+/** Signs a Connector out: revoked at the vendor where it can, and forgotten. */
+export const signOutConnector = (slug: string, name: string) =>
+  body(
+    factoryApi.connectors[":name"]["sign-out"].$post({ param: { slug, name } }),
+    "Unable to sign out",
+  );
+
 export type ConnectorDraft = Parameters<
   (typeof factoryApi.connectors)["test"]["$post"]
 >[0]["json"];

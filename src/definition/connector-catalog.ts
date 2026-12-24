@@ -28,6 +28,20 @@ export interface CatalogEntry {
   /** What the Foreman's runner image needs, or a caveat. */
   note?: string;
   docs: string;
+  /**
+   * The vendor's hosted MCP server that signs in with OAuth (#243, slice 3),
+   * offered beside the token; its tools as that server names them.
+   */
+  oauth?: CatalogOAuth;
+}
+
+export interface CatalogOAuth {
+  url: string;
+  /** What to ask for; the server's default when absent. */
+  scope?: string;
+  tools: string[];
+  /** Whether the tool names were read from the hosted server. */
+  checked: boolean;
 }
 
 const NPM = "registry.npmjs.org";
@@ -106,6 +120,20 @@ export const CONNECTOR_CATALOG: readonly CatalogEntry[] = [
     checked: true,
     note: "Needs node in the runner image.",
     docs: "https://www.npmjs.com/package/@sentry/mcp-server",
+    oauth: {
+      url: "https://mcp.sentry.dev/mcp",
+      tools: [
+        "whoami",
+        "find_organizations",
+        "find_projects",
+        "find_releases",
+        "search_issues",
+        "search_events",
+        "get_issue_details",
+        "get_trace_details",
+      ],
+      checked: false,
+    },
   },
   {
     id: "linear",
@@ -135,6 +163,20 @@ export const CONNECTOR_CATALOG: readonly CatalogEntry[] = [
     checked: false,
     note: "Linear's hosted server; its tools and read-only marks are Linear's to change.",
     docs: "https://linear.app/docs/mcp",
+    oauth: {
+      url: "https://mcp.linear.app/mcp",
+      scope: "read",
+      tools: [
+        "list_issues",
+        "get_issue",
+        "list_comments",
+        "list_projects",
+        "get_project",
+        "list_teams",
+        "list_issue_labels",
+      ],
+      checked: false,
+    },
   },
   {
     id: "notion",
@@ -166,6 +208,17 @@ export const CONNECTOR_CATALOG: readonly CatalogEntry[] = [
     checked: true,
     note: "Its search and database queries are POST calls the server does not mark read-only, so they are withheld. Needs node in the runner image.",
     docs: "https://www.npmjs.com/package/@notionhq/notion-mcp-server",
+    oauth: {
+      url: "https://mcp.notion.com/mcp",
+      tools: [
+        "notion-search",
+        "notion-fetch",
+        "notion-get-comments",
+        "notion-get-teams",
+        "notion-get-users",
+      ],
+      checked: false,
+    },
   },
   {
     id: "postgres",

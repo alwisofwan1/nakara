@@ -29,6 +29,7 @@ import {
 import {
   type Read,
   HealthLine,
+  OAuthField,
   ReadResult,
   SecretField,
   UnusedSecrets,
@@ -233,7 +234,8 @@ function Connectors() {
                   <p className="font-semibold">{entry.title}</p>
                   <p className="text-meta text-muted">{entry.reads}</p>
                   <p className="text-caption text-muted">
-                    Needs {entry.secrets.map((s) => s.name).join(", ")}
+                    {entry.oauth ? "Sign in, or needs " : "Needs "}
+                    {entry.secrets.map((s) => s.name).join(", ")}
                   </p>
                   <div className="mt-auto flex items-center gap-2 pt-2">
                     <a
@@ -314,8 +316,9 @@ function PendingTest({ slug, server }: { slug: string; server: Server }) {
       <p className="font-semibold">{server.title}</p>
       {server.missingSecrets.length > 0 ? (
         <p className="text-meta">
-          Not tested: {server.missingSecrets.join(", ")} missing. Paste it on
-          its card below.
+          {server.oauth && !server.oauth.signedIn
+            ? `Not tested: not signed in. Sign in with ${server.title} on its card below.`
+            : `Not tested: ${server.missingSecrets.join(", ")} missing. Paste it on its card below.`}
         </p>
       ) : test.isPending ? (
         <p className="text-meta text-muted" role="status">
@@ -412,17 +415,21 @@ function ConnectorCard({
       {server.secrets.length > 0 && (
         <fieldset className="connector-secrets">
           <legend className="sr-only">{server.title} secrets</legend>
-          {server.secrets.map((name) => (
-            <SecretField
-              key={name}
-              name={name}
-              set={!missing.has(name)}
-              onSaved={() => {
-                // The last missing secret in: test at once (#243).
-                if (missing.size === 1 && missing.has(name)) test.mutate();
-              }}
-            />
-          ))}
+          {server.secrets.map((name) =>
+            server.oauth && name.endsWith("_OAUTH_ACCESS") ? (
+              <OAuthField key={name} slug={slug} server={server} />
+            ) : (
+              <SecretField
+                key={name}
+                name={name}
+                set={!missing.has(name)}
+                onSaved={() => {
+                  // The last missing secret in: test at once (#243).
+                  if (missing.size === 1 && missing.has(name)) test.mutate();
+                }}
+              />
+            ),
+          )}
         </fieldset>
       )}
       {test.isPending ? (
@@ -484,8 +491,16 @@ function ConnectorDialog({
 }) {
   const [name, setName] = useState(entry?.id ?? "");
   const [scope, setScope] = useState<Scope>("conversation");
-  const [picked, setPicked] = useState(new Set(entry?.tools ?? []));
+  const [picked, setPicked] = useState(
+    new Set((entry?.oauth ? entry.oauth.tools : entry?.tools) ?? []),
+  );
   const [hosts, setHosts] = useState("");
+  // The vendor's hosted server, signed in with OAuth, where it offers one (#243).
+  const [oauth, setOauth] = useState(entry?.oauth !== undefined);
+  const switchSignIn = (next: boolean) => {
+    setOauth(next);
+    setPicked(new Set((next ? entry?.oauth?.tools : entry?.tools) ?? []));
+  };
   // Custom servers only.
   const [kind, setKind] = useState<"url" | "command">("url");
   const [target, setTarget] = useState("");
@@ -496,35 +511,44 @@ function ConnectorDialog({
   /** The save body, without its revision: also what a Test drafts. */
   const draft = (): Omit<ConnectorPut, "revision"> => {
     const extra = listOf(hosts);
-    return entry
+    return entry && oauth
       ? {
           catalog: entry.id,
+          oauth: true,
           tools: [...picked],
           ...scopeKeys(scope),
-          ...("command" in entry.server && {
-            egress: [...new Set([...entry.hosts, ...extra])],
-          }),
         }
-      : {
-          server:
-            kind === "url"
-              ? { url: target.trim(), headers: pairsOf(pairs) }
-              : {
-                  command: target.trim(),
-                  args: listOf(args),
-                  env: pairsOf(pairs),
-                },
-          tools: listOf(tools),
-          ...scopeKeys(scope),
-          ...(extra.length > 0 && { egress: extra }),
-        };
+      : entry
+        ? {
+            catalog: entry.id,
+            tools: [...picked],
+            ...scopeKeys(scope),
+            ...("command" in entry.server && {
+              egress: [...new Set([...entry.hosts, ...extra])],
+            }),
+          }
+        : {
+            server:
+              kind === "url"
+                ? { url: target.trim(), headers: pairsOf(pairs) }
+                : {
+                    command: target.trim(),
+                    args: listOf(args),
+                    env: pairsOf(pairs),
+                  },
+            tools: listOf(tools),
+            ...scopeKeys(scope),
+            ...(extra.length > 0 && { egress: extra }),
+          };
   };
   const submit = () =>
     save.mutate({ name: name.trim(), json: { revision, ...draft() } });
   const times = useSecretTimes();
   // The secrets the draft refers to: the catalog's, or {{NAME}} in its pairs.
   const secretNames = entry
-    ? entry.secrets.map((s) => s.name)
+    ? oauth
+      ? []
+      : entry.secrets.map((s) => s.name)
     : [
         ...new Set(
           [...pairs.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1] ?? ""),
@@ -550,8 +574,8 @@ function ConnectorDialog({
         {entry && (
           <div className="grid gap-1 text-meta">
             <p>{entry.reads}</p>
-            {entry.note && <p className="text-muted">{entry.note}</p>}
-            {!entry.checked && (
+            {entry.note && !oauth && <p className="text-muted">{entry.note}</p>}
+            {!(oauth ? entry.oauth?.checked : entry.checked) && (
               <p className="text-muted">
                 Its tool names come from the vendor's docs; a name it does not
                 serve, or does not mark read-only, is withheld.
@@ -644,14 +668,42 @@ function ConnectorDialog({
             </label>
           </>
         )}
+        {entry?.oauth && (
+          <div className="grid gap-1">
+            <fieldset className="segmented justify-self-start">
+              <legend className="sr-only">How it signs in</legend>
+              <button
+                type="button"
+                className="segmented-option"
+                aria-pressed={oauth}
+                onClick={() => switchSignIn(true)}
+              >
+                Sign in with {entry.title}
+              </button>
+              <button
+                type="button"
+                className="segmented-option"
+                aria-pressed={!oauth}
+                onClick={() => switchSignIn(false)}
+              >
+                {entry.secrets[0]?.name ?? "Token"}
+              </button>
+            </fieldset>
+            <span className="text-caption text-muted">
+              {oauth
+                ? `${entry.title}'s hosted server at ${URL.parse(entry.oauth.url)?.host}. Once added, sign in from its card: Nakara keeps the token in the secrets file and renews it.`
+                : "Paste a token into the secrets file instead."}
+            </span>
+          </div>
+        )}
         {entry && (
           <ToolPicker
-            tools={entry.tools}
+            tools={(oauth ? entry.oauth?.tools : entry.tools) ?? []}
             picked={picked}
             onChange={setPicked}
           />
         )}
-        {(!entry || "command" in entry.server) && (
+        {(!entry || (!oauth && "command" in entry.server)) && (
           <label className="grid gap-1">
             <span className="font-semibold">More hosts it reaches</span>
             <input
@@ -708,9 +760,16 @@ function ConnectorDialog({
             type="button"
             className="ghost mr-auto"
             disabled={
-              draftTest.isPending || !name.trim() || (!entry && !target.trim())
+              draftTest.isPending ||
+              !name.trim() ||
+              (!entry && !target.trim()) ||
+              oauth
             }
-            title="Start it in the Foreman's sandbox and list its tools, before saving; no model runs"
+            title={
+              oauth
+                ? "Sign in from its card once it is added, then test it there"
+                : "Start it in the Foreman's sandbox and list its tools, before saving; no model runs"
+            }
             onClick={() => draftTest.mutate()}
           >
             {draftTest.isPending ? "Testing…" : "Test"}
@@ -747,7 +806,11 @@ function EditDialog({
   const [more, setMore] = useState("");
   const save = useSave(slug, onSaved, onClose);
   const choices = [
-    ...new Set([...(entry?.tools ?? []), ...server.tools, ...listOf(more)]),
+    ...new Set([
+      ...((server.oauth ? entry?.oauth?.tools : entry?.tools) ?? []),
+      ...server.tools,
+      ...listOf(more),
+    ]),
   ];
   return (
     <Modal title={`Edit ${server.title}`} onClose={onClose}>
