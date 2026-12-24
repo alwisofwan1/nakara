@@ -619,6 +619,34 @@ test("opening a day's Done row keeps the row where it is (#230)", async ({
   await expect(row).toHaveAttribute("aria-expanded", "false");
 });
 
+test("live updates that connect late leave the page where it is (#251)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  let connect = () => {};
+  const gate = new Promise<void>((resolve) => {
+    connect = resolve;
+  });
+  await page.route("**/api/events", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  await page.goto("./f/default/threads");
+  await expect(page.locator(".thread-done-row").last()).toBeAttached();
+  await expect.poll(() => fromFoot(page)).toBeLessThanOrEqual(8);
+  // Scrolled up a little by hand, the feed no longer holds its foot.
+  await page.mouse.move(640, 300);
+  await page.mouse.wheel(0, -300);
+  await expect.poll(() => fromFoot(page)).toBeGreaterThan(100);
+  const connected = page.waitForResponse("**/api/events");
+  connect();
+  await connected;
+  // Any reload it causes renders well within this.
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  expect(await fromFoot(page)).toBeGreaterThan(100);
+});
+
 test("the feed loads older posts as it nears the top, keeps the post in view, and ends at the channel's beginning (#234)", async ({
   page,
 }, testInfo) => {
