@@ -662,3 +662,88 @@ test("OAuth: the catalog's hosted server names its token by secret; sign-in, the
   const harbor = store.repos.factories.factory("harbor")?.id ?? 0;
   assert.equal(oauthRecord(store, harbor, "tracker"), null);
 });
+
+test("the MCP Registry is searched from the host, unless offline; a Connector from it or a paste is unverified until a good read (#243, slice 4)", async (t) => {
+  const { call, store, registry } = await setup(t);
+  assert.equal((await call("GET", "connectors/registry?q=s")).status, 400);
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: URL | string) => {
+    asked.push(String(url));
+    return new Response(
+      JSON.stringify({
+        servers: [
+          {
+            server: {
+              name: "com.example/tracker-mcp",
+              version: "1.2.0",
+              packages: [
+                {
+                  registryType: "npm",
+                  identifier: "tracker-mcp",
+                  transport: { type: "stdio" },
+                  environmentVariables: [
+                    { name: "TRACKER_TOKEN", isSecret: true },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      { status: 200 },
+    );
+  });
+  const found = await call("GET", "connectors/registry?q=tracker");
+  assert.equal(found.status, 200, JSON.stringify(found.body));
+  assert.match(
+    asked[0] ?? "",
+    /registry\.modelcontextprotocol\.io\/v0\/servers\?search=tracker/,
+  );
+  assert.deepEqual(found.body.entries[0].options[0].server, {
+    command: "npx",
+    args: ["-y", "tracker-mcp@1.2.0"],
+    env: { TRACKER_TOKEN: "{{TRACKER_TOKEN}}" },
+  });
+  (registry.config as { offline: boolean }).offline = true;
+  const offline = await call("GET", "connectors/registry?q=tracker2");
+  assert.equal(offline.status, 409);
+  assert.match(offline.body.error.message, /NAKARA_OFFLINE/);
+  assert.equal(asked.length, 1);
+
+  // Saved with its origin: unverified until a read serves tools.
+  const revision = (await call("GET", "f/harbor/connectors")).body.revision;
+  assert.equal(
+    (
+      await call("PUT", "f/harbor/connectors/tracker", {
+        revision,
+        origin: "registry",
+        server: found.body.entries[0].options[0].server,
+        tools: ["list_issues"],
+        egress: ["registry.npmjs.org"],
+        conversation: true,
+        agents: false,
+      })
+    ).status,
+    200,
+  );
+  const unverified = async () =>
+    (await call("GET", "f/harbor/connectors")).body.servers.find(
+      (s: { name: string }) => s.name === "tracker",
+    ).unverified;
+  assert.equal(await unverified(), true);
+  const harbor = store.repos.factories.factory("harbor")?.id ?? 0;
+  const read = (error?: string) =>
+    keepConnectorRead(store, harbor, {
+      connector: "tracker",
+      offered: error ? [] : ["list_issues"],
+      withheld: [],
+      ...(error && { error }),
+      at: new Date().toISOString(),
+    });
+  read("HTTP 401");
+  assert.equal(await unverified(), true);
+  read();
+  assert.equal(await unverified(), false);
+  read("HTTP 500");
+  assert.equal(await unverified(), false, "verified once is verified");
+});

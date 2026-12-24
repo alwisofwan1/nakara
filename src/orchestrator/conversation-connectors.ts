@@ -101,6 +101,10 @@ export async function turnConnectors(
 export const connectorReadKey = (factoryId: number, name: string) =>
   `connector:${factoryId}:${name}:last`;
 
+/** Where a Connector came from when Nakara checked nothing of it: the MCP Registry or a pasted config (#243). Cleared by its first good read. */
+export const connectorOriginKey = (factoryId: number, name: string) =>
+  `connector-origin:${factoryId}:${name}`;
+
 /** A Connector's last read: when, and what the gate offered or why it could not. */
 export type ConnectorRead = GateStatus & {
   at: string;
@@ -202,4 +206,7 @@ export function keepConnectorRead(
     key,
     JSON.stringify({ ...read, ...(since && { failingSince: since }) }),
   );
+  // A read that served tools verifies a Connector from the Registry or a paste.
+  if (!read.error)
+    store.repos.kv.deleteKv(connectorOriginKey(factoryId, read.connector));
 }

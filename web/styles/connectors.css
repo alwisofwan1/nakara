@@ -18,6 +18,19 @@
   .connector-status.connector-not-applied {
     @apply text-bad;
   }
+  .connector-status.connector-unverified {
+    @apply text-attn;
+  }
+  /* The MCP Registry's results and a pasted config (#243, slice 4). */
+  .registry-results {
+    @apply grid max-h-96 gap-2 overflow-y-auto;
+  }
+  .registry-entry {
+    @apply grid gap-1 rounded-control border border-line p-3;
+  }
+  .paste-config {
+    @apply rounded-control border border-line px-3 py-2;
+  }
   .connector-catalog {
     @apply grid gap-3;
     grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));

@@ -10,6 +10,7 @@ import {
   definitionQuery,
   removeConnector,
   saveConnector,
+  saveSecret,
   testConnectorDraft,
 } from "../lib/api";
 import { Icon } from "../ui/icons";
@@ -37,6 +38,11 @@ import {
   UsageSummary,
   useSecretTimes,
 } from "../features/connectors/connector-test";
+import { parseMcpConfig } from "../features/connectors/paste-config";
+import {
+  type Prefill,
+  RegistryBrowser,
+} from "../features/connectors/registry-browser";
 
 export const Route = createFileRoute("/f/$slug/connectors")({
   loader: ({ context, params }) => {
@@ -51,7 +57,8 @@ function Connectors() {
   const client = useQueryClient();
   const toast = useToast();
   const { data, isError, refetch } = useQuery(connectorsQuery(slug));
-  const [adding, setAdding] = useState<Entry | "custom" | null>(null);
+  const [adding, setAdding] = useState<Entry | "custom" | Prefill | null>(null);
+  const [browsing, setBrowsing] = useState(false);
   const [editing, setEditing] = useState<Server | null>(null);
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ["connectors", slug] });
@@ -258,9 +265,27 @@ function Connectors() {
                 </li>
               ))}
               <li className="connector-entry">
+                <p className="font-semibold">From the MCP Registry</p>
+                <p className="text-meta text-muted">
+                  Search the public registry of MCP servers; pinned to a
+                  version, unverified until it passes a Test.
+                </p>
+                <div className="mt-auto flex pt-2">
+                  <button
+                    type="button"
+                    className="ml-auto"
+                    disabled={!data.editable}
+                    onClick={() => setBrowsing(true)}
+                  >
+                    Browse
+                  </button>
+                </div>
+              </li>
+              <li className="connector-entry">
                 <p className="font-semibold">Custom MCP server</p>
                 <p className="text-meta text-muted">
-                  Any server by command or URL, with its secrets by name.
+                  Any server by command or URL, with its secrets by name, or a
+                  pasted Claude Desktop or Cursor config.
                 </p>
                 <div className="mt-auto flex pt-2">
                   <button
@@ -282,10 +307,20 @@ function Connectors() {
         <ConnectorDialog
           slug={slug}
           revision={data.revision ?? ""}
-          entry={adding === "custom" ? null : adding}
+          entry={adding === "custom" || "origin" in adding ? null : adding}
+          prefill={adding !== "custom" && "origin" in adding ? adding : null}
           taken={new Set(data.servers.map((s) => s.name))}
           onClose={() => setAdding(null)}
           onSaved={refresh}
+        />
+      )}
+      {browsing && (
+        <RegistryBrowser
+          onClose={() => setBrowsing(false)}
+          onPick={(prefill) => {
+            setBrowsing(false);
+            setAdding(prefill);
+          }}
         />
       )}
       {data && editing && (
@@ -367,6 +402,14 @@ function ConnectorCard({
               ? "Waiting for approval"
               : "Not applied"}
         </span>
+        {server.unverified && (
+          <span
+            className="connector-status connector-unverified"
+            title="From the MCP Registry or a pasted config: Nakara has checked none of it. A Test that serves tools verifies it."
+          >
+            Unverified
+          </span>
+        )}
         <span className="ml-auto flex gap-2">
           <button
             type="button"
@@ -478,6 +521,7 @@ function ConnectorDialog({
   slug,
   revision,
   entry,
+  prefill: start = null,
   taken,
   onClose,
   onSaved,
@@ -485,16 +529,19 @@ function ConnectorDialog({
   slug: string;
   revision: string;
   entry: Entry | null;
+  /** A Registry option or a pasted config to start from (#243, slice 4). */
+  prefill?: Prefill | null;
   taken: Set<string>;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [name, setName] = useState(entry?.id ?? "");
+  const [prefill, setPrefill] = useState(start);
+  const [name, setName] = useState(entry?.id ?? start?.name ?? "");
   const [scope, setScope] = useState<Scope>("conversation");
   const [picked, setPicked] = useState(
     new Set((entry?.oauth ? entry.oauth.tools : entry?.tools) ?? []),
   );
-  const [hosts, setHosts] = useState("");
+  const [hosts, setHosts] = useState(start?.hosts.join(", ") ?? "");
   // The vendor's hosted server, signed in with OAuth, where it offers one (#243).
   const [oauth, setOauth] = useState(entry?.oauth !== undefined);
   const switchSignIn = (next: boolean) => {
@@ -502,10 +549,30 @@ function ConnectorDialog({
     setPicked(new Set((next ? entry?.oauth?.tools : entry?.tools) ?? []));
   };
   // Custom servers only.
-  const [kind, setKind] = useState<"url" | "command">("url");
-  const [target, setTarget] = useState("");
-  const [args, setArgs] = useState("");
-  const [pairs, setPairs] = useState("");
+  const [kind, setKind] = useState<"url" | "command">(
+    start && "command" in start.server ? "command" : "url",
+  );
+  const [target, setTarget] = useState(
+    start
+      ? "url" in start.server
+        ? start.server.url
+        : start.server.command
+      : "",
+  );
+  const [args, setArgs] = useState(
+    start && "args" in start.server ? start.server.args.join(" ") : "",
+  );
+  const [pairs, setPairs] = useState(start ? pairLines(start.server) : "");
+  /** Fill the custom form from a Registry option or a pasted server. */
+  const fill = (from: Prefill) => {
+    setPrefill(from);
+    setName(from.name);
+    setKind("command" in from.server ? "command" : "url");
+    setTarget("url" in from.server ? from.server.url : from.server.command);
+    setArgs("args" in from.server ? from.server.args.join(" ") : "");
+    setPairs(pairLines(from.server));
+    setHosts(from.hosts.join(", "));
+  };
   const [tools, setTools] = useState("");
   const save = useSave(slug, onSaved, onClose);
   /** The save body, without its revision: also what a Test drafts. */
@@ -539,6 +606,7 @@ function ConnectorDialog({
             tools: listOf(tools),
             ...scopeKeys(scope),
             ...(extra.length > 0 && { egress: extra }),
+            ...(prefill && { origin: prefill.origin }),
           };
   };
   const submit = () =>
@@ -598,6 +666,13 @@ function ConnectorDialog({
             </span>
           )}
         </label>
+        {!entry && prefill && (
+          <p className="text-caption text-muted">
+            From {prefill.source}. Nakara has checked none of it: it stays
+            marked unverified until it passes a Test.
+          </p>
+        )}
+        {!entry && <PasteConfig onUse={fill} />}
         {!entry && (
           <>
             <fieldset className="flex gap-4">
@@ -665,6 +740,12 @@ function ConnectorDialog({
                 placeholder="search_issues, get_issue"
                 required
               />
+              {prefill && (
+                <span className="text-caption text-muted">
+                  The config does not list its tools: save its secrets, Test,
+                  then use the read-only tools it serves.
+                </span>
+              )}
             </label>
           </>
         )}
@@ -727,7 +808,11 @@ function ConnectorDialog({
                   key={secret}
                   name={secret}
                   set={times.get(secret)?.set ?? false}
-                  where={entry?.secrets.find((x) => x.name === secret)?.where}
+                  where={
+                    (entry?.secrets ?? prefill?.secrets)?.find(
+                      (x) => x.name === secret,
+                    )?.where || undefined
+                  }
                 />
               ))}
             </div>
@@ -749,6 +834,12 @@ function ConnectorDialog({
         )}
         {draftTest.data && !draftTest.isPending && (
           <ReadResult read={draftTest.data as Read} />
+        )}
+        {!entry && !draftTest.isPending && (
+          <ToolsFromTest
+            served={(draftTest.data as Read | undefined)?.served}
+            onUse={(names) => setTools(names.join(", "))}
+          />
         )}
         {draftTest.error && (
           <p role="alert" className="form-error">
@@ -855,5 +946,141 @@ function EditDialog({
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** env or headers as the form's KEY=value lines. */
+function pairLines(server: Prefill["server"]): string {
+  const pairs = "url" in server ? server.headers : server.env;
+  return Object.entries(pairs)
+    .map(([key, value]) => `${key}=${value}`)
+    .join("\n");
+}
+
+/**
+ * Paste a Claude Desktop, Cursor or VS Code config (#243, slice 4). Using it
+ * saves each literal secret to the secrets file first, then fills the form
+ * with {{NAME}} in its place; the pasted text is cleared.
+ */
+function PasteConfig({ onUse }: { onUse: (prefill: Prefill) => void }) {
+  const client = useQueryClient();
+  const [text, setText] = useState("");
+  const [pick, setPick] = useState(0);
+  let servers: ReturnType<typeof parseMcpConfig> = [];
+  let problem: string | null = null;
+  if (text.trim())
+    try {
+      servers = parseMcpConfig(text);
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+    }
+  const chosen = servers[pick] ?? servers[0];
+  const use = useMutation({
+    mutationFn: async () => {
+      if (!chosen) throw new Error(problem ?? "Paste a config first.");
+      for (const [name, value] of Object.entries(chosen.secrets))
+        await saveSecret(name, value);
+      return chosen;
+    },
+    onSuccess: (server) => {
+      void client.invalidateQueries({ queryKey: ["secrets"] });
+      setText("");
+      setPick(0);
+      onUse({
+        name: server.name,
+        server: server.server,
+        secrets: Object.keys(server.secrets).map((name) => ({
+          name,
+          where: "From the pasted config; saved in the secrets file.",
+        })),
+        hosts: [],
+        origin: "pasted",
+        source: `the pasted config's ${server.name}`,
+      });
+    },
+  });
+  const secretCount = Object.keys(chosen?.secrets ?? {}).length;
+  return (
+    <details className="paste-config">
+      <summary className="font-semibold">Paste a config</summary>
+      <div className="grid gap-2 pt-2">
+        <textarea
+          rows={5}
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value);
+            setPick(0);
+          }}
+          placeholder={
+            '{ "mcpServers": { "linear": { "command": "npx", … } } }'
+          }
+          aria-label="A pasted MCP config"
+          className="font-mono text-meta"
+          spellCheck={false}
+          autoComplete="off"
+        />
+        {problem && <p className="text-caption text-attn">{problem}</p>}
+        {servers.length > 1 && (
+          <label className="flex items-center gap-2 text-meta">
+            Server
+            <select
+              value={pick}
+              onChange={(event) => setPick(Number(event.target.value))}
+            >
+              {servers.map((server, i) => (
+                <option key={server.name} value={i}>
+                  {server.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-caption text-muted">
+            {chosen
+              ? secretCount > 0
+                ? `${secretCount} literal secret${secretCount > 1 ? "s" : ""} go to the secrets file, never to factory.yaml.`
+                : "No literal secret in it."
+              : "Literal keys and tokens go to the secrets file, never to factory.yaml."}
+          </span>
+          <button
+            type="button"
+            className="ml-auto"
+            disabled={!chosen || use.isPending}
+            onClick={() => use.mutate()}
+          >
+            {use.isPending ? "Saving…" : "Use it"}
+          </button>
+        </div>
+        {use.error && <p className="form-error">{use.error.message}</p>}
+      </div>
+    </details>
+  );
+}
+
+/** After a draft Test: fill Tools with what the server marks read-only. */
+function ToolsFromTest({
+  served,
+  onUse,
+}: {
+  served: { tool: string; readOnly: boolean }[] | undefined;
+  onUse: (tools: string[]) => void;
+}) {
+  const reads = (served ?? []).filter((t) => t.readOnly).map((t) => t.tool);
+  if (!served?.length) return null;
+  return reads.length > 0 ? (
+    <button
+      type="button"
+      className="ghost justify-self-start"
+      onClick={() => onUse(reads)}
+    >
+      Use the {reads.length} read-only tool{reads.length > 1 ? "s" : ""} it
+      serves
+    </button>
+  ) : (
+    <p className="text-caption text-attn">
+      It serves {served.length} tools and marks none read-only: a Conversation
+      would get none.
+    </p>
   );
 }

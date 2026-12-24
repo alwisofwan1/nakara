@@ -20,6 +20,7 @@ import { fileRevision, SECRET_REF } from "../definition/load.ts";
 import { type ConnectorEdit, FACTORY_FILE } from "../definition/write.ts";
 import {
   type ConnectorRead,
+  connectorOriginKey,
   connectorReadKey,
   keepConnectorRead,
 } from "../orchestrator/conversation-connectors.ts";
@@ -43,6 +44,7 @@ import {
 } from "../orchestrator/connector-oauth.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
+import { searchRegistry } from "../mcp/registry.ts";
 import { readSecrets } from "../secrets.ts";
 import { checkResultDto, problemDto } from "./definition.ts";
 
@@ -71,6 +73,8 @@ export interface ConnectorDto {
   usage: ConnectorUsage;
   /** Its OAuth sign-in, for a hosted server whose header names a {{…_OAUTH_ACCESS}} secret; else null (#243). */
   oauth: ConnectorOAuthDto | null;
+  /** Added from the MCP Registry or a pasted config and not yet read well: Nakara checked none of it (#243). */
+  unverified: boolean;
 }
 
 export type ConnectorHealth = "ok" | "failing" | "untested" | "waiting";
@@ -253,6 +257,9 @@ export async function readConnectors(factory: Factory): Promise<ConnectorsDto> {
             factoryId === undefined
               ? EMPTY_USAGE
               : store.repos.connectorCalls.usage(factoryId, name, since),
+          unverified:
+            factoryId !== undefined &&
+            store.getKv(connectorOriginKey(factoryId, name)) !== undefined,
           oauth: oauthBase(s)
             ? oauthDto(
                 factoryId === undefined
@@ -281,6 +288,8 @@ const putBody = z
     catalog: z.string().optional(),
     /** With `catalog`: the vendor's hosted server, signed in with OAuth (#243). */
     oauth: z.boolean().optional(),
+    /** Filled from the MCP Registry or a pasted config: unverified until a Test passes (#243). */
+    origin: z.enum(["registry", "pasted"]).optional(),
     server: z
       .union([
         z
@@ -571,6 +580,7 @@ export function connectorRoutes() {
               },
               422,
             );
+          markOrigin(c.var.factory, name, body.origin);
           return c.json(
             {
               ...(result.reload
@@ -628,6 +638,7 @@ export function connectorRoutes() {
             for (const key of [
               connectorReadKey(id, name),
               `connector:${id}:${name}:dismissed`,
+              connectorOriginKey(id, name),
             ])
               c.var.factory.store.repos.kv.deleteKv(key);
           return c.json({ ok: true, revision: result.revision ?? null }, 200);
@@ -666,6 +677,36 @@ const homePutBody = putBody
 export function homeConnectorRoutes(registry: FactoryRegistry) {
   return (
     new Hono()
+      // The MCP Registry, searched from the host (#243, slice 4).
+      .get("/registry", async (c) => {
+        if (registry.config.offline)
+          return c.json(
+            apiError(
+              "offline",
+              "NAKARA_OFFLINE is set, so Nakara does not search the MCP Registry.",
+            ),
+            409,
+          );
+        const q = (c.req.query("q") ?? "").trim();
+        if (q.length < 2 || q.length > 100)
+          return c.json(
+            apiError("invalid", "Search for 2 to 100 characters."),
+            400,
+          );
+        try {
+          return c.json({ entries: await searchRegistry(q) }, 200);
+        } catch (error) {
+          return c.json(
+            apiError(
+              "registry",
+              error instanceof Error
+                ? `The MCP Registry could not be searched: ${error.message}`
+                : String(error),
+            ),
+            502,
+          );
+        }
+      })
       // The vendor sends the Operator's browser back here (#243, slice 3).
       .get("/oauth/callback", async (c) => {
         const base = registry.config.basePath;
@@ -772,13 +813,15 @@ export function homeConnectorRoutes(registry: FactoryRegistry) {
                   ? result.message
                   : result.errors.map((e) => e.message).join("; "),
               );
-            else
+            else {
+              markOrigin(factory, name, body.origin);
               results.push({
                 slug,
                 ok: true,
                 pending: factory.pendingReach(),
                 error: null,
               });
+            }
           }
           return c.json({ results }, 200);
         },
@@ -850,4 +893,15 @@ function rootUrl(
   const proto =
     request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
   return `${proto}://${host}${config.basePath}`;
+}
+
+/** Remembers that a saved Connector came from the Registry or a paste; a save without an origin keeps what was there. */
+function markOrigin(
+  factory: Factory,
+  name: string,
+  origin: "registry" | "pasted" | undefined,
+): void {
+  const id = factory.record?.id;
+  if (origin && id !== undefined)
+    factory.store.repos.kv.setKv(connectorOriginKey(id, name), origin);
 }
