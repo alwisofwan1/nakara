@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useToast } from "../app/toast";
 import {
@@ -10,8 +10,8 @@ import {
   definitionQuery,
   removeConnector,
   saveConnector,
+  testConnectorDraft,
 } from "../lib/api";
-import { relativeTime } from "../lib/format";
 import { Icon } from "../ui/icons";
 import {
   type Entry,
@@ -26,6 +26,14 @@ import {
   scopeOf,
   ToolPicker,
 } from "../features/connectors/connector-form";
+import {
+  type Read,
+  ReadResult,
+  SecretField,
+  UnusedSecrets,
+  useConnectorTest,
+  useSecretTimes,
+} from "../features/connectors/connector-test";
 
 export const Route = createFileRoute("/f/$slug/connectors")({
   loader: ({ context, params }) => {
@@ -121,6 +129,15 @@ function Connectors() {
                   </li>
                 ))}
               </ul>
+              {data.servers
+                .filter((s) => s.status === "waiting")
+                .map((s) => (
+                  <PendingTest
+                    key={`${s.name}-${data.revision}`}
+                    slug={slug}
+                    server={s}
+                  />
+                ))}
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -165,6 +182,7 @@ function Connectors() {
               {connectors.map((server) => (
                 <ConnectorCard
                   key={server.name}
+                  slug={slug}
                   server={server}
                   secretsFile={data.secretsFile}
                   editable={data.editable}
@@ -189,6 +207,7 @@ function Connectors() {
                 {others.map((server) => (
                   <ConnectorCard
                     key={server.name}
+                    slug={slug}
                     server={server}
                     secretsFile={data.secretsFile}
                     editable={data.editable}
@@ -252,6 +271,7 @@ function Connectors() {
               </li>
             </ul>
           </section>
+          <UnusedSecrets />
         </div>
       )}
       {data && adding && (
@@ -278,14 +298,45 @@ function Connectors() {
   );
 }
 
+/** Runs a waiting Connector's Test once, to show beside Approve; it does not block approval (#243, Q2). */
+function PendingTest({ slug, server }: { slug: string; server: Server }) {
+  const test = useConnectorTest(slug, server.name);
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    if (started || server.missingSecrets.length) return;
+    setStarted(true);
+    test.mutate();
+  }, [started, server.missingSecrets.length, test]);
+  return (
+    <div className="grid gap-1">
+      <p className="font-semibold">{server.title}</p>
+      {server.missingSecrets.length > 0 ? (
+        <p className="text-meta">
+          Not tested: {server.missingSecrets.join(", ")} missing. Paste it on
+          its card below.
+        </p>
+      ) : test.isPending ? (
+        <p className="text-meta text-muted" role="status">
+          Testing in the Foreman's sandbox…
+        </p>
+      ) : test.data ? (
+        <ReadResult read={test.data as Read} />
+      ) : test.error ? (
+        <p className="form-error">{test.error.message}</p>
+      ) : null}
+    </div>
+  );
+}
+
 function ConnectorCard({
+  slug,
   server,
-  secretsFile,
   editable,
   onEdit,
   onRemove,
   removing,
 }: {
+  slug: string;
   server: Server;
   secretsFile: string;
   editable: boolean;
@@ -294,6 +345,8 @@ function ConnectorCard({
   removing: boolean;
 }) {
   const last = server.lastRead;
+  const test = useConnectorTest(slug, server.name);
+  const missing = new Set(server.missingSecrets);
   return (
     <li className="connector-card">
       <div className="flex flex-wrap items-center gap-2">
@@ -309,27 +362,42 @@ function ConnectorCard({
               ? "Waiting for approval"
               : "Not applied"}
         </span>
-        {editable && (
-          <span className="ml-auto flex gap-2">
-            <button type="button" className="ghost" onClick={onEdit}>
-              Edit
-            </button>
-            <button
-              type="button"
-              className="ghost danger"
-              disabled={removing}
-              onClick={onRemove}
-            >
-              {removing ? "Removing…" : "Remove"}
-            </button>
-          </span>
-        )}
+        <span className="ml-auto flex gap-2">
+          <button
+            type="button"
+            className="ghost"
+            disabled={test.isPending || missing.size > 0}
+            title={
+              missing.size
+                ? `Paste ${[...missing].join(", ")} first`
+                : "Start it in the Foreman's sandbox and list its tools; no model runs"
+            }
+            onClick={() => test.mutate()}
+          >
+            {test.isPending ? "Testing…" : "Test"}
+          </button>
+          {editable && (
+            <>
+              <button type="button" className="ghost" onClick={onEdit}>
+                Edit
+              </button>
+              <button
+                type="button"
+                className="ghost danger"
+                disabled={removing}
+                onClick={onRemove}
+              >
+                {removing ? "Removing…" : "Remove"}
+              </button>
+            </>
+          )}
+        </span>
       </div>
       <p className="text-meta text-muted">
         {SCOPES.find((s) => s.value === scopeOf(server))?.label}
         {server.hosts.length > 0 && ` · reaches ${server.hosts.join(", ")}`}
       </p>
-      {server.tools.length > 0 && (
+      {server.tools.length > 0 && !last?.served && (
         <ul className="tool-chips" aria-label={`${server.title} tools`}>
           {server.tools.map((tool) => (
             <li key={tool} className="tool-chip">
@@ -338,21 +406,30 @@ function ConnectorCard({
           ))}
         </ul>
       )}
-      {server.missingSecrets.length > 0 && (
-        <p className="text-meta text-attn">
-          Add {server.missingSecrets.join(", ")} to <code>{secretsFile}</code>{" "}
-          (mode 600); Nakara never asks for the value.
-        </p>
+      {server.secrets.length > 0 && (
+        <fieldset className="connector-secrets">
+          <legend className="sr-only">{server.title} secrets</legend>
+          {server.secrets.map((name) => (
+            <SecretField
+              key={name}
+              name={name}
+              set={!missing.has(name)}
+              onSaved={() => {
+                // The last missing secret in: test at once (#243).
+                if (missing.size === 1 && missing.has(name)) test.mutate();
+              }}
+            />
+          ))}
+        </fieldset>
       )}
-      {last && (
-        <p className="text-meta text-muted">
-          Last read {relativeTime(last.at)}:{" "}
-          {last.error
-            ? `could not read it (${last.error})`
-            : `offered ${last.offered.length ? last.offered.join(", ") : "no tool"}`}
-          {last.withheld.length > 0 &&
-            `; withheld ${last.withheld.map((w) => `${w.tool} (${w.why})`).join(", ")}`}
+      {test.isPending ? (
+        <p className="text-meta text-muted" role="status">
+          Testing in the Foreman's sandbox…
         </p>
+      ) : test.error ? (
+        <p className="form-error">{test.error.message}</p>
+      ) : (
+        last && <ReadResult read={last} />
       )}
     </li>
   );
@@ -405,11 +482,11 @@ function ConnectorDialog({
   const [pairs, setPairs] = useState("");
   const [tools, setTools] = useState("");
   const save = useSave(slug, onSaved, onClose);
-  const submit = () => {
+  /** The save body, without its revision: also what a Test drafts. */
+  const draft = (): Omit<ConnectorPut, "revision"> => {
     const extra = listOf(hosts);
-    const json: ConnectorPut = entry
+    return entry
       ? {
-          revision,
           catalog: entry.id,
           tools: [...picked],
           ...scopeKeys(scope),
@@ -418,7 +495,6 @@ function ConnectorDialog({
           }),
         }
       : {
-          revision,
           server:
             kind === "url"
               ? { url: target.trim(), headers: pairsOf(pairs) }
@@ -431,8 +507,22 @@ function ConnectorDialog({
           ...scopeKeys(scope),
           ...(extra.length > 0 && { egress: extra }),
         };
-    save.mutate({ name: name.trim(), json });
   };
+  const submit = () =>
+    save.mutate({ name: name.trim(), json: { revision, ...draft() } });
+  const times = useSecretTimes();
+  // The secrets the draft refers to: the catalog's, or {{NAME}} in its pairs.
+  const secretNames = entry
+    ? entry.secrets.map((s) => s.name)
+    : [
+        ...new Set(
+          [...pairs.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1] ?? ""),
+        ),
+      ].filter(Boolean);
+  const draftTest = useMutation({
+    mutationFn: () =>
+      testConnectorDraft(slug, { name: name.trim(), ...draft() }),
+  });
   const nameTaken = taken.has(name.trim());
   return (
     <Modal
@@ -450,14 +540,6 @@ function ConnectorDialog({
           <div className="grid gap-1 text-meta">
             <p>{entry.reads}</p>
             {entry.note && <p className="text-muted">{entry.note}</p>}
-            <p className="font-semibold">Secrets, by name</p>
-            <ul className="grid gap-1">
-              {entry.secrets.map((secret) => (
-                <li key={secret.name}>
-                  <code>{secret.name}</code>: {secret.where}
-                </li>
-              ))}
-            </ul>
             {!entry.checked && (
               <p className="text-muted">
                 Its tool names come from the vendor's docs; a name it does not
@@ -573,13 +655,55 @@ function ConnectorDialog({
             )}
           </label>
         )}
+        {secretNames.length > 0 && (
+          <div className="grid gap-2">
+            <span className="font-semibold">Secrets</span>
+            <div className="connector-secrets">
+              {secretNames.map((secret) => (
+                <SecretField
+                  key={secret}
+                  name={secret}
+                  set={times.get(secret)?.set ?? false}
+                  where={entry?.secrets.find((x) => x.name === secret)?.where}
+                />
+              ))}
+            </div>
+            <span className="text-caption text-muted">
+              Saved into the secrets file at once, never shown again.
+            </span>
+          </div>
+        )}
         <ScopePicker scope={scope} onChange={setScope} />
         {save.error && (
           <p role="alert" className="form-error">
             {save.error.message}
           </p>
         )}
-        <div className="flex justify-end gap-2">
+        {draftTest.isPending && (
+          <p className="text-meta text-muted" role="status">
+            Testing in the Foreman's sandbox…
+          </p>
+        )}
+        {draftTest.data && !draftTest.isPending && (
+          <ReadResult read={draftTest.data as Read} />
+        )}
+        {draftTest.error && (
+          <p role="alert" className="form-error">
+            {draftTest.error.message}
+          </p>
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            className="ghost mr-auto"
+            disabled={
+              draftTest.isPending || !name.trim() || (!entry && !target.trim())
+            }
+            title="Start it in the Foreman's sandbox and list its tools, before saving; no model runs"
+            onClick={() => draftTest.mutate()}
+          >
+            {draftTest.isPending ? "Testing…" : "Test"}
+          </button>
           <button type="button" className="ghost" onClick={onClose}>
             Cancel
           </button>

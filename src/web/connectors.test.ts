@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -301,4 +301,119 @@ test("Home adds a Connector to several factories, each waiting for its own appro
   assert.equal(harbor.servers[0].status, "waiting");
   assert.ok(harbor.pending.length > 0);
   assert.doesNotMatch(JSON.stringify(home.body.factories), /sntryu/);
+});
+
+test("secrets from the UI: write-only, kept mode 600, never returned; in use, not removed (#243)", async (t) => {
+  const { call, store } = await setup(t);
+  const secretsPath = join(
+    store.repos.factories.factory("harbor")?.definition_dir ?? "",
+    "..",
+    "..",
+    "secrets.env",
+  );
+  let revision = (await call("GET", "f/harbor/connectors")).body.revision;
+  const added = await call("PUT", "f/harbor/connectors/tracker", {
+    revision,
+    server: {
+      url: "https://mcp.tracker.test/mcp",
+      headers: { Authorization: "Bearer {{TRACKER_KEY}}" },
+    },
+    tools: ["list_issues"],
+    conversation: true,
+    agents: false,
+  });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  revision = added.body.revision;
+
+  const before = await call("GET", "secrets");
+  const tracker = before.body.secrets.find(
+    (s: { name: string }) => s.name === "TRACKER_KEY",
+  );
+  assert.deepEqual(tracker, {
+    name: "TRACKER_KEY",
+    set: false,
+    setAt: null,
+    usedBy: [{ factory: "harbor", by: "tracker" }],
+  });
+
+  const put = await call("PUT", "secrets/TRACKER_KEY", { value: "trk_live_1" });
+  assert.equal(put.status, 200);
+  assert.equal(put.body.set, true);
+  assert.ok(put.body.setAt);
+  const file = await readFile(secretsPath, "utf8");
+  assert.equal(
+    file,
+    "SENTRY_AUTH_TOKEN=sntryu_secret\nTRACKER_KEY=trk_live_1\n",
+  );
+  assert.equal((await stat(secretsPath)).mode & 0o777, 0o600);
+  const after = await call("GET", "secrets");
+  assert.doesNotMatch(JSON.stringify(after.body), /trk_live_1|sntryu_secret/);
+  assert.deepEqual(
+    (await call("GET", "f/harbor/connectors")).body.servers[0].missingSecrets,
+    [],
+  );
+
+  assert.equal(
+    (await call("PUT", "secrets/bad-name", { value: "x" })).status,
+    400,
+  );
+  assert.equal(
+    (await call("PUT", "secrets/TRACKER_KEY", { value: "a\nb" })).status,
+    400,
+  );
+  const inUse = await call("DELETE", "secrets/TRACKER_KEY");
+  assert.equal(inUse.status, 409);
+  assert.match(inUse.body.error.message, /tracker in harbor/);
+
+  // Once nothing refers to it, it goes.
+  await call("DELETE", "f/harbor/connectors/tracker", { revision });
+  const removed = await call("DELETE", "secrets/TRACKER_KEY");
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  assert.equal(
+    await readFile(secretsPath, "utf8"),
+    "SENTRY_AUTH_TOKEN=sntryu_secret\n",
+  );
+});
+
+test("Test names a missing secret before any sandbox starts; a draft is tested the same way (#243)", async (t) => {
+  const { call, store } = await setup(t);
+  const revision = (await call("GET", "f/harbor/connectors")).body.revision;
+  await call("PUT", "f/harbor/connectors/tracker", {
+    revision,
+    server: {
+      url: "https://mcp.tracker.test/mcp",
+      headers: { Authorization: "Bearer {{TRACKER_KEY}}" },
+    },
+    tools: ["list_issues"],
+    conversation: true,
+    agents: false,
+  });
+  const tested = await call("POST", "f/harbor/connectors/tracker/test");
+  assert.equal(tested.status, 200);
+  assert.equal(tested.body.test, true);
+  assert.equal(
+    tested.body.explain,
+    "The secret TRACKER_KEY is missing: paste its value and save it.",
+  );
+  // Kept as the Connector's last read.
+  const harbor = store.repos.factories.factory("harbor");
+  assert.match(
+    store.getKv(connectorReadKey(harbor?.id ?? 0, "tracker")) ?? "",
+    /"test":true/,
+  );
+  assert.equal(
+    (await call("GET", "f/harbor/connectors")).body.servers[0].lastRead.test,
+    true,
+  );
+
+  const draft = await call("POST", "f/harbor/connectors/test", {
+    name: "linear",
+    catalog: "linear",
+  });
+  assert.equal(draft.status, 200, JSON.stringify(draft.body));
+  assert.match(draft.body.explain, /The secret \w+ is missing/);
+  assert.equal(
+    (await call("POST", "f/harbor/connectors/nope/test")).status,
+    404,
+  );
 });

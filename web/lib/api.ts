@@ -254,6 +254,44 @@ export const saveConnector = (slug: string, name: string, json: ConnectorPut) =>
     "Unable to save the connector",
   );
 
+/** Tests a Connector as factory.yaml has it, in the Foreman's sandbox (#243); kept as its last read. */
+export const testConnector = (slug: string, name: string) =>
+  body(
+    factoryApi.connectors[":name"].test.$post({ param: { slug, name } }),
+    "Unable to test the connector",
+  );
+
+export type ConnectorDraft = Parameters<
+  (typeof factoryApi.connectors)["test"]["$post"]
+>[0]["json"];
+
+/** Tests a Connector the add form drafts, before it is saved (#243). */
+export const testConnectorDraft = (slug: string, json: ConnectorDraft) =>
+  body(
+    factoryApi.connectors.test.$post({ param: { slug }, json }),
+    "Unable to test the connector",
+  );
+
+/** Secret names, whether each is set, when, and what uses it; never a value (#243). */
+export const secretsQuery = queryOptions({
+  queryKey: ["secrets"],
+  queryFn: () => body(client.secrets.$get(), "Unable to load the secrets"),
+});
+
+/** Writes a secret's value into the secrets file; the answer never carries it. */
+export const saveSecret = (name: string, value: string) =>
+  body(
+    client.secrets[":name"].$put({ param: { name }, json: { value } }),
+    `Unable to save ${name}`,
+  );
+
+/** Takes a secret out of the secrets file, if nothing refers to it. */
+export const removeSecret = (name: string) =>
+  body(
+    client.secrets[":name"].$delete({ param: { name } }),
+    `Unable to remove ${name}`,
+  );
+
 export const removeConnector = (slug: string, name: string, revision: string) =>
   body(
     factoryApi.connectors[":name"].$delete({
