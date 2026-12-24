@@ -802,7 +802,7 @@ The Work Item as a conversation, in time order.
   scrolling on its own (`item-panel-scroll`), opening at its newest message and following new ones
   while the Operator is at its foot, with "New activity" when they read above; the ask, action
   and verify cards and the composer pinned under it (`item-panel-foot`, top `line`, the cards
-  capped at 45% of the screen). Past 20 rows the oldest fold behind "Show N earlier messages".
+  capped at 45% of the screen, 28% on a phone, where card buttons keep one row that scrolls sideways). Past 20 rows the oldest fold behind "Show N earlier messages".
   ArrowUp in an empty composer goes to the newest message. Properties are the bar's ⓘ Details
   popover (`popover-panel`, `--shadow-float`); the item page keeps them beside the thread.
 

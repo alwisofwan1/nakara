@@ -202,6 +202,10 @@
    conversation scrolling on its own from its newest message, and the ask card
    and composer pinned under it. */
 @layer components {
+  /* A card's buttons (item-cards.tsx: Actions). */
+  .card-actions {
+    @apply flex flex-wrap gap-2;
+  }
   .item-panel {
     @apply flex min-h-0 flex-1 flex-col;
   }
@@ -230,6 +234,33 @@
     @apply grid gap-3 overflow-y-auto;
     max-height: 45dvh;
     overscroll-behavior: contain;
+  }
+  /* On a phone the thread keeps most of the screen: a tighter header, cards
+     and composer, card buttons on one row that scrolls sideways, and tall
+     cards scroll inside a lower cap. */
+  @variant max-drawer {
+    .thread-header-compact {
+      @apply gap-1.5 pt-3 pb-2;
+    }
+    .item-panel-foot {
+      @apply gap-2 pt-2 pb-3;
+    }
+    .item-panel-actions {
+      max-height: 28dvh;
+    }
+    .item-panel-actions .ask-card {
+      @apply m-0 gap-2 p-3;
+    }
+    .item-panel-actions .card-actions {
+      @apply flex-nowrap overflow-x-auto;
+      scrollbar-width: none;
+    }
+    .item-panel-actions .card-actions > * {
+      @apply shrink-0;
+    }
+    .item-panel-foot .composer {
+      @apply gap-1 p-2;
+    }
   }
   .item-panel-actions:empty {
     display: none;

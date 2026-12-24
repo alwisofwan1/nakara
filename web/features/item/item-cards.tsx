@@ -131,7 +131,7 @@ function CardShell({
 }
 
 export function Actions({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap gap-2">{children}</div>;
+  return <div className="card-actions">{children}</div>;
 }
 
 /** The limit a failed item stopped at, when that is why it waits. */
