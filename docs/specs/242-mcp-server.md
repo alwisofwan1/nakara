@@ -1,8 +1,7 @@
 # Nakara MCP server: use the factories from any MCP client (#242)
 
-> **Status: DRAFT, waiting for the Operator's approval.** The proposed answer
-> to each [open question](#open-questions) (Q1–Q6) becomes the decision
-> unless the Operator changes it.
+> **Status: APPROVED by the Operator (2026-12-24).** The proposed answer to
+> each [open question](#open-questions) (Q1–Q6) stands as the decision.
 
 Part of Epic #241.
 

@@ -1,9 +1,8 @@
 # Connector Hub: add, sign in to, test and watch Connectors in a few clicks (#243)
 
-> **Status: DRAFT, waiting for the Operator's approval.** The proposed answer
-> to each [open question](#open-questions) (Q1–Q6) becomes the decision
-> unless the Operator changes it. Q1 and Q3 change decisions made in #188
-> (Q5 and A1 there).
+> **Status: APPROVED by the Operator (2026-12-24).** The proposed answer to
+> each [open question](#open-questions) (Q1–Q6) stands as the decision.
+> Q1 and Q3 reverse #188's Q5 and A1.
 
 Part of Epic #241. Builds on #188.
 
