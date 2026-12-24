@@ -72,16 +72,15 @@ function NewTokenValue({
         <fieldset className="segmented justify-self-start">
           <legend className="sr-only">MCP client</legend>
           {MCP_CLIENTS.map((c) => (
-            <label key={c.id} className="segmented-option">
-              <input
-                type="radio"
-                name="mcp-client"
-                className="segmented-input"
-                checked={client === c.id}
-                onChange={() => setClient(c.id)}
-              />
+            <button
+              key={c.id}
+              type="button"
+              className="segmented-option"
+              aria-pressed={client === c.id}
+              onClick={() => setClient(c.id)}
+            >
               {c.label}
-            </label>
+            </button>
           ))}
         </fieldset>
         <div className="flex items-center justify-between gap-2">
@@ -105,6 +104,19 @@ function NewTokenValue({
     </div>
   );
 }
+
+const SCOPES = [
+  {
+    scope: "read",
+    label: "Read",
+    hint: "Status, Inbox, Work Items, Conversations and reports.",
+  },
+  {
+    scope: "act",
+    label: "Act",
+    hint: "Read, plus ask the Foreman, make Work Items, approve specs, answer questions, retry and stop. Never merges.",
+  },
+] as const;
 
 /** New token: a name, a scope, the factories it reaches and an expiry. */
 function NewTokenForm({
@@ -130,9 +142,11 @@ function NewTokenForm({
     },
   });
   const noFactory = !all && picked.length === 0;
+  const scopeHint = SCOPES.find((s) => s.scope === scope)?.hint;
   return (
     <form
-      className="box-row grid gap-3"
+      className="bg-soft/40"
+      aria-label="New token"
       onSubmit={(event) => {
         event.preventDefault();
         make.mutate({
@@ -143,112 +157,130 @@ function NewTokenForm({
         });
       }}
     >
-      <div className="grid gap-1">
-        <label htmlFor={`${id}-name`} className="field-label">
-          Name
-        </label>
+      <div className="box-row limit-row">
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <label htmlFor={`${id}-name`} className="field-label">
+            Name
+          </label>
+          <span className="field-hint">
+            Shown as "via {name.trim() || "…"}" on what the token does.
+          </span>
+        </div>
         <input
           id={`${id}-name`}
-          className="input"
+          className="input w-full max-w-64"
           placeholder="Claude Code (laptop)"
           maxLength={80}
+          // biome-ignore lint/a11y/noAutofocus: the form opens on New token, to type its name.
+          autoFocus
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
-        <p className="text-meta text-muted">
-          Shown as "via {name.trim() || "…"}" on what the token does.
-        </p>
       </div>
-      <fieldset className="grid gap-1">
-        <legend className="field-label">Scope</legend>
-        <label className="flex items-center gap-2">
-          <input
-            type="radio"
-            name={`${id}-scope`}
-            checked={scope === "read"}
-            onChange={() => setScope("read")}
-          />
-          <span>
-            Read: status, Inbox, Work Items, Conversations and reports.
+      <div className="box-row limit-row">
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <span id={`${id}-scope`} className="field-label">
+            Scope
           </span>
-        </label>
-        <label className="flex items-center gap-2">
-          <input
-            type="radio"
-            name={`${id}-scope`}
-            checked={scope === "act"}
-            onChange={() => setScope("act")}
-          />
-          <span>
-            Act: also ask the Foreman, make Work Items, approve specs, answer
-            questions, retry and stop. Never merges.
-          </span>
-        </label>
-      </fieldset>
+          <span className="field-hint">{scopeHint}</span>
+        </div>
+        <fieldset className="segmented" aria-labelledby={`${id}-scope`}>
+          {SCOPES.map((option) => (
+            <button
+              key={option.scope}
+              type="button"
+              className="segmented-option"
+              aria-pressed={scope === option.scope}
+              onClick={() => setScope(option.scope)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </fieldset>
+      </div>
       {factories.length > 1 && (
-        <fieldset className="grid gap-1">
-          <legend className="field-label">Factories</legend>
-          <label className="flex items-center gap-2">
+        <div className="box-row grid gap-2">
+          <label className="switch-field">
+            <span className="grid min-w-0 gap-0.5">
+              <span className="field-label">Every factory</span>
+              <span className="field-hint">
+                {all
+                  ? "Including factories added later."
+                  : "Only the factories picked below."}
+              </span>
+            </span>
             <input
               type="checkbox"
+              role="switch"
+              className="automation-switch"
+              aria-checked={all}
               checked={all}
               onChange={(e) => setAll(e.target.checked)}
             />
-            <span>Every factory, including ones added later</span>
           </label>
-          {!all &&
-            factories.map((f) => (
-              <label key={f.slug} className="flex items-center gap-2 pl-6">
-                <input
-                  type="checkbox"
-                  checked={picked.includes(f.slug)}
-                  onChange={(e) =>
-                    setPicked((current) =>
-                      e.target.checked
-                        ? [...current, f.slug]
-                        : current.filter((s) => s !== f.slug),
-                    )
-                  }
-                />
-                <span>{f.name}</span>
-              </label>
-            ))}
-        </fieldset>
+          {!all && (
+            <fieldset className="flex flex-wrap gap-1.5">
+              <legend className="sr-only">Factories</legend>
+              {factories.map((f) => {
+                const on = picked.includes(f.slug);
+                return (
+                  <button
+                    key={f.slug}
+                    type="button"
+                    className="filter-pill"
+                    aria-pressed={on}
+                    onClick={() =>
+                      setPicked((current) =>
+                        on
+                          ? current.filter((s) => s !== f.slug)
+                          : [...current, f.slug],
+                      )
+                    }
+                  >
+                    # {f.slug}
+                  </button>
+                );
+              })}
+            </fieldset>
+          )}
+        </div>
       )}
-      <div className="limit-row">
-        <label htmlFor={`${id}-expiry`} className="field-label">
+      <div className="box-row limit-row">
+        <span id={`${id}-expiry`} className="field-label">
           Expires after
-        </label>
-        <select
-          id={`${id}-expiry`}
-          className="input w-auto"
-          value={days === null ? "" : String(days)}
-          onChange={(e) =>
-            setDays(e.target.value === "" ? null : Number(e.target.value))
-          }
-        >
+        </span>
+        <fieldset className="segmented" aria-labelledby={`${id}-expiry`}>
           {EXPIRY_DAYS.map((o) => (
-            <option key={o.label} value={o.days === null ? "" : o.days}>
+            <button
+              key={o.label}
+              type="button"
+              className="segmented-option"
+              aria-pressed={days === o.days}
+              onClick={() => setDays(o.days)}
+            >
               {o.label}
-            </option>
+            </button>
           ))}
-        </select>
+        </fieldset>
       </div>
-      {make.error && (
-        <p className="form-error" role="alert">
-          {make.error.message}
-        </p>
-      )}
-      <div className="flex gap-2">
+      <div className="box-row flex-wrap items-center justify-end">
+        {make.error && (
+          <p className="form-error mr-auto" role="alert">
+            {make.error.message}
+          </p>
+        )}
+        {noFactory && (
+          <p className="mr-auto text-muted">Pick at least one factory.</p>
+        )}
+        <button type="button" className="ghost" onClick={onCancel}>
+          Cancel
+        </button>
         <button
           type="submit"
           className="primary"
           disabled={make.isPending || !name.trim() || noFactory}
         >
-          Make token
-        </button>
-        <button type="button" className="ghost" onClick={onCancel}>
-          Cancel
+          {make.isPending ? "Making…" : "Make token"}
         </button>
       </div>
     </form>
@@ -356,12 +388,19 @@ export function AccessSection() {
           </button>
         )}
       </div>
-      <div className="box-row grid gap-1">
+      <div className="box-row grid gap-2">
         <p className="text-muted">
           Tokens let an MCP client such as Claude Code, Cursor or Codex use
-          Nakara at <code className="break-all">{url}</code>. A token works only
-          there, never on this page or its API.
+          Nakara. A token works only on the MCP URL, never on this page or its
+          API.
         </p>
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="field-label shrink-0">MCP URL</span>
+          <code className="min-w-0 truncate rounded-control bg-soft px-2 py-0.5">
+            {url}
+          </code>
+          <CopyButton text={url} label="URL" />
+        </div>
       </div>
       {mode === "form" && (
         <NewTokenForm
