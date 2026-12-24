@@ -8,6 +8,7 @@ import { Hono } from "hono";
 import type { AccessToken } from "../db/access-tokens.ts";
 import {
   type OperatorAccess,
+  type OperatorOptions,
   type OperatorRegistry,
   operatorServer,
 } from "../mcp/operator-tools.ts";
@@ -23,6 +24,8 @@ export type McpEnv = { Variables: { mcpCaller: McpCaller } };
 
 /** Tool calls per caller per minute (Q5). */
 export const MCP_CALLS_PER_MINUTE = 120;
+/** ask_foreman calls per caller per minute (Q5): each may start a paid turn. */
+export const ASKS_PER_MINUTE = 2;
 const MINUTE = 60_000;
 
 interface RpcMessage {
@@ -71,6 +74,8 @@ export function mcpRoutes(
   registry: OperatorRegistry,
   metrics: Metrics,
   limiter = new CallLimiter(MCP_CALLS_PER_MINUTE),
+  asks = new CallLimiter(ASKS_PER_MINUTE),
+  options: Pick<OperatorOptions, "fetchIssue" | "pollMs"> = {},
 ) {
   const { store } = registry;
   return new Hono<McpEnv>().all("/", async (c) => {
@@ -117,7 +122,11 @@ export function mcpRoutes(
       );
     }
 
-    const server = operatorServer(registry, caller.access);
+    const server = operatorServer(registry, caller.access, {
+      ...options,
+      via: caller.token?.name ?? "MCP",
+      askWait: () => asks.take(key, 1),
+    });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

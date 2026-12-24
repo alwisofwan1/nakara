@@ -33,6 +33,7 @@ export type Icon =
   | "github"
   | "send"
   | "clock"
+  | "plug"
   | "user";
 
 export type NeedsYouKind = "spec" | "question" | "pr" | "failed" | "none";
@@ -142,6 +143,14 @@ function sourceChip(item: WorkItem): ChipDto {
       return { kind: "source", label: "Telegram", icon: "send", url: null };
     case "slack":
       return { kind: "source", label: "Slack", icon: "send", url: null };
+    case "mcp":
+      return {
+        kind: "source",
+        // mcp:<token name>:<nonce> (#242).
+        label: item.source_ref?.replace(/^mcp:|:[^:]*$/g, "") || "MCP",
+        icon: "plug",
+        url: null,
+      };
     case "schedule":
       return {
         kind: "source",

@@ -77,6 +77,17 @@ export interface RoutedDto {
 }
 
 /** The routed card a message carries, if its meta holds a well-formed one. */
+/** The MCP token a message came through (#242), from its meta. */
+function viaOf(meta: string | null): string | undefined {
+  if (!meta) return undefined;
+  try {
+    const via = (JSON.parse(meta) as { via?: unknown }).via;
+    return typeof via === "string" ? via : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function routedOf(meta: string | null): RoutedDto | undefined {
   if (!meta) return undefined;
   try {
@@ -99,6 +110,8 @@ export type ConversationEntryDto =
       at: string;
       /** A routed mention's card (#150). */
       routed?: RoutedDto;
+      /** The MCP token an Operator's message came through (#242). */
+      via?: string;
     }
   | ({
       kind: "run";
@@ -334,6 +347,7 @@ const SOURCE_LABEL: Record<WorkItem["source"], string> = {
   schedule: "Schedule",
   manual: "Manual",
   conversation: "Conversation",
+  mcp: "MCP",
 };
 
 const modelLabel = (run: Run) =>
@@ -692,6 +706,7 @@ export function itemConversation(
         body: m.body,
         at: m.created_at,
         ...(routedOf(m.meta) && { routed: routedOf(m.meta) }),
+        ...(viaOf(m.meta) && { via: viaOf(m.meta) }),
       }),
     ),
     ...runs

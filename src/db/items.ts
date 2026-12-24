@@ -24,7 +24,9 @@ export interface WorkItem {
     | "schedule"
     | "telegram"
     | "slack"
-    | "conversation";
+    | "conversation"
+    /** An MCP client with an Access Token (#242); `source_ref` names the token. */
+    | "mcp";
   source_ref: string | null;
   source_url: string | null;
   repo: string | null;

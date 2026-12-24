@@ -46,6 +46,8 @@ export class ConversationService {
     answering?: readonly number[],
     /** Pending files to attach to the first message (#182). */
     files: readonly { id: number; name: string }[] = [],
+    /** The message's meta: the MCP token it came through (#242). */
+    meta?: unknown,
   ): Asked & { conversation: Conversation } {
     const started = this.store.transaction(() => {
       // A message of files only is titled by its first file (#182).
@@ -54,6 +56,7 @@ export class ConversationService {
         body,
         body.trim() || !files[0] ? undefined : files[0].name,
         "message",
+        meta,
       );
       this.store.repos.conversationFiles.attach(
         files.map((f) => f.id),
@@ -95,6 +98,8 @@ export class ConversationService {
     answering?: readonly number[],
     /** Pending files to attach to the message (#182). */
     files: readonly number[] = [],
+    /** The message's meta: the MCP token it came through (#242). */
+    meta?: unknown,
   ): Asked | undefined {
     const conversation =
       this.store.repos.conversations.conversation(conversationId);
@@ -104,7 +109,7 @@ export class ConversationService {
     const asked = this.store.transaction(() => {
       const message = this.store.repos.conversations.addMessage(
         conversationId,
-        { author: "operator", body: text },
+        { author: "operator", body: text, meta },
       );
       this.store.repos.conversationFiles.attach(
         files,
