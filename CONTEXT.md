@@ -74,7 +74,7 @@ The GitHub issue that records a **Work Item** for people outside Nakara.
 _Avoid_: calling the issue a "work item"
 
 **Intake**:
-The way a **Work Item** arrives: manual, GitHub label, schedule, Telegram, or made from a **Conversation**.
+The way a **Work Item** arrives: manual, GitHub label, schedule, Telegram, Slack, MCP (an Operator's MCP client with an Access Token, #242), or made from a **Conversation**.
 
 **Stage**:
 Where a **Work Item** is in the flow: intake, triage, planning, building, reviewing, handoff, complete or cancelled.

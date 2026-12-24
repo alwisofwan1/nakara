@@ -993,7 +993,14 @@ one at once. Each token may make 120 tool calls a minute.
 
 The read tools are `list_factories`, `factory_status`, `inbox`,
 `list_work_items`, `get_work_item`, `list_pull_requests`,
-`search_conversations`, `get_conversation` and `report`. A remote client
+`search_conversations`, `get_conversation` and `report`. An `act` token also
+gets the Operator's actions, through the same paths as the web UI, so Policy,
+the Budget and Spec approval hold: `ask_foreman` (starts or continues a
+Conversation; waits up to `wait` seconds, then returns `answering`; at most 2
+a minute), `work_item_from_conversation`, `create_work_item` (intake `mcp`),
+`approve_spec`, `request_changes`, `answer_question`, `retry`,
+`raise_budget`, `stop` and `cancel_work_item`. What an action records shows
+"via <token name>" in the thread. Nothing merges: a human merges. A remote client
 reaches `/mcp` as the web UI does: from an address in `NAKARA_ALLOW`, or
 through `NAKARA_PUBLIC_URL` behind Cloudflare Access or a tunnel.
 

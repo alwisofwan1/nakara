@@ -73,6 +73,7 @@ const INTAKE: Record<ItemViewDto["source"], string> = {
   schedule: "Schedule",
   manual: "Manual",
   conversation: "Conversation",
+  mcp: "MCP",
 };
 export const STAGE: Record<Stage, { label: string; tone: Tone }> = {
   intake: { label: "Intake", tone: "muted" },

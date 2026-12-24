@@ -131,6 +131,8 @@ export class ConversationRepository extends Repository {
      * (#182), so it still gets an auto-title.
      */
     source: "given" | "message" = "given",
+    /** The first message's meta, such as the MCP token it came through (#242). */
+    meta?: unknown,
   ): { conversation: Conversation; message: ConversationMessage } {
     const text = body.trim();
     if (!text && title === undefined)
@@ -149,7 +151,7 @@ export class ConversationRepository extends Repository {
       );
       const message = this.insertMessage(
         id,
-        { author: "operator", body: text },
+        { author: "operator", body: text, meta },
         at,
       );
       this.touch(id, message, at);

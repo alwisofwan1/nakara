@@ -234,6 +234,7 @@ function RowView({
             )
           }
           name={you ? "You" : entry.name}
+          tag={entry.via ? `via ${entry.via}` : null}
           at={entry.at}
         >
           {entry.id === 0 ? (

@@ -64,7 +64,12 @@ export class HumanInput {
   /** Approve or reject a spec, or answer a question, and wake the foreman. */
   answerApproval(
     approvalId: number,
-    decision: { approved?: boolean; answer: string },
+    decision: {
+      approved?: boolean;
+      answer: string;
+      /** The MCP token the answer came through (#242), shown on its message. */
+      via?: string;
+    },
   ): void {
     const approval = this.store.approval(approvalId);
     if (approval?.status !== "pending")
@@ -106,6 +111,7 @@ export class HumanInput {
         "human",
         decision.answer ||
           (decision.approved ? "Approved." : "Changes requested."),
+        decision.via ? { via: decision.via } : undefined,
       );
     });
     this.pump();

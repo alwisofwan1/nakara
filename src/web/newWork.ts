@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { MAX_ATTEMPTS } from "../db/attempts.ts";
 import type { Store, WorkItem } from "../db.ts";
@@ -158,6 +159,8 @@ export async function createNewWork(
    * item; and the Work Item it waits for, when linked (#148).
    */
   from?: { conversationId: number; waitsFor?: number; transcript?: string },
+  /** Made through /mcp (#242): the intake `mcp`, with the token's name. */
+  via?: { token: string },
 ): Promise<NewWorkResult> {
   const options = readNewWorkOptions(
     factory.store,
@@ -199,7 +202,12 @@ export async function createNewWork(
           ...common,
           title: input.title,
           request: input.request,
-          source: from ? "conversation" : "manual",
+          source: from ? "conversation" : via ? "mcp" : "manual",
+          // source_ref is UNIQUE: the token's name, then a nonce per item.
+          ...(via &&
+            !from && {
+              sourceRef: `mcp:${via.token}:${randomUUID().slice(0, 8)}`,
+            }),
           conversationId: from?.conversationId ?? null,
           waitsFor: from?.waitsFor ?? null,
           repo: input.repo,

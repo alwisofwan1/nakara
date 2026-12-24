@@ -7,6 +7,7 @@ import { loadConfig } from "../config.ts";
 import { Store, stubFactorySeed } from "../db.ts";
 import { GithubPoller } from "../intake/github.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
+import { readItem } from "./item-detail.ts";
 import { CallLimiter } from "./mcp.ts";
 import { createApp } from "./server.ts";
 
@@ -296,6 +297,204 @@ test("the Access Token API makes a token once, lists it without its value, and r
       200,
     );
     assert.equal(store.repos.accessTokens.verifyToken(value), undefined);
+  } finally {
+    store.close();
+  }
+});
+
+// ---------- slice 2: the Operator's actions ----------
+
+test("an act token lists the actions; nothing merges; a read token has none", async () => {
+  const { store, rpc } = fixture();
+  try {
+    const act = store.repos.accessTokens.createToken({
+      name: "a",
+      scope: "act",
+    });
+    const read = store.repos.accessTokens.createToken({
+      name: "r",
+      scope: "read",
+    });
+    const names = async (value: string) =>
+      ((await rpc(value, "tools/list")).body?.result?.tools ?? []).map(
+        (t) => t.name,
+      );
+    const acts = await names(act.value);
+    for (const tool of [
+      "ask_foreman",
+      "create_work_item",
+      "work_item_from_conversation",
+      "approve_spec",
+      "request_changes",
+      "answer_question",
+      "retry",
+      "raise_budget",
+      "stop",
+      "cancel_work_item",
+    ])
+      assert.ok(acts.includes(tool), tool);
+    assert.ok(!acts.some((name) => /merge/.test(name)));
+    assert.ok(!(await names(read.value)).includes("approve_spec"));
+    // The Operator's own proof acts too.
+    assert.ok((await names(OPERATOR)).includes("approve_spec"));
+  } finally {
+    store.close();
+  }
+});
+
+test("approve_spec approves once, shows the token on the thread, and says so the second time", async () => {
+  const { store, call } = fixture();
+  try {
+    const item = store.createItem({
+      title: "Add login",
+      request: "r",
+      source: "manual",
+    });
+    store.addApproval(item.id, "spec", "Approve the login spec?", null);
+    const { value } = store.repos.accessTokens.createToken({
+      name: "Claude Code (laptop)",
+      scope: "act",
+    });
+    const first = await call(value, "approve_spec", { id: item.id });
+    assert.equal(first?.isError, undefined, first?.content?.[0]?.text);
+    assert.equal(store.approvals(item.id)[0]?.status, "approved");
+    const said = store.messages(item.id).at(-1);
+    assert.deepEqual(JSON.parse(said?.meta ?? "{}"), {
+      via: "Claude Code (laptop)",
+    });
+    const entry = readItem(store, item.id)?.conversation.find(
+      (e) => e.kind === "message" && e.via,
+    );
+    assert.equal(
+      entry?.kind === "message" ? entry.via : undefined,
+      "Claude Code (laptop)",
+    );
+    const second = await call(value, "approve_spec", { id: item.id });
+    assert.equal(second?.isError, true);
+    assert.match(second?.content?.[0]?.text ?? "", /No spec waits/);
+    // A question is answered with answer_question, not approve_spec.
+    store.addApproval(item.id, "question", "Which repo?", null);
+    const answered = await call(value, "answer_question", {
+      id: item.id,
+      answer: "nakara",
+    });
+    assert.equal(answered?.isError, undefined, answered?.content?.[0]?.text);
+    assert.equal(
+      store.approvals(item.id).find((a) => a.kind === "question")?.answer,
+      "nakara",
+    );
+  } finally {
+    store.close();
+  }
+});
+
+test("create_work_item goes through New work's Policy, and an item it makes has the intake mcp", async () => {
+  const { store, registry, call } = fixture();
+  try {
+    const { value } = store.repos.accessTokens.createToken({
+      name: "cursor",
+      scope: "act",
+    });
+    const home = store.repos.factories.defaultFactory();
+    // No definition is loaded yet: New work's own refusal comes back.
+    const refused = await call(value, "create_work_item", {
+      factory: home.slug,
+      title: "Add retry",
+      request: "r",
+    });
+    assert.equal(refused?.isError, true);
+    assert.match(
+      refused?.content?.[0]?.text ?? "",
+      /No valid factory definition/,
+    );
+
+    assert.ok((await registry.default.reloadDefinition()).ok);
+    registry.default.pump = async () => {};
+    const made = await call(value, "create_work_item", {
+      factory: home.slug,
+      title: "Add retry",
+      request: "When a run fails, offer Retry.",
+    });
+    assert.equal(made?.isError, undefined, made?.content?.[0]?.text);
+    const id = (made?.structuredContent?.item as { id: number } | undefined)
+      ?.id as number;
+    const item = store.item(id);
+    assert.equal(item?.source, "mcp");
+    assert.match(item?.source_ref ?? "", /^mcp:cursor:/);
+    // A second one from the same token is its own item (source_ref is unique).
+    const again = await call(value, "create_work_item", {
+      factory: home.slug,
+      title: "Add retry 2",
+      request: "r",
+    });
+    assert.equal(again?.isError, undefined, again?.content?.[0]?.text);
+  } finally {
+    store.close();
+  }
+});
+
+test("ask_foreman starts a Conversation via the token, returns answering at wait 0, and holds 2 asks a minute", async () => {
+  const { store, call } = fixture();
+  try {
+    const { value } = store.repos.accessTokens.createToken({
+      name: "desk",
+      scope: "act",
+    });
+    const home = store.repos.factories.defaultFactory();
+    const asked = await call(value, "ask_foreman", {
+      factory: home.slug,
+      message: "What is blocked?",
+      wait: 0,
+    });
+    assert.equal(asked?.isError, undefined, asked?.content?.[0]?.text);
+    const id = asked?.structuredContent?.conversation as number;
+    const [first] = store.repos.conversations.messages(id);
+    assert.equal(first?.body, "What is blocked?");
+    assert.deepEqual(JSON.parse(first?.meta ?? "{}"), { via: "desk" });
+    const again = await call(value, "ask_foreman", {
+      conversation: id,
+      message: "And harbor?",
+      wait: 0,
+    });
+    assert.equal(again?.isError, undefined, again?.content?.[0]?.text);
+    const third = await call(value, "ask_foreman", {
+      conversation: id,
+      message: "One more",
+      wait: 0,
+    });
+    assert.equal(third?.isError, true);
+    assert.match(third?.content?.[0]?.text ?? "", /2 asks a minute/);
+  } finally {
+    store.close();
+  }
+});
+
+test("retry, stop and cancel say Policy's reason, and cancel records who cancelled", async () => {
+  const { store, call } = fixture();
+  try {
+    const { value } = store.repos.accessTokens.createToken({
+      name: "cli",
+      scope: "act",
+    });
+    const item = store.createItem({
+      title: "Fix footer",
+      request: "r",
+      source: "manual",
+    });
+    const retry = await call(value, "retry", { id: item.id });
+    assert.equal(retry?.isError, true);
+    const stop = await call(value, "stop", { id: item.id });
+    assert.match(stop?.content?.[0]?.text ?? "", /Nothing runs/);
+    const cancel = await call(value, "cancel_work_item", { id: item.id });
+    assert.equal(cancel?.isError, undefined, cancel?.content?.[0]?.text);
+    assert.equal(store.item(item.id)?.stage, "cancelled");
+    assert.ok(
+      store
+        .messages(item.id)
+        .some((m) => m.body === "Cancelled." && m.meta === '{"via":"cli"}'),
+    );
+    const closed = await call(value, "cancel_work_item", { id: item.id });
+    assert.match(closed?.content?.[0]?.text ?? "", /closed/);
   } finally {
     store.close();
   }

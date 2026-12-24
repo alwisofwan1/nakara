@@ -67,6 +67,12 @@ const replies = (n: number) => `${n} ${n === 1 ? "reply" : "replies"}`;
  * A link to the feed a Conversation lives in: its factory's Threads, or
  * Home (slug null, #147), with the Conversation open when given.
  */
+/** The MCP token an Operator's message came through (#242). */
+const viaOf = (meta: unknown): string | undefined => {
+  const via = (meta as { via?: unknown } | null)?.via;
+  return typeof via === "string" ? via : undefined;
+};
+
 function FeedLink({
   slug,
   conversation,
@@ -818,6 +824,9 @@ function MessageRow({
           <span className="message-name">{foreman ? "Foreman" : "You"}</span>
           {foreman && message.factory && (
             <span className="message-tag">#{message.factory}</span>
+          )}
+          {!foreman && viaOf(message.meta) && (
+            <span className="message-tag">via {viaOf(message.meta)}</span>
           )}
           {(message.meta as { stopped?: boolean } | null)?.stopped && (
             <span className="message-tag">Stopped by you</span>

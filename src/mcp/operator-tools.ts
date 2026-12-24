@@ -8,12 +8,16 @@ import { z } from "zod";
 
 import type { AccessScope } from "../db/access-tokens.ts";
 import { dailySpend } from "../orchestrator/daily-budget.ts";
-import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { answerCommand } from "../web/commands.ts";
 import { readConversation } from "../web/conversations.ts";
 import { readFactories } from "../web/factories.ts";
 import { readInbox } from "../web/inbox.ts";
 import { type ConversationEntryDto, readItem } from "../web/item-detail.ts";
+import {
+  type ActionContext,
+  type ActionRegistry,
+  registerOperatorActions,
+} from "./operator-actions.ts";
 
 /** What a client on /mcp may reach: its token's scope and factories. */
 export interface OperatorAccess {
@@ -22,10 +26,18 @@ export interface OperatorAccess {
   factories: ReadonlySet<number> | null;
 }
 
-export type OperatorRegistry = Pick<
-  FactoryRegistry,
-  "store" | "factories" | "config" | "default"
->;
+export type OperatorRegistry = ActionRegistry;
+
+/** What actions need beyond the access: who they are recorded as, and the ask limit. */
+export interface OperatorOptions {
+  /** The token's name, shown as "via …" on what an action records. */
+  via?: string;
+  /** Seconds before another ask_foreman may start; 0 when it may now. */
+  askWait?: () => number;
+  fetchIssue?: ActionContext["fetchIssue"];
+  pollMs?: number;
+  now?: () => Date;
+}
 
 const READ = { readOnlyHint: true, openWorldHint: false } as const;
 const PAGE = 50;
@@ -71,8 +83,9 @@ function entryLine(e: ConversationEntryDto): string {
 export function operatorServer(
   registry: OperatorRegistry,
   access: OperatorAccess,
-  now: () => Date = () => new Date(),
+  options: OperatorOptions = {},
 ): McpServer {
+  const now = options.now ?? (() => new Date());
   const { store, config } = registry;
   const server = new McpServer(
     { name: "nakara", version: "0.1.0" },
@@ -450,6 +463,16 @@ export function operatorServer(
       return answer === null ? notFound(`Factory ${factory}`) : text(answer);
     },
   );
+
+  if (access.scope === "act")
+    registerOperatorActions(server, registry, {
+      sees,
+      via: options.via ?? "MCP",
+      askWait: options.askWait ?? (() => 0),
+      link,
+      fetchIssue: options.fetchIssue,
+      pollMs: options.pollMs,
+    });
 
   return server;
 }
