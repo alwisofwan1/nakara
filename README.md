@@ -1111,6 +1111,19 @@ name (#243):
     them from the secrets file.
   - GitHub's hosted server does not let Nakara register itself, so GitHub
     stays token-only.
+- **The MCP Registry.** **Browse** on the Connectors tab searches
+  `registry.modelcontextprotocol.io` from the host (cached 10 minutes; off
+  when `NAKARA_OFFLINE=true`). Each result shows its publisher, version and
+  ways to run it: an npm or PyPI package over stdio, pinned to the version,
+  or its hosted streamable-HTTP URL. Picking one fills the custom form with
+  the secrets it declares. The Registry lists no tools: save the secrets,
+  **Test**, then use the read-only tools the server serves.
+- **Paste a config.** The custom form takes a Claude Desktop, Cursor, VS Code
+  or Windsurf MCP config. Its literal keys and tokens (by key name, or a long
+  token-like value) go to the secrets file first, and the form gets
+  `{{NAME}}` in their place, so `factory.yaml` never holds a value.
+- A Connector added from the Registry or a paste is marked **unverified**,
+  on its card and in the Hub, until a read or Test serves its tools.
 
 ## Security
 

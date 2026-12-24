@@ -21,7 +21,8 @@ test("the Connectors tab lists the catalog and, for a repository-owned definitio
     page.getByText("None yet. Add one from the catalog below."),
   ).toBeVisible();
   const catalog = page.locator(".connector-catalog > li");
-  await expect(catalog).toHaveCount(9);
+  // Eight entries, the MCP Registry (#243) and a custom server.
+  await expect(catalog).toHaveCount(10);
   for (const title of ["GitHub", "Sentry", "Linear", "Notion", "Grafana"])
     await expect(catalog.getByText(title, { exact: true })).toBeVisible();
   await expect(
@@ -29,6 +30,7 @@ test("the Connectors tab lists the catalog and, for a repository-owned definitio
   ).toBeVisible();
   for (const add of await catalog.getByRole("button", { name: "Add" }).all())
     await expect(add).toBeDisabled();
+  await expect(catalog.getByRole("button", { name: "Browse" })).toBeDisabled();
   if (testInfo.project.name !== "dev")
     await page.screenshot({
       path: testInfo.outputPath("connectors.png"),

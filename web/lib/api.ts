@@ -325,6 +325,13 @@ export const removeConnector = (slug: string, name: string, revision: string) =>
   );
 
 /** Every factory's Connectors and the catalog, for Home (#188). */
+/** Searches the MCP Registry from the host (#243, slice 4). */
+export const searchMcpRegistry = (q: string) =>
+  body(
+    client.connectors.registry.$get({ query: { q } }),
+    "Unable to search the MCP Registry",
+  );
+
 export const homeConnectorsQuery = queryOptions({
   queryKey: ["connectors", "home"],
   queryFn: () =>

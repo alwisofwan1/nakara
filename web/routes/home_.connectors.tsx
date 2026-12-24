@@ -192,6 +192,7 @@ function HubUse({ slug, server }: { slug: string; server: Server }) {
           {STATUS[server.status]}
           {!server.conversation && " · agents only"}
           {server.missingSecrets.length > 0 && " · secret missing"}
+          {server.unverified && " · unverified"}
         </span>
         <span className="ml-auto text-caption text-muted tabular-nums">
           {u.calls} {u.calls === 1 ? "call" : "calls"} in 7 days

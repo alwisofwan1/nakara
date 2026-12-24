@@ -100,6 +100,11 @@ const env = z.object({
     .enum(["true", "false"])
     .default("true")
     .transform((v) => v === "true"),
+  /** Nakara calls no outside directory, such as the MCP Registry (#243). */
+  NAKARA_OFFLINE: z
+    .enum(["true", "false", "1", "0", ""])
+    .default("")
+    .transform((v) => v === "true" || v === "1"),
   /** Bot from @BotFather; notifications and replies go through long polling, no webhook. */
   NAKARA_TELEGRAM_BOT_TOKEN: z.string().default(""),
   /** The only chat the bot listens to. Unset: the bot logs the chat ids that message it. */
@@ -188,6 +193,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env) {
     /** A Conversation Turn reuses repositories fetched this recently (#168). */
     conversationFetchSeconds: e.NAKARA_CONVERSATION_FETCH_SECONDS,
     githubMirror: e.NAKARA_GITHUB_MIRROR,
+    offline: e.NAKARA_OFFLINE,
     backup: {
       dir: e.NAKARA_BACKUP_DIR
         ? resolve(e.NAKARA_BACKUP_DIR)
