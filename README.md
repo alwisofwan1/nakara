@@ -1031,7 +1031,8 @@ mcpServers:
 ```
 
 Put `LINEAR_API_KEY=...` in `NAKARA_SECRETS_FILE` (default
-`$NAKARA_DATA_DIR/secrets.env`, mode 600), check the files with
+`$NAKARA_DATA_DIR/secrets.env`, mode 600), or paste it on the Connectors tab
+(see below), check the files with
 `npm run validate -- factory`, and reload. The reload adds reach, so it waits
 for your approval on the Definition page. Every call shows on the run page and
 in the log as `tool.called`.
@@ -1056,6 +1057,28 @@ mcpServers:
       Authorization: "Bearer {{LINEAR_FACTORY_BOT_KEY}}"
     tools: [get_issue, list_issues, create_comment]
 ```
+
+### Connectors: secrets and Test
+
+A factory's **Connectors** tab lists its MCP servers with each secret they
+name (#243):
+
+- **Secrets.** A missing secret has a write-only field: paste the value and
+  Save. Nakara writes `NAME=value` into `NAKARA_SECRETS_FILE` through a new
+  mode-600 file renamed over the old one, keeping every other line and
+  comment. The value is never returned, shown or logged (the log has
+  `secret.set` with the name only); the field then reads "Set" with when, and
+  **Replace** writes a new one. A secret no server or agent uses any more is
+  listed under **Unused secrets** with **Remove**. Only the Operator's own
+  proof reaches `/api/secrets`, never an Access Token.
+- **Test** starts the Connector in the Foreman's sandbox, on the egress the
+  turn would get, lists its tools and exits within 30 s. No model runs. It
+  shows which tools the server marks read-only and which a Conversation is
+  offered, or why it failed: a missing secret, a host not allowed, a 401, or a
+  command the runner image lacks. The result is the Connector's last read.
+  A Test runs on its own once its last missing secret is saved, and beside
+  **Approve** while a new Connector waits; it never blocks approval. The add
+  dialog tests a draft before Save.
 
 ## Security
 

@@ -29,4 +29,39 @@
     @apply grid gap-1;
     grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
   }
+  /* A secret by name: set, or a write-only field (#243). */
+  .connector-secrets {
+    @apply grid gap-2 rounded-control bg-soft/50 p-3;
+  }
+  .secret-field {
+    @apply grid gap-1;
+  }
+  /* What a Test or read found (#243). */
+  .read-result {
+    @apply grid gap-1.5 rounded-control border border-line p-3 text-meta;
+  }
+  .read-result.read-failed {
+    @apply border-bad/40 bg-bad-soft/40;
+  }
+  .read-tools {
+    @apply flex flex-wrap gap-1;
+  }
+  .read-tool {
+    @apply inline-flex items-center gap-1.5 rounded-chip border border-line px-inset-badge text-caption;
+  }
+  .read-tool-tag {
+    @apply text-muted;
+  }
+  .read-tool-offered {
+    @apply border-ok/40;
+  }
+  .read-tool-offered .read-tool-tag {
+    @apply text-ok;
+  }
+  .read-tool-unsafe .read-tool-tag {
+    @apply text-attn;
+  }
+  .read-tool-unlisted {
+    @apply text-muted;
+  }
 }

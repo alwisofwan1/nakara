@@ -22,6 +22,24 @@ export interface GateStatus {
   error?: string;
 }
 
+/** Every tool a Connector serves, through each page of tools/list. */
+export async function servedTools(client: Client): Promise<Tool[]> {
+  const served: Tool[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await client.listTools(cursor ? { cursor } : {});
+    served.push(...page.tools);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return served;
+}
+
+/** A Test's answer (#243): what a Connector serves, beside what the gate would offer. */
+export interface GateList extends GateStatus {
+  /** Every tool it serves, and whether its server marks it read-only. */
+  served: { tool: string; readOnly: boolean }[];
+}
+
 /** The tools to offer: those listed by the Operator that the server marks read-only. */
 export function readOnlyTools(
   served: Tool[],
@@ -67,13 +85,7 @@ export async function serveGate({
     (opened ??= (async () => {
       try {
         const client = await connect();
-        const served: Tool[] = [];
-        let cursor: string | undefined;
-        do {
-          const page = await client.listTools(cursor ? { cursor } : {});
-          served.push(...page.tools);
-          cursor = page.nextCursor;
-        } while (cursor);
+        const served = await servedTools(client);
         const { offered, withheld } = readOnlyTools(served, tools);
         report({
           connector,

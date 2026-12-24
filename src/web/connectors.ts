@@ -21,6 +21,11 @@ import {
   type ConnectorRead,
   connectorReadKey,
 } from "../orchestrator/conversation-connectors.ts";
+import {
+  type ConnectorTest,
+  type TestTarget,
+  testConnector,
+} from "../orchestrator/connector-test.ts";
 import type { Factory } from "../orchestrator/factory.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { readSecrets } from "../secrets.ts";
@@ -93,7 +98,8 @@ function secretsOf(s: RawServer): string[] {
   ].filter(Boolean);
 }
 
-export async function readConnectors(factory: Factory): Promise<ConnectorsDto> {
+/** factory.yaml's MCP servers as written, and the file's bytes. */
+async function fileServers(factory: Factory) {
   const dir = factory.config.definitionDir;
   const bytes = await readFile(join(dir, FACTORY_FILE)).catch(() => null);
   let file: Record<string, unknown> = {};
@@ -106,6 +112,32 @@ export async function readConnectors(factory: Factory): Promise<ConnectorsDto> {
     file.mcpServers && typeof file.mcpServers === "object"
       ? (file.mcpServers as Record<string, RawServer>)
       : {};
+  return { bytes, servers };
+}
+
+const record = (v: unknown): Record<string, string> =>
+  v && typeof v === "object"
+    ? Object.fromEntries(
+        Object.entries(v).filter(
+          (e): e is [string, string] => typeof e[1] === "string",
+        ),
+      )
+    : {};
+
+/** What a Test reads of a server as written: its transport, listed tools and hosts. */
+function testTargetOf(name: string, s: RawServer): TestTarget | null {
+  const server =
+    typeof s.url === "string"
+      ? { url: s.url, headers: record(s.headers) }
+      : typeof s.command === "string"
+        ? { command: s.command, args: strings(s.args), env: record(s.env) }
+        : null;
+  if (!server) return null;
+  return { name, server, tools: strings(s.tools), hosts: hostsOf(s) };
+}
+
+export async function readConnectors(factory: Factory): Promise<ConnectorsDto> {
+  const { bytes, servers } = await fileServers(factory);
   const running = factory.definition?.factory.mcpServers ?? {};
   const pending = factory.pendingReach();
   let secretsProblem: string | null = null;
@@ -241,110 +273,201 @@ const apiError = (code: string, message: string) => ({
   error: { code, message },
 });
 
-export function connectorRoutes() {
-  return new Hono<{ Variables: { factory: Factory } }>()
-    .get("/", async (c) => c.json(await readConnectors(c.var.factory), 200))
-    .put(
-      "/:name",
-      nameParam,
-      validator("json", (value, c) => {
-        const parsed = putBody.safeParse(value);
-        if (!parsed.success)
-          return c.json(
-            apiError(
-              "invalid",
-              parsed.error.issues[0]?.message ?? "Invalid connector",
-            ),
-            400,
-          );
-        return parsed.data;
-      }),
-      async (c) => {
-        const { name } = c.req.valid("param");
-        const body = c.req.valid("json");
-        if (c.var.factory.record?.definition_mode !== "managed")
-          return c.json(
-            apiError(
-              "read_only",
-              "This factory's definition lives in its repository: add the server to factory.yaml there.",
-            ),
-            409,
-          );
-        const edit = connectorEdit(body);
-        if (!edit)
-          return c.json(
-            apiError("invalid", `No catalog entry ${body.catalog}.`),
-            400,
-          );
-        const result = await c.var.factory.saveConnector(
-          name,
-          edit,
-          body.revision,
-        );
-        if (!result.ok && result.code === "conflict")
-          return c.json(apiError("conflict", result.message), 409);
-        if (!result.ok)
-          return c.json(
-            {
-              error: {
-                code: "invalid_definition",
-                message: `The connector would make the definition invalid; nothing was saved: ${result.errors.map((e) => e.message).join("; ")}`,
-                problems: result.errors.map(problemDto),
-              },
-            },
-            422,
-          );
-        return c.json(
-          {
-            ...(result.reload
-              ? checkResultDto(result.reload)
-              : { ok: true, errors: [], warnings: [] }),
-            revision: result.revision ?? body.revision,
-            pending: c.var.factory.pendingReach(),
-          },
-          200,
-        );
-      },
-    )
-    .delete(
-      "/:name",
-      validator("json", (value, c) => {
-        const parsed = z.object({ revision: z.string() }).safeParse(value);
-        if (!parsed.success)
-          return c.json(apiError("invalid", "Send the file's revision."), 400);
-        return parsed.data;
-      }),
-      async (c) => {
-        const name = c.req.param("name");
-        if (c.var.factory.record?.definition_mode !== "managed")
-          return c.json(
-            apiError(
-              "read_only",
-              "This factory's definition lives in its repository.",
-            ),
-            409,
-          );
-        const result = await c.var.factory.saveConnector(
-          name,
-          null,
-          c.req.valid("json").revision,
-        );
-        if (!result.ok && result.code === "conflict")
-          return c.json(apiError("conflict", result.message), 409);
-        if (!result.ok)
-          return c.json(
-            {
-              error: {
-                code: "invalid_definition",
-                message: result.errors.map((e) => e.message).join("; "),
-                problems: result.errors.map(problemDto),
-              },
-            },
-            422,
-          );
-        return c.json({ ok: true, revision: result.revision ?? null }, 200);
-      },
+/** Runs a Test in the factory's Foreman sandbox; a saved Connector keeps it as its last read. */
+async function runTest(
+  factory: Factory,
+  target: TestTarget,
+  keep: boolean,
+): Promise<ConnectorTest> {
+  const def = factory.definition;
+  const log = factory.telemetry.log;
+  const result: ConnectorTest = def
+    ? await testConnector(def, factory.config, target, (value) =>
+        log.addSecret(value),
+      )
+    : {
+        connector: target.name,
+        offered: [],
+        withheld: [],
+        served: [],
+        error: "The factory has no valid definition loaded.",
+        at: new Date().toISOString(),
+        test: true,
+        ms: 0,
+      };
+  log.info("connector.tested", {
+    connector: target.name,
+    ok: !result.error,
+    ms: result.ms,
+  });
+  const id = factory.record?.id;
+  if (keep && id !== undefined)
+    factory.store.repos.kv.setKv(
+      connectorReadKey(id, target.name),
+      JSON.stringify(result),
     );
+  return result;
+}
+
+export function connectorRoutes() {
+  return (
+    new Hono<{ Variables: { factory: Factory } }>()
+      .get("/", async (c) => c.json(await readConnectors(c.var.factory), 200))
+      // Test a draft from the add form (#243): the body a save would send,
+      // without the revision; its secrets are read from the file, saved first.
+      .post(
+        "/test",
+        validator("json", (value, c) => {
+          const parsed = putBody
+            .omit({ revision: true })
+            .extend({ name: z.string().regex(NAME) })
+            .safeParse(value);
+          if (!parsed.success)
+            return c.json(
+              apiError(
+                "invalid",
+                parsed.error.issues[0]?.message ?? "Invalid connector",
+              ),
+              400,
+            );
+          return parsed.data;
+        }),
+        async (c) => {
+          const { name, ...body } = c.req.valid("json");
+          const edit = connectorEdit(body);
+          if (!edit?.server)
+            return c.json(
+              apiError("invalid", "Give the server's command or URL."),
+              400,
+            );
+          const target = testTargetOf(name, {
+            ...edit.server,
+            tools: edit.tools ?? [],
+            egress: edit.egress ?? [],
+          });
+          if (!target)
+            return c.json(
+              apiError("invalid", "Give the server's command or URL."),
+              400,
+            );
+          return c.json(await runTest(c.var.factory, target, false), 200);
+        },
+      )
+      // Test a Connector as factory.yaml has it, applied or waiting (#243).
+      .post("/:name/test", nameParam, async (c) => {
+        const { name } = c.req.valid("param");
+        const raw = (await fileServers(c.var.factory)).servers[name];
+        const target =
+          raw && typeof raw === "object" ? testTargetOf(name, raw) : null;
+        if (!target)
+          return c.json(apiError("not_found", `No server ${name}.`), 404);
+        return c.json(await runTest(c.var.factory, target, true), 200);
+      })
+      .put(
+        "/:name",
+        nameParam,
+        validator("json", (value, c) => {
+          const parsed = putBody.safeParse(value);
+          if (!parsed.success)
+            return c.json(
+              apiError(
+                "invalid",
+                parsed.error.issues[0]?.message ?? "Invalid connector",
+              ),
+              400,
+            );
+          return parsed.data;
+        }),
+        async (c) => {
+          const { name } = c.req.valid("param");
+          const body = c.req.valid("json");
+          if (c.var.factory.record?.definition_mode !== "managed")
+            return c.json(
+              apiError(
+                "read_only",
+                "This factory's definition lives in its repository: add the server to factory.yaml there.",
+              ),
+              409,
+            );
+          const edit = connectorEdit(body);
+          if (!edit)
+            return c.json(
+              apiError("invalid", `No catalog entry ${body.catalog}.`),
+              400,
+            );
+          const result = await c.var.factory.saveConnector(
+            name,
+            edit,
+            body.revision,
+          );
+          if (!result.ok && result.code === "conflict")
+            return c.json(apiError("conflict", result.message), 409);
+          if (!result.ok)
+            return c.json(
+              {
+                error: {
+                  code: "invalid_definition",
+                  message: `The connector would make the definition invalid; nothing was saved: ${result.errors.map((e) => e.message).join("; ")}`,
+                  problems: result.errors.map(problemDto),
+                },
+              },
+              422,
+            );
+          return c.json(
+            {
+              ...(result.reload
+                ? checkResultDto(result.reload)
+                : { ok: true, errors: [], warnings: [] }),
+              revision: result.revision ?? body.revision,
+              pending: c.var.factory.pendingReach(),
+            },
+            200,
+          );
+        },
+      )
+      .delete(
+        "/:name",
+        validator("json", (value, c) => {
+          const parsed = z.object({ revision: z.string() }).safeParse(value);
+          if (!parsed.success)
+            return c.json(
+              apiError("invalid", "Send the file's revision."),
+              400,
+            );
+          return parsed.data;
+        }),
+        async (c) => {
+          const name = c.req.param("name");
+          if (c.var.factory.record?.definition_mode !== "managed")
+            return c.json(
+              apiError(
+                "read_only",
+                "This factory's definition lives in its repository.",
+              ),
+              409,
+            );
+          const result = await c.var.factory.saveConnector(
+            name,
+            null,
+            c.req.valid("json").revision,
+          );
+          if (!result.ok && result.code === "conflict")
+            return c.json(apiError("conflict", result.message), 409);
+          if (!result.ok)
+            return c.json(
+              {
+                error: {
+                  code: "invalid_definition",
+                  message: result.errors.map((e) => e.message).join("; "),
+                  problems: result.errors.map(problemDto),
+                },
+              },
+              422,
+            );
+          return c.json({ ok: true, revision: result.revision ?? null }, 200);
+        },
+      )
+  );
 }
 
 /** One factory's Connectors, for Home (#188, slice 3). */

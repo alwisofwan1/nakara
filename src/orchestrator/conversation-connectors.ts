@@ -98,7 +98,16 @@ export const connectorReadKey = (factoryId: number, name: string) =>
   `connector:${factoryId}:${name}:last`;
 
 /** A Connector's last read: when, and what the gate offered or why it could not. */
-export type ConnectorRead = GateStatus & { at: string };
+export type ConnectorRead = GateStatus & {
+  at: string;
+  /** Set when a Test (#243) made this read, not a Conversation turn. */
+  test?: true;
+  ms?: number;
+  /** A Test's list of every tool served, read-only or not. */
+  served?: { tool: string; readOnly: boolean }[];
+  /** A failed Test's reason in the Operator's words. */
+  explain?: string;
+};
 
 /** What each Connector offered in the turn, or why it could not; empty without Connectors. */
 export async function connectorStatuses(

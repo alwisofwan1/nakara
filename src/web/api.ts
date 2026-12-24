@@ -95,6 +95,7 @@ import {
 import { readSetup, repositoriesOf, verifyGithubToken } from "./setup.ts";
 import { readThreads } from "./thread.ts";
 import { accessTokenRoutes } from "./access-tokens.ts";
+import { secretRoutes } from "./secrets.ts";
 import { readBlueprint } from "./blueprint.ts";
 import {
   type FetchPullRequest,
@@ -1061,6 +1062,7 @@ export function createApi(
     )
     // Access Tokens for /mcp (#242).
     .route("/access-tokens", accessTokenRoutes(store, config.publicUrl))
+    .route("/secrets", secretRoutes(registry, config.secretsPath))
     .route(
       "/github-app",
       githubAppRoutes(registry, config, githubApp, retimePoll),
