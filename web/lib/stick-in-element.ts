@@ -1,0 +1,133 @@
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+
+/** How close to the foot still counts as reading the newest message. */
+export const NEAR_FOOT = 80;
+
+/** Whether a scroller sits at its foot, give or take `NEAR_FOOT` pixels. */
+export const atFootOf = (el: {
+  scrollHeight: number;
+  scrollTop: number;
+  clientHeight: number;
+}) => el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_FOOT;
+
+const reduced = () =>
+  typeof matchMedia === "function" &&
+  matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export interface ElementAnchor {
+  /** Something new landed below while the Operator read above. */
+  newBelow: boolean;
+  /** Take the view to the newest message and hold it there again. */
+  jump: (smooth?: boolean) => void;
+}
+
+/**
+ * Keep a scrolling thread at its newest message, as Slack does: it opens at
+ * its foot before paint (again whenever `view` changes, such as another
+ * Work Item), and while it is there the content growing (a new message, a
+ * run's live card, images loading) keeps it there. Scrolling up by hand lets
+ * go, and a key not seen before then sets `newBelow`; scrolling back to the
+ * foot holds again.
+ */
+export function useStickInElement(
+  ref: RefObject<HTMLElement | null>,
+  view: unknown,
+  keys: readonly string[],
+): ElementAnchor {
+  const stick = useRef(true);
+  const smoothing = useRef(false);
+  const [newBelow, setNewBelow] = useState(false);
+
+  const toFoot = useCallback(
+    (smooth = false) => {
+      const el = ref.current;
+      if (!el) return;
+      const behavior = smooth && !reduced() ? "smooth" : "auto";
+      if (typeof el.scrollTo === "function")
+        el.scrollTo({ top: el.scrollHeight, behavior });
+      else el.scrollTop = el.scrollHeight;
+    },
+    [ref],
+  );
+
+  // A new thread opens at its foot, before the browser paints it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per view.
+  useLayoutEffect(() => {
+    stick.current = true;
+    setNewBelow(false);
+    toFoot();
+  }, [view]);
+
+  // A message not seen before, while the Operator reads above.
+  const known = useRef<ReadonlySet<string> | null>(null);
+  const signature = keys.join(" ");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keys change with their signature.
+  useEffect(() => {
+    const was = known.current;
+    known.current = new Set(keys);
+    if (was && !stick.current && keys.some((key) => !was.has(key)))
+      setNewBelow(true);
+  }, [signature]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on a new view only.
+  useEffect(() => {
+    known.current = null;
+  }, [view]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Only a scroll the Operator made lets go; the thread's own do not.
+    let byHand = false;
+    const hand = () => {
+      byHand = true;
+      smoothing.current = false;
+    };
+    const scrolled = () => {
+      const foot = atFootOf(el);
+      if (smoothing.current) {
+        if (foot) smoothing.current = false;
+        return;
+      }
+      if (byHand) stick.current = foot;
+      if (foot) setNewBelow(false);
+    };
+    const keep = () => {
+      if (stick.current) toFoot(smoothing.current);
+    };
+    const events = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
+    for (const name of events)
+      el.addEventListener(name, hand, { passive: true });
+    el.addEventListener("scroll", scrolled, { passive: true });
+    const grown = new ResizeObserver(keep);
+    grown.observe(el);
+    for (const child of Array.from(el.children)) grown.observe(child);
+    // Children come and go with the thread; watch the new ones too.
+    const added = new MutationObserver(() => {
+      for (const child of Array.from(el.children)) grown.observe(child);
+      keep();
+    });
+    added.observe(el, { childList: true });
+    return () => {
+      for (const name of events) el.removeEventListener(name, hand);
+      el.removeEventListener("scroll", scrolled);
+      grown.disconnect();
+      added.disconnect();
+    };
+  }, [ref, toFoot]);
+
+  const jump = (smooth = true) => {
+    stick.current = true;
+    smoothing.current = smooth;
+    setNewBelow(false);
+    toFoot(smooth);
+  };
+
+  return { newBelow, jump };
+}

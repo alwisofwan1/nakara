@@ -797,6 +797,14 @@ The Work Item as a conversation, in time order.
   `composer-min` to `composer-max`, an @ button, the hint "Enter to send · Shift+Enter for a new
   line", and a `send` button in `accent-btn` (30% opacity while empty). Typing `@` opens a
   `mention-list` with `--shadow-float`.
+- **In the Threads panel** (`item-panel`), it reads like a Slack thread: a compact header (title,
+  status pill, Cancel; one facts row of PR, budget and "Stage: X · n of 7"), the conversation
+  scrolling on its own (`item-panel-scroll`), opening at its newest message and following new ones
+  while the Operator is at its foot, with "New activity" when they read above; the ask, action
+  and verify cards and the composer pinned under it (`item-panel-foot`, top `line`, the cards
+  capped at 45% of the screen). Past 20 rows the oldest fold behind "Show N earlier messages".
+  ArrowUp in an empty composer goes to the newest message. Properties are the bar's ⓘ Details
+  popover (`popover-panel`, `--shadow-float`); the item page keeps them beside the thread.
 
 ### Feed post (Threads tab)
 

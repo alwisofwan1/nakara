@@ -1,8 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { raiseReviewLimit } from "../../lib/api";
 import { formatDuration, relativeTime, runDuration } from "../../lib/format";
 import { Icon } from "../../ui/icons";
+import { useStickInElement } from "../../lib/stick-in-element";
+import { NewBelow } from "../threads/new-below";
+import { AskCard } from "./ask-card";
 import { Attempts } from "./attempts";
 import { Composer } from "./composer";
 import { Conversation } from "./conversation";
@@ -23,10 +26,24 @@ import {
 } from "./item-cards";
 import { TONE_FILL, TONE_TEXT } from "../../ui/tone";
 
-/** A work item's page body: its header, conversation and properties. */
-export function ItemView({ item }: { item: Item }) {
+/**
+ * A work item's body: its header, conversation and properties. As a page it
+ * scrolls with the window and keeps Properties beside the thread. In the
+ * Threads panel (`panel`) it reads like a Slack thread: a compact header,
+ * the conversation scrolling on its own and opening at its newest message,
+ * and the ask card and composer pinned under it; Properties are the panel
+ * bar's Details.
+ */
+export function ItemView({
+  item,
+  panel = false,
+}: {
+  item: Item;
+  panel?: boolean;
+}) {
   // Relative times only change by the minute; live durations tick on their own.
   const now = useNow(30_000);
+  if (panel) return <PanelItemView item={item} now={now} />;
   return (
     <div className="flex flex-col gap-6">
       <ThreadHeader
@@ -45,6 +62,52 @@ export function ItemView({ item }: { item: Item }) {
           {!item.closed && <Composer item={item} />}
         </section>
         <Properties item={item} now={now} />
+      </div>
+    </div>
+  );
+}
+
+/** What changes as a thread grows, so a new one shows as new activity. */
+const threadKeys = (item: Item) => [
+  ...item.conversation.map((entry) => `${entry.kind}:${entry.id}`),
+  ...(item.card.kind === "live" ? [`live:${item.card.run.id}`] : []),
+  `card:${item.card.kind}`,
+];
+
+function PanelItemView({ item, now }: { item: Item; now: number }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const bottom = useStickInElement(scroller, item.id, threadKeys(item));
+  const toNewest = () => {
+    bottom.jump(false);
+    scroller.current?.focus();
+  };
+  return (
+    <div className="item-panel">
+      <ThreadHeader
+        item={item}
+        compact
+        actions={!item.closed && <CancelButton item={item} />}
+      />
+      <section
+        ref={scroller}
+        className="item-panel-scroll"
+        aria-label="Conversation"
+        data-thread-scroll=""
+        // Focusable, so PageUp, PageDown, Home and End scroll it.
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes focus to scroll by keyboard.
+        tabIndex={0}
+      >
+        <Conversation item={item} now={now} fold ask={false} />
+      </section>
+      <div className="item-panel-foot">
+        <NewBelow shown={bottom.newBelow} onJump={() => bottom.jump()} />
+        <div className="item-panel-actions">
+          <WaitingNote item={item} />
+          <AskCard item={item} />
+          <ActionCard item={item} now={now} />
+          <VerifyCard item={item} />
+        </div>
+        {!item.closed && <Composer item={item} onUpFromEmpty={toNewest} />}
       </div>
     </div>
   );
@@ -92,7 +155,7 @@ function ReviewsProp({ item }: { item: Item }) {
   );
 }
 
-function Properties({ item, now: page }: { item: Item; now: number }) {
+export function Properties({ item, now: page }: { item: Item; now: number }) {
   const running = item.runs.some((run) => run.status === "running");
   const ticking = useNow(running ? 1000 : 60_000);
   const now = Math.max(page, ticking);

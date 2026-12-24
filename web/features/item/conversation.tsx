@@ -1,7 +1,14 @@
 import { MessageFiles } from "../threads/composer-files";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ConversationEntryDto } from "../../../src/web/api.ts";
 import { AGENT_TILE } from "../../app/sidebar";
 import { itemFileUrl, newWorkQuery } from "../../lib/api";
@@ -16,6 +23,7 @@ import { MarkdownText } from "../../ui/markdown";
 import { LogView } from "../run/log-view";
 import { AskCard } from "./ask-card";
 import { useRunLog } from "../run/run-log";
+import { foldedCount } from "./fold";
 import { type Item, Linkified, money, RUN_STATUS } from "./item-cards";
 
 type Run = Extract<ConversationEntryDto, { kind: "run" }>;
@@ -44,8 +52,21 @@ const STATUS_ICON: Partial<Record<Run["status"], IconName>> = {
  * A work item's conversation in time order, as a thread: day separators,
  * messages with their author's avatar, event lines, and each run as a card
  * inside its agent's message. Rows that arrive live rise in; the rest do not.
+ * In the Threads panel (`fold`) a long thread keeps its newest rows open and
+ * folds the rest behind "Show N earlier messages", and the ask card sits
+ * over the composer instead (`ask` false).
  */
-export function Conversation({ item, now }: { item: Item; now: number }) {
+export function Conversation({
+  item,
+  now,
+  fold = false,
+  ask = true,
+}: {
+  item: Item;
+  now: number;
+  fold?: boolean;
+  ask?: boolean;
+}) {
   const operator = useQuery({
     ...newWorkQuery(item.factory),
     enabled: Boolean(item.factory),
@@ -82,11 +103,39 @@ export function Conversation({ item, now }: { item: Item; now: number }) {
     for (const row of rows) seen.current.add(row.key);
   });
 
+  // Opening the fold keeps what is on screen where it is.
+  const [opened, setOpened] = useState(false);
+  const folded = fold ? foldedCount(rows.length, opened) : 0;
+  const foldButton = useRef<HTMLButtonElement>(null);
+  const fromFoot = useRef<{ el: Element; distance: number } | null>(null);
+  const open = () => {
+    const el = foldButton.current?.closest("[data-thread-scroll]");
+    if (el) fromFoot.current = { el, distance: el.scrollHeight - el.scrollTop };
+    setOpened(true);
+  };
+  useLayoutEffect(() => {
+    const kept = fromFoot.current;
+    if (!opened || !kept) return;
+    kept.el.scrollTop = kept.el.scrollHeight - kept.distance;
+    fromFoot.current = null;
+  }, [opened]);
+
   const durations = new Map(item.runs.map((run) => [run.id, run]));
   let day = "";
   return (
     <div className="conversation">
-      {rows.map((row) => {
+      {folded > 0 && (
+        <button
+          ref={foldButton}
+          type="button"
+          className="conversation-fold"
+          onClick={open}
+        >
+          <Icon name="chevron-up" className="size-icon-sm" />
+          Show {folded} earlier {folded === 1 ? "message" : "messages"}
+        </button>
+      )}
+      {rows.slice(folded).map((row) => {
         const label = dayLabel(row.at, now);
         const separator = label !== day;
         day = label;
@@ -114,7 +163,7 @@ export function Conversation({ item, now }: { item: Item; now: number }) {
           </div>
         );
       })}
-      <AskCard item={item} />
+      {ask && <AskCard item={item} />}
     </div>
   );
 }

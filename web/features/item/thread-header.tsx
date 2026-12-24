@@ -62,10 +62,16 @@ function StatusPill({ item }: { item: Item }) {
 export function ThreadHeader({
   item,
   actions,
+  compact = false,
 }: {
   item: Item;
   /** Buttons beside the title, such as Cancel. */
   actions?: React.ReactNode;
+  /**
+   * In the Threads panel: the title, the status and one line of facts (PR,
+   * budget, stage). The rest is in the panel's Details.
+   */
+  compact?: boolean;
 }) {
   const factory = useFactories()?.find((f) => f.slug === item.factory);
   const { details, budget } = item;
@@ -73,6 +79,55 @@ export function ThreadHeader({
   const at = all.findIndex((step) => step.state === "current");
   const current = all[at];
   const high = budget.ratio >= 0.9;
+  const budgetFact = (
+    <li className="thread-fact">
+      <span className="sr-only">Budget: </span>
+      <span
+        className="thread-budget"
+        data-high={high || undefined}
+        aria-hidden="true"
+      >
+        <span style={{ width: `${Math.min(1, budget.ratio) * 100}%` }} />
+      </span>
+      {money(budget.usedUsd)} of {money(budget.limitUsd)}
+    </li>
+  );
+  const prFact = details.pr && (
+    <li className="thread-fact">
+      <Icon
+        name={details.pr.merged ? "git-merge" : "git-pull-request"}
+        className="size-icon"
+      />
+      <a href={details.pr.url}>{details.pr.label}</a>
+      {details.pr.merged ? " merged" : item.closed ? "" : " open"}
+    </li>
+  );
+  if (compact)
+    return (
+      <header className="thread-header thread-header-compact">
+        <div className="flex items-start gap-3">
+          <h1 className="thread-header-title min-w-0 flex-1">{item.title}</h1>
+          <StatusPill item={item} />
+          {actions}
+        </div>
+        <ul className="thread-facts" aria-label="Facts">
+          {prFact}
+          {budgetFact}
+          <li className="thread-fact">
+            <span
+              className="thread-step-dot"
+              data-state="current"
+              aria-hidden="true"
+            />
+            Stage: {current?.label ?? item.stage}
+            <span className="text-faint">
+              {" "}
+              · {at + 1} of {all.length}
+            </span>
+          </li>
+        </ul>
+      </header>
+    );
   return (
     <header className="thread-header">
       <div className="thread-header-meta">
@@ -105,27 +160,8 @@ export function ThreadHeader({
         {actions}
       </div>
       <ul className="thread-facts" aria-label="Facts">
-        {details.pr && (
-          <li className="thread-fact">
-            <Icon
-              name={details.pr.merged ? "git-merge" : "git-pull-request"}
-              className="size-icon"
-            />
-            <a href={details.pr.url}>{details.pr.label}</a>
-            {details.pr.merged ? " merged" : item.closed ? "" : " open"}
-          </li>
-        )}
-        <li className="thread-fact">
-          <span className="sr-only">Budget: </span>
-          <span
-            className="thread-budget"
-            data-high={high || undefined}
-            aria-hidden="true"
-          >
-            <span style={{ width: `${Math.min(1, budget.ratio) * 100}%` }} />
-          </span>
-          {money(budget.usedUsd)} of {money(budget.limitUsd)}
-        </li>
+        {prFact}
+        {budgetFact}
         {details.issue && (
           <li className="thread-fact">
             <Icon name="github" className="size-icon" />
