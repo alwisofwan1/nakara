@@ -143,6 +143,11 @@ export class Metrics {
     "Unix time of the last completed intake poll, by source.",
   );
 
+  readonly mcpCalls = new Counter(
+    "nakara_mcp_calls_total",
+    "Tool calls on /mcp (#242), by tool and outcome (ok, error, limited).",
+  );
+
   private readonly all: Metric[] = [
     this.runsTotal,
     this.runDuration,
@@ -152,6 +157,7 @@ export class Metrics {
     this.itemsOverBudget,
     this.pollErrors,
     this.lastPoll,
+    this.mcpCalls,
   ];
 
   /** The exposition: Prometheus text format 0.0.4. */

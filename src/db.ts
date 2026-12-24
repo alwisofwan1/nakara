@@ -23,6 +23,7 @@ import {
   unlockDatabase,
 } from "./db/instance.ts";
 import { ItemRepository, policyState, type WorkItem } from "./db/items.ts";
+import { AccessTokenRepository } from "./db/access-tokens.ts";
 import { KvRepository } from "./db/kv.ts";
 import { LearningRepository } from "./db/learnings.ts";
 import { ScoreRepository } from "./db/scores.ts";
@@ -91,6 +92,7 @@ export interface Repositories {
   scores: ScoreRepository;
   attempts: AttemptRepository;
   kv: KvRepository;
+  accessTokens: AccessTokenRepository;
 }
 
 /** The first factory of an in-memory database; databases on disk need a seed from the definition. */
@@ -235,6 +237,7 @@ export class Store {
       scores: new ScoreRepository(db, this.notifier),
       attempts: new AttemptRepository(db, this.notifier),
       kv: new KvRepository(db, this.notifier),
+      accessTokens: new AccessTokenRepository(db, this.notifier),
     };
   }
 

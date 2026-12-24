@@ -20,6 +20,7 @@ import {
   type FactoryRegistry,
 } from "../orchestrator/registry.ts";
 import { createApi } from "./api.ts";
+import { type McpCaller, mcpRoutes } from "./mcp.ts";
 import { webhookRoutes } from "./webhooks.ts";
 import { accessVerifier } from "./cf-access.ts";
 import { securityWarnings } from "./definition.ts";
@@ -35,7 +36,10 @@ const dailyHealth = (store: Store, factoryId: number, now: Date) => {
   return { dailyBudgetUsd: capUsd, dailySpendUsd: spentUsd };
 };
 
-type Env = { Bindings: HttpBindings };
+type Env = {
+  Bindings: HttpBindings;
+  Variables: { mcpCaller: McpCaller };
+};
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 /** Factory pages that moved under /f/<slug>/; item and run pages stay global. */
@@ -140,7 +144,11 @@ export function createApp(
   const allowedHosts = allowedHostSet(config);
   const accessOperator = config.access && accessVerifier(config.access);
   app.use("*", async (c, next) => {
-    const apiRequest = c.req.path === "/api" || c.req.path.startsWith("/api/");
+    const apiRequest =
+      c.req.path === "/api" ||
+      c.req.path.startsWith("/api/") ||
+      // MCP clients read JSON refusals too (#242).
+      c.req.path === "/mcp";
     const refuse = (code: string, message: string, status: 401 | 403) =>
       apiRequest
         ? c.json({ error: { code, message } }, status)
@@ -178,9 +186,17 @@ export function createApp(
       const bearer = /^Bearer\s+(\S+)$/i.exec(
         c.req.header("authorization") ?? "",
       )?.[1];
+      // An Access Token (#242) proves the Operator on /mcp and nowhere else
+      // (Q1): elsewhere it matches no proof below and is refused.
+      const mcp = c.req.path === "/mcp";
+      const accessToken =
+        mcp && bearer !== undefined
+          ? store.repos.accessTokens.verifyToken(bearer)
+          : undefined;
       const byCookie = same(cookie, token);
       const accessJwt = c.req.header("cf-access-jwt-assertion");
       const signedIn =
+        accessToken !== undefined ||
         byCookie ||
         (bearer !== undefined && same(bearer, token)) ||
         // Checked last: it may fetch Cloudflare's signing keys.
@@ -193,6 +209,23 @@ export function createApp(
           "Unauthorized: open the URL with ?token=<token>",
           401,
         );
+      if (mcp)
+        c.set("mcpCaller", {
+          token: accessToken ?? null,
+          access: accessToken
+            ? {
+                scope: accessToken.scope,
+                factories: accessToken.factories
+                  ? new Set(
+                      accessToken.factories.flatMap((slug) => {
+                        const f = store.repos.factories.factory(slug);
+                        return f ? [f.id] : [];
+                      }),
+                    )
+                  : null,
+              }
+            : { scope: "act", factories: null },
+        });
       // A page visit by cookie or through Cloudflare Access (re)sets the cookie.
       if (!apiRequest && c.req.method === "GET" && (byCookie || !bearer))
         remember();
@@ -212,6 +245,9 @@ export function createApp(
     }
     await next();
   });
+
+  // Nakara for the Operator's MCP clients (#242).
+  app.route("/mcp", mcpRoutes(registry, registry.telemetry.metrics));
 
   app.route(
     "/api",
