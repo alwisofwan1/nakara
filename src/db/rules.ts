@@ -35,9 +35,12 @@ export interface RulesProposal {
     | "refused"
     | "undone"
     | "replaced";
+  /** The Work Item whose Foreman proposed it; null when a check did. */
+  itemId: number | null;
 }
 
-type NewProposal = Omit<RulesProposal, "id">;
+type Rule = Pick<RulesProposal, "repo" | "field" | "value">;
+export type NewProposal = Omit<RulesProposal, "id" | "itemId">;
 
 interface CheckRow {
   id: number;
@@ -61,7 +64,8 @@ const proposal = (row: ProposalRow): RulesProposal => ({
   evidence: JSON.parse(row.evidence) as Evidence[],
 });
 
-const PROPOSAL = "id, repo, field, value, evidence, strength, status";
+const PROPOSAL =
+  "id, repo, field, value, evidence, strength, status, item_id AS itemId";
 
 /** Reads and writes the rules checks and what they proposed. */
 export class RulesRepository extends Repository {
@@ -102,7 +106,7 @@ export class RulesRepository extends Repository {
     return id;
   }
 
-  /** End a check; its proposals take the place of those that still waited. */
+  /** End a check; its proposals take the place of those of earlier checks that still waited. */
   finish(
     id: number,
     factoryId: number,
@@ -124,7 +128,7 @@ export class RulesRepository extends Repository {
     );
     if (result.error === undefined)
       this.run(
-        "UPDATE rules_proposals SET status = 'replaced', decided_at = ? WHERE factory_id = ? AND status = 'waiting'",
+        "UPDATE rules_proposals SET status = 'replaced', decided_at = ? WHERE factory_id = ? AND status = 'waiting' AND item_id IS NULL",
         now(),
         factoryId,
       );
@@ -141,6 +145,34 @@ export class RulesRepository extends Repository {
         p.status,
         now(),
       );
+    this.changed();
+  }
+
+  /** A rule the Foreman of a Work Item proposes; it takes the place of its earlier one for the same field. */
+  propose(
+    factoryId: number,
+    itemId: number,
+    rule: Rule & { reason: string },
+  ): void {
+    this.run(
+      `UPDATE rules_proposals SET status = 'replaced', decided_at = ?
+       WHERE factory_id = ? AND repo = ? AND field = ? AND status = 'waiting' AND item_id IS NOT NULL`,
+      now(),
+      factoryId,
+      rule.repo,
+      rule.field,
+    );
+    this.run(
+      `INSERT INTO rules_proposals (item_id, factory_id, repo, field, value, evidence, strength, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'guess', 'waiting', ?)`,
+      itemId,
+      factoryId,
+      rule.repo,
+      rule.field,
+      JSON.stringify(rule.value),
+      JSON.stringify([{ note: rule.reason }]),
+      now(),
+    );
     this.changed();
   }
 
@@ -162,29 +194,29 @@ export class RulesRepository extends Repository {
   }
 
   /**
-   * What the checks after `seen` left open: how many rules wait, how many
-   * Nakara applied, and the last of those checks. Null when nothing is open.
+   * What is open of the proposals after `seen`: how many rules wait, how many
+   * Nakara applied, and the last of them. Null when nothing is.
    */
   news(
     factoryId: number,
     seen: number,
-  ): { check: number; at: string; waiting: number; applied: number } | null {
+  ): { last: number; at: string; waiting: number; applied: number } | null {
     const row = this.get<{
-      check_id: number | null;
+      last: number | null;
       at: string;
       waiting: number;
       applied: number;
     }>(
-      `SELECT MAX(check_id) AS check_id, MAX(created_at) AS at,
+      `SELECT MAX(id) AS last, MAX(created_at) AS at,
               TOTAL(status = 'waiting') AS waiting, TOTAL(status = 'applied') AS applied
        FROM rules_proposals
-       WHERE factory_id = ? AND status IN ('waiting', 'applied') AND check_id > ?`,
+       WHERE factory_id = ? AND status IN ('waiting', 'applied') AND id > ?`,
       factoryId,
       seen,
     );
-    return row && row.check_id !== null
+    return row && row.last !== null
       ? {
-          check: row.check_id,
+          last: row.last,
           at: row.at,
           waiting: row.waiting,
           applied: row.applied,
@@ -192,19 +224,29 @@ export class RulesRepository extends Repository {
       : null;
   }
 
-  /** Whether the Operator refused or undid this same rule before. */
-  declined(
+  /**
+   * The rules nobody needs to propose again: those the Operator refused or
+   * undid (declined), and those that wait.
+   */
+  known(
     factoryId: number,
-    rule: Pick<RulesProposal, "repo" | "field" | "value">,
-  ): boolean {
-    return Boolean(
-      this.get(
-        "SELECT id FROM rules_proposals WHERE factory_id = ? AND repo = ? AND field = ? AND value = ? AND status IN ('refused', 'undone') LIMIT 1",
+  ): (Rule & { declined: boolean; itemId: number | null })[] {
+    return this.all<ProposalRow>(
+      `SELECT ${PROPOSAL} FROM rules_proposals WHERE factory_id = ? AND status IN ('waiting', 'refused', 'undone')`,
+      factoryId,
+    ).map((row) => {
+      const { repo, field, value, status, itemId } = proposal(row);
+      return { repo, field, value, declined: status !== "waiting", itemId };
+    });
+  }
+
+  /** The last proposal of the factory, decided or not; 0 without any. */
+  lastProposal(factoryId: number): number {
+    return (
+      this.get<{ id: number | null }>(
+        "SELECT MAX(id) AS id FROM rules_proposals WHERE factory_id = ?",
         factoryId,
-        rule.repo,
-        rule.field,
-        JSON.stringify(rule.value),
-      ),
+      )?.id ?? 0
     );
   }
 

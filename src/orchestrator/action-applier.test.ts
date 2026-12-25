@@ -1134,3 +1134,46 @@ test("change_work moves the item's branch, says why, and leaves another item's b
   assert.deepEqual(await apply(move("hotfix/again")), []);
   assert.equal(plan().work.branch, "hotfix/login");
 });
+
+test("propose_rule waits for the Operator and changes nothing of the work item; the same rule is not proposed twice", async (t) => {
+  const { store, item, apply } = setup(t);
+  const { rules } = store.repos;
+  const propose = (value: string) =>
+    ({
+      type: "propose_rule",
+      repository: "o/r",
+      field: "baseBranch",
+      value,
+      reason: "Every merged PR targets it.",
+    }) as const;
+  const before = store.item(item.id)?.repository_plan;
+  // Twice in one turn counts once.
+  assert.equal((await apply(propose("develop"), propose("develop"))).length, 1);
+  const [waiting] = rules.open(item.factory_id);
+  assert.deepEqual(waiting, {
+    id: waiting?.id,
+    repo: "o/r",
+    field: "baseBranch",
+    value: "develop",
+    evidence: [{ note: "Every merged PR targets it." }],
+    strength: "guess",
+    status: "waiting",
+    itemId: item.id,
+  });
+  assert.equal(store.item(item.id)?.repository_plan, before);
+  assert.equal(store.item(item.id)?.status, "active");
+  assert.match(
+    store.messages(item.id).at(-1)?.body ?? "",
+    /the base branch of o\/r is `develop`\. Reason: Every merged PR/,
+  );
+  // A better idea takes the place of the first.
+  await apply(propose("release"));
+  assert.deepEqual(
+    rules.open(item.factory_id).map((p) => p.value),
+    ["release"],
+  );
+  // What the Operator refused does not come back.
+  rules.decide([rules.open(item.factory_id)[0]?.id ?? 0], "refused");
+  assert.deepEqual(await apply(propose("release")), []);
+  assert.deepEqual(rules.open(item.factory_id), []);
+});

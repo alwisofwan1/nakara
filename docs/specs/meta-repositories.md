@@ -62,13 +62,14 @@ Done when:
 - [x] A rule without strong evidence is marked as a guess and waits for approval; the **Operator** can approve all at once.
 - [x] The model and the cost limit of the check can be changed in Settings; the limit starts at $2.
 - [ ] When the container lacks a tool or a site, the proposal contains the change that would fix it, ready to approve.
-- [ ] The **Foreman** can propose a rule during a **Work Item**.
+- [x] The **Foreman** can propose a rule during a **Work Item**.
 - [x] Text in a repository cannot approve a rule or add a repository. Only merged pull requests, which Nakara counts itself, make a rule apply at once.
 
 What building it settled:
 
 - A check is not a **Run**: it has its own table, because a **Run** always belongs to a **Work Item** or a **Conversation**. Its cost counts toward the **Daily Budget**.
 - The **Inbox** has one card per **Factory** for a check's news. Dismissing it decides nothing.
+- A rule the **Foreman** proposes always waits, and changes only **Work Items** that start after its approval. Its own **Work Item** can use another branch or repository (first list above). A refused rule is not proposed again.
 - What the container lacks is listed; the change that fixes it is not made yet.
 
 Hooks: the proposal lists the project's hooks and what each one runs. The **Operator** allows them; all others stay off.

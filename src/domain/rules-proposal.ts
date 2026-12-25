@@ -125,6 +125,92 @@ export function readSuggestions(
   return { rules, needs };
 }
 
+const sameValue = (a: unknown, b: unknown) =>
+  JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+export const sameRule = (
+  a: Pick<SuggestedRule, "repo" | "field" | "value">,
+  b: Pick<SuggestedRule, "repo" | "field" | "value">,
+): boolean =>
+  a.repo === b.repo && a.field === b.field && sameValue(a.value, b.value);
+
+/** What the Foreman needs to propose a rule: the rules now, and those it need not propose. */
+export interface RuleState {
+  repositories: ({ slug: string } & {
+    [F in RuleField]?: RuleValue | undefined;
+  })[];
+  known: (Pick<SuggestedRule, "repo" | "field" | "value"> & {
+    /** The Operator refused or undid it; else it waits. */
+    declined: boolean;
+  })[];
+}
+
+/** The rule a Foreman proposes, checked; or why it cannot be proposed. */
+export function foremanRule(
+  state: RuleState,
+  given: { repository: string; field: RuleField; value: RuleValue },
+): Pick<SuggestedRule, "repo" | "field" | "value"> | string {
+  const { field, value } = given;
+  const at = state.repositories.find(
+    (r) => r.slug.toLowerCase() === given.repository.toLowerCase(),
+  );
+  if (!at)
+    return `${JSON.stringify(given.repository.slice(0, 200))} is not a repository of this factory (${state.repositories.map((r) => r.slug).join(", ")}).`;
+  const problem = valueProblem(field, value);
+  if (problem) return problem;
+  if (field === "meta" && state.repositories.length < 2)
+    return "A Meta Repository holds other repositories, and this factory has only one.";
+  if (sameValue(at[field], value))
+    return `${at.slug} has this rule already. A work item keeps the rules it started with.`;
+  const rule = { repo: at.slug, field, value };
+  const known = state.known.filter((k) => sameRule(k, rule));
+  if (known.some((k) => k.declined))
+    return "The Operator refused this rule before. Do not propose it again.";
+  if (known.length) return "This rule waits for the Operator already.";
+  return rule;
+}
+
+/** Why `value` cannot be the rule `field`; the action it comes from is not typed at run time. */
+function valueProblem(field: RuleField, value: unknown): string | null {
+  if (field === "meta") return value === true ? null : "meta can only be true.";
+  if (field === "setup")
+    return Array.isArray(value) &&
+      value.length > 0 &&
+      value.length <= 20 &&
+      value.every(
+        (c) =>
+          typeof c === "string" &&
+          c.trim() &&
+          c.length <= 1000 &&
+          !/[\r\n]/.test(c),
+      )
+      ? null
+      : "setup needs 1 to 20 commands, each on one line.";
+  if (typeof value !== "string" || value.length > 150)
+    return "The rule needs a text of at most 150 characters.";
+  if (field === "baseBranch")
+    return validBaseBranch(value)
+      ? null
+      : `${JSON.stringify(value)} is not a valid git branch.`;
+  const problem = branchFormatProblem(value);
+  return problem && `The branch name format cannot be used: ${problem}.`;
+}
+
+/** The rule as one line of text, for the thread. */
+export const ruleText = ({
+  repo,
+  field,
+  value,
+}: Pick<SuggestedRule, "repo" | "field" | "value">): string =>
+  field === "meta"
+    ? `${repo} is the Meta Repository`
+    : `the ${{ baseBranch: "base branch", branchName: "branch name format", setup: "setup" }[field]} of ${repo} is ${[
+        value,
+      ]
+        .flat()
+        .map((v) => `\`${v}\``)
+        .join(", then ")}`;
+
 /** How many merged pull requests must exist, and which share must follow a rule, to call it strong. */
 const ENOUGH = 5;
 const MOST = 0.8;

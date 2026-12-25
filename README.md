@@ -22,7 +22,7 @@ agents run Claude Code headless (`claude -p`) in a git clone per work item.
   answer, a merge) wakes one foreman turn: `claude -p --resume <session>`. The
   foreman acts only through the `nakara` MCP tools (`dispatch_agent`,
   `follow_up`, `post_update`, `ask_human`, `request_spec_approval`,
-  `record_refs`, `handoff`, `complete_task`). Agents run after the turn ends,
+  `record_refs`, `change_work`, `propose_rule`, `handoff`, `complete_task`). Agents run after the turn ends,
   and their reports wake it again.
 - **Guardrails in code (hybrid).** `src/domain/policy.ts` decides every action.
   The MCP tool refuses a violation immediately, and the orchestrator checks the
@@ -898,8 +898,11 @@ merged pull requests. Nakara checks each quote and pull request it names.
   guesses.
 - A rule you set yourself is never replaced, and one you refused or undid does
   not come back.
-- The Inbox shows once what a check found. **Dismiss** hides it until a later
-  check finds more; the rules stay under Settings.
+- During a work item, the foreman can propose a rule it learned
+  (`propose_rule`). It always waits for you, with the foreman's reason, and
+  applies to work items that start after you approve it.
+- The Inbox shows once what a check found. **Dismiss** hides it until
+  another is proposed; the rules stay under Settings.
 - One check may cost $2 by default, on claude and pi; codex and qwen report no
   cost to stop at. The cost counts toward the daily budget. The limit and the
   model can be changed there.

@@ -460,7 +460,7 @@ test("an item that used its runs shows in the Inbox and on its page with why", (
   }
 });
 
-test("proposed rules show once in the Inbox until decided or dismissed; a later check shows again", async () => {
+test("proposed rules show once in the Inbox until decided or dismissed; a later one shows again", async () => {
   const store = new Store(":memory:", { defaultBudgetUsd: 15 });
   try {
     const { id } = store.repos.factories.createFactory({
@@ -482,10 +482,10 @@ test("proposed rules show once in the Inbox until decided or dismissed; a later 
     const check = (...proposals: ReturnType<typeof proposed>[]) => {
       const run = rules.start(id, "claude", null);
       rules.finish(run, id, { costUsd: 0, proposals });
-      return run;
+      return rules.lastProposal(id);
     };
     const cards = () =>
-      readInbox(store).rules.map((r) => [r.check, r.waiting, r.applied]);
+      readInbox(store).rules.map((r) => [r.last, r.waiting, r.applied]);
     const registry = new FactoryRegistry(store, loadConfig({}));
     const api = createApi(registry, loadConfig({}));
     const dismiss = async (n: number, slug = "alpha") =>
@@ -493,7 +493,7 @@ test("proposed rules show once in the Inbox until decided or dismissed; a later 
         await api.request(`/inbox/rules/${slug}/dismiss`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ check: n }),
+          body: JSON.stringify({ last: n }),
         })
       ).status;
 

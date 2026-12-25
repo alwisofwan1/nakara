@@ -10,6 +10,12 @@ import {
   type WorkChange,
 } from "./branch-name.ts";
 import { samePr } from "./pr-url.ts";
+import {
+  foremanRule,
+  type RuleField,
+  type RuleState,
+  type RuleValue,
+} from "./rules-proposal.ts";
 
 export const STAGES = [
   "intake",
@@ -227,6 +233,8 @@ export interface PolicyState {
    * for an item from before plans; only the loaded definition can tell.
    */
   workChange?: WorkChange | null;
+  /** The factory's Repository Rules, for a Foreman that proposes one; absent when it may not. */
+  ruleState?: RuleState | null;
 }
 
 /** The review and revision caps a work item snapshotted from its factory. */
@@ -261,6 +269,15 @@ export type Action =
       branch?: string;
       branchValues?: Record<string, string>;
       /** Why, shown to the Operator. */
+      reason: string;
+    }
+  | {
+      type: "propose_rule";
+      /** The repository (owner/name) the rule is for. */
+      repository: string;
+      field: RuleField;
+      value: RuleValue;
+      /** What it saw that supports the rule, shown to the Operator. */
       reason: string;
     }
   | { type: "post_update"; message: string }
@@ -454,6 +471,25 @@ export function check(
           workChange: state.workChange && {
             ...state.workChange,
             current: work,
+          },
+        },
+      };
+    }
+
+    case "propose_rule": {
+      if (!state.ruleState)
+        return refuse("This work item cannot propose rules.");
+      if (!action.reason.trim())
+        return refuse("propose_rule needs a reason: the Operator sees it.");
+      const rule = foremanRule(state.ruleState, action);
+      if (typeof rule === "string") return refuse(rule);
+      return {
+        ok: true,
+        next: {
+          ...state,
+          ruleState: {
+            ...state.ruleState,
+            known: [...state.ruleState.known, { ...rule, declined: false }],
           },
         },
       };

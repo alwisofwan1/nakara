@@ -186,6 +186,67 @@ if (snapshot.policy.workChange)
       ),
   );
 
+if (snapshot.policy.ruleState)
+  server.registerTool(
+    "propose_rule",
+    {
+      description:
+        "Propose a lasting rule for one repository of this factory. Give exactly one of base_branch, branch_name, setup or meta. The Operator decides; it never changes this work item.",
+      inputSchema: {
+        repository: z.string().describe("owner/name"),
+        base_branch: z
+          .string()
+          .optional()
+          .describe("The branch that pull requests target"),
+        branch_name: z
+          .string()
+          .optional()
+          .describe(
+            "The format of branch names, e.g. {type:feat|fix}/{ticket}-{title}",
+          ),
+        setup: z
+          .array(z.string())
+          .optional()
+          .describe(
+            "Every command that prepares a new clone, in order; it replaces the present setup",
+          ),
+        meta: z
+          .literal(true)
+          .optional()
+          .describe(
+            "This repository holds the shared instructions, and the others go inside its folder",
+          ),
+        reason: z
+          .string()
+          .min(1)
+          .max(500)
+          .describe("What you saw that supports it"),
+      },
+    },
+    async ({ repository, base_branch, branch_name, setup, meta, reason }) => {
+      const given = (
+        [
+          ["baseBranch", base_branch],
+          ["branchName", branch_name],
+          ["setup", setup],
+          ["meta", meta],
+        ] as const
+      ).flatMap(([field, value]) =>
+        value === undefined ? [] : [{ field, value }],
+      );
+      const [rule] = given;
+      if (!rule || given.length > 1)
+        return text(
+          "Give exactly one of base_branch, branch_name, setup or meta.",
+          true,
+        );
+      return submit(
+        { type: "propose_rule", repository, ...rule, reason },
+        "Proposed. The Operator decides later: go on with the work.",
+      );
+    },
+  );
+
 server.registerTool(
   "post_update",
   {

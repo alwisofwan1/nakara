@@ -804,14 +804,14 @@ function createFactoryApi(
       )
       // The rules check (ADR 0008 rule 1): its last run, what it proposes and
       // what Nakara applied, and the Operator's decisions.
-      .get("/rules", (c) => {
+      .get("/rules", async (c) => {
         const id = c.var.factory.record?.id;
         if (id === undefined)
           return c.json(apiError("not_found", "Factory not found"), 404);
         return c.json(
           {
             check: store.repos.rules.latest(id),
-            proposals: store.repos.rules.open(id),
+            proposals: (await c.var.factory.rules?.proposals()) ?? [],
           },
           200,
         );
@@ -1659,25 +1659,21 @@ export function createApi(
       );
       return c.json({ ok: true }, 200);
     })
-    // The Inbox card of proposed rules, dismissed until a later check. The
-    // check the page showed is named, so a newer one is not hidden unseen.
+    // The Inbox card of proposed rules, dismissed until a later proposal. The
+    // last one the page showed is named, so a newer one is not hidden unseen.
     .post(
       "/inbox/rules/:factory/dismiss",
       jsonBody(
-        z.strictObject({ check: z.number().int().positive() }),
-        "Invalid check",
+        z.strictObject({ last: z.number().int().positive() }),
+        "Invalid proposal",
       ),
       (c) => {
         const factory = store.repos.factories.factory(c.req.param("factory"));
-        const { check } = c.req.valid("json");
-        const latest = factory && store.repos.rules.latest(factory.id);
-        if (!factory || !latest || check > latest.id)
-          return c.json(apiError("not_found", "No such rules check"), 404);
+        const { last } = c.req.valid("json");
+        if (!factory || last > store.repos.rules.lastProposal(factory.id))
+          return c.json(apiError("not_found", "No such proposed rule"), 404);
         const key = rulesDismissKey(factory.id);
-        store.setKv(
-          key,
-          String(Math.max(check, Number(store.getKv(key) ?? 0))),
-        );
+        store.setKv(key, String(Math.max(last, Number(store.getKv(key) ?? 0))));
         return c.json({ ok: true }, 200);
       },
     )

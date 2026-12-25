@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { useToast } from "../../app/toast";
@@ -112,7 +113,8 @@ export function RulesSection({
         Nakara reads the repositories' documents, CI and merged pull requests,
         and proposes how to work in them. Branch rules that most merged pull
         requests follow are applied at once, and you can undo them. Everything
-        else waits for you.
+        else waits for you, and so does a rule the Foreman proposes during a
+        Work Item.
       </p>
       {failure && (
         <p className="box-row form-error" role="alert">
@@ -246,7 +248,16 @@ function ProposalList({
                   {FIELD_LABEL[p.field]} of <code>{p.repo}</code>
                 </span>
                 <span className="chip border border-line">
-                  {STRENGTH[p.strength]}
+                  {p.itemId === null ? (
+                    STRENGTH[p.strength]
+                  ) : (
+                    <Link
+                      to="/items/$itemId"
+                      params={{ itemId: String(p.itemId) }}
+                    >
+                      Foreman, #{p.itemId}
+                    </Link>
+                  )}
                 </span>
               </p>
               {p.field === "meta" ? (
@@ -255,6 +266,11 @@ function ProposalList({
                 <pre className="overflow-x-auto font-mono whitespace-pre-wrap">
                   {valueText(p)}
                 </pre>
+              )}
+              {p.replaces !== null && (
+                <p className="text-meta text-attn">
+                  It replaces {valueText({ field: "setup", value: p.replaces })}
+                </p>
               )}
               {p.evidence.length > 0 && (
                 <ul className="grid gap-1 border-t-0 text-meta text-muted">

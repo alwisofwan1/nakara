@@ -114,7 +114,20 @@ export const definitionPolicy = (
   store: Store,
   item: WorkItem,
   def: Definition,
-): Pick<PolicyState, "specAgent" | "verifyAgent" | "workChange"> => ({
+): Pick<
+  PolicyState,
+  "specAgent" | "verifyAgent" | "workChange" | "ruleState"
+> => ({
+  ruleState: {
+    repositories: def.factory.repositories.map((r) => ({
+      slug: `${r.owner}/${r.name}`,
+      baseBranch: r.baseBranch,
+      branchName: r.branchName,
+      setup: r.setup,
+      meta: r.meta || undefined,
+    })),
+    known: store.repos.rules.known(item.factory_id),
+  },
   specAgent: hasSpecAgent(def),
   verifyAgent: hasVerifyAgent(def),
   workChange: workChange(item, def, {

@@ -40,7 +40,7 @@ What a **Definition** says about working in one repository: its base branch, its
 _Avoid_: Repo config, conventions, repository profile
 
 **Rules Proposal**:
-The **Meta Repository** and **Repository Rules** that a read-only **Run** suggests for a **Factory**, each with its evidence; branch rules with strong evidence apply at once and can be undone, and the rest waits for the **Operator**'s approval.
+The **Meta Repository** and **Repository Rules** that a read-only **Run** suggests for a **Factory**, each with its evidence; branch rules with strong evidence apply at once and can be undone, and the rest waits for the **Operator**'s approval. The **Foreman** can add a rule to it during a **Work Item**; that one always waits.
 _Avoid_: Detection, scan result
 
 **Agent**:

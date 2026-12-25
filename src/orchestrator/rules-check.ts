@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 import type { Config } from "../config.ts";
 import type { Store } from "../db.ts";
-import type { RulesProposal } from "../db/rules.ts";
+import type { NewProposal, RulesProposal } from "../db/rules.ts";
 import type { Definition } from "../definition/load.ts";
 import type { RepositoryRulesEdit } from "../definition/write.ts";
 import {
@@ -18,6 +18,8 @@ import {
   type MergedPr,
   readSuggestions,
   type RuleField,
+  type RuleValue,
+  sameRule,
   type SuggestedRule,
   weigh,
 } from "../domain/rules-proposal.ts";
@@ -350,7 +352,7 @@ export class RulesChecks {
     if (!said)
       throw new Error("The model gave no answer that Nakara can read.");
     const current = (await this.hooks.rules()) ?? {};
-    const proposals: Omit<RulesProposal, "id">[] = [];
+    const proposals: NewProposal[] = [];
     for (const rule of said.rules) {
       const at = listed.find((l) => l.repo.slug === rule.repo);
       if (!at || !(await this.isNews(rule, at.repo, current))) continue;
@@ -379,7 +381,13 @@ export class RulesChecks {
       rule.field === "meta"
         ? Object.values(current).some((r) => r.meta)
         : (current[rule.repo]?.[rule.field] ?? null) !== null;
-    if (set || this.store.repos.rules.declined(this.factoryId, rule))
+    if (
+      set ||
+      // A check looks again at what earlier checks proposed, not at the Foreman's.
+      this.store.repos.rules
+        .known(this.factoryId)
+        .some((k) => (k.declined || k.itemId !== null) && sameRule(k, rule))
+    )
       return false;
     // Without a rule the clone is at GitHub's default branch.
     return rule.field !== "baseBranch"
@@ -389,7 +397,7 @@ export class RulesChecks {
   }
 
   /** Write the strong branch rules now; when that is refused, they wait too. */
-  private async apply(proposals: Omit<RulesProposal, "id">[]): Promise<void> {
+  private async apply(proposals: NewProposal[]): Promise<void> {
     const strong = proposals.filter(
       (p) =>
         p.strength === "strong" &&
@@ -404,6 +412,24 @@ export class RulesChecks {
     for (const p of strong) p.status = "applied";
   }
 
+  /** The open proposals, each with the rule it would replace, if any. */
+  async proposals(): Promise<
+    (RulesProposal & { replaces: RuleValue | null })[]
+  > {
+    const open = this.store.repos.rules.open(this.factoryId);
+    const rules = (await this.hooks.rules()) ?? {};
+    const meta = Object.keys(rules).find((slug) => rules[slug]?.meta);
+    return open.map((p) => ({
+      ...p,
+      replaces:
+        p.status !== "waiting"
+          ? null
+          : p.field === "meta"
+            ? (meta ?? null)
+            : ((rules[p.repo]?.[p.field] as RuleValue | undefined) ?? null),
+    }));
+  }
+
   /** The Operator's decision on proposals; one at a time, so none is decided twice. */
   decide(ids: number[], decision: RulesDecision): Promise<Result> {
     const next = this.deciding.then(async (): Promise<Result> => {
@@ -416,6 +442,16 @@ export class RulesChecks {
         return {
           ok: false,
           reason: "That rule was already decided. Look at the list again.",
+        };
+      const open = this.store.repos.rules.open(this.factoryId);
+      const spot = (p: RulesProposal) =>
+        p.field === "meta" ? "meta" : `${p.repo} ${p.field}`;
+      const spots = new Set(chosen.map(spot));
+      if (decision === "approve" && spots.size < chosen.length)
+        return {
+          ok: false,
+          reason:
+            "Two of these rules set the same thing. Approve the one you want.",
         };
       if (decision !== "refuse") {
         // An undo leaves a rule the Operator changed since alone.
@@ -437,6 +473,21 @@ export class RulesChecks {
         chosen.map((p) => p.id),
         to,
       );
+      // The others for the same thing lost.
+      const lost =
+        decision === "approve"
+          ? open.filter(
+              (p) =>
+                p.status === "waiting" &&
+                !wanted.has(p.id) &&
+                spots.has(spot(p)),
+            )
+          : [];
+      if (lost.length)
+        this.store.repos.rules.decide(
+          lost.map((p) => p.id),
+          "replaced",
+        );
       return { ok: true };
     });
     this.deciding = next.catch(() => undefined);

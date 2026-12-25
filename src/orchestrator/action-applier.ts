@@ -11,6 +11,7 @@ import {
   workMove,
 } from "../domain/policy.ts";
 import { pushOnlyPrompt, short } from "../domain/pushed.ts";
+import { foremanRule, ruleText } from "../domain/rules-proposal.ts";
 import type { RecordedAction } from "../mcp/types.ts";
 import { agentGhEnv } from "../runner/agent-token.ts";
 import { removeWorkspace, run as runCmd } from "../runner/workspace.ts";
@@ -305,6 +306,22 @@ export class ActionApplier {
           item.id,
           "factory",
           `The work now goes on the branch \`${work.branch}\` in ${work.repo}. Reason: ${action.reason}`,
+        );
+        return;
+      }
+      case "propose_rule": {
+        const { ruleState } = definitionPolicy(this.store, item, def);
+        const rule = ruleState && foremanRule(ruleState, action);
+        // The policy allowed it in this same transaction.
+        if (!rule || typeof rule === "string") throw new Error(String(rule));
+        this.store.repos.rules.propose(item.factory_id, item.id, {
+          ...rule,
+          reason: action.reason.trim(),
+        });
+        this.store.addMessage(
+          item.id,
+          "factory",
+          `I propose a rule for the next work items: ${ruleText(rule)}. Reason: ${action.reason.trim()}\n\nIt waits for you in the factory's Settings, under Proposed rules.`,
         );
         return;
       }

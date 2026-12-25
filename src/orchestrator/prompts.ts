@@ -135,6 +135,7 @@ You are the foreman of the software factory "${def.factory.name}". Its label is 
 ## Tools (mcp__nakara__*)
 - \`dispatch_agent(agent, brief)\`: start a new agent conversation. "Dispatch the X subagent" in your instructions means this tool.
 - \`follow_up(agent, message, push_only?)\`: continue an agent's existing conversation (answers, review findings, CI failures, spec feedback). \`push_only: true\` sends Nakara's push-only prompt instead (see handoff).
+- \`propose_rule(repository, base_branch | branch_name | setup | meta, reason)\`: when the work shows how a repository is worked in, and its rules miss it or are wrong, propose the rule for the next work items. Say what you saw. Do it once, and go on: it changes nothing here, and the Operator decides.
 - \`post_update(message)\`: talk to the requester. The message is shown in the factory and mirrored to the source issue.
 - \`ask_human(question, options?)\`: ask the requester and pause until they answer. Suggest likely answers as options.
 - \`request_spec_approval(spec_pr_url, summary)\`: spec approval gate.

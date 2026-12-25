@@ -110,7 +110,7 @@ export interface InboxDto {
   logins: InboxLoginDto[];
   /** Connectors whose reads fail, once each time they begin failing (#243, Q6). */
   connectors: InboxConnectorDto[];
-  /** Rules a check proposed or applied, one entry per factory at most. */
+  /** Rules proposed or applied, one entry per factory at most. */
   rules: InboxRulesDto[];
   counts: Record<InboxKind | "all", number>;
 }
@@ -125,11 +125,11 @@ export interface InboxConnectorDto {
   since: string;
 }
 
-/** What a rules check proposed or applied, until the Operator decides or dismisses it. */
+/** What a rules check or a Foreman proposed or applied, until the Operator decides or dismisses it. */
 export interface InboxRulesDto {
   factory: string;
-  /** The last check with something open; dismissing hides it and earlier ones. */
-  check: number;
+  /** The last open proposal; dismissing hides it and earlier ones. */
+  last: number;
   /** Rules that wait for the Operator. */
   waiting: number;
   /** Rules Nakara applied that can be undone. */
@@ -357,7 +357,7 @@ function heldByBudget(
     });
 }
 
-/** The kv key that remembers the last rules check whose Inbox card was dismissed. */
+/** The kv key that remembers the last proposed rule whose Inbox card was dismissed. */
 export const rulesDismissKey = (factoryId: number) =>
   `rules:${factoryId}:dismissed`;
 

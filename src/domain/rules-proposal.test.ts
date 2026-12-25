@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { matchesFormat } from "./branch-name.ts";
-import { hasQuote, readSuggestions, weigh } from "./rules-proposal.ts";
+import {
+  foremanRule,
+  type RuleValue,
+  type RuleField,
+  ruleText,
+  hasQuote,
+  readSuggestions,
+  weigh,
+} from "./rules-proposal.ts";
 
 const prs = (n: number, head: string, base = "develop") =>
   Array.from({ length: n }, (_, i) => ({ number: i + 1, head, base }));
@@ -80,4 +88,63 @@ test("a quote counts however its lines wrap, but not a word or two", () => {
   assert.ok(hasQuote("Always  target\n  develop, please", "target develop"));
   assert.ok(!hasQuote("Always target main", "target develop"));
   assert.ok(!hasQuote("a b c", "a b"));
+});
+
+test("a Foreman's rule is checked: its value, what is set, what waits and what was refused", () => {
+  const state = {
+    repositories: [
+      { slug: "o/main", meta: true as const },
+      { slug: "o/api", baseBranch: "develop", setup: ["npm ci"] },
+    ],
+    known: [
+      {
+        repo: "o/api",
+        field: "baseBranch" as const,
+        value: "main",
+        declined: true,
+      },
+      {
+        repo: "o/api",
+        field: "setup" as const,
+        value: ["uv sync"],
+        declined: false,
+      },
+    ],
+  };
+  const propose = (
+    field: RuleField,
+    value: unknown,
+    repository = "O/api",
+    over = state,
+  ) => foremanRule(over, { repository, field, value: value as RuleValue });
+  assert.deepEqual(propose("baseBranch", "release"), {
+    repo: "o/api",
+    field: "baseBranch",
+    value: "release",
+  });
+  assert.equal(
+    ruleText({ repo: "o/api", field: "setup", value: ["a", "b"] }),
+    "the setup of o/api is `a`, then `b`",
+  );
+  for (const [answer, reason] of [
+    [propose("baseBranch", "x", "evil/repo"), /not a repository/],
+    [propose("baseBranch", "develop"), /has this rule already/],
+    [propose("baseBranch", "main"), /refused this rule/],
+    [propose("baseBranch", "--force"), /not a valid git branch/],
+    [propose("branchName", "same-for-all"), /needs \{id\} or \{title\}/],
+    [propose("setup", ["uv sync"]), /waits for the Operator/],
+    [propose("setup", []), /1 to 20 commands/],
+    [propose("setup", ["a\nb"]), /each on one line/],
+    [propose("setup", "npm ci"), /1 to 20 commands/],
+    [propose("meta", false), /only be true/],
+    [propose("meta", true, "o/main"), /has this rule already/],
+    [
+      propose("meta", true, "o/main", {
+        ...state,
+        repositories: [{ slug: "o/main" }] as never,
+      }),
+      /only one/,
+    ],
+  ] as const)
+    assert.match(String(answer), reason);
 });

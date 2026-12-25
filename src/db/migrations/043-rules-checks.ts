@@ -24,7 +24,9 @@ CREATE TABLE rules_checks (
 CREATE INDEX rules_checks_factory ON rules_checks(factory_id, ended_at);
 CREATE TABLE rules_proposals (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  check_id INTEGER NOT NULL REFERENCES rules_checks(id),
+  -- The check that proposed it, or the Work Item whose Foreman did.
+  check_id INTEGER REFERENCES rules_checks(id),
+  item_id INTEGER,
   factory_id INTEGER NOT NULL REFERENCES factories(id),
   repo TEXT NOT NULL,
   field TEXT NOT NULL,
@@ -33,7 +35,8 @@ CREATE TABLE rules_proposals (
   strength TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('waiting', 'applied', 'approved', 'refused', 'undone', 'replaced')),
   created_at TEXT NOT NULL,
-  decided_at TEXT
+  decided_at TEXT,
+  CHECK ((check_id IS NULL) <> (item_id IS NULL))
 );
 CREATE INDEX rules_proposals_factory ON rules_proposals(factory_id, status);
 ALTER TABLE factory_settings ADD COLUMN rules_check_usd REAL;

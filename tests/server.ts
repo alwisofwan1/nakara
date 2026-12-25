@@ -859,6 +859,13 @@ const harborQuestion = store.createItem({
   source: "manual",
   factoryId: harbor.record?.id,
 });
+// Its Foreman proposed a rule too.
+store.repos.rules.propose(harborQuestion.factory_id, harborQuestion.id, {
+  repo: (await readFactoryFile(harborDir))?.repositories[0] ?? "",
+  field: "baseBranch",
+  value: "release",
+  reason: "The release notes come from there.",
+});
 store.updateItem(harborQuestion.id, {
   stage: "planning",
   status: "waiting_human",

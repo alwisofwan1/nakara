@@ -264,12 +264,12 @@ export const dismissConnectorAlert = (factory: string, name: string) =>
     "Unable to dismiss",
   );
 
-/** Hides the Inbox card of proposed rules until a later check finds more. */
-export const dismissRules = (factory: string, check: number) =>
+/** Hides the Inbox card of proposed rules until another is proposed. */
+export const dismissRules = (factory: string, last: number) =>
   body(
     client.inbox.rules[":factory"].dismiss.$post({
       param: { factory },
-      json: { check },
+      json: { last },
     }),
     "Unable to dismiss the proposed rules",
   );

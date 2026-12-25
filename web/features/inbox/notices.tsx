@@ -173,12 +173,12 @@ export function ConnectorAlertRow({ alert }: { alert: InboxConnectorDto }) {
 
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
-/** What a rules check proposed or applied: decided in Settings, or dismissed until a later check. */
+/** Rules a check or a Foreman proposed: decided in Settings, or dismissed until another comes. */
 export function RulesRow({ news }: { news: InboxRulesDto }) {
   const client = useQueryClient();
   const toast = useToast();
   const dismiss = useMutation({
-    mutationFn: () => dismissRules(news.factory, news.check),
+    mutationFn: () => dismissRules(news.factory, news.last),
     onSuccess: () => {
       for (const queryKey of [["inbox"], ["status"]])
         void client.invalidateQueries({ queryKey });
@@ -194,11 +194,10 @@ export function RulesRow({ news }: { news: InboxRulesDto }) {
         <FactoryTag slug={news.factory} />
       </h3>
       <p className="text-meta text-muted">
-        Nakara read the repositories.
         {news.waiting > 0 &&
-          ` ${count(news.waiting, "rule")} ${news.waiting === 1 ? "waits" : "wait"} for you.`}
+          `${count(news.waiting, "rule")} ${news.waiting === 1 ? "waits" : "wait"} for you. `}
         {news.applied > 0 &&
-          ` It applied ${count(news.applied, "branch rule")}, and you can undo ${news.applied === 1 ? "it" : "them"}.`}
+          `Nakara applied ${count(news.applied, "branch rule")}, and you can undo ${news.applied === 1 ? "it" : "them"}.`}
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <Link

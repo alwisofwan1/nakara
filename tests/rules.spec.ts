@@ -13,7 +13,7 @@ test("Proposed rules: evidence, approve into factory.yaml, refuse, undo and the 
   await page.goto("./inbox?factory=harbor");
   const news = page.getByRole("list", { name: "Proposed rules" });
   await expect(news).toContainText(
-    "2 rules wait for you. It applied 1 branch rule, and you can undo it.",
+    "3 rules wait for you. Nakara applied 1 branch rule, and you can undo it.",
   );
   if (testInfo.project.name === "root") {
     await page.screenshot({ path: testInfo.outputPath("rules-inbox.png") });
@@ -50,7 +50,16 @@ test("Proposed rules: evidence, approve into factory.yaml, refuse, undo and the 
   await expect(
     page.locator(".toast").getByText("Rule approved", { exact: true }),
   ).toBeVisible();
-  await expect(waiting.getByRole("listitem")).toHaveCount(1);
+  await expect(waiting.getByRole("button", { name: /^Refuse/ })).toHaveCount(2);
+
+  // The Foreman's own proposal names its Work Item and what it saw.
+  const own = waiting
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { name: /^Foreman, #/ }) });
+  await expect(own).toContainText("release");
+  await expect(own).toContainText("The release notes come from there.");
+  await own.getByRole("button", { name: /^Refuse base branch/ }).click();
+  await expect(own).toHaveCount(0);
   // It is in factory.yaml now: the repository's own form shows it.
   await expect(
     page

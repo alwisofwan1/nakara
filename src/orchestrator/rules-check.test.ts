@@ -244,3 +244,47 @@ test("a failed check keeps its cost and what waited; a held factory or no contai
   assert.match((await bare.check()).check?.error ?? "", /only in a container/);
   assert.equal(bare.state.requests.length, 0);
 });
+
+test("a check leaves the Foreman's proposal; approving one rule drops the others for the same thing", async (t) => {
+  const { store, checks, state, file, check } = await setup(t);
+  const { rules } = store.repos;
+  const item = store.createItem({ title: "T", request: "R", source: "manual" });
+  const propose = (value: string[]) =>
+    rules.propose(FACTORY, item.id, {
+      repo: "o/api",
+      field: "setup",
+      value,
+      reason: "It failed without.",
+    });
+  propose(["make deps"]);
+  state.answer = {
+    repositories: [
+      ANSWER.repositories[0] && { ...ANSWER.repositories[0], baseBranch: null },
+    ],
+  };
+  const { proposals } = await check();
+  assert.deepEqual(
+    proposals.map((p) => [p.value, p.itemId]),
+    [
+      [["make deps"], item.id],
+      [["uv sync"], null],
+    ],
+  );
+  const ids = proposals.map((p) => p.id);
+  const both = await checks.decide(ids, "approve");
+  assert.match(both.ok ? "" : both.reason, /set the same thing/);
+  assert.deepEqual(file, {});
+  assert.ok((await checks.decide(ids.slice(0, 1), "approve")).ok);
+  assert.deepEqual(file["o/api"], { setup: ["make deps"] });
+  assert.deepEqual(rules.open(FACTORY), []);
+  // The next proposal shows what it would replace.
+  propose(["uv sync --all"]);
+  assert.deepEqual(
+    (await checks.proposals()).map((p) => p.replaces),
+    [["make deps"]],
+  );
+  // The same rule from a check is not listed twice.
+  file["o/api"] = {};
+  propose(["uv sync"]);
+  assert.equal((await check()).proposals.length, 1);
+});
