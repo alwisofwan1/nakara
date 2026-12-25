@@ -97,5 +97,9 @@
     .wizard-summary-row dt {
       @apply w-full;
     }
+    /* The model goes under the agent, so the agent's words keep the row. */
+    .wizard-agent > .filter-button {
+      @apply w-full justify-between;
+    }
   }
 }

@@ -782,6 +782,10 @@ The Work Item as a conversation, in time order.
   `muted` at 55% opacity, current `accent` and bold).
 - **Day separator:** a `hairline` rule in `line` with a centred full-radius pill ("Today", "Yesterday", weekday,
   date).
+- **Model picker:** `ModelPicker` in `web/features/models/` is the one control for a harness, model
+  and reasoning effort (New factory, an agent's Settings, Agent defaults). A `filter-button` names the
+  choice; its panel has a tab per harness, search, the models, then reasoning, and stays on the screen.
+  Do not build another harness or model select. A new harness starts in `src/domain/harness.ts`.
 - **Message:** an `avatar` tile in its `agent-*` colour (`me-*` for "You"), name at 700, the harness
   as a `tag`, time in `caption` and `faint`; text up to `message`. Hover fills `panel`.
 - **Event line:** `muted` text with a round `soft` icon at `avatar-md`.

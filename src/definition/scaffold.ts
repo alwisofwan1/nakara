@@ -17,6 +17,7 @@ import { promisify } from "node:util";
 
 import { parseDocument, stringify } from "yaml";
 
+import type { HarnessKind } from "../domain/harness.ts";
 import type { AgentType } from "../domain/policy.ts";
 import {
   filterList,
@@ -28,7 +29,7 @@ import {
   splitFrontmatter,
 } from "./load.ts";
 import { slugify } from "./seed.ts";
-import { type Put, serializeMarkdown } from "./write.ts";
+import { type Put, putModel, serializeMarkdown } from "./write.ts";
 
 /** Relative path (with `/`) → file content; bytes for files that are not UTF-8 text. */
 export type FileTree = Map<string, string | Uint8Array>;
@@ -43,7 +44,14 @@ export type Template =
 
 /** The agents the wizard toggles; implement and the foreman are always on. */
 export type AgentRole = "foreman" | "triage" | "spec" | "implement" | "review";
-export type HarnessChoice = "claude" | "codex" | "qwen" | "pi";
+/** One agent's choices; a model or effort needs the harness it belongs to. */
+export interface AgentChoice {
+  enabled?: boolean;
+  harness?: HarnessKind;
+  model?: string;
+  /** The harness's reasoning level. */
+  effort?: string;
+}
 
 export interface ScaffoldChoices {
   /** Display name: the factory's alias and label (`factory:<name>`). */
@@ -54,9 +62,7 @@ export interface ScaffoldChoices {
   repositories: { owner: string; name: string }[];
   template: Template;
   /** Unset fields keep the template's agents and harnesses. */
-  agents?: Partial<
-    Record<AgentRole, { enabled?: boolean; harness?: HarnessChoice }>
-  >;
+  agents?: Partial<Record<AgentRole, AgentChoice>>;
   /**
    * Web intake is always on. Unset means the default (GitHub label only) for
    * a template and no change for an import.
@@ -559,7 +565,11 @@ function applyAgents(
       if (choice.harness)
         files.set(
           agent.path,
-          withHarness(agent.text, choice.harness, inherited),
+          withHarness(
+            agent.text,
+            { ...choice, harness: choice.harness },
+            inherited,
+          ),
         );
     }
   }
@@ -575,10 +585,13 @@ function applyAgents(
   }
 }
 
-/** Point an agent.md at `harness`, keeping its model when the harness is unchanged. */
+/**
+ * Point an agent.md at the chosen harness, model and effort. Without a model
+ * or effort, an agent already on that harness keeps its own.
+ */
 function withHarness(
   text: string,
-  harness: HarnessChoice,
+  { harness, model, effort }: AgentChoice & { harness: HarnessKind },
   inherited: string,
 ): string {
   const { body } = splitFrontmatter(text);
@@ -588,9 +601,17 @@ function withHarness(
       fm.model || fm.harness
         ? resolveHarness(fm, HARNESS_DEFAULT).harness.kind
         : inherited;
-    if (kind === harness) return;
-    put(["model"], null);
-    put(["harness"], { type: harness });
+    if (kind === harness && !model && !effort) return;
+    // Keys of another harness (auth) do not carry over.
+    if (kind !== harness) put(["harness"], null);
+    putModel(
+      put,
+      [],
+      fm.harness,
+      { harness, model: model ?? null, effort: effort ?? null },
+      "`model`",
+      "agent.md",
+    );
   });
 }
 

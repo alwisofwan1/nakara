@@ -1,0 +1,31 @@
+@layer components {
+  /* Radix gives the room left on the screen: the list shrinks, Reasoning stays in view. */
+  .model-picker {
+    @apply flex flex-col rounded-control border border-line bg-bg text-meta shadow-float outline-none;
+    z-index: var(--z-overlay);
+    width: min(28rem, calc(100vw - 2rem));
+    max-height: var(--radix-popover-content-available-height);
+  }
+  .model-picker-list {
+    @apply grid content-start overflow-y-auto p-1;
+    flex: 0 1 auto;
+    min-height: 3rem;
+    max-height: 18rem;
+  }
+  .model-picker-efforts {
+    @apply border-line border-t px-3 py-2;
+  }
+  .model-option {
+    @apply flex items-center justify-between gap-2 rounded-control px-3 py-2 text-left;
+  }
+  .model-option:hover,
+  .model-option:focus-visible {
+    @apply bg-soft;
+  }
+  .effort-option {
+    @apply rounded-control px-2 py-1 text-muted;
+  }
+  .effort-option[aria-pressed="true"] {
+    @apply bg-soft font-semibold text-text;
+  }
+}

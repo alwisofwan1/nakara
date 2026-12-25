@@ -33,8 +33,9 @@ import {
   type RunnerFile,
   type ScorerFrontmatter,
 } from "./schema.ts";
+import { HARNESS_KINDS, type HarnessKind } from "../domain/harness.ts";
 
-export type HarnessKind = "claude" | "qwen" | "codex" | "pi";
+export type { HarnessKind };
 export interface ResolvedHarness {
   kind: HarnessKind;
   /** Model passed to the CLI; undefined means the CLI default. */
@@ -402,7 +403,7 @@ export function resolveHarness(
 }
 
 /** The harness kinds a fallback may name: the ones that run locally. */
-const FALLBACK_KINDS = ["claude", "claude-code", "codex", "qwen", "pi"];
+const FALLBACK_KINDS: readonly string[] = [...HARNESS_KINDS, "claude-code"];
 
 /**
  * A `fallback` list as harnesses, without the agent's own harness or a

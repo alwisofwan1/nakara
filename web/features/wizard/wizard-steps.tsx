@@ -14,13 +14,18 @@ import {
 import { Icon } from "../../ui/icons";
 import { defaultFactory, serverUrl } from "../../app/runtime";
 import {
+  harnessOf,
+  INHERIT,
+  isInherited,
+  type ModelChoice,
+} from "../models/model-choice";
+import { ModelPicker } from "../models/model-picker";
+import {
   DEFAULT_CRON,
   DEFAULT_FOLDER,
   definitionRepo,
   FOLDER,
   HANDLE,
-  HARNESSES,
-  type Harness,
   LOCKED_ROLES,
   type Role,
   type TemplateKind,
@@ -400,6 +405,14 @@ const ROLE_COPY: Record<Role, string> = {
   implement: "Builds the change and opens a draft PR. Required.",
   review: "One read-only adversarial review of the PR.",
 };
+/** "claude · opus", or the harness alone when it runs its own default. */
+const modelText = ({
+  harness,
+  model,
+}: {
+  harness: string;
+  model?: string | null | undefined;
+}) => [harness, model].filter(Boolean).join(" · ");
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function Agents({
@@ -420,10 +433,19 @@ export function Agents({
     const off = (search.off ?? []).filter((r) => r !== role);
     update({ off: on ? (off.length ? off : undefined) : [...off, role] });
   };
-  const choose = (role: Role, harness: Harness, original: string) => {
-    const { [role]: _, ...rest } = search.harness ?? {};
-    const next = harness === original ? rest : { ...rest, [role]: harness };
-    update({ harness: Object.keys(next).length ? next : undefined });
+  const choose = (role: Role, choice: ModelChoice) => {
+    const { [role]: _, ...rest } = search.models ?? {};
+    const next = isInherited(choice)
+      ? rest
+      : {
+          ...rest,
+          [role]: {
+            harness: harnessOf(choice),
+            model: choice.model ?? undefined,
+            effort: choice.effort ?? undefined,
+          },
+        };
+    update({ models: Object.keys(next).length ? next : undefined });
   };
   return (
     <>
@@ -475,8 +497,8 @@ export function Agents({
               const role = agent.role;
               const locked = !role || LOCKED_ROLES.includes(role);
               const on = !role || !search.off?.includes(role);
-              const harness = (role && search.harness?.[role]) ?? agent.harness;
               const label = capitalize(agent.name);
+              const original = modelText(agent);
               return (
                 <li
                   key={agent.name}
@@ -504,31 +526,16 @@ export function Agents({
                     </span>
                   </span>
                   {role ? (
-                    <select
-                      className="input w-auto"
-                      aria-label={`${label} harness`}
-                      value={harness}
+                    <ModelPicker
+                      label={`${label} model`}
+                      align="end"
+                      value={{ ...INHERIT, ...search.models?.[role] }}
+                      inherited={{ harness: agent.harness, label: original }}
                       disabled={!on}
-                      onChange={(event) =>
-                        choose(
-                          role,
-                          event.target.value as Harness,
-                          agent.harness,
-                        )
-                      }
-                    >
-                      {HARNESSES.map((h) => (
-                        <option key={h} value={h}>
-                          {h === agent.harness && agent.model
-                            ? `${h} · ${agent.model}`
-                            : h}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(choice) => choose(role, choice)}
+                    />
                   ) : (
-                    <span className="text-meta text-muted">
-                      {[agent.harness, agent.model].filter(Boolean).join(" · ")}
-                    </span>
+                    <span className="text-meta text-muted">{original}</span>
                   )}
                 </li>
               );
@@ -731,7 +738,8 @@ export function Review({
   const agents = (template.data?.agents ?? [])
     .filter((a) => !a.role || !search.off?.includes(a.role))
     .map(
-      (a) => `${a.name} (${(a.role && search.harness?.[a.role]) ?? a.harness})`,
+      (a) =>
+        `${a.name} (${modelText((a.role && search.models?.[a.role]) ?? a)})`,
     );
   const files = preview.data?.files ?? [];
   return (
