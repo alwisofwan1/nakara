@@ -13,6 +13,7 @@ import { createInterface } from "node:readline";
 import type { HarnessKind } from "../definition/load.ts";
 import {
   dockerize,
+  linuxProgram,
   nativeCodex,
   removeContainer,
   type DockerSpec,
@@ -115,6 +116,8 @@ export interface Binaries {
   containerClaude?: string | undefined;
   qwen: string;
   codex: string;
+  /** The codex containers run; unset, the host's own. */
+  containerCodex?: string | undefined;
   /** The operator's CODEX_HOME for factory runs, apart from ~/.codex; each run gets a copy of its login. */
   codexHome: string;
   pi: string;
@@ -223,7 +226,9 @@ async function codexCommand(
   if (req.resumeSession) args.push(req.resumeSession);
   args.push("-");
   return {
-    bin: nativeCodex(bins.codex),
+    bin: req.docker
+      ? linuxProgram(nativeCodex(bins.containerCodex ?? bins.codex), "codex")
+      : nativeCodex(bins.codex),
     args,
     env: { CODEX_HOME: bins.codexHome },
   };

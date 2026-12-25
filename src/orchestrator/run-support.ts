@@ -62,6 +62,7 @@ export function harnessBins(c: Config) {
     containerClaude: c.containerClaudeBin,
     qwen: c.qwenBin,
     codex: c.codexBin,
+    containerCodex: c.containerCodexBin,
     codexHome: c.codexHome,
     pi: c.piBin,
     piHome: c.piHome,

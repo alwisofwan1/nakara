@@ -55,9 +55,8 @@ export interface Command {
   env: NodeJS.ProcessEnv;
 }
 
-/** The claude to mount into a container; a macOS program is refused, as Linux cannot run it. */
-function linuxClaude(bin: string): string {
-  const path = realpathSync(onPath(bin));
+/** The program at `path`, for a container; one for macOS is refused, as Linux cannot run it. */
+export function linuxProgram(path: string, name: "claude" | "codex"): string {
   const head = Buffer.alloc(4);
   const file = openSync(path, "r");
   try {
@@ -68,7 +67,7 @@ function linuxClaude(bin: string): string {
   // Mach-O: one architecture, or a universal file with several.
   if (["cffaedfe", "cafebabe"].includes(head.toString("hex")))
     throw new Error(
-      `${path} is claude for macOS, and containers run Linux. Put the Linux claude at bin/claude-linux in Nakara's data directory or set NAKARA_CONTAINER_CLAUDE_BIN (README, "Containers on macOS").`,
+      `${path} is ${name} for macOS, and containers run Linux. Put the Linux ${name} at bin/${name}-linux in Nakara's data directory or set NAKARA_CONTAINER_${name.toUpperCase()}_BIN (README, "Containers on macOS").`,
     );
   return path;
 }
@@ -84,7 +83,7 @@ export function dockerize(
   inner: string[],
   env: Record<string, string>,
 ): Command {
-  const claude = linuxClaude(claudeBin);
+  const claude = linuxProgram(realpathSync(onPath(claudeBin)), "claude");
   const vol = (p: string, mode = "") => ["-v", `${p}:${p}${mode}`];
   // CLAUDE_CODE_TMPDIR: /tmp parents of a mount are root-owned, which claude refuses.
   const vars = {
@@ -371,10 +370,12 @@ export const onPath = (bin: string) =>
 export function nativeCodex(bin: string): string {
   const real = realpathSync(onPath(bin));
   if (!real.endsWith(".js")) return real;
-  // ponytail: linux x64 only; other platforms ship a different vendor directory.
+  const cpu = process.arch === "arm64" ? "aarch64" : "x86_64";
+  const os =
+    process.platform === "darwin" ? "apple-darwin" : "unknown-linux-musl";
   return join(
     dirname(real),
-    "../node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex",
+    `../node_modules/@openai/codex-${process.platform}-${process.arch}/vendor/${cpu}-${os}/bin/codex`,
   );
 }
 

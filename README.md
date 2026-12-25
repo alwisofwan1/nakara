@@ -335,12 +335,15 @@ existing shell; the default Tailwind palette and dimension scales are reset.
 | `NAKARA_SECRETS_FILE` | `$NAKARA_DATA_DIR/secrets.env` | Agent secrets as `NAME=value` lines, mode 600, see [Security](#security) |
 | `NAKARA_CLAUDE_BIN` | `claude` | The claude Nakara runs on the host |
 | `NAKARA_CONTAINER_CLAUDE_BIN` | `$NAKARA_DATA_DIR/bin/claude-linux` when it exists, else `NAKARA_CLAUDE_BIN` | The Linux claude mounted into containers, see [Containers on macOS](#containers-on-macos) |
+| `NAKARA_CODEX_BIN` | `codex` | The codex Nakara runs on the host |
+| `NAKARA_CONTAINER_CODEX_BIN` | `$NAKARA_DATA_DIR/bin/codex-linux/bin/codex` when it exists, else `NAKARA_CODEX_BIN` | The Linux codex containers run. The folder above its `bin` is mounted with it |
 | `NAKARA_LOG_LEVEL` | `info` | Least severe level of the JSON log, see [Monitoring](#monitoring) |
 
 ### Containers on macOS
 
-Containers run Linux, so they cannot run the claude of a Mac. Give Nakara the
-Linux one too, of the same version. For an Apple silicon Mac:
+Containers run Linux, so they cannot run the claude or codex of a Mac. Give
+Nakara the Linux ones too, of the same versions. Every container needs claude;
+codex is only for agents that use it. For an Apple silicon Mac:
 
 ```sh
 v=$(claude --version | cut -d' ' -f1)
@@ -348,11 +351,18 @@ data=${NAKARA_DATA_DIR:-$HOME/.local/share/nakara}
 tmp=$(mktemp -d) && mkdir -p "$data/bin"
 (cd "$tmp" && npm pack "@anthropic-ai/claude-code-linux-arm64@$v" && tar -xzf ./*.tgz)
 install -m 755 "$tmp/package/claude" "$data/bin/claude-linux"
+
+v=$(codex --version | cut -d' ' -f2)
+tmp=$(mktemp -d)
+(cd "$tmp" && npm pack "@openai/codex@$v-linux-arm64" && tar -xzf ./*.tgz)
+rm -rf "$data/bin/codex-linux"
+mv "$tmp"/package/vendor/* "$data/bin/codex-linux"
 ```
 
-An Intel Mac, or an image built for amd64, needs `claude-code-linux-x64`.
-Restart Nakara afterwards, and repeat this after an update of claude. Without
-it, a run in a container stops with a message that names this section.
+An Intel Mac, or an image built for amd64, needs `claude-code-linux-x64` and
+`linux-x64`. Restart Nakara afterwards, and repeat this after an update of
+claude or codex. Without it, a run in a container stops with a message that
+names this section.
 
 ## Backup and restore
 
