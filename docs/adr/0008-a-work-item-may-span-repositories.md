@@ -11,7 +11,7 @@ A **Work Item** may now target several repositories of its **Factory**, with at 
 ## Rules
 
 1. **Rules are proposed, then approved.** A read-only **Run** reads the project's documents, CI and merged pull requests, and suggests rules with evidence. The **Operator** approves them, and they are written to `factory.yaml`. A repository without rules works as before.
-2. **The Meta Repository is the folder around the others.** **Agents** use its instructions and skills. Its hooks are off: they are written for developers' computers. It is also an ordinary repository, changed through its own **Pull Request**.
+2. **The Meta Repository is the folder around the others.** **Agents** use its instructions and skills. Its hooks are off until the **Operator** turns them on (rule 12). It is also an ordinary repository, changed through its own **Pull Request**.
 3. **Only what is needed is prepared.** The **Foreman** picks the repositories from those of the **Factory**, may add one later, and the **Operator** can change the choice. The **Meta Repository** is always prepared.
 4. **A branch name is never guessed.** When its format needs something the request does not give, Nakara asks before implementation.
 5. **One of each per Work Item:** one implement **Agent** session, one **Review** and one **Budget** for all repositories. Adding a repository does not raise the **Budget**.
@@ -21,6 +21,7 @@ A **Work Item** may now target several repositories of its **Factory**, with at 
 9. **Layout and branches are copied when a Work Item starts; `verify` commands are read live**, as they are today.
 10. **The Spec goes in the first Pull Request of the Merge Order**, so the **Meta Repository** needs no **Pull Request** when nothing changes there.
 11. **Closing one Pull Request closes only that one.** The **Work Item** waits and the **Foreman** asks how to go on.
+12. **Hooks are off by default, and the Operator can allow them per project.** Hooks run by themselves, are often written for developers' computers, and can be changed by anyone who can change the repository. An allowed hook runs only in a sandbox container, never on the host. When its content changes, it is off again until the **Operator** approves it.
 
 ## Considered options
 
@@ -30,6 +31,8 @@ A **Work Item** may now target several repositories of its **Factory**, with at 
 - **Automatic revert after a part merge.** Rejected: a revert can do more damage, for example after a database migration.
 - **Rules in a file in each repository.** Rejected: an **Agent** could change its own rules in a **Pull Request**, outside the approval of ADR-0005.
 - **Project patterns in Nakara's code.** Free and fast. Rejected: every project writes its rules differently.
+
+- **Hooks always off.** Simpler. Rejected: a project loses useful ones, such as formatting on save or a guard on secret files.
 
 ## Consequences
 

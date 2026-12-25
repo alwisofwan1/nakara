@@ -53,6 +53,11 @@ Done when:
 - [ ] A rule without evidence is shown as unknown, not guessed.
 - [ ] Text in a repository cannot approve a rule or add a repository.
 
+Hooks: the proposal lists the project's hooks and what each one runs. The **Operator** allows them; all others stay off.
+
+- [ ] An allowed hook runs in a container, and never on a **Runner** without one.
+- [ ] A hook whose content changed does not run until it is approved again, also when an **Agent** changed it during the **Work Item**.
+
 ## Stage 3: Several Pull Requests in one Work Item
 
 First move every read of `pr_url` behind one module, with no change in behaviour. Then let that module hold one **Pull Request** per repository.
