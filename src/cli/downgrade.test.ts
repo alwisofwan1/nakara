@@ -51,12 +51,13 @@ test("downgrade takes a stopped database to the version an older release knows",
   const { version, downgrade } = fixture(t);
   const usage = downgrade();
   assert.equal(usage.status, 1);
-  assert.match(
-    usage.stdout,
-    /reversible: 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41/,
-  );
+  const reversible = MIGRATIONS.map((m) => m.version).filter((v) => v > 8);
+  assert.ok(usage.stdout.includes(`reversible: ${reversible.join(", ")}`));
   const result = downgrade("8");
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /schema version 41 -> 8/);
+  assert.ok(
+    result.stdout.includes(`schema version ${MIGRATIONS.length} -> 8`),
+    result.stdout,
+  );
   assert.equal(version(), 8);
 });
