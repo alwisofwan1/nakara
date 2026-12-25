@@ -63,7 +63,13 @@ describe("steps 3 to 6", () => {
     folder: "ops/factory",
     handle: "shop",
     off: ["triage", "implement", "nope"],
-    harness: { review: "codex", spec: "gpt" },
+    models: {
+      review: { harness: "codex", model: "gpt-x", effort: "high" },
+      implement: { harness: "qwen", model: "ignored" },
+      triage: { harness: "claude", effort: "BAD" },
+      spec: { harness: "gpt" },
+      foreman: "claude",
+    },
     // Telegram routes to the default factory only; the wizard has no toggle.
     telegram: true,
     cron: "@daily",
@@ -79,7 +85,11 @@ describe("steps 3 to 6", () => {
       folder: "ops/factory",
       handle: "shop",
       off: ["triage"],
-      harness: { review: "codex" },
+      models: {
+        review: { harness: "codex", model: "gpt-x", effort: "high" },
+        implement: { harness: "qwen" },
+        triage: { harness: "claude" },
+      },
       cron: "@daily",
       job: "00000000-0000-4000-8000-000000000000",
     });
@@ -98,7 +108,11 @@ describe("steps 3 to 6", () => {
       repositories: ["acme/shop", "acme/shop-api"],
       template: { kind: "warp", example: "01-bug-fix" },
       location: { mode: "repo", repo: "acme/shop-api", folder: "ops/factory" },
-      agents: { triage: { enabled: false }, review: { harness: "codex" } },
+      agents: {
+        triage: { enabled: false, harness: "claude" },
+        review: { harness: "codex", model: "gpt-x", effort: "high" },
+        implement: { harness: "qwen" },
+      },
       intake: { schedule: { cron: "@daily" } },
     });
     expect(

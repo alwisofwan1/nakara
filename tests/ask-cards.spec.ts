@@ -32,7 +32,7 @@ const ASKS = [
   {
     title: "Budget exhausted item",
     label: "Paused at its Budget",
-    buttons: ["Raise budget +$10", "Cancel item"],
+    buttons: ["Raise budget", "Cancel item"],
   },
   {
     title: "Run limit item",

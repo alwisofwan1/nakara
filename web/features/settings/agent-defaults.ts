@@ -1,39 +1,13 @@
+import type { ModelChoice } from "../models/model-choice";
+
 /** agentDefaults as factory.yaml writes them; harness null is the `model` shorthand. */
-export interface AgentDefaultsForm {
-  harness: string | null;
-  model: string | null;
-  effort: string | null;
+export interface AgentDefaultsForm extends ModelChoice {
   runner: string | null;
   idleTimeoutMinutes: number | null;
 }
 
 /** What a save sends: an omitted key keeps its value. */
 export type AgentDefaultsEdit = Partial<AgentDefaultsForm>;
-
-export const HARNESSES = [
-  { harness: "claude", label: "Claude Code" },
-  { harness: "codex", label: "Codex" },
-  { harness: "qwen", label: "Qwen" },
-  { harness: "pi", label: "Pi" },
-] as const;
-export type Harness = (typeof HARNESSES)[number]["harness"];
-
-/**
- * The harness agents run on, as the loader resolves it: Warp's `claude-code`
- * and harnesses that run on Warp only are Claude Code, and the shorthand picks
- * Qwen for a qwen model.
- */
-export function harnessOf(form: AgentDefaultsForm): Harness {
-  if (
-    form.harness === "codex" ||
-    form.harness === "qwen" ||
-    form.harness === "pi"
-  )
-    return form.harness;
-  if (form.harness === null && form.model?.toLowerCase().startsWith("qwen"))
-    return "qwen";
-  return "claude";
-}
 
 /**
  * The keys of `draft` that differ from `saved`; null when nothing does.

@@ -4,12 +4,12 @@ import { parseArgs } from "node:util";
 
 import {
   type AgentRole,
-  type HarnessChoice,
   type ScaffoldChoices,
   scaffold,
   type Template,
   writeTree,
 } from "../definition/scaffold.ts";
+import { isHarnessKind } from "../domain/harness.ts";
 
 const USAGE = `Usage: npm run scaffold -- <dir> --name <name> --repo <owner/name> [options]
   --template nakara|warp|import|blank   (default nakara)
@@ -83,11 +83,10 @@ for (const role of values.disable)
 for (const pair of values.harness) {
   const [role, harness] = pair.split("=");
   if (!role || !harness) fail(`--harness ${pair} is not agent=type`);
-  if (!["claude", "codex", "qwen", "pi"].includes(harness))
-    fail(`unknown harness "${harness}"`);
+  if (!isHarnessKind(harness)) fail(`unknown harness "${harness}"`);
   agents[role as AgentRole] = {
     ...agents[role as AgentRole],
-    harness: harness as HarnessChoice,
+    harness: harness,
   };
 }
 

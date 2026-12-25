@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 
 import { z } from "zod";
 
+import { HARNESS_KINDS } from "../domain/harness.ts";
 import type { Store } from "../db.ts";
 import type { FactoryRepository } from "../db/factories.ts";
 import { HANDLE, type ScaffoldDeps, scaffold } from "../definition/scaffold.ts";
@@ -278,7 +279,6 @@ export function readFactoryName(
   return { ...result, available: true, message: null };
 }
 
-const HARNESS = z.enum(["claude", "codex", "qwen", "pi"]);
 const ROLE = z.enum(["foreman", "triage", "spec", "implement", "review"]);
 /** A folder inside a repository: relative, no `..` and no hidden segments. */
 export const FOLDER =
@@ -356,10 +356,22 @@ export const creationInput = z
     agents: z
       .partialRecord(
         ROLE,
-        z.object({
-          enabled: z.boolean().optional(),
-          harness: HARNESS.optional(),
-        }),
+        z
+          .object({
+            enabled: z.boolean().optional(),
+            harness: z.enum(HARNESS_KINDS).optional(),
+            model: z.string().trim().min(1).max(200).optional(),
+            effort: z
+              .string()
+              .regex(/^[a-z]{1,20}$/, "effort must be a reasoning level")
+              .optional(),
+          })
+          .refine((agent) => agent.harness || !(agent.model || agent.effort), {
+            message: "a model or effort needs its harness",
+          })
+          .refine((agent) => agent.harness !== "qwen" || !agent.model, {
+            message: "qwen runs the gateway's one model; leave the model empty",
+          }),
       )
       .optional(),
     /** An omitted source keeps the template's default, or an import's automations. */

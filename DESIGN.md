@@ -533,7 +533,7 @@ labels for stage and outcome. Strategy: **Restrained**.
 ### Secondary
 
 - **Waiting Amber**: the attention family. `attn` for text and icons that say "needs you";
-  `attn-dot` for badges, dots and the budget bar at 90% or more; `attn-soft` with `attn-line` for
+  `attn-dot` for badges, dots and the budget bar at 80% or more; `attn-soft` with `attn-line` for
   ask cards, attention tags and the needs-you feed post; `on-attn` for text on an `attn-dot` badge.
 
 ### Tertiary
@@ -760,7 +760,8 @@ One way to each place: one search, one place for status, one row of tabs.
   (hover `sidebar-row-hover`, bold when items wait, `sidebar-row-current` for the current
   factory). Section headers show their "+" on hover or focus. Connectors and Settings sit at the
   bottom.
-- **Channel header** (one row, `header` high): factory avatar and slug in `title` (the description
+- **Channel header** (one row, `header` high, sticky under the top bar; it scrolls away only while a
+  thread is open full screen on a phone): factory avatar and slug in `title` (the description
   is its title), then the tabs Threads, Activity, Agents and Automations, a hairline, and
   **Configure**, a menu of Blueprint, Connectors, Definition and Settings. Configure carries the
   current underline while one of those is open, and Definition's problems as a `badge`-coloured
@@ -777,11 +778,15 @@ The Work Item as a conversation, in time order.
 
 - **Header** (padding `3.5` by `inset-thread`, bottom `line`): meta row (factory avatar at
   `avatar-md`, `#factory`, mono `#id` and repo, status pill on the right), title, a facts row in
-  `meta` and `muted` (PR, Budget with a `budget-bar` by `meter` bar that turns `attn-dot` at 90%,
+  `meta` and `muted` (PR, Budget with a `budget-bar` by `meter` bar that turns `attn-dot` at 80%,
   Issue, Requester · intake), then seven stage bars of height `1` with `label`-size captions (done
   `muted` at 55% opacity, current `accent` and bold).
 - **Day separator:** a `hairline` rule in `line` with a centred full-radius pill ("Today", "Yesterday", weekday,
   date).
+- **Model picker:** `ModelPicker` in `web/features/models/` is the one control for a harness, model
+  and reasoning effort (New factory, an agent's Settings, Agent defaults). A `filter-button` names the
+  choice; its panel has a tab per harness, search, the models, then reasoning, and stays on the screen.
+  Do not build another harness or model select. A new harness starts in `src/domain/harness.ts`.
 - **Message:** an `avatar` tile in its `agent-*` colour (`me-*` for "You"), name at 700, the harness
   as a `tag`, time in `caption` and `faint`; text up to `message`. Hover fills `panel`.
 - **Event line:** `muted` text with a round `soft` icon at `avatar-md`.

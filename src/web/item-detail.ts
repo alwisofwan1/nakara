@@ -206,6 +206,13 @@ export interface ItemRunDto {
   costUsd: number;
 }
 
+/** What one agent's runs on the item cost, the foreman's turns included. */
+export interface AgentCostDto {
+  agent: string;
+  runs: number;
+  costUsd: number;
+}
+
 export interface LinkDto {
   label: string;
   url: string;
@@ -268,6 +275,8 @@ export interface ItemDetailDto extends ItemViewDto {
     attempts: number;
   };
   runs: ItemRunDto[];
+  /** What each agent cost, the dearest first; empty while nothing cost. */
+  agentCosts: AgentCostDto[];
   /** The factory's agents with their presence on this item, for the mention list. */
   agents: AgentPresenceDto[];
   closed: boolean;
@@ -635,6 +644,19 @@ function presence(agents: PresenceAgent[], runs: Run[]): AgentPresenceDto[] {
   });
 }
 
+function agentCosts(runs: Run[]): AgentCostDto[] {
+  const costs = new Map<string, AgentCostDto>();
+  for (const { agent, cost_usd } of runs) {
+    const cost = costs.get(agent) ?? { agent, runs: 0, costUsd: 0 };
+    cost.runs++;
+    cost.costUsd += cost_usd;
+    costs.set(agent, cost);
+  }
+  return [...costs.values()]
+    .filter((cost) => cost.costUsd > 0)
+    .sort((a, b) => b.costUsd - a.costUsd);
+}
+
 function runRows(runs: Run[]): ItemRunDto[] {
   const rows: ItemRunDto[] = [];
   const turns = runs.filter((r) => r.role === "foreman");
@@ -826,6 +848,7 @@ export function itemDetail(
       attempts: item.attempts,
     },
     runs: runRows(runs),
+    agentCosts: agentCosts(runs),
     agents: presence(agents, runs),
     closed: item.stage === "complete" || item.stage === "cancelled",
     // readItem fills these from the store.

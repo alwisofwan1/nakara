@@ -38,6 +38,7 @@ import {
   type Problem,
   type ResolvedHarness,
 } from "./load.ts";
+import { isListedHarness, type ListedHarness } from "../domain/harness.ts";
 
 /** The editable settings of an agent.md; null removes the key so the default applies. */
 export interface AgentEdit {
@@ -215,7 +216,7 @@ export function serializeMarkdown(
 }
 
 /** A harness, model and reasoning effort, written together. */
-interface ModelChoice {
+export interface ModelChoice {
   harness: string | null;
   model: string | null;
   effort: string | null;
@@ -227,7 +228,7 @@ interface ModelChoice {
  * writes the shorthand and removes `harness`. `harness` is the current value,
  * so keys the form does not edit (auth) are kept, or refused rather than lost.
  */
-function putModel(
+export function putModel(
   put: Put,
   at: string[],
   harness: unknown,
@@ -763,8 +764,6 @@ export function writeAutomation(
   );
 }
 
-/** A harness whose CLI lists its models. */
-export type ListedHarness = "claude" | "codex" | "pi";
 /** The model ids each listed harness offers, as GET /models/:harness returns them. */
 export type KnownModels = Partial<Record<ListedHarness, string[]>>;
 
@@ -783,8 +782,8 @@ export function modelListOf(
   const harness = edit.harness ?? null;
   if (harness === null)
     return model.toLowerCase().startsWith("qwen") ? null : "claude";
-  if (harness === "claude" || harness === "claude-code") return "claude";
-  return harness === "codex" || harness === "pi" ? harness : null;
+  if (harness === "claude-code") return "claude";
+  return isListedHarness(harness) ? harness : null;
 }
 
 /** Why the model an agentDefaults edit sets is refused, or null when it is offered. */

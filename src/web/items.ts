@@ -1,7 +1,7 @@
 import { LIMIT_HIT } from "../harness/limits.ts";
 import type { Approval, LinkedItem, Run, Store, WorkItem } from "../db.ts";
 import { uncheckedKey } from "../db/learnings.ts";
-import type { AgentType, Stage } from "../domain/policy.ts";
+import { type AgentType, budgetLow, type Stage } from "../domain/policy.ts";
 
 export const STAGE_GROUPS = [
   "triage",
@@ -79,6 +79,8 @@ export interface ItemViewDto {
     limitUsd: number;
     ratio: number;
     exhausted: boolean;
+    /** Close to the limit, not at it: time to raise it. */
+    low: boolean;
   };
   /** Runs started of the item's limit: foreman turns and agent runs, failed ones included. */
   runLimit: { used: number; max: number; exhausted: boolean };
@@ -294,6 +296,7 @@ export function itemView(
       ratio:
         item.budget_usd > 0 ? Math.min(1, item.cost_usd / item.budget_usd) : 1,
       exhausted,
+      low: budgetLow({ costUsd: item.cost_usd, budgetUsd: item.budget_usd }),
     },
     runLimit: {
       used: item.run_count,

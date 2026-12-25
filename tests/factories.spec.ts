@@ -121,14 +121,18 @@ test("a factory without a valid definition is flagged while the others keep runn
   page,
 }, testInfo) => {
   // Lighthouse's definition is broken from the start (see tests/server.ts).
-  await page.goto("./f/default/activity");
+  // Its own pages and those without a factory say so, not another factory's.
   const banner = page.getByRole("alert").filter({ hasText: "Lighthouse" });
+  await page.goto("./home");
+  await expect(banner).toBeVisible();
+  await page.goto("./f/lighthouse/activity");
   await expect(banner).toHaveText(
     /^Lighthouse has no valid definition loaded \(\d+ errors?\); the other factories keep running\. See Definition\.$/,
   );
   await expect(
     banner.getByRole("link", { name: "Definition" }),
   ).toHaveAttribute("href", /\/f\/lighthouse\/definition$/);
+  await page.goto("./f/default/activity");
   const factories = page
     .locator(".desktop-sidebar")
     .getByRole("navigation", { name: "Factories" });
@@ -144,11 +148,13 @@ test("a factory without a valid definition is flagged while the others keep runn
     page.getByRole("heading", { name: "Activity", exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Smoke test work item")).toBeVisible();
+  await expect(banner).toHaveCount(0);
   await page.screenshot({
     path: testInfo.outputPath("broken-factory-flagged.png"),
     fullPage: true,
   });
   // Its own Definition page shows the errors.
+  await page.goto("./home");
   await banner.getByRole("link", { name: "Definition" }).click();
   await expect(page).toHaveURL(/\/f\/lighthouse\/definition$/);
   await expect(page.getByRole("main")).toContainText("factory.yaml");

@@ -137,7 +137,7 @@ test("New factory wizard: code host, repositories and name, kept across a reload
 
   // × returns to the page the wizard was opened from.
   await page.getByRole("button", { name: "Close the wizard" }).click();
-  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(page).toHaveURL(/\/inbox(\?item=\d+)?$/);
   expect(errors).toEqual([]);
 });
 
@@ -273,7 +273,7 @@ test("New factory wizard: definition, agents, intake, review, and Create with a 
   await expect(next(page)).toBeEnabled();
   await next(page).click();
 
-  // Step 4: the foreman's handle, a toggle and a harness per agent.
+  // Step 4: the foreman's handle, a toggle and a model per agent.
   const agents = page.getByRole("region", { name: "Agents" });
   await expect(
     agents.getByRole("textbox", { name: /call your foreman/ }),
@@ -286,9 +286,30 @@ test("New factory wizard: definition, agents, intake, review, and Create with a 
     agents.getByRole("switch", { name: "Implement enabled" }),
   ).toBeChecked();
   await agents.getByRole("switch", { name: "Triage enabled" }).uncheck();
-  await agents
-    .getByRole("combobox", { name: "Review harness" })
-    .selectOption("codex");
+  await agents.getByRole("button", { name: "Review model" }).click();
+  const picker = page.getByRole("dialog", { name: "Choose a model" });
+  await picker.getByRole("tab", { name: "Codex" }).click();
+  await picker.getByRole("textbox").fill("gpt-smoke");
+  await picker.getByRole("button", { name: "Use “gpt-smoke”" }).click();
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  // The same picker as an agent's page: the CLI's models, then reasoning.
+  await agents.getByRole("button", { name: "Implement model" }).click();
+  await picker.getByRole("tab", { name: "Claude" }).click();
+  await picker.getByRole("textbox").fill("sonnet");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await picker.getByRole("button", { name: "Max", exact: true }).click();
+  await page.screenshot({
+    path: testInfo.outputPath("wizard-model-picker.png"),
+  });
+  await page.keyboard.press("Escape");
+  await expect(
+    agents.getByRole("button", { name: "Implement model: Sonnet 5.5, Max" }),
+  ).toBeFocused();
+  await expect(
+    agents.getByRole("button", { name: "Triage model" }),
+  ).toBeDisabled();
   await agents
     .getByRole("textbox", { name: /call your foreman/ })
     .fill("Bad Handle");
@@ -326,7 +347,7 @@ test("New factory wizard: definition, agents, intake, review, and Create with a 
   const summary = page.getByRole("region", { name: "Summary" });
   await expect(summary).toContainText(`Shop ${project} · @${slug}-bot`);
   await expect(summary).toContainText(
-    "foreman (claude), spec (claude), implement (claude), review (codex)",
+    "implement (claude · sonnet), review (codex · gpt-smoke)",
   );
   await expect(summary).toContainText(
     `GitHub label factory:Shop ${project}, Schedule 0 6 * * 1, Web`,
@@ -432,7 +453,7 @@ test("New factory wizard: after a failed Create, change the choices and Create a
   await expect(progress(page)).toHaveAttribute("aria-valuenow", "5");
   await page.getByRole("button", { name: "Next" }).click();
   await expect(summary).toContainText(
-    "foreman (claude), triage (claude), spec (claude), implement (claude)",
+    "foreman (claude · opus), triage (claude · haiku), spec (claude · opus), implement (claude · opus)",
   );
   await expect(
     summary.getByRole("list", { name: "Files to write" }),

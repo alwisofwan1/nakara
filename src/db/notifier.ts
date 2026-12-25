@@ -21,7 +21,7 @@ export type ChangeType = ChangeEvent["type"];
 /**
  * A Work Item needs the Operator: a Spec or Question waits (`approvals`), its
  * Pull Request is ready to merge (`handoff`), or it stopped at its Budget or
- * run limit (`paused`). Intake bridges tell the Operator (see SlackBridge).
+ * run limit, or is close to its Budget (`paused`). Intake bridges tell the Operator (see SlackBridge).
  */
 export interface NeedsYou {
   itemId: number;

@@ -279,7 +279,7 @@
   .popover-panel {
     @apply absolute top-full right-0 mt-1 overflow-y-auto rounded-frame border border-line bg-bg p-4 shadow-float outline-none;
     z-index: var(--z-popover);
-    max-height: calc(100dvh - var(--spacing-top-bar) * 3);
+    max-height: calc(100dvh - var(--sticky-top) - var(--spacing-top-bar) * 2);
   }
   .popover-panel[hidden] {
     display: none;

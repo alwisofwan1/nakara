@@ -62,12 +62,19 @@ export function usePageCrumbs(crumbs: Crumb[], factory?: string) {
   }, [key, setCrumbs]);
 }
 
-/** Factory-wide problems that would otherwise leave pages silently empty. */
-function Warnings() {
+/**
+ * Factory-wide problems that would otherwise leave pages silently empty.
+ * `slug` is the factory the page belongs to: another factory's broken
+ * definition is not its news (the sidebar flags it), while pages without a
+ * factory, like Home and the Inbox, show every one. Null while not yet known.
+ */
+function Warnings({ slug }: { slug: string | null | undefined }) {
   const { data } = useQuery(statusQuery);
   const factories = useFactories();
   // One broken definition stops only its own factory; the others keep running.
-  const broken = (data?.factories ?? []).filter((f) => !f.loaded);
+  const broken = (data?.factories ?? []).filter(
+    (f) => !f.loaded && (slug === undefined || f.slug === slug),
+  );
   const others = factories.length > 1;
   return (
     <>
@@ -127,7 +134,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const newWork = useSearch({ from: "__root__" }).new === 1;
   // Item and run pages have no factory in their path; they name their item's
   // factory, and other pages without one show the first factory.
-  const routeSlug = useParams({ strict: false }).slug;
+  const { slug: routeSlug, itemId, runId } = useParams({ strict: false });
   const slug = routeSlug ?? page?.factory;
   const factories = useFactories();
   const factory = factories.find((f) => f.slug === slug) ?? defaultFactory;
@@ -235,6 +242,7 @@ export function Shell({ children }: { children: ReactNode }) {
                       <Link
                         to="/f/$slug/threads"
                         params={{ slug: factory.slug }}
+                        title={factory.description || undefined}
                       >
                         {factory.name}
                       </Link>
@@ -252,21 +260,12 @@ export function Shell({ children }: { children: ReactNode }) {
                         </span>
                       ))}
                     </nav>
-                    {/* factory.yaml's description, under the factory name. */}
-                    {factory.description && (
-                      <p
-                        className="header-description"
-                        title={factory.description}
-                      >
-                        {factory.description}
-                      </p>
-                    )}
                   </div>
                   {factory.paused && <PausedChip />}
                 </header>
               )}
               <main>
-                <Warnings />
+                <Warnings slug={slug ?? (itemId || runId ? null : undefined)} />
                 <CrumbsContext.Provider value={setPage}>
                   {children}
                 </CrumbsContext.Provider>

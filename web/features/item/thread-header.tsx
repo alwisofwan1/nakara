@@ -78,7 +78,7 @@ export function ThreadHeader({
   const all = steps(item);
   const at = all.findIndex((step) => step.state === "current");
   const current = all[at];
-  const high = budget.ratio >= 0.9;
+  const high = budget.low || budget.exhausted;
   const budgetFact = (
     <li className="thread-fact">
       <span className="sr-only">Budget: </span>
