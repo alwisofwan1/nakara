@@ -676,7 +676,7 @@ test("app shell: rail badges, current page, New work and the theme switch", asyn
     .getByRole("link", { name: "Inbox", exact: true })
     .click();
   await expect(drawer).toBeHidden();
-  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(page).toHaveURL(/\/inbox(\?item=\d+)?$/);
   await page.getByRole("button", { name: "New work", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "New work" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -987,6 +987,8 @@ test("threads: feed, panel, composer and one at a time on a phone", async ({
     )
     .toBeLessThanOrEqual(1);
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  // The factory's tabs stay in view there.
+  await expect(tab).toBeInViewport();
   const last = page.locator(".thread-day").last();
   await expect(last.locator(".thread-post").last()).toBeInViewport();
   // The days run oldest first: Today is the last divider.

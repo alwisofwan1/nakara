@@ -1,5 +1,6 @@
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import type { InboxKind, ThreadItemDto } from "../../src/web/api.ts";
 import { FactoryFilter, factorySearch, useFactories } from "../app/factory";
 import {
@@ -81,6 +82,24 @@ function Inbox() {
   const entries = (data?.entries ?? []).filter(
     (entry) => !kind || entry.kind === kind,
   );
+  // Beside the list, the page opens with its first waiting item's thread. Once
+  // per visit, so closing a thread leaves it closed; and not where the list
+  // stands alone (inbox.css hides the empty side below the drawer width).
+  const empty = useRef<HTMLDivElement>(null);
+  const opened = useRef(false);
+  const first = entries[0]?.itemId;
+  const loaded = Boolean(data);
+  useEffect(() => {
+    if (!loaded || opened.current) return;
+    opened.current = true;
+    if (item || !first || !empty.current) return;
+    if (getComputedStyle(empty.current).display === "none") return;
+    void navigate({
+      search: (prev) => ({ ...prev, item: first }),
+      replace: true,
+      resetScroll: false,
+    });
+  }, [loaded, item, first, navigate]);
 
   return (
     <div className="inbox" data-selected={item ? "" : undefined}>
@@ -238,7 +257,7 @@ function Inbox() {
           </>
         )}
       </section>
-      {item ? <InboxThread key={item} id={item} /> : <NoThread />}
+      {item ? <InboxThread key={item} id={item} /> : <NoThread ref={empty} />}
     </div>
   );
 }

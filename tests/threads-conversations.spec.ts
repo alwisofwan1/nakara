@@ -960,3 +960,44 @@ test("Delete all archived takes a factory's archive as the dialog counted it, an
       200,
     );
 });
+
+test("beside an open thread, the narrow feed keeps its filter on one line and Send inside the composer", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1097, height: 805 });
+  await page.goto("./f/default/threads?item=5");
+  await expect(
+    page.getByRole("complementary", { name: "Work item #5" }),
+  ).toBeVisible();
+  const box = async (selector: string) => {
+    const found = await page.locator(selector).boundingBox();
+    if (!found) throw new Error(`${selector} is not shown`);
+    return found;
+  };
+  const composer = await box(".thread-composer-dock .thread-composer");
+  for (const part of [".thread-composer-input", ".thread-send"]) {
+    const inner = await box(`.thread-composer-dock ${part}`);
+    expect(inner.x + inner.width).toBeLessThanOrEqual(
+      composer.x + composer.width,
+    );
+  }
+  // Every option fits its one-line segment, and all of them fit the column,
+  // give or take a rounded pixel.
+  expect(
+    await page
+      .locator(".thread-filter .segmented, .thread-filter .segmented-option")
+      .evaluateAll((all) =>
+        all.every(
+          (el) =>
+            el.scrollWidth <= el.clientWidth + 1 &&
+            el.scrollHeight <= el.clientHeight + 1,
+        ),
+      ),
+  ).toBe(true);
+  // The counts give way, but stay in the options' names.
+  await expect(
+    page
+      .getByRole("radiogroup", { name: "Show" })
+      .getByRole("radio", { name: /^Work Items, \d+$/ }),
+  ).toBeAttached();
+});

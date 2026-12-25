@@ -137,7 +137,7 @@ test("New factory wizard: code host, repositories and name, kept across a reload
 
   // × returns to the page the wizard was opened from.
   await page.getByRole("button", { name: "Close the wizard" }).click();
-  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(page).toHaveURL(/\/inbox(\?item=\d+)?$/);
   expect(errors).toEqual([]);
 });
 

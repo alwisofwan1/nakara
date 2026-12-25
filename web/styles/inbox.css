@@ -131,6 +131,10 @@
   .inbox-row-top {
     @apply flex min-w-0 items-center gap-2 text-caption text-faint;
   }
+  /* Faint falls below 4.5:1 on the selected row's wash. */
+  .inbox-row[data-selected] .inbox-row-top {
+    @apply text-muted;
+  }
   .inbox-row-top time {
     @apply ml-auto shrink-0 whitespace-nowrap;
   }
