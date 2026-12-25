@@ -3,7 +3,6 @@ import { type FormEvent, type ReactNode, useId, useState } from "react";
 import {
   answerApproval,
   pullRequestQuery,
-  raiseBudget,
   raiseRunLimit,
   retryItem,
 } from "../../lib/api";
@@ -12,6 +11,7 @@ import { TONE_TEXT } from "../../ui/tone";
 import {
   Actions,
   CancelButton,
+  RaiseBudgetButton,
   type Card,
   CHECKS_LABEL,
   FormError,
@@ -349,9 +349,8 @@ function PausedAsk({
 }) {
   const { budget, runLimit } = item;
   const retry = useItemMutation(() => retryItem(item.id));
-  const raise = useItemMutation(() => raiseBudget(item.id));
   const raiseRuns = useItemMutation(() => raiseRunLimit(item.id));
-  const busy = retry.isPending || raise.isPending || raiseRuns.isPending;
+  const busy = retry.isPending || raiseRuns.isPending;
   const card = item.card.kind === "failed" ? item.card : null;
   const detail = card?.detail ?? null;
   const held = budget.exhausted
@@ -378,7 +377,7 @@ function PausedAsk({
           <Linkified text={detail} />
         </p>
       )}
-      <FormError error={retry.error ?? raise.error ?? raiseRuns.error} />
+      <FormError error={retry.error ?? raiseRuns.error} />
       <Actions>
         {card?.lastRun && (
           <button
@@ -387,7 +386,6 @@ function PausedAsk({
             disabled={busy || Boolean(held)}
             title={held}
             onClick={() => {
-              raise.reset();
               raiseRuns.reset();
               retry.mutate(undefined);
             }}
@@ -397,28 +395,14 @@ function PausedAsk({
           </button>
         )}
         {budget.exhausted && (
-          <button
-            type="button"
-            className="primary flex items-center gap-1"
-            disabled={busy}
-            onClick={() => {
-              raiseRuns.reset();
-              raise.mutate(undefined);
-            }}
-          >
-            <Icon name="plus" className="h-3 w-3" />
-            Raise budget +$10
-          </button>
+          <RaiseBudgetButton item={item} className="primary" />
         )}
         {runLimit.exhausted && (
           <button
             type="button"
             className={`${budget.exhausted ? "ghost bg-bg" : "primary"} flex items-center gap-1`}
             disabled={busy}
-            onClick={() => {
-              raise.reset();
-              raiseRuns.mutate(undefined);
-            }}
+            onClick={() => raiseRuns.mutate(undefined)}
           >
             <Icon name="plus" className="h-3 w-3" />
             Raise run limit +10

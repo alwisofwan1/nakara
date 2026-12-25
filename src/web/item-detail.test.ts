@@ -467,6 +467,26 @@ test("item detail: merges and raised limits close past asks in the conversation"
   );
 });
 
+test("item detail: cost by agent sums each agent's runs, the dearest first", () => {
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  const item = store.createItem({
+    title: "Costs",
+    request: "Test",
+    source: "manual",
+  });
+  const spend = (agent: string, type: AgentType, cost_usd: number) =>
+    addRun(store, item, agent, type, "succeeded", { cost_usd });
+  spend("foreman", "FOREMAN", 1);
+  spend("implement", "IMPLEMENT", 4);
+  spend("foreman", "FOREMAN", 2);
+  spend("triage", "TRIAGE", 0);
+  assert.deepEqual(readItem(store, item.id)?.agentCosts, [
+    { agent: "implement", runs: 1, costUsd: 4 },
+    { agent: "foreman", runs: 2, costUsd: 3 },
+  ]);
+  store.db.close();
+});
+
 test("item detail: properties carry links, budget and counters", () => {
   const dto = fixture((store, item) => {
     store.updateItem(item.id, {
@@ -495,6 +515,7 @@ test("item detail: properties carry links, budget and counters", () => {
     limitUsd: 15,
     ratio: 1.12 / 15,
     exhausted: false,
+    low: false,
   });
   assert.deepEqual(dto.counters, {
     reviews: { used: 0, max: 1 },

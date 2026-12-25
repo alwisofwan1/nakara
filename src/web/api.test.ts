@@ -929,6 +929,23 @@ test("retry, raise-budget and raise-run-limit endpoints map refusals to 409 and 
   assert.deepEqual(await raised.json(), {
     item: { id: item.id, budgetUsd: 25 },
   });
+  // An amount and a review in one request; one out of bounds is refused.
+  const raise = (json: unknown) =>
+    app.request(
+      `/api/items/${item.id}/raise-budget`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(json),
+      },
+      bindings(),
+    );
+  const reviews = store.item(item.id)?.max_reviews ?? 0;
+  assert.equal((await raise({ amountUsd: 50, addReview: true })).status, 200);
+  assert.equal(store.item(item.id)?.budget_usd, 75);
+  assert.equal(store.item(item.id)?.max_reviews, reviews + 1);
+  for (const amountUsd of [0, -10, 1001, "50"])
+    assert.equal((await raise({ amountUsd })).status, 400, String(amountUsd));
   const retry = await post(`${item.id}/retry`);
   assert.equal(retry.status, 409);
   assert.deepEqual(await retry.json(), {

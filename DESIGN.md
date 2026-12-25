@@ -533,7 +533,7 @@ labels for stage and outcome. Strategy: **Restrained**.
 ### Secondary
 
 - **Waiting Amber**: the attention family. `attn` for text and icons that say "needs you";
-  `attn-dot` for badges, dots and the budget bar at 90% or more; `attn-soft` with `attn-line` for
+  `attn-dot` for badges, dots and the budget bar at 80% or more; `attn-soft` with `attn-line` for
   ask cards, attention tags and the needs-you feed post; `on-attn` for text on an `attn-dot` badge.
 
 ### Tertiary
@@ -778,7 +778,7 @@ The Work Item as a conversation, in time order.
 
 - **Header** (padding `3.5` by `inset-thread`, bottom `line`): meta row (factory avatar at
   `avatar-md`, `#factory`, mono `#id` and repo, status pill on the right), title, a facts row in
-  `meta` and `muted` (PR, Budget with a `budget-bar` by `meter` bar that turns `attn-dot` at 90%,
+  `meta` and `muted` (PR, Budget with a `budget-bar` by `meter` bar that turns `attn-dot` at 80%,
   Issue, Requester · intake), then seven stage bars of height `1` with `label`-size captions (done
   `muted` at 55% opacity, current `accent` and bold).
 - **Day separator:** a `hairline` rule in `line` with a centred full-radius pill ("Today", "Yesterday", weekday,

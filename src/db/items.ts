@@ -1,6 +1,7 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
 import {
+  budgetLow,
   type ItemStatus,
   parseGateChecks,
   type PolicyState,
@@ -634,7 +635,10 @@ export class ItemRepository extends Repository {
     this.changed(id);
   }
 
-  /** Add spend to the item; the spend that takes it to its Budget tells the Operator. */
+  /**
+   * Add spend to the item; the spend that takes it to its Budget tells the
+   * Operator, and so does the spend that first brings it close.
+   */
   addCost(id: number, usd: number): void {
     if (usd <= 0) return;
     // A finished item's last spend asks nothing of the Operator.
@@ -649,8 +653,16 @@ export class ItemRepository extends Repository {
       id,
     );
     this.changed(id);
+    if (!before) return;
+    const budgetUsd = before.budget_usd;
+    const low = (costUsd: number) => budgetLow({ costUsd, budgetUsd });
+    if (low(before.cost_usd + usd) && !low(before.cost_usd))
+      this.notifier.needsYou({
+        itemId: id,
+        event: "paused",
+        what: `It has spent $${(before.cost_usd + usd).toFixed(2)} of its $${budgetUsd.toFixed(2)} Budget. Raise the budget now to keep it from stopping.`,
+      });
     if (
-      before &&
       before.cost_usd < before.budget_usd &&
       before.cost_usd + usd >= before.budget_usd
     )

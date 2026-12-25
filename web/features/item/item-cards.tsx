@@ -20,6 +20,7 @@ import {
 } from "../../lib/api";
 import { formatDuration, relativeTime, runDuration } from "../../lib/format";
 import { Icon, type IconName } from "../../ui/icons";
+import { Segmented } from "../../ui/segmented";
 import { NewWorkDialog } from "../new-work/newWork";
 import { StopRunButton } from "../run/stop-run";
 import { TONE } from "../../ui/tone";
@@ -525,9 +526,8 @@ export function VerifyCard({ item }: { item: Item }) {
 function FailedCard({ item, card }: { item: Item; card: Card<"failed"> }) {
   const { budget, runLimit } = item;
   const retry = useItemMutation(() => retryItem(item.id));
-  const raise = useItemMutation(() => raiseBudget(item.id));
   const raiseRuns = useItemMutation(() => raiseRunLimit(item.id));
-  const busy = retry.isPending || raise.isPending || raiseRuns.isPending;
+  const busy = retry.isPending || raiseRuns.isPending;
   const held = budget.exhausted
     ? "Raise the budget first"
     : runLimit.exhausted
@@ -547,13 +547,13 @@ function FailedCard({ item, card }: { item: Item; card: Card<"failed"> }) {
         .filter(Boolean)
         .join(" · ")}
     >
-      <BudgetBar ratio={budget.ratio} exhausted={budget.exhausted} />
+      <BudgetBar {...budget} />
       {card.detail && (
         <p className="text-meta whitespace-pre-wrap">
           <Linkified text={card.detail} />
         </p>
       )}
-      <FormError error={retry.error ?? raise.error ?? raiseRuns.error} />
+      <FormError error={retry.error ?? raiseRuns.error} />
       <Actions>
         {card.lastRun && (
           <button
@@ -562,7 +562,6 @@ function FailedCard({ item, card }: { item: Item; card: Card<"failed"> }) {
             disabled={busy || Boolean(held)}
             title={held}
             onClick={() => {
-              raise.reset();
               raiseRuns.reset();
               retry.mutate(undefined);
             }}
@@ -571,19 +570,7 @@ function FailedCard({ item, card }: { item: Item; card: Card<"failed"> }) {
             Retry
           </button>
         )}
-        <button
-          type="button"
-          className="ghost flex items-center gap-1"
-          disabled={busy}
-          onClick={() => {
-            retry.reset();
-            raiseRuns.reset();
-            raise.mutate(undefined);
-          }}
-        >
-          <Icon name="plus" className="h-3 w-3" />
-          Raise budget +$10
-        </button>
+        <RaiseBudgetButton item={item} />
         {runLimit.exhausted && (
           <button
             type="button"
@@ -591,7 +578,6 @@ function FailedCard({ item, card }: { item: Item; card: Card<"failed"> }) {
             disabled={busy}
             onClick={() => {
               retry.reset();
-              raise.reset();
               raiseRuns.mutate(undefined);
             }}
           >
@@ -602,6 +588,149 @@ function FailedCard({ item, card }: { item: Item; card: Card<"failed"> }) {
         <CancelButton item={item} label="Cancel item" />
       </Actions>
     </CardShell>
+  );
+}
+
+/** Every review of its open pull request is used: the Operator may add one. */
+export const reviewsUsedUp = (item: Item) =>
+  item.counters.reviews.used >= item.counters.reviews.max &&
+  !item.closed &&
+  item.details.pr !== null &&
+  !item.details.pr.merged;
+
+const AMOUNTS = ["10", "25", "50"] as const;
+type Amount = (typeof AMOUNTS)[number] | "other";
+/** The API's bounds on one raise. */
+const RAISE_MIN = 1;
+const RAISE_MAX = 1000;
+
+/** Raise the budget by a chosen amount, and add a review with it when none is left. */
+export function RaiseBudgetButton({
+  item,
+  className = "ghost",
+}: {
+  item: Item;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger className={`${className} flex items-center gap-1`}>
+        <Icon name="plus" className="h-3 w-3" />
+        Raise budget
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="modal-overlay" />
+        <Dialog.Content className="modal">
+          <RaiseBudgetForm item={item} onDone={() => setOpen(false)} />
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function RaiseBudgetForm({ item, onDone }: { item: Item; onDone: () => void }) {
+  const { usedUsd, limitUsd } = item.budget;
+  const [amount, setAmount] = useState<Amount>("25");
+  const [other, setOther] = useState("");
+  const noReviews = reviewsUsedUp(item);
+  const [addReview, setAddReview] = useState(true);
+  const raise = useItemMutation(() =>
+    raiseBudget(item.id, {
+      amountUsd: usd,
+      addReview: noReviews && addReview,
+    }),
+  );
+  const usd = Number(amount === "other" ? other : amount);
+  const valid = usd >= RAISE_MIN && usd <= RAISE_MAX;
+  const next = limitUsd + usd;
+  // The item would stay stopped: its spend is past the raised budget too.
+  const short = valid && next <= usedUsd;
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) raise.mutate(undefined, { onSuccess: onDone });
+      }}
+    >
+      <div className="modal-head">
+        <Dialog.Title className="font-semibold">
+          Raise the budget of #{item.id}
+        </Dialog.Title>
+      </div>
+      <div className="modal-body">
+        <Dialog.Description className="text-meta text-muted">
+          {money(usedUsd)} of {money(limitUsd)} spent.
+        </Dialog.Description>
+        <Segmented<Amount>
+          label="Amount to add"
+          className="justify-self-start"
+          value={amount}
+          onChange={setAmount}
+          options={[
+            ...AMOUNTS.map((value) => ({ value, label: `+$${value}` })),
+            { value: "other", label: "Other" },
+          ]}
+        />
+        {amount === "other" && (
+          <label className="field">
+            <span className="field-label">
+              Amount in USD
+              <span className="field-hint">
+                {RAISE_MIN} to {RAISE_MAX}
+              </span>
+            </span>
+            <input
+              className="input"
+              type="number"
+              inputMode="decimal"
+              min={RAISE_MIN}
+              max={RAISE_MAX}
+              step="any"
+              required
+              value={other}
+              onChange={(event) => setOther(event.target.value)}
+            />
+          </label>
+        )}
+        {noReviews && (
+          <label className="flex items-center gap-2 text-meta">
+            <input
+              type="checkbox"
+              checked={addReview}
+              onChange={(event) => setAddReview(event.target.checked)}
+            />
+            Add a review too: {item.counters.reviews.used} of{" "}
+            {item.counters.reviews.max} are used
+          </label>
+        )}
+        {valid && (
+          <p className="text-meta" role="status">
+            New budget: <strong>{money(next)}</strong>
+            {short && ". It has spent more than that, so it stays stopped."}
+          </p>
+        )}
+        {item.runs.some((run) => run.status === "running") && (
+          <p className="text-meta text-muted">
+            The current run keeps its old limit. The next run uses the new
+            budget.
+          </p>
+        )}
+        <FormError error={raise.error} />
+      </div>
+      <div className="modal-foot">
+        <Dialog.Close type="button" className="ghost">
+          Close
+        </Dialog.Close>
+        <button
+          type="submit"
+          className="primary"
+          disabled={!valid || raise.isPending}
+        >
+          {valid ? `Raise by ${money(usd)}` : "Raise"}
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -678,9 +807,11 @@ export function CancelButton({
 export function BudgetBar({
   ratio,
   exhausted,
+  low = false,
 }: {
   ratio: number;
   exhausted: boolean;
+  low?: boolean;
 }) {
   return (
     <div
@@ -690,7 +821,7 @@ export function BudgetBar({
       className="h-1 overflow-hidden rounded-control bg-line"
     >
       <div
-        className={`h-full ${exhausted ? "bg-bad" : "bg-accent"}`}
+        className={`h-full ${exhausted ? "bg-bad" : low ? "bg-attn-dot" : "bg-accent"}`}
         style={{ width: `${ratio * 100}%` }}
       />
     </div>

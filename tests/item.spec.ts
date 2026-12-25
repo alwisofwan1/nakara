@@ -156,7 +156,7 @@ test("work item page renders each state's action card", async ({
       name: "failed",
       expected: ["Paused at its Budget", "$15.00 of $15.00 spent"],
       // No failed run to retry: only the budget blocks this item.
-      enabled: ["Raise budget +$10", "Cancel item"],
+      enabled: ["Raise budget", "Cancel item"],
     },
     {
       title: "Run limit item",
@@ -168,7 +168,7 @@ test("work item page renders each state's action card", async ({
       title: "Smoke test work item",
       name: "run-failed",
       expected: ["Run failed", "last run review failed", "Smoke test failure"],
-      enabled: ["Retry", "Raise budget +$10"],
+      enabled: ["Retry", "Raise budget"],
     },
     {
       title: "Weekly health check",
@@ -456,4 +456,108 @@ test("Best-of-N attempts (#23): each attempt's status, verify, size and cost, an
   expect(await noOverflow(page)).toBe(true);
   if (testInfo.project.name === "root")
     await card.screenshot({ path: testInfo.outputPath("attempts.png") });
+});
+
+test("Raise budget: a chosen amount, with a review when none is left, and the cost by agent", async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const id = await itemId(page, "Retry failed work items");
+  const posted: unknown[] = [];
+  await page.route(`**/api/items/${id}`, async (route) => {
+    const response = await route.fetch();
+    const item = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...item,
+        budget: {
+          usedUsd: 13,
+          limitUsd: 15,
+          ratio: 13 / 15,
+          exhausted: false,
+          low: true,
+        },
+        counters: { ...item.counters, reviews: { used: 2, max: 2 } },
+        agentCosts: [
+          { agent: "implement", runs: 2, costUsd: 9.5 },
+          { agent: "foreman", runs: 6, costUsd: 3.5 },
+        ],
+      },
+    });
+  });
+  await page.route(`**/api/items/${id}/raise-budget`, (route) => {
+    posted.push(route.request().postDataJSON());
+    return route.fulfill({ json: { item: { id, budgetUsd: 40 } } });
+  });
+  await page.goto(`./items/${id}`);
+  const properties = page.getByRole("complementary", { name: "Properties" });
+  await expect(properties).toContainText("Close to its limit");
+  const costs = properties.getByRole("region", { name: "Cost by agent" });
+  await expect(costs).toContainText(/implement\s*2 runs · \$9\.50/);
+  await expect(costs).toContainText(/foreman\s*6 runs · \$3\.50/);
+
+  await properties.getByRole("button", { name: "Raise budget" }).click();
+  const dialog = page.getByRole("dialog", { name: /^Raise the budget of/ });
+  await expect(dialog).toContainText("New budget: $40.00");
+  await expect(dialog).not.toContainText("keeps its old limit");
+  await expect(
+    dialog.getByRole("checkbox", { name: /Add a review too/ }),
+  ).toBeChecked();
+  await page.screenshot({ path: testInfo.outputPath("raise-budget.png") });
+  await dialog.getByRole("button", { name: "Raise by $25.00" }).click();
+  await expect(dialog).toBeHidden();
+
+  // Any other amount, without the review, on a phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await properties.getByRole("button", { name: "Raise budget" }).click();
+  await dialog.getByRole("radio", { name: "Other" }).check();
+  await expect(dialog.getByRole("button", { name: "Raise" })).toBeDisabled();
+  await dialog.getByLabel(/Amount in USD/).fill("12.5");
+  await dialog.getByRole("checkbox", { name: /Add a review too/ }).uncheck();
+  await page.screenshot({
+    path: testInfo.outputPath("raise-budget-mobile.png"),
+  });
+  await dialog.getByRole("button", { name: "Raise by $12.50" }).click();
+  await expect
+    .poll(() => posted)
+    .toEqual([
+      { amountUsd: 25, addReview: true },
+      { amountUsd: 12.5, addReview: false },
+    ]);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  expect(errors).toEqual([]);
+});
+
+test("Raise budget says that a run in progress keeps its old limit", async ({
+  page,
+}) => {
+  const id = await itemId(page, "Retry failed work items");
+  await page.route(`**/api/items/${id}`, async (route) => {
+    const response = await route.fetch();
+    const item = await response.json();
+    const run = {
+      id: 9999,
+      name: "implement",
+      model: "opus",
+      turns: null,
+      status: "running",
+      startedAt: new Date().toISOString(),
+      durationMs: null,
+      costUsd: 0,
+    };
+    await route.fulfill({ response, json: { ...item, runs: [run] } });
+  });
+  await page.goto(`./items/${id}`);
+  await page
+    .getByRole("complementary", { name: "Properties" })
+    .getByRole("button", { name: "Raise budget" })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: /^Raise the budget of/ }),
+  ).toContainText(
+    "The current run keeps its old limit. The next run uses the new budget.",
+  );
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
