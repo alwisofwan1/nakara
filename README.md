@@ -741,7 +741,7 @@ What this version supports:
 
 | | Supported | Not yet |
 |---|---|---|
-| `factory.yaml` | `repositories` (with `verify`, `runner` and `verifyTimeoutMinutes`, see [Verify commands](#verify-commands), and `baseBranch` and `branchName`, see [Branch rules](#branch-rules), as Nakara extensions), `alias`, `agentDefaults`, `secrets`, `mcpServers` (`command`/`url`, `{{NAME}}` substitution of declared secrets, `tools` as a Nakara extension) | `integrations`, `cloudProviders`, `selfImprovement` |
+| `factory.yaml` | `repositories` (with `verify`, `runner` and `verifyTimeoutMinutes`, see [Verify commands](#verify-commands), and `meta`, `baseBranch`, `branchName` and `setup`, see [Repository rules](#repository-rules), as Nakara extensions), `alias`, `agentDefaults`, `secrets`, `mcpServers` (`command`/`url`, `{{NAME}}` substitution of declared secrets, `tools` as a Nakara extension) | `integrations`, `cloudProviders`, `selfImprovement` |
 | `agents/*/agent.md` | all agent types, `harness` `claude`/`codex`/`qwen`/`pi` (qwen and pi are Nakara extensions), `fallback` (Nakara extension, also in `agentDefaults`; see [Harness fallback](#harness-fallback)), `model` shorthand (`opus`/`sonnet`/`haiku`, `auto`), `secrets`, `mcpServers`, `spawnableBy`, `idleTimeoutMinutes`, per-agent skills | codex for the foreman or with `mcpServers` |
 | `automations/*` | `github/issue_labeled` (polling), `nakara/manual`, `telegram/message` (long polling, one trusted chat), `slack/message` (Socket Mode, `filter.members` required), `github/workflow_run_completed` (polling; see [CI and scheduled automations](#ci-and-scheduled-automations)), `schedule/cron_fired` (5-field UTC cron or `@hourly`, `@daily`/`@midnight`, `@weekly`, `@monthly`; no month/day names; missed minutes are not caught up) | Linear/Jira, other GitHub events, webhooks |
 | `runners/*` | `setupCommands` once per clone; `linux.dockerImage` runs agents in a container (no image = host); `instanceShape` as container CPU/memory limits; `egress.allow` (Nakara extension) as the hosts containers may reach | macOS/Windows |
@@ -867,27 +867,49 @@ is a warning, as it is for `harness`.
 The wait is kept in the `kv` table (`limit-wait:<item>`, and
 `fallback-of:<run>` for a moved run), so it survives a restart.
 
-### Branch rules
+### Repository rules
 
-A repository can say where work starts and how its branches are named. Set both
-on the factory's Settings page, or in `factory.yaml`:
+A repository can say where work starts, how its branches are named, how a new
+clone is set up, and whether it is the Meta Repository: the one that holds the
+instructions of a project made of several repositories. Set them on the
+factory's Settings page, or in `factory.yaml`:
 
 ```yaml
 repositories:
   - owner: acme
+    name: main
+    meta: true                                       # at most one
+  - owner: acme
     name: api
     baseBranch: develop                              # default: GitHub's default branch
     branchName: "{type:feat|fix}/{ticket}-{title}"   # default: nakara/{id}-{title}
+    setup: [uv sync]                                 # default: the runner's setupCommands
 ```
 
-- Nakara fills in `{id}` and `{title}`; a format needs at least one of them.
-- `{type:feat|fix}` is a choice the foreman makes.
-- Any other name, such as `{ticket}`, must be in the request or in a human's
-  message. When it is not, the foreman asks; it cannot make one up.
-- Handoff is refused while the pull request targets another branch than
-  `baseBranch`.
-- A work item copies the rules at its first foreman turn, so a change applies
-  to work items that start later.
+- **Branch name.** Nakara fills in `{id}` and `{title}`; a format needs at
+  least one of them. `{type:feat|fix}` is a choice the foreman makes. Any other
+  name, such as `{ticket}`, must be in the request or in a human's message.
+  When it is not, the foreman asks; it cannot make one up.
+- **Base branch.** Handoff is refused while the pull request targets another
+  branch than `baseBranch`. Protect it on GitHub like the default branch:
+  Nakara warns when either lets agents push without a review.
+- **Setup.** The commands run once in each new clone, on the default runner.
+  Its image needs their tools and its `egress` the sites they download from;
+  the bundled image has Node only and reaches npm but no other package
+  registry. A command that fails is shown on the work item and told to every
+  agent; the work goes on.
+- **Meta Repository.** The other repositories are cloned inside its folder
+  (`item-<id>/main/api`), and git does not list them there. Agents that do the
+  work start in it, so its `CLAUDE.md`, `AGENTS.md` and skills guide them. Its
+  hooks do not run. The foreman and the agents that judge work (review, verify,
+  score, pick) start outside and read the instructions as data. A work item for
+  one repository gets that one and the Meta Repository. When the Meta
+  Repository has a file, folder or submodule of its own where a clone goes, the
+  work item stops with the reason.
+- **Same names.** Two repositories with the same name get separate folders:
+  the second is `<owner>-<name>`.
+- **When it applies.** A work item copies the layout and the branch rules when
+  it starts, so a change applies to work items that start later.
 
 ### Verify commands
 

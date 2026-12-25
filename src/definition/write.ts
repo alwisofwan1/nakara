@@ -348,6 +348,18 @@ export interface RepositoryRulesEdit {
   repo: string;
   baseBranch?: string | null | undefined;
   branchName?: string | null | undefined;
+  /** True makes it the one Meta Repository, so any other stops being it. */
+  meta?: boolean | undefined;
+  /** Null goes back to the runner's setupCommands; an empty list runs nothing. */
+  setup?: readonly string[] | null | undefined;
+}
+
+/** The Repository Rules factory.yaml has for one repository. */
+export interface RepositoryRulesForm {
+  baseBranch: string | null;
+  branchName: string | null;
+  meta: boolean;
+  setup: string[] | null;
 }
 
 /** An `owner/name` as GitHub compares it. */
@@ -395,12 +407,20 @@ function putRepositories(doc: Document, edit: RepositoriesEdit): boolean {
       throw new Error(
         `repositories: ${repo} is not a repository of this factory`,
       );
-    for (const key of ["baseBranch", "branchName"] as const) {
-      const value = rules[key];
-      if (value === undefined || (node.get(key) ?? null) === value) continue;
-      if (value === null) node.delete(key);
-      else node.set(key, value);
+    const put = (at: YAMLMap, key: string, value: unknown) => {
+      const now = at.has(key) ? plain((at.toJSON() as never)[key]) : null;
+      if (JSON.stringify(now) === JSON.stringify(value)) return;
+      if (value === null) at.delete(key);
+      else at.set(key, doc.createNode(value));
       changed = true;
+    };
+    for (const key of ["baseBranch", "branchName", "setup"] as const)
+      if (rules[key] !== undefined) put(node, key, rules[key]);
+    if (rules.meta !== undefined) {
+      if (rules.meta)
+        for (const other of list.items)
+          if (isMap(other) && other !== node) put(other, "meta", null);
+      put(node, "meta", rules.meta || null);
     }
   }
   if (list.items.length === 0)
@@ -683,10 +703,7 @@ export async function readFactoryFile(root: string): Promise<{
   /** The `verify` commands of each `owner/name` that lists any; read-only in Settings. */
   verify: Record<string, string[]>;
   /** The Repository Rules of each `owner/name` that has any. */
-  rules: Record<
-    string,
-    { baseBranch: string | null; branchName: string | null }
-  >;
+  rules: Record<string, RepositoryRulesForm>;
   revision: string;
 } | null> {
   const bytes = await readFile(join(root, FACTORY_FILE)).catch(() => null);
@@ -702,6 +719,8 @@ export async function readFactoryFile(root: string): Promise<{
     verify?: unknown;
     baseBranch?: unknown;
     branchName?: unknown;
+    meta?: unknown;
+    setup?: unknown;
   };
   const repos: Repo[] = (
     Array.isArray(data.repositories) ? data.repositories : []
@@ -728,10 +747,19 @@ export async function readFactoryFile(root: string): Promise<{
     ),
     rules: Object.fromEntries(
       repos
-        .filter((r) => r.baseBranch !== undefined || r.branchName !== undefined)
+        .filter((r) =>
+          [r.baseBranch, r.branchName, r.meta, r.setup].some(
+            (v) => v !== undefined,
+          ),
+        )
         .map((r) => [
           `${r.owner}/${r.name}`,
-          { baseBranch: text(r.baseBranch), branchName: text(r.branchName) },
+          {
+            baseBranch: text(r.baseBranch),
+            branchName: text(r.branchName),
+            meta: r.meta === true,
+            setup: Array.isArray(r.setup) ? r.setup.map(String) : null,
+          },
         ]),
     ),
     revision: fileRevision(bytes),

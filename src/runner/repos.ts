@@ -1,7 +1,7 @@
 // Clone or access status of each factory repository, refreshed by fetching its
 // bare clone. A repository the agent token cannot read keeps its gh error.
 // The real guard against merges and force pushes is branch protection on
-// GitHub, so the check also warns when the default branch lacks it.
+// GitHub, so the check also warns when the default or base branch lacks it.
 import type { Store } from "../db.ts";
 import type { Definition } from "../definition/load.ts";
 import { baseOf, ensureBareClone, run } from "./workspace.ts";
@@ -12,7 +12,7 @@ export interface RepoStatus {
   fetchedAt: string | null;
   defaultBranch: string | null;
   error: string | null;
-  /** Why the default branch is not safe from agents; null when it is or was not checked. */
+  /** Why the default or base branch is not safe from agents; null when they are or were not checked. */
   protection?: string | null;
 }
 
@@ -117,7 +117,25 @@ export async function branchProtection(
     .concat(". Protect it on GitHub: agents run with a token that can push.");
 }
 
-/** The default probe: fetch the bare clone, check that the base branch exists, then the default branch's protection. */
+/**
+ * The warnings of every branch a merge can go to: GitHub's default branch and,
+ * when the rules name another, the base branch. Null when all are protected.
+ */
+export async function branchesProtection(
+  owner: string,
+  name: string,
+  branches: (string | null)[],
+  gh?: GhApi,
+): Promise<string | null> {
+  const warnings: string[] = [];
+  for (const branch of new Set(branches)) {
+    const warning = branch && (await branchProtection(owner, name, branch, gh));
+    if (warning) warnings.push(warning);
+  }
+  return warnings.join(" ") || null;
+}
+
+/** The default probe: fetch the bare clone, check that the base branch exists, then the protection of both branches. */
 export const probeRepository: RepoProbe = async (
   cacheDir,
   owner,
@@ -129,7 +147,10 @@ export const probeRepository: RepoProbe = async (
   await baseOf({ slug: `${owner}/${name}`, baseBranch }, cache);
   return {
     defaultBranch,
-    protection: await branchProtection(owner, name, defaultBranch),
+    protection: await branchesProtection(owner, name, [
+      defaultBranch,
+      baseBranch,
+    ]),
   };
 };
 
@@ -173,7 +194,7 @@ export async function checkRepositories(
   }
 }
 
-/** Security warnings for the UI and /healthz: unprotected default branches. */
+/** Security warnings for the UI and /healthz: unprotected default and base branches. */
 export function protectionWarnings(store: Store, def: Definition): string[] {
   return def.factory.repositories.flatMap((repo) => {
     if (repo.deferred) return [];

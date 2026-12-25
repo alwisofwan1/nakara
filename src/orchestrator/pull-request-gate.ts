@@ -33,7 +33,11 @@ import {
 import { run } from "../runner/workspace.ts";
 import { type Logger, silentLogger } from "../telemetry/log.ts";
 import { parsePrUrl, samePr } from "../domain/pr-url.ts";
-import { branchRules, requiredBase } from "../domain/repository-plan.ts";
+import {
+  branchRules,
+  itemRules,
+  requiredBase,
+} from "../domain/repository-plan.ts";
 import { prFeedbackOpen } from "./pr-feedback.ts";
 import { clearVerify, latestVerify, verifyPolicy } from "./verify.ts";
 
@@ -240,6 +244,7 @@ export class PullRequestGate {
             prUrl,
             head,
             this.store.repos.attempts.picked(itemId)?.attempt ?? null,
+            itemRules(this.store.item(itemId) ?? { repository_plan: null }),
           )
         : null;
     } catch (error) {

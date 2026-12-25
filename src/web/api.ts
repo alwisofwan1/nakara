@@ -1843,7 +1843,13 @@ export function createApi(
     .get("/runs/:id/diff", runParam, async (c) => {
       const run = store.runById(c.req.valid("param").id);
       if (!run) return c.json(apiError("not_found", "Run not found"), 404);
-      return c.json(await readRunDiff(run, config, { live: liveDiffs }), 200);
+      return c.json(
+        await readRunDiff(run, config, {
+          live: liveDiffs,
+          item: store.item(run.item_id),
+        }),
+        200,
+      );
     })
     .get("/runs/:id/log", runParam, (c) => {
       const { id } = c.req.valid("param");

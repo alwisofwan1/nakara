@@ -4,9 +4,11 @@ import { test } from "node:test";
 import type { Definition } from "../definition/load.ts";
 import {
   branchRules,
+  conversationRules,
+  currentPlan,
   findRepository,
   itemRules,
-  newPlan,
+  placeOf,
   planRepositories,
   repositorySetup,
   requiredBase,
@@ -33,6 +35,8 @@ test("a run gets every repository but the deferred, each in a folder of its name
       name: "app",
       slug: "acme/app",
       folder: "app",
+      inside: [],
+      meta: false,
       baseBranch: null,
     },
     {
@@ -40,6 +44,8 @@ test("a run gets every repository but the deferred, each in a folder of its name
       name: "api",
       slug: "acme/api",
       folder: "api",
+      inside: [],
+      meta: false,
       baseBranch: null,
     },
   ]);
@@ -64,14 +70,25 @@ test("a repository is found without regard to case", () => {
   );
 });
 
-test("setup comes from the factory-wide default runner; without one there is none", () => {
-  assert.deepEqual(repositorySetup(definition("docker")).commands, ["npm ci"]);
-  assert.deepEqual(repositorySetup(definition()).commands, []);
-  assert.deepEqual(repositorySetup(definition("gone")).commands, []);
+test("setup comes from the repository, or the factory-wide default runner; without either there is none", () => {
+  const app = { owner: "acme", name: "app" };
+  const own = definition("docker");
+  Object.assign(own.factory.repositories[0] ?? {}, { setup: ["uv sync"] });
+  assert.deepEqual(repositorySetup(own, app).commands, ["uv sync"]);
+  assert.deepEqual(repositorySetup(definition("docker"), app).commands, [
+    "npm ci",
+  ]);
+  assert.deepEqual(repositorySetup(definition(), app).commands, []);
+  assert.deepEqual(repositorySetup(definition("gone"), app).commands, []);
 });
 
 test("the work goes on a branch named by the item, and each attempt on its own", () => {
-  const item = { id: 12, title: "Fix the Login page!", repository_plan: null };
+  const item = {
+    id: 12,
+    title: "Fix the Login page!",
+    repo: null,
+    repository_plan: null,
+  };
   assert.equal(workBranch(item), "nakara/12-fix-the-login-page");
   assert.equal(workBranch(item, 2), "nakara/12-fix-the-login-page-a2");
 });
@@ -89,23 +106,27 @@ const started = (def: Definition, repo: string | null) => ({
   title: "Login",
   request: "For ABC-1",
   repo,
-  repository_plan: JSON.stringify(newPlan(def, { repo })),
+  repository_plan: JSON.stringify(
+    currentPlan({ repo, repository_plan: null, foreman_turns: 0 }, def),
+  ),
 });
 
 test("a Work Item keeps the rules it started with", () => {
   const item = started(ruled(), null);
   const later = definition();
   assert.deepEqual(
-    planRepositories(later, null, itemRules(item, later)).map(
-      (r) => r.baseBranch,
-    ),
+    planRepositories(later, null, itemRules(item)).map((r) => r.baseBranch),
     ["develop", null],
   );
   assert.equal(requiredBase(item, "Acme/App"), "develop");
   assert.equal(requiredBase(item, "acme/api"), null);
   // One from before plans follows no rules, whatever the factory has now.
   const old = { repository_plan: null };
-  assert.deepEqual(itemRules(old, ruled()), []);
+  assert.equal(
+    currentPlan({ ...old, repo: null, foreman_turns: 3 }, ruled()),
+    null,
+  );
+  assert.deepEqual(itemRules(old), []);
   assert.equal(requiredBase(old, "acme/app"), null);
 });
 
@@ -126,4 +147,65 @@ test("the branch waits for the Foreman only where the rules need it", () => {
   assert.equal(branchRules(item, []), null);
   assert.equal(workBranch(item), "fix/ABC-1-login");
   assert.equal(workBranch(item, 2), "fix/ABC-1-login-a2");
+});
+
+const meta = (...repositories: object[]) =>
+  ({
+    factory: {
+      repositories: [
+        { owner: "acme", name: "api" },
+        { owner: "acme", name: "main", meta: true },
+        ...repositories,
+      ],
+      agentDefaults: {},
+    },
+    runners: new Map(),
+  }) as unknown as Definition;
+
+test("with a Meta Repository the others go inside it, and a Work Item for one gets both", () => {
+  const def = meta({ owner: "acme", name: "web" });
+  const item = { ...started(def, null), foreman_turns: 1 };
+  const folders = (only: string | null, of = item, from = def) =>
+    planRepositories(from, only, itemRules(of)).map((r) => r.folder);
+  assert.deepEqual(folders(null), ["main", "main/api", "main/web"]);
+  assert.deepEqual(placeOf(itemRules(item), "acme/main"), {
+    folder: "main",
+    inside: ["api", "web"],
+  });
+  const one = started(def, "acme/api");
+  assert.deepEqual(folders("acme/api", { ...one, foreman_turns: 1 }), [
+    "main",
+    "main/api",
+  ]);
+  // The Meta Repository's rules do not count for work in the other.
+  assert.equal(workBranch(one), "nakara/12-login");
+  // A Conversation reads them side by side.
+  assert.deepEqual(
+    conversationRules(def).map((r) => r.folder),
+    ["api", "main", "web"],
+  );
+  // The factory's layout can change; the item's does not, and a new repository joins it.
+  const later = meta({ owner: "acme", name: "docs" });
+  Object.assign(later.factory.repositories[1] ?? {}, { meta: false });
+  const plan = currentPlan(item, later);
+  assert.deepEqual(
+    plan?.repositories.map((r) => r.folder),
+    ["main", "main/api", "main/web", "main/docs"],
+  );
+});
+
+test("two repositories of the same name get folders of their own", () => {
+  const def = meta(
+    { owner: "other", name: "API" },
+    { owner: "x", name: "main" },
+  );
+  assert.deepEqual(
+    itemRules(started(def, null)).map((r) => [r.slug, r.folder]),
+    [
+      ["acme/main", "main"],
+      ["acme/api", "main/api"],
+      ["other/API", "main/other-API"],
+      ["x/main", "main/main"],
+    ],
+  );
 });

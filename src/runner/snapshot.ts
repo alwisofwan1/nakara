@@ -13,11 +13,12 @@
 // temporary index starts empty, so the agent's index, HEAD and stash stay
 // untouched; ignored files stay out, untracked ones are included.
 import { execFile, spawn } from "node:child_process";
-import { lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
+import { assertPlainDir } from "./plain-dir.ts";
 import { writeInternal } from "./workspace.ts";
 
 const exec = promisify(execFile);
@@ -36,6 +37,10 @@ export interface RepoPaths {
   path: string;
   bare: string;
   objects: string;
+  /** Nakara's own directory the clone is below; every folder from there down must be a real one. */
+  root?: string;
+  /** Folders of other repositories inside the clone; they have snapshots of their own. */
+  inside?: string[];
 }
 
 /** Where snapshot trees are written, and the cache they borrow objects from. */
@@ -92,13 +97,37 @@ const git = (args: string[], cwd: string, env: NodeJS.ProcessEnv) =>
 /** The tree of a clone as it is on disk, written into the snapshot objects. */
 export function snapshotTree(
   worktree: string,
-  store: ObjectStore,
+  store: ObjectStore & Pick<RepoPaths, "root" | "inside">,
 ): Promise<string> {
   return isolated(store, worktree, async (env) => {
     // Never a symlink the agent put in place of its clone.
-    if (!(await lstat(worktree)).isDirectory())
-      throw new Error(`${worktree} is not a directory`);
+    await assertPlainDir(store.root ?? dirname(worktree), worktree);
+    const inside = store.inside ?? [];
+    if (inside.length) {
+      const info = join(String(env.GIT_DIR), "info");
+      await mkdir(info);
+      await writeFile(
+        join(info, "exclude"),
+        inside.map((f) => `/${f}/\n`).join(""),
+      );
+    }
     await git(["add", "--all", "."], worktree, env);
+    // A .gitignore of the clone can take the exclusion back.
+    if (inside.length)
+      await git(
+        [
+          "rm",
+          "-r",
+          "--force",
+          "--quiet",
+          "--cached",
+          "--ignore-unmatch",
+          "--",
+          ...inside.map((f) => `:(top,literal)${f}`),
+        ],
+        worktree,
+        env,
+      );
     return git(["write-tree"], worktree, env);
   });
 }

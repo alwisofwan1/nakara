@@ -145,6 +145,10 @@ const factoryRepo = repoRef.extend({
       "baseBranch must be a branch name, such as develop",
     )
     .optional(),
+  /** The one repository that holds the project's instructions; the others are cloned inside it. */
+  meta: z.boolean().optional(),
+  /** The commands that set up a new clone; the default runner's `setupCommands` when absent. */
+  setup: z.array(z.string().trim().min(1).max(1000)).max(20).optional(),
   /** The branch name format, such as `{type:feat|fix}/{ticket}-{title}` (domain/branch-name.ts). */
   branchName: z
     .string()

@@ -13,7 +13,10 @@ import {
   refusedAt,
   repoOf,
   repoRows,
+  metaOf,
+  type RuleInputs,
   rulesFrom,
+  withRules,
 } from "./repositories";
 
 /**
@@ -32,7 +35,7 @@ export function RepositoriesSection({
     repositories: string[];
     /** The `verify` commands of each repository that lists any, keyed `owner/name`. */
     verify?: Record<string, string[]>;
-    /** The branch rules of each repository that has any, keyed `owner/name`. */
+    /** The rules of each repository that has any, keyed `owner/name`. */
     rules?: Record<string, RepoRules>;
     revision: string;
   };
@@ -75,13 +78,7 @@ export function RepositoriesSection({
                         )
                       : current.factoryFile.repositories,
                 ...("rules" in change && {
-                  rules: {
-                    ...current.factoryFile.rules,
-                    [repo]: {
-                      baseBranch: change.rules.baseBranch,
-                      branchName: change.rules.branchName,
-                    },
-                  },
+                  rules: withRules(current.factoryFile.rules, change.rules),
                 }),
                 revision: result.revision,
               },
@@ -101,7 +98,7 @@ export function RepositoriesSection({
                   ? "Repository added"
                   : "remove" in change
                     ? "Repository removed"
-                    : "Branch rules saved",
+                    : "Repository rules saved",
               description:
                 "add" in change
                   ? `New Work Items can target ${repo}.`
@@ -137,6 +134,8 @@ export function RepositoriesSection({
     if (parsed && "repo" in parsed) save.mutate({ add: parsed.repo });
   };
 
+  const meta = metaOf(file.rules);
+
   return (
     <section className="box" aria-labelledby="settings-repositories">
       <h2 id="settings-repositories" className="box-row font-semibold">
@@ -148,6 +147,40 @@ export function RepositoriesSection({
           these.
         </p>
       </div>
+      {(file.repositories.length > 1 || meta) && (
+        <div className="box-row grid gap-1">
+          <label htmlFor="settings-meta-repository" className="field-label">
+            Meta Repository
+          </label>
+          <select
+            id="settings-meta-repository"
+            className="input"
+            value={meta ?? ""}
+            disabled={save.isPending}
+            onChange={(event) => {
+              const chosen = event.target.value;
+              const repo = chosen || meta;
+              if (repo) save.mutate({ rules: { repo, meta: Boolean(chosen) } });
+            }}
+          >
+            <option value="">None: repositories side by side</option>
+            {file.repositories.map((repo) => (
+              <option key={repo} value={repo}>
+                {repo}
+              </option>
+            ))}
+          </select>
+          <p className="text-meta text-muted">
+            The one that holds the project's instructions. The others are cloned
+            inside it, and agents that do the work start there. Its hooks do not
+            run. It applies to Work Items that start from now on.
+          </p>
+          {save.error &&
+            failed &&
+            "rules" in failed &&
+            failed.rules.meta !== undefined && <Refusal error={save.error} />}
+        </div>
+      )}
       <ul aria-label="Repositories" className="grid border-t-0">
         {repoRows(file.repositories, pendingReach, file.verify, file.rules).map(
           (row) => (
@@ -207,8 +240,8 @@ export function RepositoriesSection({
                   </ol>
                 </div>
               )}
-              <BranchRules
-                key={`${row.rules.baseBranch}\n${row.rules.branchName}`}
+              <RulesForm
+                key={JSON.stringify(row.rules)}
                 repo={row.repo}
                 rules={row.rules}
                 saving={save.isPending}
@@ -270,8 +303,8 @@ export function RepositoriesSection({
   );
 }
 
-/** Where work in one repository starts, and how its branches are named. */
-function BranchRules({
+/** Where work in one repository starts, how its branches are named and how a clone is set up. */
+function RulesForm({
   repo,
   rules,
   saving,
@@ -280,18 +313,25 @@ function BranchRules({
   repo: string;
   rules: RepoRules;
   saving: boolean;
-  onSave: (rules: RepoRules) => void;
+  onSave: (rules: RuleInputs) => void;
 }) {
   const id = useId();
   const [base, setBase] = useState(rules.baseBranch ?? "");
   const [name, setName] = useState(rules.branchName ?? "");
-  const next = rulesFrom(base, name);
+  const [setup, setSetup] = useState(rules.setup?.join("\n") ?? "");
+  const typed = rulesFrom(base, name, setup);
+  // An empty list, which factory.yaml may have, shows as blank and stays.
+  const next =
+    typed.setup === null && rules.setup?.length === 0
+      ? { ...typed, setup: rules.setup }
+      : typed;
   const changed =
     next.baseBranch !== rules.baseBranch ||
-    next.branchName !== rules.branchName;
+    next.branchName !== rules.branchName ||
+    next.setup?.join("\n") !== rules.setup?.join("\n");
   return (
     <form
-      aria-label={`Branches of ${repo}`}
+      aria-label={`Rules of ${repo}`}
       className="grid gap-1"
       onSubmit={(event) => {
         event.preventDefault();
@@ -328,9 +368,6 @@ function BranchRules({
             onChange={(event) => setName(event.target.value)}
           />
         </div>
-        <button type="submit" className="ghost" disabled={!changed || saving}>
-          Save branches
-        </button>
       </div>
       <p id={`${id}-help`} className="text-meta text-muted">
         Work starts from the base branch, and pull requests must target it. A
@@ -338,6 +375,32 @@ function BranchRules({
         Foreman choose the type, and asks you for the ticket when the request
         does not name one.
       </p>
+      <label htmlFor={`${id}-setup`} className="field-label">
+        Setup
+      </label>
+      <textarea
+        id={`${id}-setup`}
+        className="input font-mono"
+        rows={2}
+        placeholder="The runner's setup commands"
+        autoComplete="off"
+        spellCheck={false}
+        aria-describedby={`${id}-setup-help`}
+        value={setup}
+        onChange={(event) => setSetup(event.target.value)}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <p
+          id={`${id}-setup-help`}
+          className="min-w-56 flex-1 text-meta text-muted"
+        >
+          One command per line, run once in each new clone. The runner's image
+          needs their tools, and its egress the sites they download from.
+        </p>
+        <button type="submit" className="ghost" disabled={!changed || saving}>
+          Save rules
+        </button>
+      </div>
     </form>
   );
 }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { branchProtection, type GhApi } from "./repos.ts";
+import { branchesProtection, branchProtection, type GhApi } from "./repos.ts";
 
 const ghError = (stderr: string) => () =>
   Promise.reject(
@@ -108,4 +108,28 @@ test("protection the token cannot read is reported as unverified", async () => {
     (await branchProtection("o", "r", "main", gh([], forbidden))) ?? "",
     /Could not verify that main requires reviewed pull requests \(gh: Resource not accessible/,
   );
+});
+
+test("the base branch is checked beside the default branch, each once", async () => {
+  const asked: string[] = [];
+  const rules = [
+    {
+      type: "pull_request",
+      parameters: { required_approving_review_count: 1 },
+    },
+    { type: "non_fast_forward" },
+  ];
+  // Only main is protected.
+  const api: GhApi = async (path) => {
+    asked.push(path);
+    if (!path.includes("/rules/branches/")) return notFound();
+    return JSON.stringify(path.endsWith("/main") ? rules : []);
+  };
+  const warning = await branchesProtection("o", "r", ["main", "develop"], api);
+  assert.match(warning ?? "", /^develop allows direct pushes/);
+  assert.doesNotMatch(warning ?? "", /main allows/);
+  asked.length = 0;
+  assert.equal(await branchesProtection("o", "r", ["main", null], api), null);
+  assert.equal(await branchesProtection("o", "r", ["main", "main"], api), null);
+  assert.equal(asked.length, 2);
 });

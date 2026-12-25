@@ -5,7 +5,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { itemRules, newPlan } from "../domain/repository-plan.ts";
+import { currentPlan } from "../domain/repository-plan.ts";
 import type { Config } from "../config.ts";
 import { policyState, type Store, type WorkItem } from "../db.ts";
 import {
@@ -30,6 +30,7 @@ import {
   writeInternal,
 } from "../runner/workspace.ts";
 import { quietTelemetry, type Telemetry } from "../telemetry/metrics.ts";
+import { keepPlan, reportSetup } from "./prepared.ts";
 import { foremanSystemPrompt, renderEvent, renderState } from "./prompts.ts";
 import { policyFor } from "./pull-request-gate.ts";
 import { queueReflect } from "./reflect.ts";
@@ -196,9 +197,6 @@ export class ForemanRunner {
       return;
     }
 
-    // The item copies the rules at its first turn; one that ran before plans keeps none.
-    const starts = item.repository_plan === null && item.foreman_turns === 0;
-    if (starts) item.repository_plan = JSON.stringify(newPlan(def, item));
     let ws: Workspace;
     try {
       ws = await prepareWorkspace(
@@ -208,13 +206,11 @@ export class ForemanRunner {
         item.repo,
         this.config.claudeBin,
         null,
-        itemRules(item, def),
+        currentPlan(item, def)?.repositories,
       );
       // Only once its clones are made by them: until then a wrong rule can be fixed.
-      if (starts)
-        this.store.updateItem(itemId, {
-          repository_plan: item.repository_plan,
-        });
+      item.repository_plan = keepPlan(this.store, itemId, def);
+      reportSetup(this.store, itemId, ws);
     } catch (error) {
       itemLog.error("workspace.prepare_failed", { error });
       this.store.markEventsProcessed(eventIds);

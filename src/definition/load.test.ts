@@ -112,6 +112,38 @@ test("a repository's verify commands, runner and timeout load", async () => {
   assert.equal(repo?.verifyTimeoutMinutes, 5);
 });
 
+test("one repository can be the Meta Repository, and each can have its own setup", async () => {
+  const load = async (...repos: string[]) =>
+    loadDefinition(
+      await tree({
+        "factory.yaml": FACTORY.replace(
+          "{ owner: o, name: r }",
+          repos.map((r) => `{ owner: o, ${r} }`).join(", "),
+        ),
+        "runners/std.yaml": "description: std\n",
+        "agents/boss/agent.md": "---\nagentType: FOREMAN\n---\nLead.",
+      }),
+      defaults,
+    );
+  const good = await load(
+    "name: r, meta: true",
+    "name: api, setup: [' uv sync ']",
+  );
+  assert.ok(good.ok, JSON.stringify(!good.ok && good.errors));
+  const [meta, api] = good.definition.factory.repositories;
+  assert.equal(meta?.meta, true);
+  assert.deepEqual(api?.setup, ["uv sync"]);
+  for (const [repos, message] of [
+    [["name: r, meta: true", "name: b, meta: true"], /only one repository can/],
+    [["name: r, meta: true, deferred: true", "name: b"], /o\/r is deferred/],
+    [["name: r, setup: uv sync"], /setup/],
+  ] as const) {
+    const bad = await load(...repos);
+    assert.ok(!bad.ok, String(message));
+    assert.match(bad.errors.map((e) => e.message).join("\n"), message);
+  }
+});
+
 test("verify must be a list of at most 20 commands on a defined runner", async () => {
   const tooMany = `[${Array.from({ length: 21 }, (_, i) => `"echo ${i}"`).join(", ")}]`;
   for (const [verify, message] of [

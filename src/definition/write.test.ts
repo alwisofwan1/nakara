@@ -1594,7 +1594,7 @@ test("factory.yaml repositories: rules are set, kept and removed; a wrong one wr
   const set = await save([{ repo: "O/R", baseBranch: "develop", branchName }]);
   assert.ok(set.ok && set.changed);
   assert.deepEqual((await readFactoryFile(root))?.rules, {
-    "o/r": { baseBranch: "develop", branchName },
+    "o/r": { baseBranch: "develop", branchName, meta: false, setup: null },
   });
   assert.ok((await readFile(path, "utf8")).includes("# deployed daily"));
 
@@ -1613,8 +1613,44 @@ test("factory.yaml repositories: rules are set, kept and removed; a wrong one wr
   // An omitted rule stays; null takes one away.
   assert.ok((await save([{ repo: "o/r", branchName: null }])).ok);
   assert.deepEqual((await readFactoryFile(root))?.rules, {
-    "o/r": { baseBranch: "develop", branchName: null },
+    "o/r": {
+      baseBranch: "develop",
+      branchName: null,
+      meta: false,
+      setup: null,
+    },
   });
   assert.ok((await save([{ repo: "o/r", baseBranch: null }])).ok);
   assert.equal(await readFile(path, "utf8"), REPOS);
+});
+
+test("factory.yaml repositories: a new Meta Repository replaces the last one, and setup is a list", async () => {
+  const root = await tree();
+  const path = join(root, "factory.yaml");
+  await writeFile(path, REPOS.replace("    deferred: true\n", ""));
+  const original = await readFile(path, "utf8");
+  const save = async (rules: RepositoriesEdit["rules"]) => {
+    const result = await writeFactoryFile(
+      root,
+      { repositories: { rules } },
+      fileRevision(await readFile(path)),
+      HARNESS_DEFAULT,
+    );
+    assert.ok(result.ok, JSON.stringify(result));
+    return (await readFactoryFile(root))?.rules;
+  };
+  const none = { baseBranch: null, branchName: null, meta: false, setup: null };
+  await save([{ repo: "o/r", meta: true, setup: ["uv sync"] }]);
+  assert.deepEqual(await save([{ repo: "o/api", meta: true }]), {
+    "o/r": { ...none, setup: ["uv sync"] },
+    "o/api": { ...none, meta: true },
+  });
+  // An empty list runs nothing, which differs from the runner's own setup.
+  assert.deepEqual((await save([{ repo: "o/r", setup: [] }]))?.["o/r"], {
+    ...none,
+    setup: [],
+  });
+  await save([{ repo: "o/r", setup: null }]);
+  await save([{ repo: "o/api", meta: false }]);
+  assert.equal(await readFile(path, "utf8"), original);
 });

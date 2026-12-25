@@ -141,6 +141,14 @@ Every **Agent** except the **Foreman** and those that judge work (review, verify
 2. Base branch, branch name and the new **Handoff Gate** condition. With several repositories whose branch names differ, the **Foreman** also names the one repository the work is in, until Stage 3 allows several PRs.
 3. The **Meta Repository** layout, instructions with hooks off, and setup per repository with visible failures.
 
+What building it settled:
+
+- The plan keeps each repository's folder. A repository added to the **Factory** later joins the plan of a running item and keeps the item's layout.
+- The second of two repositories with the same name goes in `<owner>-<name>`.
+- Every folder from the item's directory down to a clone must be a real directory before Nakara writes or reads through it. One that is not stops the item.
+- On a **Runner** without a container, Codex keeps the `.git` of the folder it starts in read-only, so Nakara adds that folder to its writable roots.
+- A **Conversation** reads the repositories side by side.
+
 ## Safety points to solve
 
 - **Adding a repository to a running item.** The **Meta Repository**'s folder is writable by **Agents** by then. A symlink there could send a new clone elsewhere on the host. Nakara must refuse to follow one (ADR-0003).

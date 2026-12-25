@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { parseRepo, refusedAt, repoRows, rulesFrom } from "./repositories";
+import {
+  metaOf,
+  NO_RULES,
+  parseRepo,
+  refusedAt,
+  repoRows,
+  rulesFrom,
+  withRules,
+} from "./repositories";
 
 describe("Add repository input", () => {
   const listed = ["acme/web", "acme/api"];
@@ -72,20 +80,33 @@ describe("Where a refusal shows", () => {
 
 describe("Branch rules", () => {
   it("shows a repository's rules, and none for one without", () => {
-    const rules = { "acme/web": { baseBranch: "develop", branchName: null } };
+    const web = { ...NO_RULES, baseBranch: "develop" };
+    const rules = { "acme/web": web };
     expect(
       repoRows(["acme/web", "acme/api"], null, {}, rules).map((r) => r.rules),
-    ).toEqual([
-      { baseBranch: "develop", branchName: null },
-      { baseBranch: null, branchName: null },
-    ]);
+    ).toEqual([web, NO_RULES]);
   });
 
   it("reads a blank input as no rule", () => {
-    expect(rulesFrom("  ", " {id}-{title} ")).toEqual({
+    expect(rulesFrom("  ", " {id}-{title} ", " uv sync \n\n")).toEqual({
       baseBranch: null,
       branchName: "{id}-{title}",
+      setup: ["uv sync"],
     });
+    expect(rulesFrom("", "", " \n").setup).toBeNull();
+  });
+
+  it("keeps one Meta Repository, and the other rules of both", () => {
+    const web = { ...NO_RULES, meta: true, baseBranch: "develop" };
+    const next = withRules(
+      { "acme/web": web },
+      { repo: "acme/main", meta: true },
+    );
+    expect(metaOf(next)).toBe("acme/main");
+    expect(next["acme/web"]).toEqual({ ...web, meta: false });
+    expect(
+      metaOf(withRules(next, { repo: "acme/main", meta: false })),
+    ).toBeNull();
   });
 
   it("shows a refused rule under its own row", () => {

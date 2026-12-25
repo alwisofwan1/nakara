@@ -8,8 +8,13 @@ import { promisify } from "node:util";
 
 import type { Definition } from "../definition/load.ts";
 import { worktreeHead } from "../runner/head.ts";
+import { assertPlainDir } from "../runner/plain-dir.ts";
 import { parsePrUrl as parsePr } from "./pr-url.ts";
-import { findRepository, repositoryFolder } from "./repository-plan.ts";
+import {
+  findRepository,
+  placeOf,
+  type RepositoryRules,
+} from "./repository-plan.ts";
 
 const exec = promisify(execFile);
 
@@ -141,17 +146,22 @@ export async function findUnpushed(
   head: PrHead,
   /** The picked Best-of-N attempt (#23), whose clone the implement works in. */
   attempt: number | null = null,
+  /** The rules the item works by (itemRules), which say where the clone is. */
+  rules: RepositoryRules[] = [],
 ): Promise<Unpushed | null> {
   const { owner, name } = parsePrUrl(prUrl);
   const repo = findRepository(def, { owner, name });
   if (!repo) return null;
-  const worktree = join(
+  const slug = `${repo.owner}/${repo.name}`;
+  const root = join(
     workDir,
     attempt ? `item-${itemId}.a${attempt}` : `item-${itemId}`,
-    repositoryFolder(repo),
   );
-  const slug = `${repo.owner}/${repo.name}`;
-  const local = await worktreeHead(worktree);
+  const worktree = join(root, placeOf(rules, slug).folder);
+  const local = await assertPlainDir(root, worktree).then(
+    () => worktreeHead(worktree),
+    () => null,
+  );
   if (local === null)
     return (await exists(worktree)) ? { slug, local, head } : null;
   return (await io.onPr(prUrl, local, head)) ? null : { slug, local, head };

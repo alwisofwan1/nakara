@@ -6,16 +6,18 @@
 // paths outside the directory, other file types and big files are refused.
 import { constants } from "node:fs";
 import {
-  appendFile,
   chmod,
   copyFile,
   lstat,
   mkdir,
+  open,
   readFile,
   realpath,
   rm,
 } from "node:fs/promises";
 import { basename, extname, join, relative, resolve, sep } from "node:path";
+
+import { assertPlainDir } from "./plain-dir.ts";
 
 export const PROOF_DIR = ".nakara-proof";
 /** Where a review run finds the item's latest proof: beside the clones, read-only. */
@@ -108,19 +110,33 @@ export async function collectProof(
   return { proofs, problems };
 }
 
-/** Keep the proof and browser session files out of the clone's commits. */
-export async function excludeProof(repoPath: string): Promise<void> {
+/** Keep the proof, browser session files and the clones `inside` this one out of its commits. */
+export async function excludeProof(
+  repoPath: string,
+  inside: readonly string[] = [],
+): Promise<void> {
   const info = join(repoPath, ".git", "info");
-  const exclude = join(info, "exclude");
-  const current = await readFile(exclude, "utf8").catch(() => "");
-  const lines = new Set(current.split("\n"));
-  const missing = EXCLUDED.filter((l) => !lines.has(l));
-  if (!missing.length) return;
   await mkdir(info, { recursive: true });
-  await appendFile(
-    exclude,
-    `${current && !current.endsWith("\n") ? "\n" : ""}${missing.join("\n")}\n`,
+  // The agent may have put a link in the way of what Nakara writes here.
+  await assertPlainDir(repoPath, info);
+  const { O_APPEND, O_CREAT, O_NOFOLLOW, O_RDWR } = constants;
+  const file = await open(
+    join(info, "exclude"),
+    O_RDWR | O_CREAT | O_APPEND | O_NOFOLLOW,
   );
+  try {
+    const current = await file.readFile("utf8");
+    const lines = new Set(current.split("\n"));
+    const missing = [...EXCLUDED, ...inside.map((f) => `/${f}/`)].filter(
+      (l) => !lines.has(l),
+    );
+    if (missing.length)
+      await file.appendFile(
+        `${current && !current.endsWith("\n") ? "\n" : ""}${missing.join("\n")}\n`,
+      );
+  } finally {
+    await file.close();
+  }
 }
 
 /**
