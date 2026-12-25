@@ -1,4 +1,5 @@
-import type { Run } from "../db.ts";
+import type { Run, WorkItem } from "../db.ts";
+import { itemRules, placeOf } from "../domain/repository-plan.ts";
 import {
   diffFile,
   diffRepos,
@@ -70,7 +71,12 @@ export class LiveDiffs {
 export async function readRunDiff(
   run: Run,
   dirs: { workDir: string; repoCacheDir: string },
-  options: { live?: LiveDiffs; maxBytes?: number } = {},
+  options: {
+    live?: LiveDiffs;
+    maxBytes?: number;
+    /** The run's Work Item, whose plan says where its clones are. */
+    item?: Pick<WorkItem, "repository_plan"> | undefined;
+  } = {},
 ): Promise<RunDiffDto> {
   const snapshots: RepoSnapshot[] = run.snapshots
     ? JSON.parse(run.snapshots)
@@ -79,9 +85,14 @@ export async function readRunDiff(
   if (run.status === "running") {
     const repos = snapshots.map(({ slug }) => {
       const [owner = "", name = ""] = slug.split("/");
+      const { folder, inside } = placeOf(
+        options.item ? itemRules(options.item) : [],
+        slug,
+      );
       return {
         slug,
-        ...repoPaths(dirs, run.item_id, owner, name, run.attempt),
+        ...repoPaths(dirs, run.item_id, owner, name, run.attempt, folder),
+        inside,
       };
     });
     const compute = () => diffRepos(snapshots, repos, options.maxBytes);

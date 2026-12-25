@@ -11,6 +11,9 @@ import { isAuthFailure } from "../harness/auth.ts";
 import { mcpTool, writesLike } from "../domain/write-tools.ts";
 import { join } from "node:path";
 
+import { assertPlainDir } from "../runner/plain-dir.ts";
+import { keepPlan, reportSetup } from "./prepared.ts";
+import { currentPlan, itemRules, placeOf } from "../domain/repository-plan.ts";
 import type { Config } from "../config.ts";
 import {
   policyState,
@@ -59,6 +62,7 @@ import {
   prepareWorkspace,
   removeAttempt,
   repoPaths,
+  startsInMeta,
   run as runCmd,
   type Workspace,
   writeInternal,
@@ -440,7 +444,10 @@ export class AgentRunner {
         item.repo,
         this.config.claudeBin,
         queued.attempt,
+        currentPlan(item, def)?.repositories,
       );
+      item.repository_plan = keepPlan(this.store, item.id, def);
+      reportSetup(this.store, item.id, ws);
     } catch (error) {
       return fail(
         `Could not prepare the workspace: ${String(error).slice(0, 1500)}`,
@@ -544,6 +551,10 @@ export class AgentRunner {
               : null,
           ) + agent.instructions,
     );
+    const meta = startsInMeta(
+      ws,
+      queued.agent_type === "PICK" ? "PICK" : agent.type,
+    );
     // Recorded before the harness starts: the run page diffs a live run against it.
     const started = await startSnapshots(ws.repos);
     this.store.setRunSnapshots(queued.id, started);
@@ -573,7 +584,8 @@ export class AgentRunner {
         harness: harness.kind,
         model: harness.model,
         effort: harness.effort,
-        cwd: ws.root,
+        cwd: meta ?? ws.root,
+        project: meta !== null,
         prompt: queued.input,
         systemPromptFile,
         resumeSession: session,
@@ -1049,6 +1061,7 @@ export class AgentRunner {
     const problems: string[] = [];
     for (const repo of ws.repos) {
       try {
+        await assertPlainDir(ws.root, repo.path);
         const found = await collectProof(
           repo.path,
           since,
@@ -1106,6 +1119,7 @@ export class AgentRunner {
         prUrl,
         head,
         this.store.repos.attempts.picked(itemId)?.attempt ?? null,
+        itemRules(this.store.item(itemId) ?? { repository_plan: null }),
       );
       return unpushed
         ? { notOnPr: unpushedRefusal(unpushed, prUrl) }
@@ -1132,7 +1146,7 @@ export class AgentRunner {
       if (a.status !== "reported" || !a.repo || !a.head) continue;
       const own = runs.filter((r) => r.attempt === a.attempt);
       const [owner = "", name = ""] = a.repo.split("/");
-      const base = ws.repos.find((r) => r.slug === a.repo)?.defaultBranch;
+      const base = ws.repos.find((r) => r.slug === a.repo)?.baseBranch;
       let diff: string | null = null;
       try {
         const cwd = repoPaths(
@@ -1141,6 +1155,7 @@ export class AgentRunner {
           owner,
           name,
           a.attempt,
+          placeOf(itemRules(item), a.repo).folder,
         ).path;
         const range = `origin/${base ?? "HEAD"}...${a.head}`;
         const stat = await runCmd("git", ["diff", "--stat", range], cwd);
@@ -1249,11 +1264,7 @@ export class AgentRunner {
     const diffStat = clone
       ? await runCmd(
           "git",
-          [
-            "diff",
-            "--shortstat",
-            `origin/${clone.defaultBranch}...${found.head}`,
-          ],
+          ["diff", "--shortstat", `origin/${clone.baseBranch}...${found.head}`],
           clone.path,
         ).catch(() => null)
       : null;

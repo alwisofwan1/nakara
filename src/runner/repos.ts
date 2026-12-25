@@ -1,10 +1,10 @@
 // Clone or access status of each factory repository, refreshed by fetching its
 // bare clone. A repository the agent token cannot read keeps its gh error.
 // The real guard against merges and force pushes is branch protection on
-// GitHub, so the check also warns when the default branch lacks it.
+// GitHub, so the check also warns when the default or base branch lacks it.
 import type { Store } from "../db.ts";
 import type { Definition } from "../definition/load.ts";
-import { ensureBareClone, run } from "./workspace.ts";
+import { baseOf, ensureBareClone, run } from "./workspace.ts";
 
 export interface RepoStatus {
   checkedAt: string;
@@ -12,7 +12,7 @@ export interface RepoStatus {
   fetchedAt: string | null;
   defaultBranch: string | null;
   error: string | null;
-  /** Why the default branch is not safe from agents; null when it is or was not checked. */
+  /** Why the default or base branch is not safe from agents; null when they are or were not checked. */
   protection?: string | null;
 }
 
@@ -20,6 +20,8 @@ export type RepoProbe = (
   cacheDir: string,
   owner: string,
   name: string,
+  /** The rules' base branch, which must exist. */
+  baseBranch?: string | null,
 ) => Promise<{ defaultBranch: string; protection?: string | null }>;
 
 export type GhApi = (path: string) => Promise<string>;
@@ -115,12 +117,40 @@ export async function branchProtection(
     .concat(". Protect it on GitHub: agents run with a token that can push.");
 }
 
-/** The default probe: fetch the bare clone, then check the default branch's protection. */
-export const probeRepository: RepoProbe = async (cacheDir, owner, name) => {
-  const { defaultBranch } = await ensureBareClone(cacheDir, owner, name);
+/**
+ * The warnings of every branch a merge can go to: GitHub's default branch and,
+ * when the rules name another, the base branch. Null when all are protected.
+ */
+export async function branchesProtection(
+  owner: string,
+  name: string,
+  branches: (string | null)[],
+  gh?: GhApi,
+): Promise<string | null> {
+  const warnings: string[] = [];
+  for (const branch of new Set(branches)) {
+    const warning = branch && (await branchProtection(owner, name, branch, gh));
+    if (warning) warnings.push(warning);
+  }
+  return warnings.join(" ") || null;
+}
+
+/** The default probe: fetch the bare clone, check that the base branch exists, then the protection of both branches. */
+export const probeRepository: RepoProbe = async (
+  cacheDir,
+  owner,
+  name,
+  baseBranch = null,
+) => {
+  const cache = await ensureBareClone(cacheDir, owner, name);
+  const { defaultBranch } = cache;
+  await baseOf({ slug: `${owner}/${name}`, baseBranch }, cache);
   return {
     defaultBranch,
-    protection: await branchProtection(owner, name, defaultBranch),
+    protection: await branchesProtection(owner, name, [
+      defaultBranch,
+      baseBranch,
+    ]),
   };
 };
 
@@ -130,8 +160,6 @@ export async function checkRepositories(
   cacheDir: string,
   probe: RepoProbe = probeRepository,
 ): Promise<void> {
-  // The factory's default probe is the bare clone alone; add the protection check.
-  const check = probe === ensureBareClone ? probeRepository : probe;
   for (const repo of def.factory.repositories) {
     if (repo.deferred) continue;
     const slug = `${repo.owner}/${repo.name}`;
@@ -139,10 +167,11 @@ export async function checkRepositories(
     const checkedAt = new Date().toISOString();
     let status: RepoStatus;
     try {
-      const { defaultBranch, protection } = await check(
+      const { defaultBranch, protection } = await probe(
         cacheDir,
         repo.owner,
         repo.name,
+        repo.baseBranch ?? null,
       );
       status = {
         checkedAt,
@@ -165,7 +194,7 @@ export async function checkRepositories(
   }
 }
 
-/** Security warnings for the UI and /healthz: unprotected default branches. */
+/** Security warnings for the UI and /healthz: unprotected default and base branches. */
 export function protectionWarnings(store: Store, def: Definition): string[] {
   return def.factory.repositories.flatMap((repo) => {
     if (repo.deferred) return [];

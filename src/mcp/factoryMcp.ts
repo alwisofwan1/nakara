@@ -74,13 +74,45 @@ server.registerTool(
   {
     description:
       "Start a new conversation with a factory agent. Runs asynchronously: end your turn after dispatching; you are woken with the agent's report. The brief must be self-contained.",
-    inputSchema: { agent: z.string(), brief: z.string().min(1) },
+    inputSchema: {
+      agent: z.string(),
+      brief: z.string().min(1),
+      ...(snapshot.policy.branchRules && {
+        repository: z
+          .string()
+          .optional()
+          .describe("owner/name of the repository the work is in"),
+        branch_values: z
+          .record(z.string(), z.string())
+          .optional()
+          .describe(
+            "What the repository's branch name format asks for, by name; see your system prompt",
+          ),
+      }),
+    },
   },
-  async ({ agent, brief }) => {
+  async ({
+    agent,
+    brief,
+    repository,
+    branch_values,
+  }: {
+    agent: string;
+    brief: string;
+    repository?: string;
+    branch_values?: Record<string, string>;
+  }) => {
     const found = agentFor(agent);
     if ("error" in found) return text(found.error ?? "", true);
     return submit(
-      { type: "dispatch_agent", agent, agentType: found.agent.type, brief },
+      {
+        type: "dispatch_agent",
+        agent,
+        agentType: found.agent.type,
+        brief,
+        ...(repository && { repository }),
+        ...(branch_values && { branchValues: branch_values }),
+      },
       `Dispatched ${agent}. End your turn now; its report will wake you.`,
     );
   },

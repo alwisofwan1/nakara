@@ -641,6 +641,21 @@ export async function loadDefinition(
       ),
     );
 
+  let meta: string | null = null;
+  for (const [i, repo] of factory.repositories.entries()) {
+    if (!repo.meta) continue;
+    const slug = `${repo.owner}/${repo.name}`;
+    const why = repo.deferred
+      ? `${slug} is deferred, so it cannot be the Meta Repository`
+      : meta &&
+        `only one repository can be the Meta Repository; ${meta} is one`;
+    if (why)
+      errors.push(
+        problem(factoryPath, why, factoryLine(["repositories", i, "meta"])),
+      );
+    meta ??= slug;
+  }
+
   for (const [i, repo] of factory.repositories.entries()) {
     if (!repo.runner) continue;
     const runner = runners.get(repo.runner);

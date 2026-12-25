@@ -10,6 +10,7 @@ import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import {
   appendFile,
+  lstat,
   mkdir,
   open,
   readFile,
@@ -19,10 +20,18 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 
 import type { Definition } from "../definition/load.ts";
+import type { AgentType } from "../domain/policy.ts";
+import {
+  conversationRules,
+  type PlannedRepository,
+  planRepositories,
+  repositorySetup,
+  type RepositoryRules,
+} from "../domain/repository-plan.ts";
 import {
   containerHome,
   DEFAULT_EGRESS_ALLOW,
@@ -32,6 +41,7 @@ import {
 } from "./docker.ts";
 import { hostEnv } from "./env.ts";
 import { excludeProof } from "./evidence.ts";
+import { assertPlainDir } from "./plain-dir.ts";
 
 const exec = promisify(execFile);
 const exists = (p: string) =>
@@ -51,9 +61,47 @@ export interface Workspace {
     bare: string;
     /** Nakara's own object directory for the item's snapshots. */
     objects: string;
-    defaultBranch: string;
+    /** Where work starts: the rules' base branch, or GitHub's default branch. */
+    baseBranch: string;
+    /** Whether the rules name it, so pull requests must target it. */
+    baseRequired: boolean;
+    /** Whether it is the Meta Repository, whose folder holds the others. */
+    meta?: boolean;
+    /** The folders of other repositories inside its clone. */
+    inside?: string[];
+    /** The directory a run works in, which holds the clone. */
+    root?: string;
   }[];
+  /** The setup commands that failed when the clones were made. */
+  setupFailures?: SetupFailure[];
 }
+
+export interface SetupFailure {
+  /** owner/name */
+  slug: string;
+  command: string;
+  /** The last line it wrote, or why it stopped. */
+  error: string;
+}
+
+/** Agents that judge work: an agent that built it must not instruct them. */
+const JUDGES: ReadonlySet<AgentType> = new Set([
+  "REVIEW",
+  "VERIFY",
+  "SCORE",
+  "PICK",
+]);
+
+/**
+ * The Meta Repository's clone, where an agent of `type` starts so that it
+ * works by the project's instructions; null when it starts in the item's
+ * directory: without a Meta Repository, and for those that judge work.
+ */
+export const startsInMeta = (
+  ws: Pick<Workspace, "repos">,
+  type: AgentType,
+): string | null =>
+  JUDGES.has(type) ? null : (ws.repos.find((r) => r.meta)?.path ?? null);
 
 /** `env` is added to Nakara's environment, e.g. a GH_TOKEN; it never reaches argv. */
 export async function run(
@@ -94,8 +142,11 @@ export const repoPaths = (
   owner: string,
   name: string,
   attempt: number | null = null,
+  /** Its folder by the item's plan (placeOf). */
+  folder = name,
 ) => ({
-  path: join(itemRoot(dirs.workDir, itemId, attempt), name),
+  root: itemRoot(dirs.workDir, itemId, attempt),
+  path: join(itemRoot(dirs.workDir, itemId, attempt), folder),
   bare: join(dirs.repoCacheDir, owner, `${name}.git`),
   objects: join(internalDir(dirs.workDir, itemId), "objects", name),
 });
@@ -256,17 +307,39 @@ export async function ensureBareClone(
  */
 async function cloneFromCache(
   cache: string,
-  defaultBranch: string,
+  baseBranch: string,
   staging: string,
   path: string,
+  /** Folders of other repositories that will be inside it. */
+  inside: readonly string[] = [],
 ): Promise<void> {
   await initFromCache(cache, staging);
   await run(
     "git",
-    ["checkout", "--quiet", "--detach", `origin/${defaultBranch}`],
+    ["checkout", "--quiet", "--detach", `origin/${baseBranch}`],
     staging,
   );
+  if (inside.length) await excludeProof(staging, inside);
   await rename(staging, path);
+}
+
+/** The branch work in `repo` starts from, checked to exist when the rules name it. */
+export async function baseOf(
+  repo: { slug: string; baseBranch: string | null },
+  cache: { path: string; defaultBranch: string },
+): Promise<string> {
+  const { slug, baseBranch } = repo;
+  if (baseBranch === null) return cache.defaultBranch;
+  await run(
+    "git",
+    ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${baseBranch}`],
+    cache.path,
+  ).catch(() => {
+    throw new Error(
+      `The base branch "${baseBranch}" of ${slug} does not exist on GitHub. Create it, or change it on the factory's Settings page.`,
+    );
+  });
+  return baseBranch;
 }
 
 /** A new repository in `staging` with the cache's objects, origin and remote branches; nothing checked out. */
@@ -289,6 +362,30 @@ export async function initFromCache(
   );
 }
 
+/**
+ * Whether `r`'s clone is in place. With a Meta Repository its folder and what
+ * is inside it are the agent's to change, and the repository may have
+ * something of its own where a clone goes, so both are checked.
+ */
+async function cloned(
+  root: string,
+  path: string,
+  r: PlannedRepository,
+): Promise<boolean> {
+  const inner = r.folder.includes("/");
+  if (!inner && !r.meta) return exists(path);
+  if (inner) await assertPlainDir(root, dirname(path));
+  const at = await lstat(path).catch(() => null);
+  if (!at) return false;
+  const git = await lstat(join(path, ".git")).catch(() => null);
+  if (at.isDirectory() && git?.isDirectory()) return true;
+  throw new Error(
+    inner
+      ? `The Meta Repository has a file, folder or submodule "${r.folder.split("/")[1]}" of its own, where the clone of ${r.slug} goes. Remove it there, or take ${r.slug} out of this factory.`
+      : `${path} is not a clone of ${r.slug} any more.`,
+  );
+}
+
 export async function prepareWorkspace(
   def: Definition,
   itemId: number,
@@ -297,43 +394,73 @@ export async function prepareWorkspace(
   claudeBin = "claude",
   /** The Best-of-N attempt (#23) the run works on; null for the item's own clones. */
   attempt: number | null = null,
+  /** The rules the item works by (itemRules). */
+  rules: RepositoryRules[] = [],
 ): Promise<Workspace> {
   const root = itemRoot(dirs.workDir, itemId, attempt);
   const internal = internalDir(dirs.workDir, itemId);
   await mkdir(root, { recursive: true });
   await mkdir(join(internal, "logs"), { recursive: true });
 
-  const wanted = def.factory.repositories.filter(
-    (r) => !r.deferred && (!onlyRepo || `${r.owner}/${r.name}` === onlyRepo),
-  );
   const repos: Workspace["repos"] = [];
-  for (const r of wanted) {
-    const slug = `${r.owner}/${r.name}`;
-    const { path, objects } = repoPaths(dirs, itemId, r.owner, r.name, attempt);
+  const setupFailures: SetupFailure[] = [];
+  // The Meta Repository comes first: the others go inside it.
+  for (const r of planRepositories(def, onlyRepo, rules)) {
+    const { path, objects } = repoPaths(
+      dirs,
+      itemId,
+      r.owner,
+      r.name,
+      attempt,
+      r.folder,
+    );
+    const key = `${r.folder.replaceAll("/", "-")}${attempt ? `.a${attempt}` : ""}`;
+    const setupFile = join(internal, `setup-${key}.json`);
     const bare = await ensureBareClone(dirs.repoCacheDir, r.owner, r.name);
+    const baseBranch = await baseOf(r, bare);
     // The agent and foreman runners may prepare one item at once.
     await withLock(path, async () => {
-      if (await exists(path)) return;
+      if (await cloned(root, path, r)) return;
       await cloneFromCache(
         bare.path,
-        bare.defaultBranch,
-        join(internal, `clone-${r.name}${attempt ? `.a${attempt}` : ""}`),
+        baseBranch,
+        join(internal, `clone-${key}`),
         path,
+        r.inside,
       );
-      await runSetup(def, path, root, internal, [bare.path], claudeBin);
+      const failed = await runSetup(
+        def,
+        r,
+        path,
+        root,
+        internal,
+        [bare.path],
+        claudeBin,
+      );
+      await writeInternal(setupFile, JSON.stringify(failed));
     });
+    // Every later run is told too: the clone stays as its setup left it.
+    setupFailures.push(
+      ...(JSON.parse(
+        await readFile(setupFile, "utf8").catch(() => "[]"),
+      ) as SetupFailure[]),
+    );
     // Also for clones made before proof existed. A clone that cannot take it
     // still runs; the agent is told not to commit the proof either way.
-    await excludeProof(path).catch(() => undefined);
+    await excludeProof(path, r.inside).catch(() => undefined);
     repos.push({
-      slug,
+      slug: r.slug,
       path,
       bare: bare.path,
       objects,
-      defaultBranch: bare.defaultBranch,
+      baseBranch,
+      baseRequired: r.baseBranch !== null,
+      meta: r.meta,
+      inside: r.inside,
+      root,
     });
   }
-  return { root, internal, repos };
+  return { root, internal, repos, setupFailures };
 }
 
 /** The container an agent on `runner` works in, or undefined for the host. */
@@ -367,19 +494,32 @@ export async function dockerSpec(
   };
 }
 
+/** The last line a failed command wrote, short enough to show. */
+function setupError(error: unknown): string {
+  const e = error as { stderr?: string; killed?: boolean; message?: string };
+  if (e.killed) return "it ran longer than 30 minutes";
+  const line = (e.stderr || e.message || String(error))
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .at(-1);
+  return (line ?? "failed").slice(0, 300);
+}
+
+/** Set up a new clone; a command that fails is returned, and the next one still runs. */
 async function runSetup(
   def: Definition,
+  repo: PlannedRepository,
   repoPath: string,
   root: string,
   internal: string,
   caches: string[],
   claudeBin: string,
-): Promise<void> {
-  // Setup runs once per clone, so it uses the factory-wide default runner.
-  const name = def.factory.agentDefaults.runner;
-  const runner = name ? def.runners.get(name) : undefined;
+): Promise<SetupFailure[]> {
+  const failures: SetupFailure[] = [];
+  const { runner, commands } = repositorySetup(def, repo);
   const image = runner?.platform?.linux?.dockerImage;
-  for (const command of runner?.setupCommands ?? []) {
+  for (const command of commands) {
     try {
       if (image) {
         const spec = {
@@ -415,10 +555,12 @@ async function runSetup(
     } catch (error) {
       await appendInternal(
         join(internal, "logs", "setup.log"),
-        `$ ${command}\n${String(error)}\n`,
+        `[${repo.slug}] $ ${command}\n${String(error)}\n`,
       );
+      failures.push({ slug: repo.slug, command, error: setupError(error) });
     }
   }
+  return failures;
 }
 
 /** Remove an item's clones and container home once it is complete or cancelled; logs stay for the UI. */
@@ -448,7 +590,7 @@ export async function removeAttempt(
 }
 
 /**
- * Checkouts of the factory's repositories at their default branch under
+ * Checkouts of the factory's repositories at their base branch under
  * `root`, for a Conversation Turn (ADR 0007), refreshed from the cache on
  * each call. Only Nakara writes them: the turn's container mounts `root`
  * read-only, so host git never runs in files an agent could change.
@@ -465,9 +607,9 @@ export async function readOnlyCheckouts(
   await mkdir(internal, { recursive: true });
   // Each repository on its own, at the same time.
   const checked = await Promise.all(
-    def.factory.repositories
-      .filter((x) => !x.deferred)
-      .map((r) => readOnlyCheckout(r, dirs, root, internal, freshMs)),
+    planRepositories(def, null, conversationRules(def)).map((r) =>
+      readOnlyCheckout(r, dirs, root, internal, freshMs),
+    ),
   );
   return Object.assign(
     checked.map((c) => c.repo),
@@ -476,7 +618,7 @@ export async function readOnlyCheckouts(
 }
 
 async function readOnlyCheckout(
-  r: { owner: string; name: string },
+  r: PlannedRepository,
   dirs: { repoCacheDir: string },
   root: string,
   internal: string,
@@ -489,13 +631,14 @@ async function readOnlyCheckout(
       r.name,
       freshMs,
     );
-    const path = join(root, r.name);
+    const baseBranch = await baseOf(r, bare);
+    const path = join(root, r.folder);
     await withLock(path, async () => {
       if (!(await exists(path))) {
         await cloneFromCache(
           bare.path,
-          bare.defaultBranch,
-          join(internal, `clone-${r.name}`),
+          baseBranch,
+          join(internal, `clone-${r.folder}`),
           path,
         );
         return;
@@ -512,23 +655,18 @@ async function readOnlyCheckout(
       );
       await run(
         "git",
-        [
-          "checkout",
-          "--quiet",
-          "--force",
-          "--detach",
-          `origin/${bare.defaultBranch}`,
-        ],
+        ["checkout", "--quiet", "--force", "--detach", `origin/${baseBranch}`],
         path,
       );
     });
     return {
       repo: {
-        slug: `${r.owner}/${r.name}`,
+        slug: r.slug,
         path,
         bare: bare.path,
         objects: join(path, ".git", "objects"),
-        defaultBranch: bare.defaultBranch,
+        baseBranch,
+        baseRequired: r.baseBranch !== null,
       },
       fetched: bare.fetched,
     };

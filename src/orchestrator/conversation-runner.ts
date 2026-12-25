@@ -224,14 +224,14 @@ export function conversationSystemPrompt(
   },
   repos: readonly Pick<
     Workspace["repos"][number],
-    "slug" | "path" | "defaultBranch"
+    "slug" | "path" | "baseBranch"
   >[],
   /** The factory's approved lessons (#184, Q4). */
   learnings: readonly string[] = [],
 ): string {
   const checkouts = repos.length
     ? repos
-        .map((r) => `- \`${r.slug}\` at \`${r.path}\` (${r.defaultBranch})`)
+        .map((r) => `- \`${r.slug}\` at \`${r.path}\` (${r.baseBranch})`)
         .join("\n")
     : "- None: answer without reading code.";
   return `# Nakara runtime contract (foreman, conversation)

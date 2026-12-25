@@ -8,6 +8,7 @@
 import type { Store } from "../db.ts";
 import type { Definition } from "../definition/load.ts";
 import { DEFAULT_VERIFY_TIMEOUT_MINUTES } from "../definition/schema.ts";
+import { findRepository } from "../domain/repository-plan.ts";
 import { parsePrUrl } from "../domain/pr-url.ts";
 import { short } from "../domain/pushed.ts";
 import type { VerifyOutcome } from "../runner/verify.ts";
@@ -48,11 +49,7 @@ export function repoVerifyConfig(
   def: Definition,
   pr: { owner: string; name: string },
 ): VerifyConfig | null {
-  const repo = def.factory.repositories.find(
-    (r) =>
-      r.owner.toLowerCase() === pr.owner.toLowerCase() &&
-      r.name.toLowerCase() === pr.name.toLowerCase(),
-  );
+  const repo = findRepository(def, pr);
   if (!repo?.verify?.length) return null;
   return {
     owner: repo.owner,
@@ -86,15 +83,7 @@ export function currentRepoVerify(
   started: Definition,
   pr: { owner: string; name: string },
 ): { def: Definition; config: VerifyConfig } | null {
-  const listed =
-    live &&
-    pr &&
-    live.factory.repositories.some(
-      (r) =>
-        r.owner.toLowerCase() === pr.owner.toLowerCase() &&
-        r.name.toLowerCase() === pr.name.toLowerCase(),
-    );
-  const def = listed ? live : started;
+  const def = live && findRepository(live, pr) ? live : started;
   const config = repoVerifyConfig(def, pr);
   return config ? { def, config } : null;
 }

@@ -5,6 +5,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { currentPlan } from "../domain/repository-plan.ts";
 import type { Config } from "../config.ts";
 import { policyState, type Store, type WorkItem } from "../db.ts";
 import {
@@ -29,6 +30,7 @@ import {
   writeInternal,
 } from "../runner/workspace.ts";
 import { quietTelemetry, type Telemetry } from "../telemetry/metrics.ts";
+import { keepPlan, reportSetup } from "./prepared.ts";
 import { foremanSystemPrompt, renderEvent, renderState } from "./prompts.ts";
 import { policyFor } from "./pull-request-gate.ts";
 import { queueReflect } from "./reflect.ts";
@@ -203,7 +205,12 @@ export class ForemanRunner {
         this.config,
         item.repo,
         this.config.claudeBin,
+        null,
+        currentPlan(item, def)?.repositories,
       );
+      // Only once its clones are made by them: until then a wrong rule can be fixed.
+      item.repository_plan = keepPlan(this.store, itemId, def);
+      reportSetup(this.store, itemId, ws);
     } catch (error) {
       itemLog.error("workspace.prepare_failed", { error });
       this.store.markEventsProcessed(eventIds);
@@ -285,7 +292,12 @@ export class ForemanRunner {
     };
     await writeInternal(
       systemPromptFile,
-      foremanSystemPrompt(def, ws, snapshot.policy) + def.foreman.instructions,
+      foremanSystemPrompt(
+        def,
+        ws,
+        snapshot.policy,
+        snapshot.policy.branchRules,
+      ) + def.foreman.instructions,
     );
     await writeInternal(statePath, JSON.stringify(snapshot));
     await writeInternal(actionsPath, "");

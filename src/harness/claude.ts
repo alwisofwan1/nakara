@@ -6,8 +6,8 @@
 // to the run's tool rules by the guard extension (pi-guard.ts).
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { readFile, realpath } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
 import type { HarnessKind } from "../definition/load.ts";
@@ -24,6 +24,7 @@ import { openPiHome, PI_GUARD, piEntry, type PiHome } from "./pi-home.ts";
 import { EgressWatch } from "./egress-watch.ts";
 import { LIMIT_HIT, LimitWatch, type RateLimit } from "./limits.ts";
 import { StreamCost } from "./pricing.ts";
+import { assertPlainDir } from "../runner/plain-dir.ts";
 import { openInternal, writeInternal } from "../runner/workspace.ts";
 
 /** How long a stopped harness gets to exit on SIGTERM before it is killed. */
@@ -35,6 +36,11 @@ export interface TurnRequest {
   /** The CLI's effort (reasoning) level; undefined keeps its default. */
   effort?: string | undefined;
   cwd: string;
+  /**
+   * `cwd` is the Meta Repository's clone: its instructions and skills load,
+   * and none of its hooks run.
+   */
+  project?: boolean | undefined;
   prompt: string;
   systemPromptFile: string;
   /** Continue an existing conversation (follow-ups keep their context). */
@@ -135,6 +141,8 @@ async function claudeCommand(
   if (req.harness === "claude" && req.model) args.push("--model", req.model);
   if (req.harness === "claude" && req.effort) args.push("--effort", req.effort);
   if (req.resumeSession) args.push("--resume", req.resumeSession);
+  // Wins over the project's own settings; its CLAUDE.md and skills still load.
+  if (req.project) args.push("--settings", '{"disableAllHooks":true}');
   if (req.harness === "claude" && req.onText)
     args.push("--include-partial-messages");
   if (req.mcpConfig && req.mcpConfigPath) {
@@ -177,6 +185,16 @@ async function codexCommand(
   if (req.model) args.push("-m", req.model);
   if (req.effort)
     args.push("-c", `model_reasoning_effort=${JSON.stringify(req.effort)}`);
+  if (req.project)
+    args.push(
+      "-c",
+      "features.hooks=false",
+      "-c",
+      'project_doc_fallback_filenames=["CLAUDE.md"]',
+      // codex cuts longer instructions, by default at 32 KiB.
+      "-c",
+      "project_doc_max_bytes=262144",
+    );
   if (req.docker)
     args.push("--dangerously-bypass-approvals-and-sandbox"); // the container is the sandbox
   else
@@ -185,6 +203,14 @@ async function codexCommand(
       'sandbox_mode="workspace-write"',
       "-c",
       "sandbox_workspace_write.network_access=true",
+      // codex keeps the .git of the folder it starts in read-only, so the
+      // agent could not commit there.
+      ...(req.project
+        ? [
+            "-c",
+            `sandbox_workspace_write.writable_roots=${JSON.stringify([await realpath(join(req.cwd, ".git"))])}`,
+          ]
+        : []),
     );
   if (req.resumeSession) args.push(req.resumeSession);
   args.push("-");
@@ -194,6 +220,9 @@ async function codexCommand(
     env: { CODEX_HOME: bins.codexHome },
   };
 }
+
+/** Where a project keeps its skills, for a harness that must be told. */
+const PROJECT_SKILLS = [".agents/skills", ".claude/skills", ".pi/skills"];
 
 async function piCommand(
   req: TurnRequest,
@@ -221,6 +250,16 @@ async function piCommand(
     "--no-approve",
     "--offline",
   ];
+  // --no-skills still takes the ones named here.
+  if (req.project)
+    for (const dir of PROJECT_SKILLS)
+      if (
+        await assertPlainDir(req.cwd, join(req.cwd, dir)).then(
+          () => true,
+          () => false,
+        )
+      )
+        args.push("--skill", join(req.cwd, dir));
   // --no-extensions turns off pi's built-in MCP support too; the run's servers need it back.
   if (req.mcpConfig && Object.keys(req.mcpConfig).length)
     args.push("-e", "builtin:mcp");

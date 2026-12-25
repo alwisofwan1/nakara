@@ -73,6 +73,8 @@ export interface WorkItem {
   conversation_id: number | null;
   /** The Work Item it waits for (#148), possibly in another factory. */
   waits_for: number | null;
+  /** The Repository Rules it works by, as JSON (domain/repository-plan.ts reads it); null before its first Foreman Turn. */
+  repository_plan: string | null;
 }
 
 /** One end of a link between Work Items (#148), as each item shows the other. */

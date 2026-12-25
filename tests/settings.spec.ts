@@ -151,6 +151,66 @@ test("factory settings: rename, managed history, delete refused, move and delete
     fullPage: true,
   });
 
+  // A repository's branch rules: a wrong one shows why, a good one is kept.
+  const repositories = page.getByRole("region", { name: "Repositories" });
+  const rules = repositories.getByRole("form").first();
+  const saveRules = async (name: string) => {
+    await rules.getByRole("textbox", { name: "Base branch" }).fill("develop");
+    await rules.getByRole("textbox", { name: "Branch name" }).fill(name);
+    await rules
+      .getByRole("textbox", { name: "Setup" })
+      .fill("uv sync\nnpm ci\n");
+    const response = page.waitForResponse(
+      (r) =>
+        r.request().method() === "PUT" &&
+        r.url().endsWith("/api/f/quarry/settings/definition"),
+    );
+    await rules.getByRole("button", { name: "Save rules" }).click();
+    return (await response).status();
+  };
+  await saveRules("same");
+  await expect(repositories.getByRole("alert")).toContainText(
+    "it needs {id} or {title}",
+  );
+  expect(await saveRules("{type:feat|fix}/{ticket}-{title}")).toBe(200);
+  await expect(repositories.getByRole("alert")).toHaveCount(0);
+  await expect(
+    rules.getByRole("button", { name: "Save rules" }),
+  ).toBeDisabled();
+  // The Meta Repository is one choice for all of them, saved at once.
+  const meta = repositories.getByRole("combobox", { name: "Meta Repository" });
+  const saved = page.waitForResponse(
+    (r) =>
+      r.request().method() === "PUT" &&
+      r.url().endsWith("/api/f/quarry/settings/definition"),
+  );
+  await meta.selectOption({ index: 1 });
+  expect((await saved).status()).toBe(200);
+  await expect(meta).not.toHaveValue("");
+  const ruled = await (await request.get("./api/f/quarry/settings")).json();
+  expect(Object.values(ruled.factoryFile.rules)).toEqual([
+    {
+      baseBranch: "develop",
+      branchName: "{type:feat|fix}/{ticket}-{title}",
+      setup: ["uv sync", "npm ci"],
+      meta: true,
+    },
+  ]);
+  await repositories.screenshot({
+    path: testInfo.outputPath("repository-rules-desktop.png"),
+  });
+  const wide = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await repositories.screenshot({
+    path: testInfo.outputPath("repository-rules-390.png"),
+  });
+  if (wide) await page.setViewportSize(wide);
+
   // Delete is refused while the factory has an active item.
   const remove = page.getByRole("dialog", { name: "Delete Quarry Works?" });
   await page.getByRole("button", { name: "Delete factory" }).click();
@@ -196,7 +256,7 @@ test("factory settings: rename, managed history, delete refused, move and delete
 
   // Move writes the tree into the repository folder and switches the mode.
   await page
-    .getByRole("combobox", { name: "Repository" })
+    .getByRole("combobox", { name: "Repository", exact: true })
     .selectOption("acme/widgets");
   await page.getByRole("textbox", { name: "Folder" }).fill("ops/quarry");
   // The section and the confirmation name the archive the same way.

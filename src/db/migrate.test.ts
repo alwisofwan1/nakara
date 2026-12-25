@@ -350,6 +350,7 @@ const contents = (db: DatabaseSync) =>
             factory_id,
             conversation_id,
             waits_for,
+            repository_plan,
             meta,
             snapshots,
             review_verdict,
@@ -377,6 +378,8 @@ const contents = (db: DatabaseSync) =>
             assert.equal(conversation_id ?? null, null);
             // Migration 029: no older item waits for another.
             assert.equal(waits_for ?? null, null);
+            // Migration 041: older items keep no plan.
+            assert.equal(repository_plan ?? null, null);
             // Migration 030: no older message carries meta.
             assert.equal(meta ?? null, null);
             assert.equal(tools ?? null, null);
@@ -583,6 +586,7 @@ test("migration 005 assigns every item to the first factory, once, and leaves or
           ({
             conversation_id,
             waits_for,
+            repository_plan,
             max_runs,
             run_count,
             request_edited,
@@ -598,6 +602,7 @@ test("migration 005 assigns every item to the first factory, once, and leaves or
           }) => {
             assert.equal(conversation_id, null);
             assert.equal(waits_for, null);
+            assert.equal(repository_plan, null);
             // Migration 034: one implement run, as before.
             assert.equal(attempts, 1);
             return row;
@@ -1969,4 +1974,28 @@ test("migration 037 keeps every attachment, its id and its indexes, and never ha
   assert.deepEqual(files(), kept);
   migrate(db, upTo37);
   assert.deepEqual(files(), kept);
+});
+
+test("migration 041 lets a Work Item keep its repository plan, and its down only drops it", () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db, {
+    defaultBudgetUsd: 15,
+    factory: stubFactorySeed,
+    migrations: MIGRATIONS.slice(0, 40),
+  });
+  const version40 = schema(db);
+  db.exec(`
+    INSERT INTO work_items (title, request, source, budget_usd, created_at, updated_at, factory_id)
+      VALUES ('a', 'r', 'manual', 5, 't', 't', 1);`);
+  const before = rows(db);
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 41) });
+  assert.equal(schemaVersion(db), 41);
+  assert.equal(
+    db.prepare("SELECT repository_plan FROM work_items").get()?.repository_plan,
+    null,
+  );
+  db.exec("UPDATE work_items SET repository_plan = '{}'");
+  assert.equal(migrateDown(db, 40), 40);
+  assert.deepEqual(schema(db), version40);
+  assert.deepEqual(rows(db), before);
 });

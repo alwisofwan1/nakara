@@ -7,7 +7,13 @@ import {
   hasVerifyAgent,
 } from "../definition/load.ts";
 import { escapeTrigger } from "../domain/nakara-trigger.ts";
-import { type Action, attemptRuns, check, runsUsed } from "../domain/policy.ts";
+import {
+  type Action,
+  attemptRuns,
+  check,
+  runsUsed,
+  settledBranch,
+} from "../domain/policy.ts";
 import { pushOnlyPrompt, short } from "../domain/pushed.ts";
 import type { RecordedAction } from "../mcp/types.ts";
 import { agentGhEnv } from "../runner/agent-token.ts";
@@ -24,7 +30,7 @@ import {
   type PullRequestPort,
 } from "./pull-request-gate.ts";
 import { answerPrFeedback } from "./pr-feedback.ts";
-import { attemptBranch } from "./prompts.ts";
+import { planOf, workBranch } from "../domain/repository-plan.ts";
 import {
   pauseItem,
   RunControl,
@@ -218,14 +224,26 @@ export class ActionApplier {
             : null;
         // The item's first implement runs as its Best-of-N attempts (#23):
         // the same brief N times, each on its own branch.
+        const policy = this.gate.policyFor(item);
         const attempts =
-          action.type === "dispatch_agent"
-            ? attemptRuns(this.gate.policyFor(item), action)
-            : 1;
+          action.type === "dispatch_agent" ? attemptRuns(policy, action) : 1;
+        // The policy allowed it, so the repository and branch can be settled.
+        const plan = planOf(item);
+        const work = settledBranch(policy, action);
+        const planned = work
+          ? { ...item, repository_plan: JSON.stringify({ ...plan, work }) }
+          : item;
+        if (work)
+          this.store.updateItem(item.id, {
+            repository_plan: planned.repository_plan,
+          });
         if (attempts > 1 && action.type === "dispatch_agent") {
-          const branches = Array.from({ length: attempts }, (_, i) =>
-            attemptBranch(item, i + 1),
-          );
+          const branches = Array.from({ length: attempts }, (_, i) => {
+            const branch = workBranch(planned, i + 1);
+            if (!branch)
+              throw new Error("The branch of the work is not settled.");
+            return branch;
+          });
           this.store.repos.attempts.open(item.id, branches);
           for (let k = 1; k <= attempts; k++)
             this.store.createRun({

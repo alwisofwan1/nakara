@@ -441,3 +441,41 @@ test("what a list said of a PR the item no longer tracks is not used: the new PR
   assert.deepEqual(drain(), [["pr_merged", PR2]]);
   assert.equal(current().pr_merged, 1);
 });
+
+test("a pull request to another branch than the item's rules name is not handed off", async (t) => {
+  const { store, item, prs, drain } = setup(t);
+  let base: string | undefined = "main";
+  const gate = new PullRequestGate(
+    store,
+    {
+      readPrHead: async () => ({
+        sha: "abc1234",
+        branch: "nakara/1-x",
+        ...(base && { base }),
+      }),
+      onPr: async () => true,
+      readPrState: async () => "OPEN",
+      readPrChecks: async () => [{ name: "CI", bucket: "pass" as const }],
+    },
+    new Logger({ write: () => {}, secrets: [] }),
+  );
+  prs[PR1] = { state: "OPEN", checks: "pass" };
+  store.updateItem(item.id, {
+    repository_plan: JSON.stringify({
+      repositories: [{ slug: "o/r", baseBranch: "develop", branchName: null }],
+    }),
+  });
+  assert.deepEqual(await gate.handoff(item.id, PR1), { ok: false });
+  const [[kind, message] = []] = drain();
+  assert.equal(kind, "checks_updated");
+  assert.match(message, /targets `main`.*require `develop`.*--base develop/);
+  assert.match(
+    store.messages(item.id).at(-1)?.body ?? "",
+    /must target develop/,
+  );
+  // An unread target is not taken for the right one.
+  base = undefined;
+  assert.deepEqual(await gate.handoff(item.id, PR1), { ok: false });
+  base = "develop";
+  assert.equal((await gate.handoff(item.id, PR1)).ok, true);
+});
