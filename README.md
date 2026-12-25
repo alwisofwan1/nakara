@@ -936,8 +936,9 @@ merged pull requests. Nakara checks each quote and pull request it names.
 - The Inbox shows once what a check found. **Dismiss** hides it until
   another is proposed; the rules stay under Settings.
 - One check may cost $2 by default, on claude and pi; codex and qwen report no
-  cost to stop at. The cost counts toward the daily budget. The limit and the
-  model can be changed there.
+  cost to stop at. A check that reaches the limit fails and proposes nothing.
+  The cost counts toward the daily budget. The limit and the model can be
+  changed there.
 
 What each rule does:
 
