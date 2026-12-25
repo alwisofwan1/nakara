@@ -19,7 +19,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
 import { assertPlainDir } from "./plain-dir.ts";
-import { writeInternal } from "./workspace.ts";
+import { cacheWithCommit, run, writeInternal } from "./workspace.ts";
 
 const exec = promisify(execFile);
 
@@ -182,6 +182,17 @@ export interface TreeDiff {
   truncated: boolean;
 }
 
+/** No program the config or attributes name runs, and no setting changes the text. */
+const DIFF = [
+  "-c",
+  "core.quotePath=false",
+  "diff",
+  "--no-color",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--find-renames",
+];
+
 /** The diff between two trees in the snapshot objects. */
 export function diffTrees(
   store: ObjectStore,
@@ -190,17 +201,7 @@ export function diffTrees(
   maxBytes = MAX_DIFF_BYTES,
 ): Promise<TreeDiff> {
   return isolated(store, null, async (env) => {
-    const args = [
-      "-c",
-      "core.quotePath=false",
-      "diff",
-      "--no-color",
-      "--no-ext-diff",
-      "--no-textconv",
-      "--find-renames",
-      "--src-prefix=a/",
-      "--dst-prefix=b/",
-    ];
+    const args = [...DIFF, "--src-prefix=a/", "--dst-prefix=b/"];
     const stat = await git([...args, "--shortstat", start, end], tmpdir(), env);
     const { text, truncated } = await readCapped(
       [...args, start, end],
@@ -209,6 +210,35 @@ export function diffTrees(
     );
     return { diff: text, stat, truncated };
   });
+}
+
+/** A cache fetched this recently is used as it is; a missing commit is fetched by itself. */
+const FRESH_MS = 60_000;
+
+/**
+ * What a commit on GitHub changed since it left `base`, and git's list of the
+ * files. Read from Nakara's own cache: the clone the commit was made in
+ * belongs to the agent, config included.
+ */
+export async function pushedDiff(
+  cacheDir: string,
+  commit: { owner: string; name: string; base: string; head: string },
+): Promise<TreeDiff & { files: string }> {
+  const { owner, name, base, head } = commit;
+  const bare = await cacheWithCommit(cacheDir, owner, name, head, FRESH_MS);
+  const start = await run(
+    "git",
+    ["merge-base", `refs/remotes/origin/${base}`, head],
+    bare,
+  );
+  const store = { bare, objects: join(bare, "objects") };
+  const [diff, files] = await Promise.all([
+    diffTrees(store, start, head),
+    isolated(store, null, (env) =>
+      git([...DIFF, "--stat", start, head], tmpdir(), env),
+    ),
+  ]);
+  return { ...diff, files };
 }
 
 /** git's stdout up to maxBytes, cut at the last full line; git is stopped there. */

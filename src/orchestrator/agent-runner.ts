@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { assertPlainDir } from "../runner/plain-dir.ts";
 import { keepPlan, reportSetup } from "./prepared.ts";
-import { currentPlan, itemRules, placeOf } from "../domain/repository-plan.ts";
+import { currentPlan, itemRules } from "../domain/repository-plan.ts";
 import type { Config } from "../config.ts";
 import {
   policyState,
@@ -53,6 +53,7 @@ import {
 import { runVerify, type Verifier } from "../runner/verify.ts";
 import {
   endSnapshots,
+  pushedDiff,
   recordDiff,
   startSnapshots,
 } from "../runner/snapshot.ts";
@@ -61,9 +62,7 @@ import {
   internalDir,
   prepareWorkspace,
   removeAttempt,
-  repoPaths,
   startsInMeta,
-  run as runCmd,
   type Workspace,
   writeInternal,
 } from "../runner/workspace.ts";
@@ -1132,8 +1131,8 @@ export class AgentRunner {
 
   /**
    * What a PICK run reads of each attempt with work (#23): its report,
-   * verify, cost and its diff against the default branch, read from the
-   * attempt's own clone.
+   * verify, cost and its diff against the base branch, read from
+   * Nakara's cache.
    */
   private async pickEntries(
     item: WorkItem,
@@ -1149,18 +1148,14 @@ export class AgentRunner {
       const base = ws.repos.find((r) => r.slug === a.repo)?.baseBranch;
       let diff: string | null = null;
       try {
-        const cwd = repoPaths(
-          this.config,
-          item.id,
+        if (!base) throw new Error(`${a.repo} is not in the workspace`);
+        const read = await pushedDiff(this.config.repoCacheDir, {
           owner,
           name,
-          a.attempt,
-          placeOf(itemRules(item), a.repo).folder,
-        ).path;
-        const range = `origin/${base ?? "HEAD"}...${a.head}`;
-        const stat = await runCmd("git", ["diff", "--stat", range], cwd);
-        const full = await runCmd("git", ["diff", range], cwd);
-        diff = `${stat}\n\n${clip(full, 40_000)}`;
+          base,
+          head: a.head,
+        });
+        diff = `${read.files}\n\n${clip(read.diff, 40_000)}`;
       } catch (error) {
         log.warn("pick.diff_failed", { attempt: a.attempt, error });
       }
@@ -1259,16 +1254,26 @@ export class AgentRunner {
         status: "out",
         reason: `it pushed no branch \`${attempt.branch}\``,
       };
-    // The size of the change, read in the attempt's own clone.
-    const clone = ws.repos.find((r) => r.slug === found.repo);
-    const diffStat = clone
-      ? await runCmd(
-          "git",
-          ["diff", "--shortstat", `origin/${clone.baseBranch}...${found.head}`],
-          clone.path,
-        ).catch(() => null)
-      : null;
     const [owner = "", name = ""] = found.repo.split("/");
+    // The size of the change.
+    const base = ws.repos.find((r) => r.slug === found.repo)?.baseBranch;
+    const diffStat = base
+      ? await pushedDiff(this.config.repoCacheDir, {
+          owner,
+          name,
+          base,
+          head: found.head,
+        }).then(
+          (diff) => diff.stat,
+          (error: unknown) => {
+            log.warn("attempt.diff_failed", {
+              attempt: attempt.attempt,
+              error,
+            });
+            return null;
+          },
+        )
+      : null;
     const plan = currentRepoVerify(this.liveDefinition(), def, { owner, name });
     if (!plan) return { status: "reported", ...found, verify: null, diffStat };
     const { config } = plan;

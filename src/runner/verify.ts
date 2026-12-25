@@ -19,7 +19,7 @@ import {
   runLabels,
 } from "./docker.ts";
 import {
-  ensureBareClone,
+  cacheWithCommit,
   initFromCache,
   itemRoot,
   openInternal,
@@ -253,24 +253,11 @@ export async function runVerify(
     const path = join(root, job.name);
     let cache: string;
     try {
-      cache = (
-        await ensureBareClone(job.dirs.repoCacheDir, job.owner, job.name)
-      ).path;
-      // A head pushed after the fetch, or on a fork's branch, by its SHA.
-      await run("git", ["cat-file", "-e", `${job.head}^{commit}`], cache).catch(
-        () =>
-          run(
-            "git",
-            [
-              "-c",
-              "gc.pruneExpire=never",
-              "fetch",
-              "--quiet",
-              "origin",
-              job.head,
-            ],
-            cache,
-          ),
+      cache = await cacheWithCommit(
+        job.dirs.repoCacheDir,
+        job.owner,
+        job.name,
+        job.head,
       );
       await initFromCache(cache, path);
       await run("git", ["checkout", "--quiet", "--detach", job.head], path);
