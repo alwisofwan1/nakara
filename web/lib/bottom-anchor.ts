@@ -85,25 +85,32 @@ export function useStickToBottom(
   }, [view]);
 
   useEffect(() => {
+    // Where the last scroll left the page, its own included.
+    let last = window.scrollY;
     const keep = () => {
       const now = hold.current;
-      if (now.ready && now.stick && !now.selected && !now.held)
+      if (now.ready && now.stick && !now.selected && !now.held) {
         toBottom(now.jumping);
+        last = window.scrollY;
+      }
     };
-    // Only a scroll the Operator made lets go; the page's own do not.
+    // Only the Operator scrolling up lets go. The page's own scrolls go down,
+    // and one can be told only after the page has grown past it.
     let byHand = false;
     const hand = () => {
       byHand = true;
       hold.current.jumping = false;
     };
     const scrolled = () => {
+      const up = window.scrollY < last;
+      last = window.scrollY;
       if (hold.current.held) return;
       const foot = atFoot();
       if (hold.current.jumping) {
         if (foot) hold.current.jumping = false;
         return;
       }
-      if (byHand) hold.current.stick = foot;
+      if (byHand && (foot || up)) hold.current.stick = foot;
       if (foot) setNewBelow(false);
     };
     const events = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
