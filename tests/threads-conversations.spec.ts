@@ -590,6 +590,10 @@ test("opening a day's Done row keeps the row where it is (#230)", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 600 });
+  // Live updates never connect, so the feed stays as it loaded. Other tests
+  // post to it meanwhile: a post landing above the row moves it, and so does
+  // closing it at the page's foot once the page has changed height.
+  await page.route("**/api/events", () => {});
   await page.goto("./f/default/threads");
   const row = page.locator(".thread-done-row").last();
   await expect(row).toBeAttached();
@@ -599,8 +603,7 @@ test("opening a day's Done row keeps the row where it is (#230)", async ({
     window.dispatchEvent(new PointerEvent("pointerdown")),
   );
   await row.scrollIntoViewIfNeeded();
-  // Where the row sits before and after a click, read in one go: other
-  // tests add posts to this feed meanwhile, and one above it moves it.
+  // Where the row sits before and after a click, once the page has settled.
   const moved = () =>
     row.evaluate(async (button: HTMLElement) => {
       const before = button.getBoundingClientRect().top;
