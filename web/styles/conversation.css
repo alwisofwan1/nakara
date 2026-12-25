@@ -204,6 +204,15 @@
       flex-basis: 100%;
     }
   }
+  /* In a narrow thread panel too: the title on its own line, not cut. */
+  @container (width < 30rem) {
+    .run-head {
+      @apply flex-wrap gap-y-1;
+    }
+    .run-title {
+      flex-basis: 100%;
+    }
+  }
 }
 @keyframes rise-in {
   from {

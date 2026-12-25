@@ -203,6 +203,34 @@
   .segmented:disabled .segmented-option {
     cursor: progress;
   }
+  /* A choice of a few, as a radio group: the filter and the composer's mode. */
+  .segmented {
+    @apply inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-control border border-line bg-soft p-0.5;
+    scrollbar-width: none;
+  }
+  .segmented-option {
+    @apply relative flex h-control-sm shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control-sm px-inset-control-sm font-semibold text-caption text-muted;
+    transition:
+      background-color var(--duration-fast) var(--ease-out-quart),
+      color var(--duration-fast) var(--ease-out-quart);
+  }
+  /* The radio itself, unseen, covers its segment: the click lands on it. */
+  .segmented-input {
+    @apply absolute inset-0 m-0 cursor-pointer appearance-none rounded-control-sm opacity-0;
+  }
+  .segmented-option:hover {
+    @apply text-text;
+  }
+  .segmented-option:has(:checked) {
+    @apply bg-bg text-text shadow-seat;
+  }
+  .segmented-option:has(:focus-visible) {
+    outline: var(--stroke-indicator) solid var(--color-accent);
+    outline-offset: 1px;
+  }
+  .segmented-count {
+    @apply font-normal text-muted tabular-nums;
+  }
   .input {
     @apply w-full rounded-control border border-line bg-bg px-3 py-2 font-sans text-body text-text;
   }

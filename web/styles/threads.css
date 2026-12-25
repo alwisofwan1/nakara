@@ -94,8 +94,8 @@
   }
   .thread-post {
     @apply relative flex gap-3 rounded-control px-3 py-3;
-    /* Clear of the sticky top bar and the docked composer. */
-    scroll-margin-top: calc(var(--spacing-top-bar) + --spacing(2));
+    /* Clear of the sticky headers and the docked composer. */
+    scroll-margin-top: calc(var(--sticky-top) + --spacing(2));
     scroll-margin-bottom: --spacing(48);
   }
   .thread-post:hover {
@@ -210,6 +210,8 @@
   /* Relative: the mention list (#147) opens above it. */
   .thread-composer {
     @apply relative grid gap-2 rounded-card border border-line bg-bg p-3 shadow-seat;
+    /* A narrow column shrinks the field and hint, never pushes Send out. */
+    grid-template-columns: minmax(0, 1fr);
   }
   .thread-composer:focus-within {
     @apply border-accent;
@@ -304,8 +306,8 @@
   }
   .thread-panel {
     @apply sticky flex flex-col border-line border-l bg-bg;
-    top: var(--spacing-top-bar);
-    height: calc(100dvh - var(--spacing-top-bar) - --spacing(2));
+    top: var(--sticky-top);
+    height: calc(100dvh - var(--sticky-top) - --spacing(2));
     container-type: inline-size;
   }
   .thread-panel-bar {
@@ -328,37 +330,21 @@
   .thread-panel-body-item > [role="status"] {
     @apply p-inset-thread;
   }
-  /* A choice of a few, as a radio group: the filter and the composer's mode. */
-  .segmented {
-    @apply inline-flex items-center gap-0.5 rounded-control border border-line bg-soft p-0.5;
-  }
-  .segmented-option {
-    @apply relative flex h-control-sm items-center gap-1.5 rounded-control-sm px-inset-control-sm font-semibold text-caption text-muted;
-    transition:
-      background-color var(--duration-fast) var(--ease-out-quart),
-      color var(--duration-fast) var(--ease-out-quart);
-  }
-  /* The radio itself, unseen, covers its segment: the click lands on it. */
-  .segmented-input {
-    @apply absolute inset-0 m-0 cursor-pointer appearance-none rounded-control-sm opacity-0;
-  }
-  .segmented-option:hover {
-    @apply text-text;
-  }
-  .segmented-option:has(:checked) {
-    @apply bg-bg text-text shadow-seat;
-  }
-  .segmented-option:has(:focus-visible) {
-    outline: var(--stroke-indicator) solid var(--color-accent);
-    outline-offset: 1px;
-  }
-  .segmented-count {
-    @apply font-normal text-muted tabular-nums;
-  }
   .thread-filter {
     @apply sticky flex flex-col items-start gap-2 bg-bg px-inset-page pt-3 pb-1;
-    top: var(--spacing-top-bar);
+    top: var(--sticky-top);
     z-index: var(--z-sticky);
+    container-type: inline-size;
+  }
+  /* Beside an open thread the filter keeps its words and drops its counts,
+     which stay in each option's name. */
+  @container (width < 21.5rem) {
+    .thread-filter .segmented-option {
+      @apply px-1.5;
+    }
+    .thread-filter .segmented-option > .segmented-count {
+      display: none;
+    }
   }
   .composer-mode {
     @apply justify-self-start;
@@ -642,7 +628,7 @@
     /* A work item: full screen under the top bar; the thread scrolls, the composer stays. */
     .thread-panel:has(> .thread-panel-body-item) {
       @apply sticky;
-      height: calc(100dvh - var(--spacing-top-bar));
+      height: calc(100dvh - var(--sticky-top));
     }
     .thread-panel .resize-rail {
       display: none;

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type KeyboardEvent, useEffect, useRef } from "react";
+import { type KeyboardEvent, type Ref, useEffect, useRef } from "react";
 import { itemQuery } from "../../lib/api";
 import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icons";
@@ -88,9 +88,9 @@ export function InboxThread({ id }: { id: number }) {
 }
 
 /** The right side while no row is selected. */
-export function NoThread() {
+export function NoThread({ ref }: { ref?: Ref<HTMLDivElement> }) {
   return (
-    <div className="inbox-no-thread">
+    <div ref={ref} className="inbox-no-thread">
       <EmptyState icon="message-square" title="Pick a Work Item">
         Its whole story, from intake to Handoff, reads like a thread.
       </EmptyState>

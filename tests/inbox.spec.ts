@@ -100,7 +100,14 @@ for (const theme of ["light", "dark"] as const) {
     await expect(flight).toBeVisible();
     await pill(page, "All").click();
 
-    // No row selected: the right side asks for one.
+    // The first waiting item opened by itself; closed, it stays closed and
+    // the right side asks for a row.
+    await expect(rows.first().getByRole("link")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await page.getByRole("link", { name: "Close thread" }).click();
+    await expect(page).not.toHaveURL(/item=/);
     await expect(
       page.getByRole("region", { name: "Pick a Work Item" }),
     ).toBeVisible();

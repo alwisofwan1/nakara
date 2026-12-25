@@ -219,9 +219,12 @@
   .factory-avatar-md {
     @apply size-avatar-md rounded-row;
   }
-  /* A factory page's header, one row: the factory, then its pages as tabs. */
+  /* A factory page's header, one row: the factory, then its pages as tabs.
+     It stays in view: Threads opens at its foot, far below it. */
   .channel-header {
-    @apply flex min-h-header items-center gap-6 border-line border-b px-inset-page;
+    @apply sticky flex h-header items-center gap-6 border-line border-b bg-bg px-inset-page;
+    top: var(--spacing-top-bar);
+    z-index: var(--z-sticky);
   }
   .channel-name {
     @apply flex shrink-0 items-center gap-2 text-title text-text;
@@ -333,10 +336,16 @@
   .status-dot-idle {
     @apply bg-faint;
   }
+  /* --sticky-top: where a page's own sticky parts start. Under the top bar,
+     and under the channel header on a factory's pages, which stays too. */
   .workspace {
+    --sticky-top: var(--spacing-top-bar);
     min-width: 0;
     /* The window scrolls: while toasts show, the page ends above them. */
     padding-bottom: var(--toast-space, 0px);
+  }
+  .workspace:has(> .channel-header) {
+    --sticky-top: calc(var(--spacing-top-bar) + var(--spacing-header));
   }
   .page-header {
     @apply flex min-h-header flex-wrap items-center gap-3 border-line border-b px-6 py-3;
@@ -352,10 +361,6 @@
   .header-title {
     @apply grid flex-1 gap-1;
     min-width: 0;
-  }
-  /* One line under the factory name; the full text is its title. */
-  .header-description {
-    @apply truncate text-muted text-caption;
   }
   main {
     @apply mx-auto max-w-content px-8 py-6;
@@ -419,6 +424,13 @@
     .frame {
       @apply m-0 rounded-none border-0;
       grid-template-columns: minmax(0, 1fr);
+    }
+    /* A thread open full screen has its own bar: the header scrolls away. */
+    .workspace:has(.threads[data-selected]) {
+      --sticky-top: var(--spacing-top-bar);
+    }
+    .workspace:has(.threads[data-selected]) > .channel-header {
+      position: static;
     }
   }
   @media (max-width: 700px) {
