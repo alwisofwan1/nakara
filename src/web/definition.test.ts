@@ -73,6 +73,11 @@ test("read model projects repositories, defaults, MCP servers and a file tree wi
     },
     broken: { url: "not a url secret" },
   };
+  def.factory.repositories.unshift({
+    owner: "o",
+    name: "cloned",
+    deferred: false,
+  });
   def.factory.repositories.push({ owner: "o", name: "later", deferred: true });
   await checkRepositories(store, def, "/unused", async (_c, _o, name) => {
     if (name === "nakara")
@@ -105,10 +110,10 @@ test("read model projects repositories, defaults, MCP servers and a file tree wi
     { path: "agents/implement/agent.md", line: 3, message: "bad" },
     { path: "agents/", line: null, message: "exactly one foreman" },
   ]);
-  const [sandbox, nakara, later] = dto.repositories;
-  assert.equal(sandbox?.state, "cloned");
-  assert.equal(sandbox?.defaultBranch, "trunk");
-  assert.ok(sandbox?.fetchedAt);
+  const [cloned, nakara, later] = dto.repositories;
+  assert.equal(cloned?.state, "cloned");
+  assert.equal(cloned?.defaultBranch, "trunk");
+  assert.ok(cloned?.fetchedAt);
   assert.deepEqual(nakara && { ...nakara }, {
     slug: "alwisofwan1/nakara",
     state: "error",
@@ -224,10 +229,7 @@ test("an invalid edit on disk: validate reports it without applying, reload keep
   assert.notEqual(factory.definition, running);
   assert.deepEqual((await call<DefinitionDto>("/definition")).errors, []);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(probes, [
-    "alwisofwan1/nakara-sandbox",
-    "alwisofwan1/nakara",
-  ]);
+  assert.deepEqual(probes, ["alwisofwan1/nakara"]);
 });
 
 test("validate never changes the running definition, even when the files on disk are valid", async (t) => {

@@ -333,7 +333,26 @@ existing shell; the default Tailwind palette and dimension scales are reset.
 | `NAKARA_ALLOW_HOST_FOREMAN` | unset | `1` lets a foreman whose runner has no sandbox run on the host, unsandboxed (warned in the UI and `/healthz`); otherwise its turn pauses the item |
 | `NAKARA_ALLOW_PERSONAL_GH_TOKEN` | unset | `1` gives agent containers your own `gh auth token` when neither the factory's own token nor `NAKARA_AGENT_GH_TOKEN` is set (warned in the UI) |
 | `NAKARA_SECRETS_FILE` | `$NAKARA_DATA_DIR/secrets.env` | Agent secrets as `NAME=value` lines, mode 600, see [Security](#security) |
+| `NAKARA_CLAUDE_BIN` | `claude` | The claude Nakara runs on the host |
+| `NAKARA_CONTAINER_CLAUDE_BIN` | `$NAKARA_DATA_DIR/bin/claude-linux` when it exists, else `NAKARA_CLAUDE_BIN` | The Linux claude mounted into containers, see [Containers on macOS](#containers-on-macos) |
 | `NAKARA_LOG_LEVEL` | `info` | Least severe level of the JSON log, see [Monitoring](#monitoring) |
+
+### Containers on macOS
+
+Containers run Linux, so they cannot run the claude of a Mac. Give Nakara the
+Linux one too, of the same version. For an Apple silicon Mac:
+
+```sh
+v=$(claude --version | cut -d' ' -f1)
+data=${NAKARA_DATA_DIR:-$HOME/.local/share/nakara}
+tmp=$(mktemp -d) && mkdir -p "$data/bin"
+(cd "$tmp" && npm pack "@anthropic-ai/claude-code-linux-arm64@$v" && tar -xzf ./*.tgz)
+install -m 755 "$tmp/package/claude" "$data/bin/claude-linux"
+```
+
+An Intel Mac, or an image built for amd64, needs `claude-code-linux-x64`.
+Restart Nakara afterwards, and repeat this after an update of claude. Without
+it, a run in a container stops with a message that names this section.
 
 ## Backup and restore
 
@@ -896,6 +915,9 @@ merged pull requests. Nakara checks each quote and pull request it names.
   the listed ones follow applies at once. **Undo** takes it back.
 - Every other rule waits for you: setup commands, the Meta Repository, and
   guesses.
+- In a branch name, a value such as `{ticket}` counts only when it is a number
+  or ends in one, such as `12` or `ABC-12`.
+- A repository that cannot be read is named, and the others are still checked.
 - A rule you set yourself is never replaced, and one you refused or undid does
   not come back.
 - During a work item, the foreman can propose a rule it learned

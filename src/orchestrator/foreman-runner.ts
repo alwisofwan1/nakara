@@ -203,7 +203,7 @@ export class ForemanRunner {
         itemId,
         this.config,
         item.repo,
-        this.config.claudeBin,
+        this.config.containerClaudeBin,
         null,
         currentPlan(item, def)?.repositories,
       );

@@ -14,6 +14,7 @@ export interface RulesCheck {
   harness: string;
   model: string | null;
   needs: Need[];
+  /** Why it failed; for a check that is done, which repositories it could not read. */
   error: string | null;
   costUsd: number;
   startedAt: string;
@@ -113,6 +114,8 @@ export class RulesRepository extends Repository {
     result: {
       costUsd: number;
       error?: string | undefined;
+      /** The repositories a check that is done could not read, and why. */
+      skipped?: string | undefined;
       needs?: Need[] | undefined;
       proposals?: NewProposal[] | undefined;
     },
@@ -120,7 +123,7 @@ export class RulesRepository extends Repository {
     this.run(
       "UPDATE rules_checks SET status = ?, error = ?, needs = ?, cost_usd = ?, ended_at = ? WHERE id = ?",
       result.error === undefined ? "done" : "failed",
-      result.error ?? null,
+      result.error ?? (result.skipped || null),
       JSON.stringify(result.needs ?? []),
       result.costUsd,
       now(),

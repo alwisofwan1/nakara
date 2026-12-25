@@ -441,7 +441,7 @@ export class AgentRunner {
         item.id,
         this.config,
         item.repo,
-        this.config.claudeBin,
+        this.config.containerClaudeBin,
         queued.attempt,
         currentPlan(item, def)?.repositories,
       );

@@ -42,6 +42,7 @@ import { harnessBins, NEVER } from "./run-support.ts";
 const MERGED = 30;
 const IDLE_MS = 5 * 60_000;
 const MAX_FILE = 1024 * 1024;
+const READ_TOOLS = ["Read", "Grep", "Glob"];
 
 export const RULES_SYSTEM_PROMPT = `You read the repositories of one software project and report how work is done in them. You change nothing.
 
@@ -90,7 +91,7 @@ export interface RulesCheckIO {
     def: Definition,
     root: string,
     internal: string,
-  ): Promise<Workspace["repos"]>;
+  ): ReturnType<typeof readOnlyCheckouts>;
   merged(slug: string): Promise<MergedPr[]>;
   /** Whether the repository has the branch. */
   hasBranch(repo: Workspace["repos"][number], branch: string): Promise<boolean>;
@@ -324,7 +325,8 @@ export class RulesChecks {
         prompt: rulesPrompt(listed.map((l) => ({ slug: l.repo.slug, ...l }))),
         systemPromptFile,
         permissionMode: "dontAsk",
-        allowedTools: ["Read", "Grep", "Glob"],
+        tools: READ_TOOLS,
+        allowedTools: READ_TOOLS,
         disallowedTools: NEVER,
         maxBudgetUsd: limitUsd,
         idleTimeoutMs: IDLE_MS,
@@ -366,6 +368,9 @@ export class RulesChecks {
     await this.apply(proposals);
     this.store.repos.rules.finish(id, this.factoryId, {
       costUsd: outcome.costUsd,
+      skipped: repos.skipped
+        ?.map((s) => `${s.repo} was not checked: ${s.reason}`)
+        .join("\n"),
       needs: said.needs,
       proposals,
     });

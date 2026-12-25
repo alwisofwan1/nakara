@@ -96,7 +96,11 @@ export const validBaseBranch = (branch: string): boolean =>
 export const needsInput = (format: string): boolean =>
   parse(format).some((p) => p.kind === "choice" || p.kind === "value");
 
-/** Whether `branch` could have been named by `format`. */
+/**
+ * Whether `branch` shows that `format` is in use. A value must look like a
+ * ticket number (`12`, `ABC-12`): taken as any word, `{ticket}-{title}` would
+ * match every branch with a "-" in it.
+ */
 export function matchesFormat(format: string, branch: string): boolean {
   const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const parts = parse(format);
@@ -111,7 +115,9 @@ export function matchesFormat(format: string, branch: string): boolean {
           ? "\\d+"
           : p.kind === "choice"
             ? `(?:${p.options.map(literal).join("|")})`
-            : "[^/]+",
+            : p.kind === "value"
+              ? "(?:[a-z]+[-_]?)?\\d+"
+              : "[^/]+",
     )
     .join("");
   // Nobody names a branch this long; a short text keeps the match cheap.

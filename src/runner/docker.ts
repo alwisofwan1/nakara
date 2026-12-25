@@ -6,7 +6,14 @@
 // Containers sit on an internal network whose only way out is an allowlisting
 // proxy (egress-proxy.ts).
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+} from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -48,6 +55,24 @@ export interface Command {
   env: NodeJS.ProcessEnv;
 }
 
+/** The claude to mount into a container; a macOS program is refused, as Linux cannot run it. */
+function linuxClaude(bin: string): string {
+  const path = realpathSync(onPath(bin));
+  const head = Buffer.alloc(4);
+  const file = openSync(path, "r");
+  try {
+    readSync(file, head);
+  } finally {
+    closeSync(file);
+  }
+  // Mach-O: one architecture, or a universal file with several.
+  if (["cffaedfe", "cafebabe"].includes(head.toString("hex")))
+    throw new Error(
+      `${path} is claude for macOS, and containers run Linux. Put the Linux claude at bin/claude-linux in Nakara's data directory or set NAKARA_CONTAINER_CLAUDE_BIN (README, "Containers on macOS").`,
+    );
+  return path;
+}
+
 /**
  * Wrap `inner` in `docker run`. Values travel through the docker CLI's own
  * environment (`-e NAME`), so secrets never show up in `ps`.
@@ -59,6 +84,7 @@ export function dockerize(
   inner: string[],
   env: Record<string, string>,
 ): Command {
+  const claude = linuxClaude(claudeBin);
   const vol = (p: string, mode = "") => ["-v", `${p}:${p}${mode}`];
   // CLAUDE_CODE_TMPDIR: /tmp parents of a mount are root-owned, which claude refuses.
   const vars = {
@@ -99,7 +125,7 @@ export function dockerize(
       ...[...spec.mounts, spec.home].flatMap((p) => vol(p)),
       ...(spec.readOnly ?? []).flatMap((p) => vol(p, ":ro")),
       "-v",
-      `${realpathSync(onPath(claudeBin))}:/usr/local/bin/claude:ro`,
+      `${claude}:/usr/local/bin/claude:ro`,
       ...Object.keys(vars).flatMap((k) => ["-e", k]),
       spec.image,
       ...inner,

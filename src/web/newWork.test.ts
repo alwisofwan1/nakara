@@ -56,10 +56,7 @@ test("options list the definition's repositories, enabled automations and known 
   const options = readNewWorkOptions(store, factory.definition);
   assert.equal(options.ready, true);
   assert.equal(options.issueLabel, "factory:Nakara");
-  assert.deepEqual(options.repositories, [
-    "alwisofwan1/nakara-sandbox",
-    "alwisofwan1/nakara",
-  ]);
+  assert.deepEqual(options.repositories, ["alwisofwan1/nakara"]);
   assert.ok(options.automations.some((a) => a.name === "issue-labeled"));
   assert.deepEqual(options.defaults, {
     automation: null,
@@ -244,7 +241,7 @@ test("refuses invalid input with 400 and definition violations with 409", async 
     [
       {
         ...form,
-        repo: "alwisofwan1/nakara-sandbox",
+        repo: "alwisofwan1/other",
         issueUrl: "https://github.com/alwisofwan1/nakara/issues/1",
       },
       "policy",

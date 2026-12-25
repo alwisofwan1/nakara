@@ -107,7 +107,7 @@ const failed = (
  */
 export async function testConnector(
   def: Definition,
-  config: Pick<Config, "secretsPath" | "workDir" | "claudeBin">,
+  config: Pick<Config, "secretsPath" | "workDir" | "containerClaudeBin">,
   target: TestTarget,
   redact: (value: string) => void = () => {},
   /** Refreshes its OAuth sign-in when due, on the host (#243). */
@@ -153,7 +153,7 @@ export async function testConnector(
         mounts: [dir],
         readOnly: [...(spec.readOnly ?? []), ...MCP_CODE],
       },
-      config.claudeBin,
+      config.containerClaudeBin,
       dir,
       ["node", MCP_GATE, "--list-only"],
       {

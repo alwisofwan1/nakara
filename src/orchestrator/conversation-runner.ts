@@ -764,6 +764,8 @@ export class ConversationRunner {
         this.config.conversationFetchSeconds * 1000,
       );
       fetched = checked.fetched ?? false;
+      for (const { repo, reason } of checked.skipped ?? [])
+        log.warn("conversation.repository_skipped", { repo, reason });
       repos = checked;
     } catch (error) {
       log.warn("conversation.checkout_failed", { error });

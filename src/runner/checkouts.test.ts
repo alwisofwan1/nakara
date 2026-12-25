@@ -50,10 +50,13 @@ function fixture(t: TestContext) {
     },
   } as unknown as Definition;
   const turn = join(root, "turn");
-  const checkouts = (baseBranch?: string) => {
+  const checkouts = (baseBranch?: string, extra: object[] = []) => {
     Object.assign(def.factory.repositories[0] ?? {}, { baseBranch });
     return readOnlyCheckouts(
-      def,
+      {
+        ...def,
+        factory: { repositories: [...def.factory.repositories, ...extra] },
+      } as Definition,
       { repoCacheDir: cache },
       join(turn, "root"),
       join(turn, "internal"),
@@ -90,4 +93,22 @@ test("a repository with a base branch is read there, and a missing one is named"
     f.checkouts("gone"),
     /base branch "gone" of acme\/app does not exist on GitHub/,
   );
+});
+
+test("a repository that cannot be read is left out and named; the others are still read", async (t) => {
+  const f = fixture(t);
+  // A cache with nothing to fetch from: the repository is gone from GitHub.
+  const gone = join(f.bare, "../gone.git");
+  git(f.seed, "clone", "--bare", "--quiet", f.seed, gone);
+  git(gone, "config", "remote.origin.url", join(f.seed, "no-such-repository"));
+  const read = await f.checkouts(undefined, [
+    { owner: "acme", name: "gone", deferred: false },
+  ]);
+  assert.deepEqual(
+    read.map((r) => r.slug),
+    ["acme/app"],
+  );
+  assert.equal(read.skipped?.length, 1);
+  assert.equal(read.skipped?.[0]?.repo, "acme/gone");
+  assert.ok(read.skipped?.[0]?.reason);
 });

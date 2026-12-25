@@ -9,8 +9,6 @@ description: >-
 alias: Nakara
 repositories:
   - owner: alwisofwan1
-    name: nakara-sandbox
-  - owner: alwisofwan1
     name: nakara
 agentDefaults:
   harness:

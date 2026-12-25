@@ -27,3 +27,19 @@ test("pi's binary is its own launcher in NAKARA_PI_HOME when there is one, else 
     "/opt/pi",
   );
 });
+
+test("containers get the Linux claude in the data dir when there is one, else the host's", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nakara-data-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = (env = {}) =>
+    loadConfig({
+      NAKARA_DATA_DIR: dir,
+      NAKARA_CLAUDE_BIN: "/opt/claude",
+      ...env,
+    }).containerClaudeBin;
+  assert.equal(bin(), "/opt/claude");
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(join(dir, "bin/claude-linux"), "");
+  assert.equal(bin(), join(dir, "bin/claude-linux"));
+  assert.equal(bin({ NAKARA_CONTAINER_CLAUDE_BIN: "/opt/x" }), "/opt/x");
+});

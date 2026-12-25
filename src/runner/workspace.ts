@@ -619,6 +619,8 @@ export async function removeAttempt(
  * `root`, for a Conversation Turn (ADR 0007), refreshed from the cache on
  * each call. Only Nakara writes them: the turn's container mounts `root`
  * read-only, so host git never runs in files an agent could change.
+ * A repository that cannot be read is left out and named in `skipped`; it
+ * throws only when none can be read.
  */
 export async function readOnlyCheckouts(
   def: Definition,
@@ -627,18 +629,37 @@ export async function readOnlyCheckouts(
   internal: string,
   /** Reuse a cache fetched within this many ms (#168); see ensureBareClone. */
   freshMs?: number,
-): Promise<Workspace["repos"] & { fetched?: boolean }> {
+): Promise<
+  Workspace["repos"] & {
+    fetched?: boolean;
+    skipped?: { repo: string; reason: string }[];
+  }
+> {
   await mkdir(root, { recursive: true });
   await mkdir(internal, { recursive: true });
   // Each repository on its own, at the same time.
-  const checked = await Promise.all(
-    planRepositories(def, null, conversationRules(def)).map((r) =>
-      readOnlyCheckout(r, dirs, root, internal, freshMs),
-    ),
+  const planned = planRepositories(def, null, conversationRules(def));
+  const settled = await Promise.allSettled(
+    planned.map((r) => readOnlyCheckout(r, dirs, root, internal, freshMs)),
   );
+  const checked = settled.flatMap((s) =>
+    s.status === "fulfilled" ? [s.value] : [],
+  );
+  const failures = settled.flatMap((s, i) =>
+    s.status === "rejected"
+      ? [{ repo: planned[i]?.slug ?? "", error: s.reason as unknown }]
+      : [],
+  );
+  if (failures[0] && !checked.length) throw failures[0].error;
   return Object.assign(
     checked.map((c) => c.repo),
-    { fetched: checked.some((c) => c.fetched) },
+    {
+      fetched: checked.some((c) => c.fetched),
+      skipped: failures.map(({ repo, error }) => ({
+        repo,
+        reason: setupError(error),
+      })),
+    },
   );
 }
 

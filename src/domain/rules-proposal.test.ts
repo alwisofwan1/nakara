@@ -50,7 +50,13 @@ test("a branch matches a format whole, and a format too free to check matches no
   assert.ok(!matchesFormat("nakara/{id}-{title}", "nakara/x-fix"));
   assert.ok(!matchesFormat("{type:feat|fix}/{title}", "docs/readme"));
   assert.ok(!matchesFormat("fix.{title}", "fixx-a"));
-  assert.ok(!matchesFormat("{a}-{b}-{c}-{title}", "a-b-c-d"));
+  assert.ok(!matchesFormat("{a}-{b}-{c}-{title}", "1-2-3-d"));
+});
+
+test("a ticket in a branch name is a number, not any word", () => {
+  const follows = (branch: string) => matchesFormat("{ticket}-{title}", branch);
+  assert.ok(["12-fix-login", "ABC-12-fix", "abc12-fix"].every(follows));
+  assert.ok(!["fix-login", "add-2fa-login", "x/12-fix"].some(follows));
 });
 
 test("an answer keeps only rules Nakara can use, for repositories it asked about", () => {

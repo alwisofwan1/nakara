@@ -182,6 +182,8 @@ test("the model gets the clones read-only, no tool that writes, no GitHub token 
   assert.deepEqual(request.docker.mounts, []);
   assert.ok(request.docker.readOnly?.includes(request.cwd));
   assert.deepEqual(request.allowedTools, ["Read", "Grep", "Glob"]);
+  // Offered no other tool: dontAsk alone still runs Bash commands that read.
+  assert.deepEqual(request.tools, ["Read", "Grep", "Glob"]);
   assert.equal(request.model, "haiku");
   assert.equal(request.maxBudgetUsd, 1.5);
   assert.ok(!Object.keys(request.env ?? {}).some((k) => /^GH_|GITHUB/.test(k)));
@@ -223,6 +225,20 @@ test("an undo leaves a rule the Operator changed since alone", async (t) => {
   file["o/api"] = { baseBranch: "release" };
   assert.ok((await checks.decide([base?.id ?? 0], "undo")).ok);
   assert.deepEqual(file["o/api"], { baseBranch: "release" });
+});
+
+test("a repository that cannot be read is named, and the check goes on without it", async (t) => {
+  const { checks, state, check } = await setup(t);
+  const { clones } = checks.io;
+  checks.io.clones = async (...args) =>
+    Object.assign(await clones(...args), {
+      skipped: [{ repo: "o/gone", reason: "not found" }],
+    });
+  state.answer = ANSWER;
+  const done = await check();
+  assert.equal(done.check?.status, "done");
+  assert.equal(done.check?.error, "o/gone was not checked: not found");
+  assert.equal(done.proposals.length, 2);
 });
 
 test("a failed check keeps its cost and what waited; a held factory or no container starts no model", async (t) => {

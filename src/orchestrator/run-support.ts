@@ -59,6 +59,7 @@ export function stopItemRuns(
 export function harnessBins(c: Config) {
   return {
     claude: c.claudeBin,
+    containerClaude: c.containerClaudeBin,
     qwen: c.qwenBin,
     codex: c.codexBin,
     codexHome: c.codexHome,
