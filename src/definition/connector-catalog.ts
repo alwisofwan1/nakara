@@ -85,7 +85,7 @@ export const CONNECTOR_CATALOG: readonly CatalogEntry[] = [
       "get_commit",
     ],
     checked: false,
-    note: "The stdio server, never its HTTP transport (#188). The runner image needs the github-mcp-server binary of a pinned release.",
+    note: "The stdio server, never its HTTP transport (#188). The runner image needs the github-mcp-server binary of a pinned release; deploy/agent.Dockerfile installs it.",
     docs: "https://github.com/github/github-mcp-server",
   },
   {
