@@ -153,8 +153,12 @@ export function useChangeEvents() {
   useEffect(
     () =>
       stream.use(client, () => {
-        // A page that failed while the server was away loads again.
-        void router.invalidate({ filter: (match) => match.status === "error" });
+        // A page that failed while the server was away loads again. Only then:
+        // a reload with nothing to load still renders, and the router then
+        // puts the page at its top, away from what is being read (#251).
+        const failed = (match: { status: string }) => match.status === "error";
+        if (router.state.matches.some(failed))
+          void router.invalidate({ filter: failed });
       }),
     [client, router],
   );
