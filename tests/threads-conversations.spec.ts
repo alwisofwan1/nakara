@@ -586,6 +586,69 @@ test("the feed holds its foot for new posts; scrolled up, New activity takes the
   await expect.poll(() => fromFoot(page)).toBeLessThanOrEqual(8);
 });
 
+test("a post that lands while the feed scrolls itself down does not make it let go (#230)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  // Only this test's own growth: other tests post to this feed.
+  await page.route("**/api/events", () => {});
+  await page.goto("./f/default/threads");
+  await expect(page.locator(".thread-post").last()).toBeAttached();
+  await expect.poll(() => fromFoot(page)).toBeLessThanOrEqual(8);
+  // The page grows, and the feed's own last scroll is told after that. The
+  // Operator clicked before, as on New activity below, but did not scroll.
+  const grow = () =>
+    page.evaluate(() => {
+      window.dispatchEvent(new PointerEvent("pointerdown"));
+      const post = document.createElement("div");
+      post.style.height = "300px";
+      document.querySelector(".thread-feed")?.append(post);
+      window.dispatchEvent(new Event("scroll"));
+    });
+  await grow();
+  await expect.poll(() => fromFoot(page)).toBeLessThanOrEqual(8);
+  // Scrolling up by hand still lets go.
+  await page.mouse.move(640, 300);
+  await page.mouse.wheel(0, -400);
+  await expect.poll(() => fromFoot(page)).toBeGreaterThan(300);
+  await grow();
+  await page.waitForTimeout(300);
+  expect(await fromFoot(page)).toBeGreaterThan(600);
+});
+
+test("a Work Item's thread that grows while it scrolls itself down does not let go", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.route("**/api/events", () => {});
+  await page.goto("./f/default/threads?item=1");
+  const thread = page.locator("[data-thread-scroll]");
+  const below = (wheel = 0) =>
+    thread.evaluate((el, top) => {
+      if (top) el.scrollTop += top;
+      return el.scrollHeight - el.scrollTop - el.clientHeight;
+    }, wheel);
+  await expect(thread).toBeVisible();
+  await expect.poll(() => below()).toBeLessThanOrEqual(1);
+  const grow = () =>
+    thread.evaluate((el) => {
+      el.dispatchEvent(new PointerEvent("pointerdown"));
+      const message = document.createElement("div");
+      message.style.cssText = "height: 900px; flex-shrink: 0";
+      el.append(message);
+      el.dispatchEvent(new Event("scroll"));
+    });
+  await grow();
+  await expect.poll(() => below()).toBeLessThanOrEqual(1);
+  // Scrolling up still lets go.
+  await below(-400);
+  await expect.poll(() => below()).toBeGreaterThan(300);
+  await page.waitForTimeout(100);
+  await grow();
+  await page.waitForTimeout(300);
+  expect(await below()).toBeGreaterThan(1000);
+});
+
 test("opening a day's Done row keeps the row where it is (#230)", async ({
   page,
 }) => {

@@ -43,6 +43,8 @@ export function useStickInElement(
 ): ElementAnchor {
   const stick = useRef(true);
   const smoothing = useRef(false);
+  // Where the last scroll left the thread, its own included.
+  const last = useRef(0);
   const [newBelow, setNewBelow] = useState(false);
 
   const toFoot = useCallback(
@@ -53,6 +55,7 @@ export function useStickInElement(
       if (typeof el.scrollTo === "function")
         el.scrollTo({ top: el.scrollHeight, behavior });
       else el.scrollTop = el.scrollHeight;
+      last.current = el.scrollTop;
     },
     [ref],
   );
@@ -83,19 +86,22 @@ export function useStickInElement(
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    // Only a scroll the Operator made lets go; the thread's own do not.
+    // Only the Operator scrolling up lets go. The thread's own scrolls go
+    // down, and one can be told only after the thread has grown past it.
     let byHand = false;
     const hand = () => {
       byHand = true;
       smoothing.current = false;
     };
     const scrolled = () => {
+      const up = el.scrollTop < last.current;
+      last.current = el.scrollTop;
       const foot = atFootOf(el);
       if (smoothing.current) {
         if (foot) smoothing.current = false;
         return;
       }
-      if (byHand) stick.current = foot;
+      if (byHand && (foot || up)) stick.current = foot;
       if (foot) setNewBelow(false);
     };
     const keep = () => {
