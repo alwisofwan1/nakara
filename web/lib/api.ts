@@ -970,9 +970,13 @@ export const cancelItem = (id: number) =>
     "Unable to cancel the work item",
   );
 
-export const mergeItemPr = (id: number) =>
+/** Confirm the merge of the pull request at `headSha`, the commit the page shows. */
+export const mergeItemPr = (id: number, headSha: string, admin: boolean) =>
   body(
-    client.items[":id"].merge.$post({ param: { id: String(id) } }),
+    client.items[":id"].merge.$post({
+      param: { id: String(id) },
+      json: { headSha, admin },
+    }),
     "Unable to merge the pull request",
   );
 

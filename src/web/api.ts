@@ -406,6 +406,21 @@ const messageBody = (hint: string) =>
     if (!parsed.success) return c.json(apiError("invalid", hint), 400);
     return parsed.data;
   });
+/** The commit the Operator saw when confirming a merge. */
+const mergeBody = validator("json", (value, c) => {
+  const parsed = z
+    .object({
+      headSha: z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/),
+      admin: z.boolean().default(false),
+    })
+    .safeParse(value);
+  if (!parsed.success)
+    return c.json(
+      apiError("invalid", "Say which commit to merge. Reload the page."),
+      400,
+    );
+  return parsed.data;
+});
 const followUpBody = messageBody("Write a follow-up message");
 
 const decisionBody = validator("json", (value, c) => {
@@ -1401,7 +1416,11 @@ export function createApi(
         return c.json(apiError("not_found", "No pull request yet"), 404);
       try {
         return c.json(
-          pullRequestDto(item.pr_url, await fetchPullRequest(item.pr_url)),
+          pullRequestDto(
+            item.pr_url,
+            await fetchPullRequest(item.pr_url),
+            store.repos.factorySettings.adminMerge(item.factory_id),
+          ),
           200,
         );
       } catch (error) {
@@ -1440,10 +1459,12 @@ export function createApi(
       await orchestrator(id).cancel(id);
       return c.json({ item: { id } }, 200);
     })
-    .post("/items/:id/merge", itemParam, async (c) => {
-      // The Operator's merge; agents can never merge (ADR-0006 rule 6).
+    .post("/items/:id/merge", itemParam, mergeBody, async (c) => {
+      // The Operator confirms the merge of the commit the page showed; agents
+      // can never merge or confirm (ADR-0006 rule 6).
       const { id } = c.req.valid("param");
-      const result = await mergePullRequest(store, id);
+      const { headSha, admin } = c.req.valid("json");
+      const result = await mergePullRequest(store, id, { headSha, admin });
       if (!result.ok)
         return result.code === "not_found"
           ? c.json(apiError("not_found", result.reason), 404)

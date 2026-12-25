@@ -75,3 +75,27 @@ test("Handoff Gate: CI is on and locked, Review and Verification switch on and o
   await expect(noVerifyAgent).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test("Merging: admin rights are off until the Operator allows them, and off again after", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name === "dev");
+  await page.goto("./f/harbor/settings");
+  const admin = page
+    .getByRole("region", { name: "Limits" })
+    .getByRole("switch", { name: "Allow merges with admin rights" });
+  await expect(admin).not.toBeChecked();
+  await admin.click();
+  await expect(
+    page.locator(".toast").getByText("Merging saved", { exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(admin).toBeChecked();
+  if (testInfo.project.name === "root") {
+    await admin.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("merging.png") });
+  }
+  await admin.click();
+  await expect(admin).not.toBeChecked();
+  await expect(admin).toBeEnabled();
+});

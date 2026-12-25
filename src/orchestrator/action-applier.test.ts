@@ -1093,3 +1093,44 @@ test("a dispatch stores the branch it settles; one with a made-up value is refus
   assert.deepEqual(plan().work, { repo: "o/r", branch: "ABC-1/t" });
   assert.equal(store.runs(item.id).length, 1);
 });
+
+test("change_work moves the item's branch, says why, and leaves another item's branch alone", async (t) => {
+  const { store, item, apply } = setup(t);
+  const rules = { slug: "o/r", baseBranch: "develop", branchName: null };
+  store.updateItem(item.id, {
+    repo: "o/r",
+    repository_plan: JSON.stringify({ repositories: [rules] }),
+  });
+  const other = store.createItem({
+    title: "Other",
+    request: "R",
+    source: "manual",
+  });
+  store.updateItem(other.id, {
+    repository_plan: JSON.stringify({
+      repositories: [rules],
+      work: { repo: "o/r", branch: "fix/other" },
+    }),
+  });
+  const move = (branch: string) =>
+    ({ type: "change_work", branch, reason: "It is a hotfix." }) as const;
+  const plan = () => JSON.parse(store.item(item.id)?.repository_plan ?? "");
+  assert.deepEqual(await apply(move("fix/other")), []);
+  assert.equal(plan().work, undefined);
+  assert.equal((await apply(move("hotfix/login"))).length, 1);
+  assert.deepEqual(plan().work, { repo: "o/r", branch: "hotfix/login" });
+  assert.equal(plan().repositories[0].baseBranch, "develop");
+  assert.match(
+    store.messages(item.id).at(-1)?.body ?? "",
+    /`hotfix\/login` in o\/r\. Reason: It is a hotfix\./,
+  );
+  // With an agent on the branch, it stays.
+  await apply({
+    type: "dispatch_agent",
+    agent: "implement",
+    agentType: "IMPLEMENT",
+    brief: "Build",
+  });
+  assert.deepEqual(await apply(move("hotfix/again")), []);
+  assert.equal(plan().work.branch, "hotfix/login");
+});

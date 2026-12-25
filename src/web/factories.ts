@@ -153,6 +153,8 @@ export const limitsInput = z.strictObject({
   gateVerification: z.boolean().nullable().optional(),
   // The Daily Budget is read live, not copied: 0 is no cap, null the default.
   dailyBudgetUsd: limit(0, 1000, 0.5),
+  // Read live too: it is the Operator's own permission, not a limit of the item.
+  adminMerge: z.boolean().nullable().optional(),
 });
 
 /** What Settings needs of the Slack bridge: a channel name as Slack's channel ID. */

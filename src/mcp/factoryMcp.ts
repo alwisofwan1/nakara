@@ -152,6 +152,40 @@ server.registerTool(
   },
 );
 
+if (snapshot.policy.workChange)
+  server.registerTool(
+    "change_work",
+    {
+      description:
+        "Change the repository or the branch the code goes to, while no pull request is open. The reason is shown to the Operator.",
+      inputSchema: {
+        repository: z
+          .string()
+          .optional()
+          .describe("owner/name; leave out to keep the repository"),
+        branch: z
+          .string()
+          .optional()
+          .describe(
+            "The branch; leave out to name it by the repository's format",
+          ),
+        branch_values: z.record(z.string(), z.string()).optional(),
+        reason: z.string().min(1).max(500),
+      },
+    },
+    async ({ repository, branch, branch_values, reason }) =>
+      submit(
+        {
+          type: "change_work",
+          reason,
+          ...(repository && { repository }),
+          ...(branch && { branch }),
+          ...(branch_values && { branchValues: branch_values }),
+        },
+        "Changed. The next agent you dispatch works there.",
+      ),
+  );
+
 server.registerTool(
   "post_update",
   {
@@ -218,7 +252,7 @@ server.registerTool(
   "handoff",
   {
     description:
-      "Hand the finished pull request to the human for merge. Ends active work; completion follows the merge notification.",
+      "Ask the Operator to confirm the merge of the finished pull request. The summary is what they decide on: what changed, what was checked, and any risk. Nakara merges when they confirm; completion follows the merge notification.",
     inputSchema: { pr_url: z.string().min(1), summary: z.string().min(1) },
   },
   async ({ pr_url, summary }) =>

@@ -33,7 +33,7 @@ agents run Claude Code headless (`claude -p`) in a git clone per work item.
   - a budget cap per work item (set in New work; default from the factory's Settings, else `NAKARA_BUDGET_USD`) that includes failed runs; a claude run stopped before its final result is charged an estimate from the token usage it streamed; Raise budget on the work item's page adds $10, $25, $50 or another amount at any time, with a review in the same step once every review is used, and Slack is told when the item has spent 80% of its budget (checked as a run ends) and when it reaches it,
   - a run limit per work item (default from the factory's Settings, else `NAKARA_MAX_RUNS`) that counts foreman turns and agent runs, failed and interrupted ones included, so items on harnesses without a per-token bill (codex, qwen) also stop; the item pauses until the operator presses Raise run limit,
   - a daily budget per factory (Settings → Daily budget, else `NAKARA_DAILY_BUDGET_USD`; none by default): once its runs that ended since 00:00 UTC cost the cap, failed ones included, the factory starts no new run, foreman turns included, until 00:00 UTC or until you raise the cap, and the Inbox shows it while work waits; runs already running finish, so a day can end above the cap by what they cost,
-  - a work item with a PR completes only after a human merges it (one without a PR, such as an answered question, completes with a summary), and nothing in the factory merges.
+  - a work item with a PR completes only after it is merged (one without a PR, such as an answered question, completes with a summary). The foreman asks to merge at handoff, and Nakara merges only after the Operator confirms on the page, for the commit shown there. Merges follow the repository's rules on GitHub; Settings → Merging can let the Operator confirm one with admin rights when GitHub asks for an approval (off by default).
 - **Follow-ups keep context.** A follow-up resumes the agent's own Claude Code
   session, as Warp's foreman procedure requires.
 - **CI failures carry their logs.** When a PR's checks fail, the foreman's
@@ -908,6 +908,9 @@ repositories:
   work item stops with the reason.
 - **Same names.** Two repositories with the same name get separate folders:
   the second is `<owner>-<name>`.
+- **A guide, not a lock.** Until a pull request is open, the foreman may move a
+  work item to another repository of the factory or to another branch name. It
+  must give a reason, which shows in the thread. The base branch stays.
 - **When it applies.** A work item copies the layout and the branch rules when
   it starts, so a change applies to work items that start later.
 
@@ -1050,7 +1053,7 @@ Conversation; waits up to `wait` seconds, then returns `answering`; at most 2
 a minute), `work_item_from_conversation`, `create_work_item` (intake `mcp`),
 `approve_spec`, `request_changes`, `answer_question`, `retry`,
 `raise_budget`, `stop` and `cancel_work_item`. What an action records shows
-"via <token name>" in the thread. Nothing merges: a human merges. A remote client
+"via <token name>" in the thread. No tool confirms a merge: the Operator does, on the page. A remote client
 reaches `/mcp` as the web UI does: from an address in `NAKARA_ALLOW`, or
 through `NAKARA_PUBLIC_URL` behind Cloudflare Access or a tunnel.
 

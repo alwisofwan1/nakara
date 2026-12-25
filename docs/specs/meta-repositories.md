@@ -43,14 +43,26 @@ Done when:
 
 ## Stage 2: Rules Proposal
 
+First, looser limits for the **Foreman** (ADR-0008 rule 13, ADR-0006 rule 6):
+
+- [x] The **Foreman** can change the repository or branch until a **Pull Request** is open, with a reason.
+- [x] A merge needs the **Operator**'s click, for the commit shown. A newer commit is not merged.
+- [x] A **Factory** follows the rules of its repositories on GitHub unless its Settings allow merges with admin rights.
+
+Then the proposal:
+
 - A read-only **Run** reads documents, CI files and merged pull requests, and returns rules with evidence for each.
 - It runs when repositories are added and when the **Operator** presses **Check again**. Its cost is shown and counts toward the **Daily Budget**.
-- The **Operator** edits, approves or refuses each rule. Approved rules go through the normal **Definition** write.
+- The **Operator** edits, approves or refuses each rule. Rules go through the normal **Definition** write.
 
 Done when:
 
-- [ ] Nothing changes in `factory.yaml` before approval.
-- [ ] A rule without evidence is shown as unknown, not guessed.
+- [ ] Only branch rules with strong evidence change `factory.yaml` before approval; the **Operator** is told and can undo them in one step.
+- [ ] Setup commands wait for approval.
+- [ ] A rule without strong evidence is marked as a guess and waits for approval; the **Operator** can approve all at once.
+- [ ] The model and the cost limit of the check can be changed in Settings; the limit starts at $2.
+- [ ] When the container lacks a tool or a site, the proposal contains the change that would fix it, ready to approve.
+- [ ] The **Foreman** can propose a rule during a **Work Item**.
 - [ ] Text in a repository cannot approve a rule or add a repository.
 
 Hooks: the proposal lists the project's hooks and what each one runs. The **Operator** allows them; all others stay off.

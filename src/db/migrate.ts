@@ -46,6 +46,7 @@ import { accessTokens } from "./migrations/038-access-tokens.ts";
 import { secretsMeta } from "./migrations/039-secrets-meta.ts";
 import { connectorCalls } from "./migrations/040-connector-calls.ts";
 import { repositoryPlan } from "./migrations/041-repository-plan.ts";
+import { adminMerge } from "./migrations/042-admin-merge.ts";
 
 export interface MigrationContext {
   /** The budget of items that predate per-item budgets. */
@@ -115,6 +116,7 @@ export const MIGRATIONS: readonly Migration[] = [
   secretsMeta,
   connectorCalls,
   repositoryPlan,
+  adminMerge,
 ];
 
 export const schemaVersion = (db: DatabaseSync): number =>

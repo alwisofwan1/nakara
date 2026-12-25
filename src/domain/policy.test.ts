@@ -1083,3 +1083,62 @@ test("the first dispatch that writes code settles the branch, with values a huma
   assert.ok(settled.ok);
   assert.equal(settled.next.branchRules, null);
 });
+
+test("change_work moves the code until a pull request, a Spec, attempts or a run hold it", () => {
+  const change = {
+    item: { id: 7, title: "Fix login" },
+    repositories: [
+      { slug: "o/web", format: "{type:feat|fix}/{title}", base: "develop" },
+      { slug: "o/api", format: "nakara/{id}-{title}", base: null },
+    ],
+    said: "Fix login",
+    current: { repo: "o/web", branch: "feat/fix-login" },
+    taken: ["fix/other"],
+    busy: false,
+  };
+  const state: PolicyState = { ...fresh, workChange: change };
+  const move = (
+    given: { repository?: string; branch?: string },
+    over: Partial<PolicyState> = {},
+    reason = "The bug is in the API.",
+  ) =>
+    check({ ...state, ...over }, { type: "change_work", reason, ...given }, []);
+  const moved = move({ repository: "O/API" });
+  assert.ok(moved.ok);
+  assert.deepEqual(moved.next.workChange?.current, {
+    repo: "o/api",
+    branch: "nakara/7-fix-login",
+  });
+  // A branch of its own may leave the format.
+  const own = move({ branch: "hotfix/login" });
+  assert.ok(own.ok);
+  assert.equal(own.next.workChange?.current.branch, "hotfix/login");
+  for (const [verdict, reason] of [
+    [move({ repository: "o/other" }), /not one this work item can use/],
+    [move({ branch: "develop" }), /merge into/],
+    [move({ branch: "Main" }), /merge into/],
+    [move({ branch: "fix/other" }), /another work item/],
+    [move({ branch: "nakara/8-x" }), /another work item/],
+    [move({ branch: "a..b" }), /not a valid git branch/],
+    [move({ branch: "--force" }), /not a valid git branch/],
+    [move({ branch: "feat/fix-login" }), /already goes/],
+    [move({ branch: "x/y" }, {}, " "), /needs a reason/],
+    [
+      move({ branch: "x/y" }, { prUrl: "https://github.com/o/web/pull/1" }),
+      /pull request is open/,
+    ],
+    [move({ branch: "x/y" }, { specState: "approved" }), /Spec's branch/],
+    [move({ branch: "x/y" }, { attemptsState: "done" }), /attempts/],
+    [
+      move({ branch: "x/y" }, { workChange: { ...change, busy: true } }),
+      /An agent is working/,
+    ],
+    [move({ branch: "x/y" }, { workChange: null }), /started before/],
+  ] as const) {
+    assert.ok(!verdict.ok, String(reason));
+    assert.match(verdict.reason, reason);
+  }
+  // An agent dispatched in the same turn holds the branch too.
+  const sent = check(state, dispatch("IMPLEMENT"), []);
+  assert.ok(sent.ok && sent.next.workChange?.busy);
+});

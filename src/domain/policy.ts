@@ -3,7 +3,12 @@
 // and how it moves the work item. Pure: no I/O, so the MCP server and the
 // orchestrator apply the exact same rules.
 
-import { type BranchRules, settleBranch } from "./branch-name.ts";
+import {
+  type BranchRules,
+  changedWork,
+  settleBranch,
+  type WorkChange,
+} from "./branch-name.ts";
 import { samePr } from "./pr-url.ts";
 
 export const STAGES = [
@@ -217,6 +222,11 @@ export interface PolicyState {
    * nothing is left to settle.
    */
   branchRules?: BranchRules | null;
+  /**
+   * What the Foreman may change about where the code goes. Null or absent
+   * for an item from before plans; only the loaded definition can tell.
+   */
+  workChange?: WorkChange | null;
 }
 
 /** The review and revision caps a work item snapshotted from its factory. */
@@ -242,6 +252,16 @@ export type Action =
       pushOnly?: boolean;
       /** Answers human feedback on the PR; exempt from the revision cap. */
       humanFeedback?: boolean;
+    }
+  | {
+      type: "change_work";
+      /** The repository (owner/name) the code goes to; absent keeps it. */
+      repository?: string;
+      /** The branch; absent lets the repository's format name it. */
+      branch?: string;
+      branchValues?: Record<string, string>;
+      /** Why, shown to the Operator. */
+      reason: string;
     }
   | { type: "post_update"; message: string }
   | { type: "ask_human"; question: string; options?: string[] }
@@ -275,6 +295,30 @@ export function settledBranch(
   )
     return null;
   return settleBranch(state.branchRules, action);
+}
+
+/** Where the code goes after a change_work, or why it may not change now. */
+export function workMove(
+  state: PolicyState,
+  action: Extract<Action, { type: "change_work" }>,
+): { repo: string; branch: string } | string {
+  if (!state.workChange)
+    return "This work item started before the repository and branch could change. They stay as they are.";
+  if (!action.reason.trim())
+    return "change_work needs a reason: the Operator sees it.";
+  if (state.prUrl)
+    return "The pull request is open, so the repository and branch stay. ask_human when the work must move.";
+  if (state.specState !== "none")
+    return "The work goes on the Spec's branch and pull request, so the repository and branch stay.";
+  if ((state.attemptsState ?? "none") !== "none")
+    return "This work item's attempts have their own branches, so the repository and branch stay.";
+  if (state.workChange.busy)
+    return "An agent is working on the current branch. Change it after its report.";
+  try {
+    return changedWork(state.workChange, action);
+  } catch (error) {
+    return (error as Error).message;
+  }
 }
 
 /**
@@ -384,6 +428,12 @@ export function check(
         } catch (error) {
           return refuse((error as Error).message);
         }
+      if (
+        verdict.ok &&
+        verdict.next.workChange &&
+        (action.agentType === "SPEC" || BUILDS_CODE.has(action.agentType))
+      )
+        verdict.next.workChange = { ...verdict.next.workChange, busy: true };
       // The runs it queues count at once, so one turn cannot queue past the limit.
       return verdict.ok
         ? {
@@ -391,6 +441,22 @@ export function check(
             next: { ...verdict.next, runCount: state.runCount + runs },
           }
         : verdict;
+    }
+
+    case "change_work": {
+      const work = workMove(state, action);
+      if (typeof work === "string") return refuse(work);
+      return {
+        ok: true,
+        next: {
+          ...state,
+          branchRules: null,
+          workChange: state.workChange && {
+            ...state.workChange,
+            current: work,
+          },
+        },
+      };
     }
 
     case "post_update":
@@ -447,7 +513,7 @@ export function check(
     case "complete_task":
       if (state.prUrl && !state.prMerged)
         return refuse(
-          "The pull request is not merged. A human merges; completion follows the merge notification.",
+          "The pull request is not merged. It merges once the Operator confirms; completion follows the merge notification.",
         );
       return {
         ok: true,

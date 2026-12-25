@@ -35,6 +35,7 @@ import {
 } from "../features/settings/agent-defaults";
 import { DailyBudgetSection } from "../features/settings/daily-budget-section";
 import { HandoffGateRow } from "../features/settings/handoff-gate-row";
+import { MergeRow } from "../features/settings/merge-row";
 import { NotificationsSection } from "../features/settings/notifications-section";
 import { RepositoriesSection } from "../features/settings/repositories-section";
 import { WhereWorkComesFrom } from "../features/settings/intake-row";
@@ -447,6 +448,7 @@ function Limits({ settings }: { settings: Settings }) {
         maxReviews={settings.limits.maxReviews}
         verifyAgent={settings.definition.verifyAgent}
       />
+      <MergeRow slug={settings.slug} adminMerge={settings.limits.adminMerge} />
     </section>
   );
 }

@@ -11,7 +11,6 @@ import { policyState, type Store, type WorkItem } from "../db.ts";
 import {
   type Definition,
   factoryRepositories,
-  hasSpecAgent,
   hasVerifyAgent,
 } from "../definition/load.ts";
 import { runsUsed } from "../domain/policy.ts";
@@ -32,7 +31,7 @@ import {
 import { quietTelemetry, type Telemetry } from "../telemetry/metrics.ts";
 import { keepPlan, reportSetup } from "./prepared.ts";
 import { foremanSystemPrompt, renderEvent, renderState } from "./prompts.ts";
-import { policyFor } from "./pull-request-gate.ts";
+import { definitionPolicy, policyFor } from "./pull-request-gate.ts";
 import { queueReflect } from "./reflect.ts";
 import {
   ended,
@@ -270,8 +269,7 @@ export class ForemanRunner {
       policy: {
         ...policyFor(this.store, item),
         runCount: item.run_count + 1,
-        specAgent: hasSpecAgent(def),
-        verifyAgent: hasVerifyAgent(def),
+        ...definitionPolicy(this.store, item, def),
       },
       repositories: factoryRepositories(def),
       agents: [...def.agents.values()]
@@ -297,6 +295,7 @@ export class ForemanRunner {
         ws,
         snapshot.policy,
         snapshot.policy.branchRules,
+        snapshot.policy.workChange,
       ) + def.foreman.instructions,
     );
     await writeInternal(statePath, JSON.stringify(snapshot));
