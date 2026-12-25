@@ -24,6 +24,12 @@ import { promisify } from "node:util";
 
 import type { Definition } from "../definition/load.ts";
 import {
+  type PlannedRepository,
+  planRepositories,
+  repositoryFolder,
+  repositorySetup,
+} from "../domain/repository-plan.ts";
+import {
   containerHome,
   DEFAULT_EGRESS_ALLOW,
   dockerize,
@@ -95,7 +101,10 @@ export const repoPaths = (
   name: string,
   attempt: number | null = null,
 ) => ({
-  path: join(itemRoot(dirs.workDir, itemId, attempt), name),
+  path: join(
+    itemRoot(dirs.workDir, itemId, attempt),
+    repositoryFolder({ name }),
+  ),
   bare: join(dirs.repoCacheDir, owner, `${name}.git`),
   objects: join(internalDir(dirs.workDir, itemId), "objects", name),
 });
@@ -303,12 +312,8 @@ export async function prepareWorkspace(
   await mkdir(root, { recursive: true });
   await mkdir(join(internal, "logs"), { recursive: true });
 
-  const wanted = def.factory.repositories.filter(
-    (r) => !r.deferred && (!onlyRepo || `${r.owner}/${r.name}` === onlyRepo),
-  );
   const repos: Workspace["repos"] = [];
-  for (const r of wanted) {
-    const slug = `${r.owner}/${r.name}`;
+  for (const r of planRepositories(def, onlyRepo)) {
     const { path, objects } = repoPaths(dirs, itemId, r.owner, r.name, attempt);
     const bare = await ensureBareClone(dirs.repoCacheDir, r.owner, r.name);
     // The agent and foreman runners may prepare one item at once.
@@ -326,7 +331,7 @@ export async function prepareWorkspace(
     // still runs; the agent is told not to commit the proof either way.
     await excludeProof(path).catch(() => undefined);
     repos.push({
-      slug,
+      slug: r.slug,
       path,
       bare: bare.path,
       objects,
@@ -375,11 +380,9 @@ async function runSetup(
   caches: string[],
   claudeBin: string,
 ): Promise<void> {
-  // Setup runs once per clone, so it uses the factory-wide default runner.
-  const name = def.factory.agentDefaults.runner;
-  const runner = name ? def.runners.get(name) : undefined;
+  const { runner, commands } = repositorySetup(def);
   const image = runner?.platform?.linux?.dockerImage;
-  for (const command of runner?.setupCommands ?? []) {
+  for (const command of commands) {
     try {
       if (image) {
         const spec = {
@@ -465,9 +468,9 @@ export async function readOnlyCheckouts(
   await mkdir(internal, { recursive: true });
   // Each repository on its own, at the same time.
   const checked = await Promise.all(
-    def.factory.repositories
-      .filter((x) => !x.deferred)
-      .map((r) => readOnlyCheckout(r, dirs, root, internal, freshMs)),
+    planRepositories(def).map((r) =>
+      readOnlyCheckout(r, dirs, root, internal, freshMs),
+    ),
   );
   return Object.assign(
     checked.map((c) => c.repo),
@@ -476,7 +479,7 @@ export async function readOnlyCheckouts(
 }
 
 async function readOnlyCheckout(
-  r: { owner: string; name: string },
+  r: PlannedRepository,
   dirs: { repoCacheDir: string },
   root: string,
   internal: string,
@@ -489,7 +492,7 @@ async function readOnlyCheckout(
       r.name,
       freshMs,
     );
-    const path = join(root, r.name);
+    const path = join(root, r.folder);
     await withLock(path, async () => {
       if (!(await exists(path))) {
         await cloneFromCache(
@@ -524,7 +527,7 @@ async function readOnlyCheckout(
     });
     return {
       repo: {
-        slug: `${r.owner}/${r.name}`,
+        slug: r.slug,
         path,
         bare: bare.path,
         objects: join(path, ".git", "objects"),

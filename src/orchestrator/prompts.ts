@@ -13,6 +13,7 @@ import {
   type Limits,
   parseGateChecks,
 } from "../domain/policy.ts";
+import { workBranch } from "../domain/repository-plan.ts";
 import type { Proof } from "../runner/evidence.ts";
 import type { Workspace } from "../runner/workspace.ts";
 
@@ -136,19 +137,9 @@ ${skillsBlock(def.foreman)}
 `;
 }
 
-/** The branch an item's implement works on. */
-export const itemBranch = (item: Pick<WorkItem, "id" | "title">) =>
-  `nakara/${item.id}-${slugify(item.title)}`;
-
-/** The branch Best-of-N attempt `k` of the item works on (#23). */
-export const attemptBranch = (
-  item: Pick<WorkItem, "id" | "title">,
-  k: number,
-) => `${itemBranch(item)}-a${k}`;
-
 /** What an attempt's agent is told instead of opening the PR (#23). */
 function attemptBlock(item: WorkItem, attempt: { k: number; of: number }) {
-  const branch = attemptBranch(item, attempt.k);
+  const branch = workBranch(item, attempt.k);
   return `- You are attempt ${attempt.k} of ${attempt.of}: ${attempt.of} agents work on this same brief side by side, each on its own branch, and Nakara picks one of them. Create the branch \`${branch}\` from the default branch, commit there, and push it to origin.
 - **Do not open a PR**, and do not push to any other branch. The picked attempt is asked to open the PR afterwards.
 - Never merge a PR. Never force-push to the default branch. Do not commit scratch files, logs, or screenshots.`;
@@ -248,7 +239,7 @@ ${reposBlock(ws)}
 ---
 
 `;
-  const branch = attempt ? attemptBranch(item, attempt.k) : itemBranch(item);
+  const branch = workBranch(item, attempt?.k);
   const reviewer = agent.type === "REVIEW";
   return `# Nakara runtime contract (${agent.name}, ${agent.type})
 
@@ -493,14 +484,4 @@ export function renderState(
     `- cost: $${item.cost_usd.toFixed(2)} of $${item.budget_usd.toFixed(2)} · runs: ${item.run_count + 1} of ${item.max_runs} (this turn included)`,
     `- agents in progress: ${active.length ? active.map((r) => `${r.agent} (#${r.id}, ${r.status}, on ${r.harness})`).join(", ") : "none"}`,
   ].join("\n");
-}
-
-export function slugify(s: string): string {
-  return (
-    s
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 40) || "work"
-  );
 }

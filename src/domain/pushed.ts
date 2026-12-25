@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import type { Definition } from "../definition/load.ts";
 import { worktreeHead } from "../runner/head.ts";
 import { parsePrUrl as parsePr } from "./pr-url.ts";
+import { findRepository, repositoryFolder } from "./repository-plan.ts";
 
 const exec = promisify(execFile);
 
@@ -133,16 +134,12 @@ export async function findUnpushed(
   attempt: number | null = null,
 ): Promise<Unpushed | null> {
   const { owner, name } = parsePrUrl(prUrl);
-  const repo = def.factory.repositories.find(
-    (r) =>
-      r.owner.toLowerCase() === owner?.toLowerCase() &&
-      r.name.toLowerCase() === name?.toLowerCase(),
-  );
+  const repo = findRepository(def, { owner, name });
   if (!repo) return null;
   const worktree = join(
     workDir,
     attempt ? `item-${itemId}.a${attempt}` : `item-${itemId}`,
-    repo.name,
+    repositoryFolder(repo),
   );
   const slug = `${repo.owner}/${repo.name}`;
   const local = await worktreeHead(worktree);

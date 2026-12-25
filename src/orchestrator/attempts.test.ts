@@ -11,7 +11,7 @@ import {
   parsePick,
   pickAttempt,
 } from "./attempts.ts";
-import { attemptBranch } from "./prompts.ts";
+import { workBranch } from "../domain/repository-plan.ts";
 
 const verify = (status: "passed" | "failed") => ({
   status,
@@ -34,7 +34,7 @@ function setup(t: TestContext) {
   });
   store.repos.attempts.open(
     item.id,
-    [1, 2, 3].map((k) => attemptBranch(item, k)),
+    [1, 2, 3].map((k) => workBranch(item, k)),
   );
   const runs = [1, 2, 3].map((k) => {
     const run = store.createRun({
@@ -129,7 +129,7 @@ test("the only attempt with work is picked without a PICK run", (t) => {
   const [next] = followUps();
   assert.equal(next?.attempt, 2);
   assert.equal(next?.session_id, "s-2");
-  assert.ok(next?.input.includes(`\`${attemptBranch(item, 2)}\``));
+  assert.ok(next?.input.includes(`\`${workBranch(item, 2)}\``));
   assert.match(
     store.messages(item.id).at(-1)?.body ?? "",
     /Nakara picked attempt 2 of 3/,

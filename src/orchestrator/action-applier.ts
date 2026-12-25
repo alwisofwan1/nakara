@@ -24,7 +24,7 @@ import {
   type PullRequestPort,
 } from "./pull-request-gate.ts";
 import { answerPrFeedback } from "./pr-feedback.ts";
-import { attemptBranch } from "./prompts.ts";
+import { workBranch } from "../domain/repository-plan.ts";
 import {
   pauseItem,
   RunControl,
@@ -224,7 +224,7 @@ export class ActionApplier {
             : 1;
         if (attempts > 1 && action.type === "dispatch_agent") {
           const branches = Array.from({ length: attempts }, (_, i) =>
-            attemptBranch(item, i + 1),
+            workBranch(item, i + 1),
           );
           this.store.repos.attempts.open(item.id, branches);
           for (let k = 1; k <= attempts; k++)
