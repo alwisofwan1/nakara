@@ -243,7 +243,7 @@ function HandoffAsk({ item, card }: { item: Item; card: Card<"pr"> }) {
   const green = pr?.checks === "passing" || pr?.checks === "none";
   const verifyLine = prVerifyLine(item.verify);
   return (
-    <AskShell icon="git-pull-request" label="Handoff: ready for you to merge">
+    <AskShell icon="git-pull-request" label="Handoff: confirm the merge">
       <p className="ask-title">
         <a href={card.prUrl} className="hover:underline">
           {pr ? pr.title : card.prLabel}
@@ -314,12 +314,28 @@ function HandoffAsk({ item, card }: { item: Item; card: Card<"pr"> }) {
         </p>
       )}
       <p className="ask-hint">
-        Agents never merge. Merge here or on GitHub; the merge wakes the
-        foreman, which completes the item.
+        The foreman asks to merge this. Nakara merges only after you confirm
+        here; you can also merge on GitHub.
       </p>
+      {pr?.review && (
+        <p role="note" className="ask-hint">
+          {pr.review === "changes"
+            ? "A reviewer asked for changes on GitHub, so GitHub refuses the merge until they approve."
+            : pr.adminMerge
+              ? "GitHub asks for an approval. This factory lets you merge without it."
+              : "GitHub asks for an approval, so approve the pull request there first. You cannot approve one that your own account opened: give agents a separate account, or allow merges with admin rights in this factory's Settings."}
+        </p>
+      )}
       <Actions>
         {/* Hidden until the checks are green, as the server refuses otherwise. */}
-        {green && <MergeButton itemId={item.id} prLabel={card.prLabel} />}
+        {green && (
+          <MergeButton
+            itemId={item.id}
+            prLabel={card.prLabel}
+            headSha={pr.headSha}
+            admin={pr.review === "approval" && pr.adminMerge}
+          />
+        )}
         <a
           href={card.prUrl}
           className={`${green ? "ghost bg-bg" : "primary"} flex items-center gap-1`}

@@ -87,7 +87,12 @@ for (const theme of ["light", "dark"] as const) {
         const text = (await pill(page, label).textContent()) ?? "";
         const n = Number(/(\d+)$/.exec(text)?.[1]);
         expect(n).toBeGreaterThan(0);
-        await expect(rows).toHaveCount(n, { timeout: 500 });
+        // All counts the card of proposed rules too.
+        const cards = await list
+          .getByRole("list", { name: "Proposed rules" })
+          .getByRole("listitem")
+          .count();
+        await expect(rows).toHaveCount(n - cards, { timeout: 500 });
       }).toPass();
     }
     await pill(page, "Paused").click();
@@ -255,6 +260,7 @@ test("an empty inbox says nothing waits on you", async ({ page }, testInfo) => {
         lessons: [],
         logins: [],
         connectors: [],
+        rules: [],
         counts: { all: 0, question: 0, spec: 0, pr: 0, failed: 0 },
       },
     }),
@@ -309,6 +315,7 @@ test("a proposed lesson is approved with edited lines, or rejected with a reason
         lessons: [lesson],
         logins: [],
         connectors: [],
+        rules: [],
         counts: { all: 1, question: 0, spec: 0, pr: 0, failed: 0 },
       },
     }),
@@ -364,6 +371,7 @@ test("a factory held by its daily budget shows in the Inbox with a link to raise
         lessons: [],
         logins: [],
         connectors: [],
+        rules: [],
         counts: { all: 1, question: 0, spec: 0, pr: 0, failed: 0 },
       },
     }),
@@ -403,6 +411,7 @@ test("a harness that needs a new login shows in the Inbox, and Codex logs in the
           ? []
           : [{ harness: "codex", factory: "default", ...failure }],
         connectors: [],
+        rules: [],
         counts: {
           all: loggedIn ? 0 : 1,
           question: 0,

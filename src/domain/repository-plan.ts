@@ -9,6 +9,7 @@ import {
   branchName,
   DEFAULT_BRANCH_NAME,
   needsInput,
+  type WorkChange,
 } from "./branch-name.ts";
 
 type FactoryRepository = Definition["factory"]["repositories"][number];
@@ -232,6 +233,56 @@ export function branchRules(
     repositories,
     said: [item.title, item.request, ...messages].join("\n"),
   };
+}
+
+/**
+ * What the Foreman may change about where the code goes: any repository of
+ * the factory and any branch of the work's own. Null for an item from before
+ * plans. `item` has its first Foreman Turn behind it, or runs it now.
+ */
+export function workChange(
+  item: Pick<
+    WorkItem,
+    "id" | "title" | "request" | "repo" | "repository_plan" | "foreman_turns"
+  >,
+  def: Definition,
+  state: { messages: string[]; taken: string[]; busy: boolean },
+): WorkChange | null {
+  const plan = planOf(item);
+  if (!plan) return null;
+  const usable = new Set(planRepositories(def).map((r) => r.slug));
+  const at = targets(plan, item);
+  return {
+    item: { id: item.id, title: item.title },
+    repositories: (
+      currentPlan({ ...item, repo: null }, def)?.repositories ?? []
+    )
+      .filter((r) => usable.has(r.slug))
+      .map((r) => ({
+        slug: r.slug,
+        format: r.branchName ?? DEFAULT_BRANCH_NAME,
+        base: r.baseBranch,
+      })),
+    said: [item.title, item.request, ...state.messages].join("\n"),
+    current: {
+      repo: plan.work?.repo ?? (at.length === 1 ? (at[0]?.slug ?? null) : null),
+      branch: workBranch(item),
+    },
+    taken: state.taken,
+    busy: state.busy,
+  };
+}
+
+/** The item's columns once its code goes to `work`: a repository it did not have joins its plan. */
+export function movedWork(
+  item: Pick<WorkItem, "repo" | "repository_plan" | "foreman_turns">,
+  def: Definition,
+  work: { repo: string; branch: string },
+): Pick<WorkItem, "repo" | "repository_plan"> {
+  // An item of every repository keeps them all.
+  const repo = item.repo && work.repo;
+  const plan = currentPlan({ ...item, repo }, def);
+  return { repo, repository_plan: JSON.stringify({ ...plan, work }) };
 }
 
 /**

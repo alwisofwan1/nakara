@@ -96,6 +96,28 @@ export const validBaseBranch = (branch: string): boolean =>
 export const needsInput = (format: string): boolean =>
   parse(format).some((p) => p.kind === "choice" || p.kind === "value");
 
+/** Whether `branch` could have been named by `format`. */
+export function matchesFormat(format: string, branch: string): boolean {
+  const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const parts = parse(format);
+  // Each free part multiplies the work of a match, and a model wrote the format.
+  if (parts.filter((p) => p.kind === "title" || p.kind === "value").length > 3)
+    return false;
+  const pattern = parts
+    .map((p) =>
+      p.kind === "text"
+        ? literal(p.text)
+        : p.kind === "id"
+          ? "\\d+"
+          : p.kind === "choice"
+            ? `(?:${p.options.map(literal).join("|")})`
+            : "[^/]+",
+    )
+    .join("");
+  // Nobody names a branch this long; a short text keeps the match cheap.
+  return branch.length <= 200 && new RegExp(`^${pattern}$`, "i").test(branch);
+}
+
 /** What of `format` the Foreman gives, in words for it. */
 export const inputsOf = (format: string): string =>
   parse(format)
@@ -194,21 +216,90 @@ export function settleBranch(
     branchValues?: Record<string, string> | undefined;
   },
 ): { repo: string; branch: string } {
-  const slugs = rules.repositories.map((r) => r.slug).join(", ");
-  const wanted = given.repository?.toLowerCase();
-  const repo = wanted
-    ? rules.repositories.find((r) => r.slug.toLowerCase() === wanted)
-    : rules.repositories.length === 1
-      ? rules.repositories[0]
-      : undefined;
-  if (!repo)
-    throw new Error(
-      wanted
-        ? `repository ${JSON.stringify(given.repository?.slice(0, 200))} is not one this work item can use (${slugs}).`
-        : `Name the repository the work is in with \`repository\`: one of ${slugs}. Their branch names differ.`,
-    );
+  const repo = pickRepository(rules.repositories, given.repository);
   return {
     repo: repo.slug,
     branch: branchName(repo.format, rules.item, given.branchValues, rules.said),
   };
+}
+
+/** The repository named by `wanted`, or the only one; throws with the reason for the Foreman. */
+function pickRepository<R extends { slug: string }>(
+  repositories: R[],
+  wanted: string | undefined,
+): R {
+  const slugs = repositories.map((r) => r.slug).join(", ");
+  const repo = wanted
+    ? repositories.find((r) => r.slug.toLowerCase() === wanted.toLowerCase())
+    : repositories.length === 1
+      ? repositories[0]
+      : undefined;
+  if (!repo)
+    throw new Error(
+      wanted
+        ? `repository ${JSON.stringify(wanted.slice(0, 200))} is not one this work item can use (${slugs}).`
+        : `Name the repository the work is in with \`repository\`: one of ${slugs}.`,
+    );
+  return repo;
+}
+
+/** What the Foreman may change about where a Work Item's code goes, until its pull request is open (ADR 0008 rule 13). */
+export interface WorkChange {
+  item: { id: number; title: string };
+  /** Every repository of the factory, with its branch name format and base branch. */
+  repositories: { slug: string; format: string; base: string | null }[];
+  /** What humans wrote on the item. */
+  said: string;
+  /** Where the code goes now; repo null when any repository may still take it. */
+  current: { repo: string | null; branch: string | null };
+  /** The branches other open Work Items work on. */
+  taken: string[];
+  /** Whether an agent that pushes is queued or running. */
+  busy: boolean;
+}
+
+/** Branches people merge into: work never goes on one, whatever the rules call their base branch. */
+const SHARED = new Set(["head", "main", "master", "develop", "trunk"]);
+
+/**
+ * Where the code goes after the change. A `branch` of the Foreman's own may
+ * leave the repository's format; without one the format names it. Throws
+ * with the reason, written for the Foreman.
+ */
+export function changedWork(
+  change: WorkChange,
+  given: {
+    repository?: string | undefined;
+    branch?: string | undefined;
+    branchValues?: Record<string, string> | undefined;
+  },
+): { repo: string; branch: string } {
+  const { current, item } = change;
+  const repo = pickRepository(
+    change.repositories,
+    given.repository ?? current.repo ?? undefined,
+  );
+  const branch =
+    given.branch ??
+    branchName(repo.format, item, given.branchValues, change.said);
+  const shown = JSON.stringify(branch.slice(0, 200));
+  if (!validBaseBranch(branch))
+    throw new Error(`${shown} is not a valid git branch name.`);
+  const name = branch.toLowerCase();
+  if (
+    SHARED.has(name) ||
+    change.repositories.some((r) => r.base?.toLowerCase() === name)
+  )
+    throw new Error(
+      `${shown} is a branch that pull requests merge into. Name a branch of the work's own.`,
+    );
+  const other = /^nakara\/(\d+)-/.exec(name)?.[1];
+  if (
+    change.taken.some((b) => b.toLowerCase() === name) ||
+    (other && Number(other) !== item.id)
+  )
+    throw new Error(`${shown} belongs to another work item. Name another one.`);
+  if (repo.slug === current.repo && branch === current.branch)
+    throw new Error(`The work already goes on ${shown} in ${repo.slug}.`);
+  return { repo: repo.slug, branch };
 }

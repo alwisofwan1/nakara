@@ -141,7 +141,7 @@ test("work item page renders each state's action card", async ({
       title: "Retry failed work items",
       name: "handoff",
       expected: [
-        "Handoff: ready for you to merge",
+        "Handoff: confirm the merge",
         "feat: retry failed work items",
         "PR #14 · acme/widgets · nakara/item-23 → main",
         "CI: checks passing on 9f3c2a1",
@@ -381,7 +381,7 @@ test("a passed verify shows on the PR card with its head", async ({ page }) => {
   });
   await page.goto(`./items/${id}`);
   const card = page.getByRole("region", { name: "Action" });
-  await expect(card).toContainText("Handoff: ready for you to merge");
+  await expect(card).toContainText("Handoff: confirm the merge");
   // The verify ran on another head than the PR's current one; each line names its own.
   await expect(card).toContainText("Nakara verify passed on 1a2b3c4");
   await expect(card).toContainText("checks passing on 9f3c2a1");
@@ -391,6 +391,61 @@ test("a passed verify shows on the PR card with its head", async ({ page }) => {
   // A refetch still in flight at teardown would read a disposed response.
   await page.unrouteAll({ behavior: "ignoreErrors" });
   expect(errors).toEqual([]);
+});
+
+test("Merge confirms the commit the page shows, and a changed pull request says to look again", async ({
+  page,
+}, testInfo) => {
+  const id = await itemId(page, "Retry failed work items");
+  const sent: unknown[] = [];
+  const changed = "The pull request changed after you opened it.";
+  let github: Record<string, unknown> = {};
+  await page.route(`**/api/items/${id}/pr`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), ...github },
+    });
+  });
+  await page.route(`**/api/items/${id}/merge`, (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({
+      status: 409,
+      json: { error: { code: "policy", message: changed } },
+    });
+  });
+  await page.goto(`./items/${id}`);
+  await page.getByRole("button", { name: "Merge PR #14" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("This confirms commit 9f3c2a1.");
+  await dialog.getByRole("button", { name: "Merge PR #14" }).click();
+  await expect(dialog).toContainText(changed);
+  const headSha = "9f3c2a1d4e5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d";
+  expect(sent).toEqual([{ headSha, admin: false }]);
+  // GitHub asks for an approval: the project's rules hold unless Settings say otherwise.
+  const card = page.getByRole("region", { name: "Action" });
+  github = { review: "approval", adminMerge: false };
+  await page.reload();
+  await expect(card.getByRole("note")).toContainText(
+    "approve the pull request there first",
+  );
+  await expect(card.getByRole("button", { name: /admin rights/ })).toHaveCount(
+    0,
+  );
+  github = { review: "approval", adminMerge: true };
+  await page.reload();
+  await card
+    .getByRole("button", { name: "Merge PR #14 with admin rights" })
+    .click();
+  await expect(dialog).toContainText("CI must still pass");
+  if (testInfo.project.name === "root")
+    await page.screenshot({ path: testInfo.outputPath("merge.png") });
+  await dialog
+    .getByRole("button", { name: "Merge PR #14 with admin rights" })
+    .click();
+  await expect(dialog).toContainText(changed);
+  expect(sent.at(-1)).toEqual({ headSha, admin: true });
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("Add review shows once the PR has used every review, and raises the limit", async ({

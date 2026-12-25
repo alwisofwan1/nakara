@@ -28,6 +28,7 @@ import { SecretsMetaRepository } from "./db/secrets-meta.ts";
 import { ConnectorCallRepository } from "./db/connector-calls.ts";
 import { KvRepository } from "./db/kv.ts";
 import { LearningRepository } from "./db/learnings.ts";
+import { RulesRepository } from "./db/rules.ts";
 import { ScoreRepository } from "./db/scores.ts";
 import { AttemptRepository } from "./db/attempts.ts";
 import { MessageRepository } from "./db/messages.ts";
@@ -91,6 +92,7 @@ export interface Repositories {
   approvals: ApprovalRepository;
   evidence: EvidenceRepository;
   learnings: LearningRepository;
+  rules: RulesRepository;
   scores: ScoreRepository;
   attempts: AttemptRepository;
   kv: KvRepository;
@@ -238,6 +240,7 @@ export class Store {
       approvals: new ApprovalRepository(db, this.notifier),
       evidence: new EvidenceRepository(db, this.notifier),
       learnings: new LearningRepository(db, this.notifier),
+      rules: new RulesRepository(db, this.notifier),
       scores: new ScoreRepository(db, this.notifier),
       attempts: new AttemptRepository(db, this.notifier),
       kv: new KvRepository(db, this.notifier),

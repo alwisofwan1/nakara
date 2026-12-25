@@ -152,6 +152,101 @@ server.registerTool(
   },
 );
 
+if (snapshot.policy.workChange)
+  server.registerTool(
+    "change_work",
+    {
+      description:
+        "Change the repository or the branch the code goes to, while no pull request is open. The reason is shown to the Operator.",
+      inputSchema: {
+        repository: z
+          .string()
+          .optional()
+          .describe("owner/name; leave out to keep the repository"),
+        branch: z
+          .string()
+          .optional()
+          .describe(
+            "The branch; leave out to name it by the repository's format",
+          ),
+        branch_values: z.record(z.string(), z.string()).optional(),
+        reason: z.string().min(1).max(500),
+      },
+    },
+    async ({ repository, branch, branch_values, reason }) =>
+      submit(
+        {
+          type: "change_work",
+          reason,
+          ...(repository && { repository }),
+          ...(branch && { branch }),
+          ...(branch_values && { branchValues: branch_values }),
+        },
+        "Changed. The next agent you dispatch works there.",
+      ),
+  );
+
+if (snapshot.policy.ruleState)
+  server.registerTool(
+    "propose_rule",
+    {
+      description:
+        "Propose a lasting rule for one repository of this factory. Give exactly one of base_branch, branch_name, setup or meta. The Operator decides; it never changes this work item.",
+      inputSchema: {
+        repository: z.string().describe("owner/name"),
+        base_branch: z
+          .string()
+          .optional()
+          .describe("The branch that pull requests target"),
+        branch_name: z
+          .string()
+          .optional()
+          .describe(
+            "The format of branch names, e.g. {type:feat|fix}/{ticket}-{title}",
+          ),
+        setup: z
+          .array(z.string())
+          .optional()
+          .describe(
+            "Every command that prepares a new clone, in order; it replaces the present setup",
+          ),
+        meta: z
+          .literal(true)
+          .optional()
+          .describe(
+            "This repository holds the shared instructions, and the others go inside its folder",
+          ),
+        reason: z
+          .string()
+          .min(1)
+          .max(500)
+          .describe("What you saw that supports it"),
+      },
+    },
+    async ({ repository, base_branch, branch_name, setup, meta, reason }) => {
+      const given = (
+        [
+          ["baseBranch", base_branch],
+          ["branchName", branch_name],
+          ["setup", setup],
+          ["meta", meta],
+        ] as const
+      ).flatMap(([field, value]) =>
+        value === undefined ? [] : [{ field, value }],
+      );
+      const [rule] = given;
+      if (!rule || given.length > 1)
+        return text(
+          "Give exactly one of base_branch, branch_name, setup or meta.",
+          true,
+        );
+      return submit(
+        { type: "propose_rule", repository, ...rule, reason },
+        "Proposed. The Operator decides later: go on with the work.",
+      );
+    },
+  );
+
 server.registerTool(
   "post_update",
   {
@@ -218,7 +313,7 @@ server.registerTool(
   "handoff",
   {
     description:
-      "Hand the finished pull request to the human for merge. Ends active work; completion follows the merge notification.",
+      "Ask the Operator to confirm the merge of the finished pull request. The summary is what they decide on: what changed, what was checked, and any risk. Nakara merges when they confirm; completion follows the merge notification.",
     inputSchema: { pr_url: z.string().min(1), summary: z.string().min(1) },
   },
   async ({ pr_url, summary }) =>

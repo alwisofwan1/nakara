@@ -43,15 +43,34 @@ Done when:
 
 ## Stage 2: Rules Proposal
 
+First, looser limits for the **Foreman** (ADR-0008 rule 13, ADR-0006 rule 6):
+
+- [x] The **Foreman** can change the repository or branch until a **Pull Request** is open, with a reason.
+- [x] A merge needs the **Operator**'s click, for the commit shown. A newer commit is not merged.
+- [x] A **Factory** follows the rules of its repositories on GitHub unless its Settings allow merges with admin rights.
+
+Then the proposal:
+
 - A read-only **Run** reads documents, CI files and merged pull requests, and returns rules with evidence for each.
 - It runs when repositories are added and when the **Operator** presses **Check again**. Its cost is shown and counts toward the **Daily Budget**.
-- The **Operator** edits, approves or refuses each rule. Approved rules go through the normal **Definition** write.
+- The **Operator** edits, approves or refuses each rule. Rules go through the normal **Definition** write.
 
 Done when:
 
-- [ ] Nothing changes in `factory.yaml` before approval.
-- [ ] A rule without evidence is shown as unknown, not guessed.
-- [ ] Text in a repository cannot approve a rule or add a repository.
+- [x] Only branch rules with strong evidence change `factory.yaml` before approval; the **Operator** is told and can undo them in one step.
+- [x] Setup commands wait for approval.
+- [x] A rule without strong evidence is marked as a guess and waits for approval; the **Operator** can approve all at once.
+- [x] The model and the cost limit of the check can be changed in Settings; the limit starts at $2.
+- [ ] When the container lacks a tool or a site, the proposal contains the change that would fix it, ready to approve.
+- [x] The **Foreman** can propose a rule during a **Work Item**.
+- [x] Text in a repository cannot approve a rule or add a repository. Only merged pull requests, which Nakara counts itself, make a rule apply at once.
+
+What building it settled:
+
+- A check is not a **Run**: it has its own table, because a **Run** always belongs to a **Work Item** or a **Conversation**. Its cost counts toward the **Daily Budget**.
+- The **Inbox** has one card per **Factory** for a check's news. Dismissing it decides nothing.
+- A rule the **Foreman** proposes always waits, and changes only **Work Items** that start after its approval. Its own **Work Item** can use another branch or repository (first list above). A refused rule is not proposed again.
+- What the container lacks is listed; the change that fixes it is not made yet.
 
 Hooks: the proposal lists the project's hooks and what each one runs. The **Operator** allows them; all others stay off.
 

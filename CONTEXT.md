@@ -1,6 +1,6 @@
 # Nakara
 
-A self-hosted software factory: requests come in as **Work Items** and leave as reviewed draft **Pull Requests** that a human merges. It follows the concepts of Warp Factories.
+A self-hosted software factory: requests come in as **Work Items** and leave as reviewed **Pull Requests** that are merged once a human confirms. It follows the concepts of Warp Factories.
 
 ## Language
 
@@ -40,7 +40,7 @@ What a **Definition** says about working in one repository: its base branch, its
 _Avoid_: Repo config, conventions, repository profile
 
 **Rules Proposal**:
-The **Meta Repository** and **Repository Rules** that a read-only **Run** suggests for a **Factory**, each with its evidence; nothing applies until the **Operator** approves it.
+The **Meta Repository** and **Repository Rules** that a read-only **Run** suggests for a **Factory**, each with its evidence; branch rules with strong evidence apply at once and can be undone, and the rest waits for the **Operator**'s approval. The **Foreman** can add a rule to it during a **Work Item**; that one always waits.
 _Avoid_: Detection, scan result
 
 **Agent**:
@@ -119,7 +119,7 @@ The one pull request that carries a **Work Item**'s change to one repository, fi
 _Avoid_: PR as a separate "spec PR" and "implementation PR"
 
 **Merge Order**:
-The order in which a human merges a **Work Item**'s **Pull Requests**, suggested by the **Foreman** and changeable by the **Operator**.
+The order in which the **Operator** confirms the merges of a **Work Item**'s **Pull Requests**, suggested by the **Foreman** and changeable by the **Operator**.
 
 **Event**:
 A fact recorded on a **Work Item** that wakes the **Foreman**.
@@ -175,7 +175,7 @@ The rules in code that allow or refuse every **Foreman** action.
 _Avoid_: Guardrail (as a noun for a single rule, use "policy rule")
 
 **Handoff**:
-The **Stage** where the factory has marked every **Pull Request** of the **Work Item** ready and a human must merge or close them.
+The **Stage** where the factory has marked every **Pull Request** of the **Work Item** ready and the **Foreman** asks the **Operator** to confirm each merge; a human may also merge or close them on GitHub.
 
 **Handoff Gate**:
 The conditions every **Pull Request** of a **Work Item** must meet before **Handoff**: the work is pushed to it, it targets its repository's base branch, its CI passes, and any checks its factory adds (Review accepted, Verification passed).
@@ -259,7 +259,7 @@ _Avoid_: Dependency, sub-task, blocked item
 - An **Agent Run**'s report is an **Event** that wakes the next **Foreman Turn**
 - A **Scorer** samples each succeeded **Agent Run** of its **Agents** at most once; a sampled one gets one **Score Run**
 - A **Work Item** gets a capped number of **Reviews** (one by default) and **Revisions**; a review run that is stopped or fails before stating a **Review Verdict** is not a **Review** and does not count
-- A **Work Item** reaches complete only after a human merges all its **Pull Requests**; one without a **Pull Request** completes with a summary
+- A **Work Item** reaches complete only after all its **Pull Requests** are merged; one without a **Pull Request** completes with a summary
 
 ## Example dialogue
 

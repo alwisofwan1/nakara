@@ -110,6 +110,8 @@ export interface InboxDto {
   logins: InboxLoginDto[];
   /** Connectors whose reads fail, once each time they begin failing (#243, Q6). */
   connectors: InboxConnectorDto[];
+  /** Rules proposed or applied, one entry per factory at most. */
+  rules: InboxRulesDto[];
   counts: Record<InboxKind | "all", number>;
 }
 
@@ -121,6 +123,18 @@ export interface InboxConnectorDto {
   reason: string;
   /** When it began failing. */
   since: string;
+}
+
+/** What a rules check or a Foreman proposed or applied, until the Operator decides or dismisses it. */
+export interface InboxRulesDto {
+  factory: string;
+  /** The last open proposal; dismissing hides it and earlier ones. */
+  last: number;
+  /** Rules that wait for the Operator. */
+  waiting: number;
+  /** Rules Nakara applied that can be undone. */
+  applied: number;
+  at: string;
 }
 
 const CONNECTOR_READ = /^connector:(\d+):(.+):last$/;
@@ -343,6 +357,25 @@ function heldByBudget(
     });
 }
 
+/** The kv key that remembers the last proposed rule whose Inbox card was dismissed. */
+export const rulesDismissKey = (factoryId: number) =>
+  `rules:${factoryId}:dismissed`;
+
+/** The rules news of every factory, or of the one with factoryId. */
+function proposedRules(
+  store: Store,
+  factoryId: number | null | undefined,
+): InboxRulesDto[] {
+  return store.repos.factories
+    .factories()
+    .filter((f) => factoryId == null || f.id === factoryId)
+    .flatMap((f) => {
+      const seen = Number(store.getKv(rulesDismissKey(f.id)) ?? 0);
+      const news = store.repos.rules.news(f.id, seen);
+      return news ? [{ factory: f.slug, ...news }] : [];
+    });
+}
+
 /** Pending lessons of every factory, or of the one with factoryId. */
 function pendingLessons(
   store: Store,
@@ -420,6 +453,7 @@ export function readInbox(
   const lessons = pendingLessons(store, filter.factoryId);
   const logins = loginsNeeded(store, filter.factoryId);
   const connectors = connectorsFailing(store, filter.factoryId);
+  const rules = proposedRules(store, filter.factoryId);
   const counts = {
     all:
       entries.length +
@@ -427,14 +461,24 @@ export function readInbox(
       budget.length +
       lessons.length +
       logins.length +
-      connectors.length,
+      connectors.length +
+      rules.length,
     question: 0,
     spec: 0,
     pr: 0,
     failed: 0,
   };
   for (const entry of entries) counts[entry.kind]++;
-  return { entries, reach, budget, lessons, logins, connectors, counts };
+  return {
+    entries,
+    reach,
+    budget,
+    lessons,
+    logins,
+    connectors,
+    rules,
+    counts,
+  };
 }
 
 /** The sidebar badge: how many open items need you, without building the entries. */
@@ -445,6 +489,7 @@ export function inboxCount(store: Store, now: Date = new Date()): number {
     store.pendingLearnings().length +
     loginsNeeded(store, null).length +
     connectorsFailing(store, null).length +
+    proposedRules(store, null).length +
     store
       .items({ open: true })
       .filter(

@@ -1093,3 +1093,87 @@ test("a dispatch stores the branch it settles; one with a made-up value is refus
   assert.deepEqual(plan().work, { repo: "o/r", branch: "ABC-1/t" });
   assert.equal(store.runs(item.id).length, 1);
 });
+
+test("change_work moves the item's branch, says why, and leaves another item's branch alone", async (t) => {
+  const { store, item, apply } = setup(t);
+  const rules = { slug: "o/r", baseBranch: "develop", branchName: null };
+  store.updateItem(item.id, {
+    repo: "o/r",
+    repository_plan: JSON.stringify({ repositories: [rules] }),
+  });
+  const other = store.createItem({
+    title: "Other",
+    request: "R",
+    source: "manual",
+  });
+  store.updateItem(other.id, {
+    repository_plan: JSON.stringify({
+      repositories: [rules],
+      work: { repo: "o/r", branch: "fix/other" },
+    }),
+  });
+  const move = (branch: string) =>
+    ({ type: "change_work", branch, reason: "It is a hotfix." }) as const;
+  const plan = () => JSON.parse(store.item(item.id)?.repository_plan ?? "");
+  assert.deepEqual(await apply(move("fix/other")), []);
+  assert.equal(plan().work, undefined);
+  assert.equal((await apply(move("hotfix/login"))).length, 1);
+  assert.deepEqual(plan().work, { repo: "o/r", branch: "hotfix/login" });
+  assert.equal(plan().repositories[0].baseBranch, "develop");
+  assert.match(
+    store.messages(item.id).at(-1)?.body ?? "",
+    /`hotfix\/login` in o\/r\. Reason: It is a hotfix\./,
+  );
+  // With an agent on the branch, it stays.
+  await apply({
+    type: "dispatch_agent",
+    agent: "implement",
+    agentType: "IMPLEMENT",
+    brief: "Build",
+  });
+  assert.deepEqual(await apply(move("hotfix/again")), []);
+  assert.equal(plan().work.branch, "hotfix/login");
+});
+
+test("propose_rule waits for the Operator and changes nothing of the work item; the same rule is not proposed twice", async (t) => {
+  const { store, item, apply } = setup(t);
+  const { rules } = store.repos;
+  const propose = (value: string) =>
+    ({
+      type: "propose_rule",
+      repository: "o/r",
+      field: "baseBranch",
+      value,
+      reason: "Every merged PR targets it.",
+    }) as const;
+  const before = store.item(item.id)?.repository_plan;
+  // Twice in one turn counts once.
+  assert.equal((await apply(propose("develop"), propose("develop"))).length, 1);
+  const [waiting] = rules.open(item.factory_id);
+  assert.deepEqual(waiting, {
+    id: waiting?.id,
+    repo: "o/r",
+    field: "baseBranch",
+    value: "develop",
+    evidence: [{ note: "Every merged PR targets it." }],
+    strength: "guess",
+    status: "waiting",
+    itemId: item.id,
+  });
+  assert.equal(store.item(item.id)?.repository_plan, before);
+  assert.equal(store.item(item.id)?.status, "active");
+  assert.match(
+    store.messages(item.id).at(-1)?.body ?? "",
+    /the base branch of o\/r is `develop`\. Reason: Every merged PR/,
+  );
+  // A better idea takes the place of the first.
+  await apply(propose("release"));
+  assert.deepEqual(
+    rules.open(item.factory_id).map((p) => p.value),
+    ["release"],
+  );
+  // What the Operator refused does not come back.
+  rules.decide([rules.open(item.factory_id)[0]?.id ?? 0], "refused");
+  assert.deepEqual(await apply(propose("release")), []);
+  assert.deepEqual(rules.open(item.factory_id), []);
+});

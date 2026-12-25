@@ -35,6 +35,10 @@ export interface FactoryLimitSettings extends FactoryLimits {
   gateChecks: GateCheck[];
   defaults: FactoryLimits;
   dailyBudget: DailyBudgetSetting;
+  /** Whether the Operator may confirm a merge with admin rights; read live. */
+  adminMerge: boolean;
+  /** What one rules check may cost, and the model it uses; null is the Foreman's. */
+  rulesCheck: { usd: number; model: RulesCheckModel | null };
 }
 
 /** A limits edit: an omitted key stays, `null` resets it to the default. */
@@ -45,7 +49,19 @@ export type LimitsEdit = { [K in keyof FactoryLimits]?: number | null } & {
   gateVerification?: boolean | null;
   /** The Daily Budget in USD, 0 for no cap; null returns to the default. */
   dailyBudgetUsd?: number | null;
+  adminMerge?: boolean | null;
+  rulesCheckUsd?: number | null;
+  rulesCheckModel?: RulesCheckModel | null;
 };
+
+export interface RulesCheckModel {
+  harness: string;
+  model: string | null;
+  effort: string | null;
+}
+
+/** What one rules check may cost when the factory saved no limit. */
+export const RULES_CHECK_USD = 2;
 
 const COLUMNS = {
   budgetUsd: "budget_usd",
@@ -121,6 +137,27 @@ export class FactorySettingsRepository extends Repository {
     };
   }
 
+  /** Whether the Operator may confirm the factory's merges with admin rights; no unless saved. */
+  adminMerge(factoryId: number): boolean {
+    return (
+      this.get<{ admin_merge: number | null }>(
+        "SELECT admin_merge FROM factory_settings WHERE factory_id = ?",
+        factoryId,
+      )?.admin_merge === 1
+    );
+  }
+
+  rulesCheck(factoryId: number): FactoryLimitSettings["rulesCheck"] {
+    const row = this.get<{ usd: number | null; model: string | null }>(
+      "SELECT rules_check_usd AS usd, rules_check_model AS model FROM factory_settings WHERE factory_id = ?",
+      factoryId,
+    );
+    return {
+      usd: row?.usd ?? RULES_CHECK_USD,
+      model: row?.model ? (JSON.parse(row.model) as RulesCheckModel) : null,
+    };
+  }
+
   /** The factory's effective limits and the defaults; the defaults alone when it saved none. */
   settings(factoryId: number): FactoryLimitSettings {
     const row = this.get<Row>(
@@ -142,6 +179,8 @@ export class FactorySettingsRepository extends Repository {
       ],
       defaults: { ...this.defaults },
       dailyBudget: this.dailyBudget(factoryId),
+      adminMerge: this.adminMerge(factoryId),
+      rulesCheck: this.rulesCheck(factoryId),
     };
   }
 
@@ -153,6 +192,9 @@ export class FactorySettingsRepository extends Repository {
       gateReview: "gate_review",
       gateVerification: "gate_verification",
       dailyBudgetUsd: "daily_budget_usd",
+      adminMerge: "admin_merge",
+      rulesCheckUsd: "rules_check_usd",
+      rulesCheckModel: "rules_check_model",
     } as const;
     const keys = (Object.keys(all) as (keyof typeof all)[]).filter(
       (key) => edit[key] !== undefined,
@@ -161,8 +203,10 @@ export class FactorySettingsRepository extends Repository {
       factoryId,
       keys.map((key) => {
         const value = edit[key];
-        // A gate check is on (1) or off (NULL).
+        // A switch is on (1) or off (NULL).
         if (typeof value === "boolean") return [all[key], value ? 1 : null];
+        if (typeof value === "object" && value)
+          return [all[key], JSON.stringify(value)];
         return [all[key], value ?? null];
       }),
     );

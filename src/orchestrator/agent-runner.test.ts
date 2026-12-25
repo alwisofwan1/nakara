@@ -1325,6 +1325,22 @@ test("Best-of-N (#23): an attempt works in its own clone, pushes its branch with
 
 test("Best-of-N (#23): the PICK run compares the attempts read-only as the REVIEW agent; the winner continues in its own clone and the losers are deleted", async (t) => {
   const f = await attemptFixture(t);
+  // Attempt 2 pushed a commit to GitHub; attempt 1's cannot be read.
+  const github = f.seed;
+  git(github, "checkout", "--quiet", "-b", "a2");
+  writeFileSync(join(github, "README.md"), "# Widgets by attempt 2\n");
+  git(
+    github,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@t",
+    "commit",
+    "-qam",
+    "a2",
+  );
+  const pushed = git(github, "rev-parse", "HEAD").trim();
+  git(github, "checkout", "--quiet", "main");
   const report = (k: number) => {
     const run = f.store.createRun({
       item_id: f.item.id,
@@ -1354,7 +1370,7 @@ test("Best-of-N (#23): the PICK run compares the attempts read-only as the REVIE
       {
         status: "reported",
         repo: "acme/widgets",
-        head: `head${k}`,
+        head: k === 2 ? pushed : `head${k}`,
         verify: null,
       },
     );
@@ -1410,6 +1426,8 @@ test("Best-of-N (#23): the PICK run compares the attempts read-only as the REVIE
   assert.match(prompt, /## Attempt 1: `nakara\/\d+-snapshots-a1`/);
   assert.match(prompt, /Report of attempt 2/);
   assert.match(prompt, /Nakara could not read the diff/);
+  assert.match(prompt, /README\.md \| 2 \+-/);
+  assert.match(prompt, /^\+# Widgets by attempt 2$/m);
   assert.ok(disallowed.length > 3, "read-only");
   assert.equal(f.store.runById(pick.id)?.review_verdict, null);
   assert.equal(f.store.repos.attempts.picked(f.item.id)?.attempt, 2);

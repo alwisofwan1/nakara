@@ -14,6 +14,10 @@ export interface PullRequestDto {
   additions: number;
   deletions: number;
   checks: "passing" | "failing" | "pending" | "none";
+  /** What GitHub's review rule still asks for; null when nothing. */
+  review: "approval" | "changes" | null;
+  /** Whether the factory lets the Operator merge with admin rights. */
+  adminMerge: boolean;
 }
 
 /** The subset of `gh pr view --json` that the PR handoff card reads. */
@@ -25,6 +29,8 @@ export interface GhPullRequest {
   additions: number;
   deletions: number;
   statusCheckRollup?: GhCheck[];
+  /** Empty when the repository asks for no review. */
+  reviewDecision?: string | null;
 }
 export type FetchPullRequest = (url: string) => Promise<GhPullRequest>;
 
@@ -37,7 +43,7 @@ export const fetchGithubPullRequest: FetchPullRequest = async (url) =>
         "view",
         url,
         "--json",
-        "title,headRefName,headRefOid,baseRefName,additions,deletions,statusCheckRollup",
+        "title,headRefName,headRefOid,baseRefName,additions,deletions,statusCheckRollup,reviewDecision",
       ],
       undefined,
       60_000,
@@ -45,7 +51,11 @@ export const fetchGithubPullRequest: FetchPullRequest = async (url) =>
   );
 
 /** Check runs carry status and conclusion; commit statuses carry state. */
-export function pullRequestDto(url: string, pr: GhPullRequest): PullRequestDto {
+export function pullRequestDto(
+  url: string,
+  pr: GhPullRequest,
+  adminMerge = false,
+): PullRequestDto {
   return {
     title: pr.title,
     repo: /github\.com\/([^/]+\/[^/]+)\//.exec(url)?.[1] ?? "",
@@ -55,5 +65,12 @@ export function pullRequestDto(url: string, pr: GhPullRequest): PullRequestDto {
     additions: pr.additions,
     deletions: pr.deletions,
     checks: checksState(pr.statusCheckRollup ?? []),
+    review:
+      pr.reviewDecision === "REVIEW_REQUIRED"
+        ? "approval"
+        : pr.reviewDecision === "CHANGES_REQUESTED"
+          ? "changes"
+          : null,
+    adminMerge,
   };
 }

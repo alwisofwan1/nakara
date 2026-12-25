@@ -1,6 +1,7 @@
-// The Operator's merge of a Work Item's PR at Handoff (ADR-0006 rule 6).
-// Only the human Operator merges, through the web API: agents keep `gh pr
-// merge` on their deny lists (NEVER in run-support.ts, CODEX_RULES). The merge
+// The merge of a Work Item's PR at Handoff (ADR-0006 rule 6). The Foreman asks
+// for it with a handoff, and the Operator's click confirms it, for the commit
+// the page showed. Nakara then merges: agents keep `gh pr merge` on their deny
+// lists (NEVER in run-support.ts, CODEX_RULES), and no text confirms. The merge
 // completes nothing itself; the poller sees the PR merged and delivers
 // pr_merged, so the item completes through the normal path. Until it does,
 // kv `merge-submitted:<item>` holds the PR the Operator merged, so a repeat
@@ -22,7 +23,12 @@ export const MERGE_SUBMITTED = "merge-submitted:";
 export interface MergeIO extends Pick<PullRequestPort, "readPrChecks"> {
   /** The merge methods `owner/name` allows. */
   allowedMethods(repo: string): Promise<Record<MergeMethod, boolean>>;
-  merge(prUrl: string, method: MergeMethod): Promise<unknown>;
+  /** Merge while the PR's head is `headSha`; GitHub refuses another head. */
+  merge(
+    prUrl: string,
+    method: MergeMethod,
+    confirmed: Confirmed,
+  ): Promise<unknown>;
 }
 
 export const GH_MERGE: MergeIO = {
@@ -47,11 +53,32 @@ export const GH_MERGE: MergeIO = {
       rebase: allowed.rebaseMergeAllowed === true,
     };
   },
-  // Same runner as markReady. No --admin and no --delete-branch: branch
-  // protection applies, and the branch stays.
-  merge: (prUrl, method) =>
-    run("gh", ["pr", "merge", prUrl, `--${method}`], undefined, 120_000),
+  // Same runner as markReady. Branch protection applies unless the Operator
+  // confirmed admin rights. No --delete-branch: the branch stays.
+  merge: (prUrl, method, { headSha, admin }) =>
+    run(
+      "gh",
+      [
+        "pr",
+        "merge",
+        prUrl,
+        `--${method}`,
+        "--match-head-commit",
+        headSha,
+        ...(admin ? ["--admin"] : []),
+      ],
+      undefined,
+      120_000,
+    ),
 };
+
+/** What the Operator confirmed. */
+export interface Confirmed {
+  /** The head commit the page showed. */
+  headSha: string;
+  /** Merge past the branch's rules; only when the factory's Settings allow it. */
+  admin?: boolean;
+}
 
 export type MergeResult =
   | { ok: true; method: MergeMethod }
@@ -82,6 +109,7 @@ const merging = new Set<number>();
 export async function mergePullRequest(
   store: Store,
   itemId: number,
+  confirmed: Confirmed,
   io: MergeIO = GH_MERGE,
 ): Promise<MergeResult> {
   const item = store.item(itemId);
@@ -92,6 +120,13 @@ export async function mergePullRequest(
     code: "policy",
     reason,
   });
+  if (
+    confirmed.admin &&
+    !store.repos.factorySettings.adminMerge(item.factory_id)
+  )
+    return refuse(
+      "This factory follows the repository's rules. Allow merges with admin rights in its Settings first.",
+    );
   if (item.stage !== "handoff")
     return refuse("Only a work item at Handoff can be merged.");
   const prUrl = item.pr_url;
@@ -125,14 +160,25 @@ export async function mergePullRequest(
     }
     if (!method) return refuse("The repository allows no merge method.");
     try {
-      await io.merge(prUrl, method);
+      await io.merge(prUrl, method, confirmed);
     } catch (error) {
-      return refuse(ghMessage(error));
+      const message = ghMessage(error);
+      return refuse(
+        /head (branch|sha|commit).*(modified|match)/i.test(message)
+          ? "The pull request changed after you opened it. Look at the new commits, then confirm again."
+          : message,
+      );
     }
     // The poller reports the merge as pr_merged; the foreman then completes.
     store.transaction(() => {
       store.setKv(submitted, prUrl);
-      store.addMessage(itemId, "factory", MERGED_MESSAGE);
+      store.addMessage(
+        itemId,
+        "factory",
+        confirmed.admin
+          ? `${MERGED_MESSAGE} with admin rights`
+          : MERGED_MESSAGE,
+      );
     });
     return { ok: true, method };
   } finally {

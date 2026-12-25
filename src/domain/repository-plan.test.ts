@@ -13,6 +13,8 @@ import {
   repositorySetup,
   requiredBase,
   workBranch,
+  movedWork,
+  workChange,
 } from "./repository-plan.ts";
 
 const definition = (runner?: string) =>
@@ -207,5 +209,68 @@ test("two repositories of the same name get folders of their own", () => {
       ["other/API", "main/other-API"],
       ["x/main", "main/main"],
     ],
+  );
+});
+
+test("moving a one-repository item brings the new repository into its plan, inside the Meta Repository", () => {
+  const def = {
+    factory: {
+      repositories: [
+        { owner: "o", name: "main", meta: true },
+        { owner: "o", name: "web" },
+        { owner: "o", name: "api", baseBranch: "develop" },
+        { owner: "o", name: "later", deferred: true },
+      ],
+      agentDefaults: {},
+    },
+    runners: new Map(),
+  } as unknown as Definition;
+  const item = {
+    id: 7,
+    title: "Fix login",
+    request: "R",
+    repo: "o/web",
+    repository_plan: null as string | null,
+    foreman_turns: 0,
+  };
+  item.repository_plan = JSON.stringify(currentPlan(item, def));
+  item.foreman_turns = 1;
+  const state = { messages: [], taken: [], busy: false };
+  const change = workChange(item, def, state);
+  assert.deepEqual(change?.current, {
+    repo: "o/web",
+    branch: "nakara/7-fix-login",
+  });
+  assert.deepEqual(
+    change?.repositories.map((r) => [r.slug, r.base]),
+    [
+      ["o/main", null],
+      ["o/web", null],
+      ["o/api", "develop"],
+    ],
+  );
+  const work = { repo: "o/api", branch: "fix/login" };
+  const moved = { ...item, ...movedWork(item, def, work) };
+  assert.equal(moved.repo, "o/api");
+  assert.equal(workBranch(moved), "fix/login");
+  assert.equal(requiredBase(moved, "o/api"), "develop");
+  assert.deepEqual(
+    planRepositories(def, moved.repo, itemRules(moved)).map((r) => [
+      r.slug,
+      r.folder,
+      r.inside,
+    ]),
+    // The first clone stays where it is, and git still does not list it.
+    [
+      ["o/main", "main", ["web", "api"]],
+      ["o/api", "main/api", []],
+    ],
+  );
+  // An item of every repository keeps them all.
+  const all = { ...item, repo: null };
+  assert.equal(movedWork(all, def, work).repo, null);
+  assert.equal(
+    workChange({ ...item, repository_plan: null }, def, state),
+    null,
   );
 });

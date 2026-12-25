@@ -1,4 +1,5 @@
 // Isolated browser fixture: production server, Store and poller; no external intake or agents.
+import { readFactoryFile } from "../src/definition/write.ts";
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import {
@@ -314,6 +315,50 @@ for (const f of registry.factories) {
 }
 if (!factory.definition || !harbor.definition)
   throw new Error("Missing fixture definition");
+
+// Harbor's last rules check: two rules wait and one is applied. A new check
+// there runs no model.
+{
+  // As its file lists it; the running fixture definition differs.
+  const repo = (await readFactoryFile(harborDir))?.repositories[0] ?? "";
+  const { id } = harbor.record!;
+  const { rules } = store.repos;
+  rules.finish(rules.start(id, "claude", "opus"), id, {
+    costUsd: 0.42,
+    needs: [{ repo, what: "uv" }],
+    proposals: [
+      {
+        repo,
+        field: "branchName",
+        value: "{type:feat|fix}/{title}",
+        evidence: [
+          { note: "28 of the last 30 merged pull requests follow it" },
+          { pr: 12 },
+        ],
+        strength: "strong",
+        status: "applied",
+      },
+      {
+        repo,
+        field: "setup",
+        value: ["uv sync", "npm ci"],
+        evidence: [{ file: "tide/README.md", quote: "Run uv sync first" }],
+        strength: "documented",
+        status: "waiting",
+      },
+      {
+        repo,
+        field: "meta",
+        value: true,
+        evidence: [],
+        strength: "guess",
+        status: "waiting",
+      },
+    ],
+  });
+  if (harbor.rules)
+    harbor.rules.start = () => ({ ok: false, reason: "Harbor is paused." });
+}
 if (registry.get("lighthouse")?.definition)
   throw new Error("The lighthouse definition must not load");
 await registry.checkRepositories();
@@ -813,6 +858,13 @@ const harborQuestion = store.createItem({
   request: "Question fixture",
   source: "manual",
   factoryId: harbor.record?.id,
+});
+// Its Foreman proposed a rule too.
+store.repos.rules.propose(harborQuestion.factory_id, harborQuestion.id, {
+  repo: (await readFactoryFile(harborDir))?.repositories[0] ?? "",
+  field: "baseBranch",
+  value: "release",
+  reason: "The release notes come from there.",
 });
 store.updateItem(harborQuestion.id, {
   stage: "planning",

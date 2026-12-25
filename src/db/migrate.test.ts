@@ -1999,3 +1999,40 @@ test("migration 041 lets a Work Item keep its repository plan, and its down only
   assert.deepEqual(schema(db), version40);
   assert.deepEqual(rows(db), before);
 });
+
+test("migration 042 leaves merges with admin rights off, and its down only drops the switch", () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db, {
+    defaultBudgetUsd: 15,
+    factory: stubFactorySeed,
+    migrations: MIGRATIONS.slice(0, 41),
+  });
+  const version41 = schema(db);
+  db.exec(
+    "INSERT INTO factory_settings (factory_id, updated_at) VALUES (1, 't')",
+  );
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 42) });
+  assert.equal(
+    db.prepare("SELECT admin_merge FROM factory_settings").get()?.admin_merge,
+    null,
+  );
+  assert.equal(migrateDown(db, 41), 41);
+  assert.deepEqual(schema(db), version41);
+});
+
+test("migration 043 adds the rules checks, and its down drops them and their settings", () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db, {
+    defaultBudgetUsd: 15,
+    factory: stubFactorySeed,
+    migrations: MIGRATIONS.slice(0, 42),
+  });
+  const version42 = schema(db);
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 43) });
+  db.exec(`
+    INSERT INTO rules_checks (factory_id, status, harness, started_at) VALUES (1, 'done', 'claude', 't');
+    INSERT INTO rules_proposals (check_id, factory_id, repo, field, value, evidence, strength, status, created_at)
+      VALUES (1, 1, 'o/r', 'setup', '[]', '[]', 'guess', 'waiting', 't');`);
+  assert.equal(migrateDown(db, 42), 42);
+  assert.deepEqual(schema(db), version42);
+});

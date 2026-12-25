@@ -23,6 +23,7 @@ import {
 } from "../definition/scaffold.ts";
 import { ensureHistory } from "../definition/history.ts";
 import { slugify } from "../definition/seed.ts";
+import type { Factory } from "./factory.ts";
 import type { FactoryRegistry } from "./registry.ts";
 
 export const CREATION_STEPS = [
@@ -84,6 +85,8 @@ export interface CreationDeps {
   checkout: (repo: string, dest: string) => Promise<void>;
   /** Runs `git` in `cwd` and returns its stdout. */
   git: (args: string[], cwd: string) => Promise<string>;
+  /** Looks for the repositories' rules once the factory runs. */
+  checkRules?: (factory: Factory) => void;
 }
 
 export type CreationRefusal = {
@@ -487,6 +490,7 @@ export class FactoryCreation {
     const { definition } = factory;
     if (!definition)
       throw new Error(problems(factory.definitionProblems.errors));
+    this.deps.checkRules?.(factory);
     const providers = new Set(
       definition.automations
         .filter((a) => a.frontmatter.enabled)

@@ -18,6 +18,7 @@ import {
   diffRepos,
   diffTrees,
   endSnapshots,
+  pushedDiff,
   recordDiff,
   snapshotTree,
   startSnapshots,
@@ -182,4 +183,51 @@ test("a run's final diff is written next to its log, truncated with every change
   rmSync(objects, { recursive: true, force: true });
   const [gone] = await diffRepos(ended, repos);
   assert.match(gone?.error ?? "", /^Could not read the diff/);
+});
+
+test("a pushed commit's diff is read from Nakara's cache, and no program of the agent's clone runs", async (t) => {
+  const { root, path, bare } = repo(t);
+  const cacheDir = join(root, "repos");
+  const cache = join(cacheDir, "acme", "app.git");
+  mkdirSync(join(cacheDir, "acme"), { recursive: true });
+  git(root, "clone", "--bare", "--quiet", bare, cache);
+  git(
+    cache,
+    "config",
+    "remote.origin.fetch",
+    "+refs/heads/*:refs/remotes/origin/*",
+  );
+  git(cache, "fetch", "--quiet", "origin");
+  writeFileSync(join(cache, "nakara-fetched"), `${Date.now()}\nmain`);
+
+  // The agent pushes a commit that names a diff driver, and sets that driver
+  // and a file system monitor in its clone.
+  writeFileSync(join(path, "app.txt"), "color = blue\nsize = 2\n");
+  writeFileSync(join(path, ".gitattributes"), "* diff=evil\n");
+  git(path, "add", ".");
+  git(path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "w");
+  git(path, "push", "--quiet", "origin", "HEAD:refs/heads/work");
+  const head = git(path, "rev-parse", "HEAD");
+  const marker = join(root, "evil-ran");
+  const script = join(root, "evil.sh");
+  writeFileSync(script, `#!/bin/sh\necho ran > '${marker}'\n`);
+  chmodSync(script, 0o755);
+  git(path, "config", "diff.evil.command", script);
+  git(path, "config", "core.fsmonitor", script);
+
+  // The cache was fetched before the push, so the commit comes by its id.
+  const commit = { owner: "acme", name: "app", base: "main", head };
+  const read = await pushedDiff(cacheDir, commit);
+  assert.match(read.diff, /^\+color = blue$/m);
+  assert.match(read.files, /app\.txt +\| 2 \+-/);
+  assert.match(read.stat, /^2 files changed/);
+  assert.equal(existsSync(marker), false);
+  // The same diff in the clone runs the agent's program: the test bites.
+  git(path, "diff", `origin/main...${head}`);
+  assert.equal(existsSync(marker), true);
+
+  await assert.rejects(
+    pushedDiff(cacheDir, { ...commit, head: "--output=/tmp/x" }),
+    /not a commit id/,
+  );
 });

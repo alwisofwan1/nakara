@@ -587,6 +587,18 @@ export class ItemRepository extends Repository {
     };
   }
 
+  /** The branches the other open items of its factory work on, where one was settled. */
+  workBranches(item: Pick<WorkItem, "id" | "factory_id">): string[] {
+    return this.all<{ branch: string }>(
+      `SELECT json_extract(repository_plan, '$.work.branch') AS branch
+       FROM work_items
+       WHERE factory_id = ? AND id != ? AND stage NOT IN ('complete', 'cancelled')
+         AND json_extract(repository_plan, '$.work.branch') IS NOT NULL`,
+      item.factory_id,
+      item.id,
+    ).map((r) => r.branch);
+  }
+
   updateItem(
     id: number,
     patch: Partial<Omit<WorkItem, "id" | "created_at">>,

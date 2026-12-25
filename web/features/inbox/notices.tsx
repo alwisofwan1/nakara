@@ -7,6 +7,7 @@ import type {
   InboxLessonDto,
   InboxLoginDto,
   InboxReachDto,
+  InboxRulesDto,
 } from "../../../src/web/api.ts";
 import { FactoryTag } from "../../app/factory";
 import { useToast } from "../../app/toast";
@@ -14,6 +15,7 @@ import {
   decideLesson,
   decideReach,
   dismissConnectorAlert,
+  dismissRules,
 } from "../../lib/api";
 import { timeOfDay } from "../../lib/format";
 import { Icon } from "../../ui/icons";
@@ -159,6 +161,57 @@ export function ConnectorAlertRow({ alert }: { alert: InboxConnectorDto }) {
         <button
           type="button"
           className="ghost ml-auto"
+          disabled={dismiss.isPending}
+          onClick={() => dismiss.mutate()}
+        >
+          Dismiss
+        </button>
+      </div>
+    </section>
+  );
+}
+
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+
+/** Rules a check or a Foreman proposed: decided in Settings, or dismissed until another comes. */
+export function RulesRow({ news }: { news: InboxRulesDto }) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const dismiss = useMutation({
+    mutationFn: () => dismissRules(news.factory, news.last),
+    onSuccess: () => {
+      for (const queryKey of [["inbox"], ["status"]])
+        void client.invalidateQueries({ queryKey });
+    },
+    onError: (error) =>
+      toast({ title: error.message, description: news.factory, tone: "bad" }),
+  });
+  return (
+    <section className="grid gap-2 rounded-control bg-soft p-3">
+      <h3 className="flex items-center gap-2 text-meta font-semibold text-accent">
+        <Icon name="sparkles" className="h-3 w-3" />
+        Proposed rules
+        <FactoryTag slug={news.factory} />
+      </h3>
+      <p className="text-meta text-muted">
+        {news.waiting > 0 &&
+          `${count(news.waiting, "rule")} ${news.waiting === 1 ? "waits" : "wait"} for you. `}
+        {news.applied > 0 &&
+          `Nakara applied ${count(news.applied, "branch rule")}, and you can undo ${news.applied === 1 ? "it" : "them"}.`}
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <Link
+          to="/f/$slug/settings"
+          params={{ slug: news.factory }}
+          hash="settings-rules"
+          className="text-meta font-medium text-accent"
+        >
+          Look at the rules
+        </Link>
+        <button
+          type="button"
+          className="ghost ml-auto"
+          aria-label={`Dismiss the proposed rules of ${news.factory}`}
           disabled={dismiss.isPending}
           onClick={() => dismiss.mutate()}
         >

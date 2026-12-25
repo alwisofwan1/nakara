@@ -264,6 +264,16 @@ export const dismissConnectorAlert = (factory: string, name: string) =>
     "Unable to dismiss",
   );
 
+/** Hides the Inbox card of proposed rules until another is proposed. */
+export const dismissRules = (factory: string, last: number) =>
+  body(
+    client.inbox.rules[":factory"].dismiss.$post({
+      param: { factory },
+      json: { last },
+    }),
+    "Unable to dismiss the proposed rules",
+  );
+
 /** Tests a Connector as factory.yaml has it, in the Foreman's sandbox (#243); kept as its last read. */
 export const testConnector = (slug: string, name: string) =>
   body(
@@ -970,9 +980,13 @@ export const cancelItem = (id: number) =>
     "Unable to cancel the work item",
   );
 
-export const mergeItemPr = (id: number) =>
+/** Confirm the merge of the pull request at `headSha`, the commit the page shows. */
+export const mergeItemPr = (id: number, headSha: string, admin: boolean) =>
   body(
-    client.items[":id"].merge.$post({ param: { id: String(id) } }),
+    client.items[":id"].merge.$post({
+      param: { id: String(id) },
+      json: { headSha, admin },
+    }),
     "Unable to merge the pull request",
   );
 
@@ -1187,6 +1201,32 @@ export const saveLimits = (slug: string, json: LimitsEdit) =>
   body(
     factoryApi.settings.limits.$put({ param: { slug }, json }),
     "Unable to save the limits",
+  );
+
+/** A factory's last rules check, what it proposes and what Nakara applied. */
+export const rulesQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["factories", slug, "rules"],
+    queryFn: () =>
+      body(
+        factoryApi.rules.$get({ param: { slug } }),
+        "Unable to load the proposed rules",
+      ),
+  });
+
+export const checkRules = (slug: string) =>
+  body(
+    factoryApi.rules.check.$post({ param: { slug } }),
+    "Unable to start the check",
+  );
+
+export type RulesDecision = InferRequestType<
+  typeof factoryApi.rules.decide.$post
+>["json"];
+export const decideRules = (slug: string, json: RulesDecision) =>
+  body(
+    factoryApi.rules.decide.$post({ param: { slug }, json }),
+    "Unable to save the decision",
   );
 
 export type NotificationsEdit = InferRequestType<

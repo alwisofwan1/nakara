@@ -7,7 +7,11 @@
 // `pr-closed:<item>:<url>` (a closed PR is reported once).
 import { attemptsState } from "../db/attempts.ts";
 import { policyState, type Store, type WorkItem } from "../db.ts";
-import type { Definition } from "../definition/load.ts";
+import {
+  type Definition,
+  hasSpecAgent,
+  hasVerifyAgent,
+} from "../definition/load.ts";
 import {
   checksReadError,
   checksRefusal,
@@ -37,6 +41,7 @@ import {
   branchRules,
   itemRules,
   requiredBase,
+  workChange,
 } from "../domain/repository-plan.ts";
 import { prFeedbackOpen } from "./pr-feedback.ts";
 import { clearVerify, latestVerify, verifyPolicy } from "./verify.ts";
@@ -93,16 +98,50 @@ export function policyFor(store: Store, item: WorkItem): PolicyState {
       : null,
     prFeedback: prFeedbackOpen(store, item.id),
     waitsFor: linkState(store, item),
-    branchRules: branchRules(
-      item,
-      store
-        .messages(item.id)
-        .filter((m) => m.author === "human")
-        .map((m) => m.body),
-    ),
+    branchRules: branchRules(item, humanMessages(store, item.id)),
     attemptsState: attemptsState(store.repos.attempts.of(item.id)),
   };
 }
+
+const humanMessages = (store: Store, itemId: number): string[] =>
+  store
+    .messages(itemId)
+    .filter((m) => m.author === "human")
+    .map((m) => m.body);
+
+/** The part of an item's policy state that only the loaded definition can tell. */
+export const definitionPolicy = (
+  store: Store,
+  item: WorkItem,
+  def: Definition,
+): Pick<
+  PolicyState,
+  "specAgent" | "verifyAgent" | "workChange" | "ruleState"
+> => ({
+  ruleState: {
+    repositories: def.factory.repositories.map((r) => ({
+      slug: `${r.owner}/${r.name}`,
+      baseBranch: r.baseBranch,
+      branchName: r.branchName,
+      setup: r.setup,
+      meta: r.meta || undefined,
+    })),
+    known: store.repos.rules.known(item.factory_id),
+  },
+  specAgent: hasSpecAgent(def),
+  verifyAgent: hasVerifyAgent(def),
+  workChange: workChange(item, def, {
+    messages: humanMessages(store, item.id),
+    taken: store.repos.items.workBranches(item),
+    busy: store
+      .runs(item.id)
+      .some(
+        (r) =>
+          ["SPEC", "IMPLEMENT", "CUSTOM"].includes(r.agent_type) &&
+          (r.status === "queued" || r.status === "running"),
+      ),
+  }),
+});
 
 /** What a Linked Work Item waits for (#148), as Policy reads it. */
 function linkState(store: Store, item: WorkItem): PolicyState["waitsFor"] {

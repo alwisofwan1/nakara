@@ -91,6 +91,7 @@ import { readItem } from "./item-detail.ts";
 import {
   approvalDecision,
   connectorDismissKey,
+  rulesDismissKey,
   inboxQuery,
   lessonDecision,
   readInbox,
@@ -209,6 +210,7 @@ export type {
   InboxKind,
   InboxLessonDto,
   InboxLoginDto,
+  InboxRulesDto,
   InboxReachDto,
   LessonDecision,
 } from "./inbox.ts";
@@ -406,6 +408,29 @@ const messageBody = (hint: string) =>
     if (!parsed.success) return c.json(apiError("invalid", hint), 400);
     return parsed.data;
   });
+const rulesDecisionBody = jsonBody(
+  z.strictObject({
+    ids: z.array(z.number().int().positive()).min(1).max(200),
+    decision: z.enum(["approve", "refuse", "undo"]),
+  }),
+  "Invalid decision",
+);
+
+/** The commit the Operator saw when confirming a merge. */
+const mergeBody = validator("json", (value, c) => {
+  const parsed = z
+    .object({
+      headSha: z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/),
+      admin: z.boolean().default(false),
+    })
+    .safeParse(value);
+  if (!parsed.success)
+    return c.json(
+      apiError("invalid", "Say which commit to merge. Reload the page."),
+      400,
+    );
+  return parsed.data;
+});
 const followUpBody = messageBody("Write a follow-up message");
 
 const decisionBody = validator("json", (value, c) => {
@@ -777,6 +802,37 @@ function createFactoryApi(
               404,
             ),
       )
+      // The rules check (ADR 0008 rule 1): its last run, what it proposes and
+      // what Nakara applied, and the Operator's decisions.
+      .get("/rules", async (c) => {
+        const id = c.var.factory.record?.id;
+        if (id === undefined)
+          return c.json(apiError("not_found", "Factory not found"), 404);
+        return c.json(
+          {
+            check: store.repos.rules.latest(id),
+            proposals: (await c.var.factory.rules?.proposals()) ?? [],
+          },
+          200,
+        );
+      })
+      .post("/rules/check", (c) => {
+        const started = c.var.factory.rules?.start();
+        if (!started)
+          return c.json(apiError("not_found", "Factory not found"), 404);
+        return started.ok
+          ? c.json({ ok: true }, 202)
+          : c.json(apiError("policy", started.reason), 409);
+      })
+      .post("/rules/decide", rulesDecisionBody, async (c) => {
+        const { ids, decision } = c.req.valid("json");
+        const decided = await c.var.factory.rules?.decide(ids, decision);
+        if (!decided)
+          return c.json(apiError("not_found", "Factory not found"), 404);
+        return decided.ok
+          ? c.json({ ok: true }, 200)
+          : c.json(apiError("policy", decided.reason), 409);
+      })
       // A factory's MCP servers and the Connectors Conversations read (#188).
       .route("/connectors", connectorRoutes())
       .get("/items", (c) =>
@@ -1071,6 +1127,10 @@ export function createApi(
     gh: (args) => wizard.gh(args),
     scaffold: scaffoldDeps,
     clone: wizard.clone ?? ensureBareClone,
+    // With clones of its own the wizard is offline (tests, the smoke server).
+    ...(!wizard.clone && {
+      checkRules: (factory: Factory) => void factory.rules?.start(),
+    }),
     checkout: ghCheckout(wizard.gh),
     git: (args, cwd) => run("git", args, cwd),
   });
@@ -1401,7 +1461,11 @@ export function createApi(
         return c.json(apiError("not_found", "No pull request yet"), 404);
       try {
         return c.json(
-          pullRequestDto(item.pr_url, await fetchPullRequest(item.pr_url)),
+          pullRequestDto(
+            item.pr_url,
+            await fetchPullRequest(item.pr_url),
+            store.repos.factorySettings.adminMerge(item.factory_id),
+          ),
           200,
         );
       } catch (error) {
@@ -1440,10 +1504,12 @@ export function createApi(
       await orchestrator(id).cancel(id);
       return c.json({ item: { id } }, 200);
     })
-    .post("/items/:id/merge", itemParam, async (c) => {
-      // The Operator's merge; agents can never merge (ADR-0006 rule 6).
+    .post("/items/:id/merge", itemParam, mergeBody, async (c) => {
+      // The Operator confirms the merge of the commit the page showed; agents
+      // can never merge or confirm (ADR-0006 rule 6).
       const { id } = c.req.valid("param");
-      const result = await mergePullRequest(store, id);
+      const { headSha, admin } = c.req.valid("json");
+      const result = await mergePullRequest(store, id, { headSha, admin });
       if (!result.ok)
         return result.code === "not_found"
           ? c.json(apiError("not_found", result.reason), 404)
@@ -1593,6 +1659,24 @@ export function createApi(
       );
       return c.json({ ok: true }, 200);
     })
+    // The Inbox card of proposed rules, dismissed until a later proposal. The
+    // last one the page showed is named, so a newer one is not hidden unseen.
+    .post(
+      "/inbox/rules/:factory/dismiss",
+      jsonBody(
+        z.strictObject({ last: z.number().int().positive() }),
+        "Invalid proposal",
+      ),
+      (c) => {
+        const factory = store.repos.factories.factory(c.req.param("factory"));
+        const { last } = c.req.valid("json");
+        if (!factory || last > store.repos.rules.lastProposal(factory.id))
+          return c.json(apiError("not_found", "No such proposed rule"), 404);
+        const key = rulesDismissKey(factory.id);
+        store.setKv(key, String(Math.max(last, Number(store.getKv(key) ?? 0))));
+        return c.json({ ok: true }, 200);
+      },
+    )
     .post("/approvals/:id", approvalParam, decisionBody, (c) => {
       const { id } = c.req.valid("param");
       const { decision, answer } = c.req.valid("json");

@@ -1,3 +1,4 @@
+import { HARNESS_KINDS } from "../domain/harness.ts";
 import { z } from "zod";
 
 import type { Repositories } from "../db.ts";
@@ -153,6 +154,21 @@ export const limitsInput = z.strictObject({
   gateVerification: z.boolean().nullable().optional(),
   // The Daily Budget is read live, not copied: 0 is no cap, null the default.
   dailyBudgetUsd: limit(0, 1000, 0.5),
+  // Read live too: it is the Operator's own permission, not a limit of the item.
+  adminMerge: z.boolean().nullable().optional(),
+  // The rules check: what one may cost, and its model (null: the Foreman's).
+  rulesCheckUsd: limit(0.5, 20, 0.5),
+  rulesCheckModel: z
+    .strictObject({
+      harness: z.enum(HARNESS_KINDS),
+      model: z.string().trim().min(1).max(200).nullable(),
+      effort: z
+        .string()
+        .regex(/^[a-z]{1,20}$/)
+        .nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 
 /** What Settings needs of the Slack bridge: a channel name as Slack's channel ID. */

@@ -117,6 +117,7 @@ test("inbox lists every kind with counts, summaries and options, without writes"
       lessons: [],
       logins: [],
       connectors: [],
+      rules: [],
       counts: { all: 0, question: 0, spec: 0, pr: 0, failed: 0 },
     });
     const s = seed(store);
@@ -456,5 +457,72 @@ test("an item that used its runs shows in the Inbox and on its page with why", (
     assert.deepEqual(view.runLimit, { used: 30, max: 30, exhausted: true });
   } finally {
     store.db.close();
+  }
+});
+
+test("proposed rules show once in the Inbox until decided or dismissed; a later one shows again", async () => {
+  const store = new Store(":memory:", { defaultBudgetUsd: 15 });
+  try {
+    const { id } = store.repos.factories.createFactory({
+      ...stubFactorySeed(),
+      slug: "alpha",
+    });
+    const { rules } = store.repos;
+    const proposed = (
+      status: "waiting" | "applied",
+      field: "setup" | "meta",
+    ) => ({
+      repo: "acme/app",
+      field,
+      value: true as const,
+      evidence: [],
+      strength: "guess" as const,
+      status,
+    });
+    const check = (...proposals: ReturnType<typeof proposed>[]) => {
+      const run = rules.start(id, "claude", null);
+      rules.finish(run, id, { costUsd: 0, proposals });
+      return rules.lastProposal(id);
+    };
+    const cards = () =>
+      readInbox(store).rules.map((r) => [r.last, r.waiting, r.applied]);
+    const registry = new FactoryRegistry(store, loadConfig({}));
+    const api = createApi(registry, loadConfig({}));
+    const dismiss = async (n: number, slug = "alpha") =>
+      (
+        await api.request(`/inbox/rules/${slug}/dismiss`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ last: n }),
+        })
+      ).status;
+
+    // A check that found nothing is no news.
+    check();
+    assert.deepEqual(cards(), []);
+    const first = check(
+      proposed("waiting", "setup"),
+      proposed("waiting", "meta"),
+      proposed("applied", "meta"),
+    );
+    assert.deepEqual(cards(), [[first, 2, 1]]);
+    assert.equal(readInbox(store).counts.all, 1);
+    assert.equal(inboxCount(store), 1);
+    // Decided rules leave it.
+    rules.decide([rules.open(id)[0]?.id ?? 0], "approved");
+    assert.deepEqual(cards(), [[first, 1, 1]]);
+
+    assert.equal(await dismiss(first + 1), 404);
+    assert.equal(await dismiss(first, "nope"), 404);
+    assert.equal(await dismiss(first), 200);
+    assert.deepEqual(cards(), []);
+    assert.equal(inboxCount(store), 0);
+    const second = check(proposed("waiting", "setup"));
+    assert.deepEqual(cards(), [[second, 1, 0]]);
+    // A late click on the old card does not hide the new one.
+    assert.equal(await dismiss(first), 200);
+    assert.deepEqual(cards(), [[second, 1, 0]]);
+  } finally {
+    store.close();
   }
 });

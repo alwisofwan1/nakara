@@ -844,6 +844,8 @@ test("work item endpoints return the detail, PR summary, messages, approvals and
     additions: 12,
     deletions: 3,
     checks: "passing",
+    review: null,
+    adminMerge: false,
   });
   store.updateItem(item.id, { pr_url: "https://github.com/acme/app/pull/500" });
   assert.equal(
@@ -1027,6 +1029,7 @@ fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(gh));
 }
 
 const MERGE_PR = "https://github.com/o/r/pull/7";
+const MERGE_HEAD = "c".repeat(40);
 const ALL_METHODS = {
   squashMergeAllowed: true,
   mergeCommitAllowed: true,
@@ -1038,7 +1041,15 @@ test("the Operator merges a PR only at handoff with passing checks, by the repos
   t.after(() => store.db.close());
   const gh = await fakeMergeGh(t);
   const merge = (id: number) =>
-    app.request(`/api/items/${id}/merge`, { method: "POST" }, bindings());
+    app.request(
+      `/api/items/${id}/merge`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ headSha: MERGE_HEAD }),
+      },
+      bindings(),
+    );
   const refusal = async (response: Response) => {
     assert.equal(response.status, 409);
     const body = (await response.json()) as {
@@ -1118,14 +1129,25 @@ test("the Operator merges a PR only at handoff with passing checks, by the repos
   assert.deepEqual(
     (await gh.merges()).map((a) => a.slice(2)),
     [
-      [MERGE_PR, "--squash"],
-      [MERGE_PR, "--merge"],
+      [MERGE_PR, "--squash", "--match-head-commit", MERGE_HEAD],
+      [MERGE_PR, "--merge", "--match-head-commit", MERGE_HEAD],
     ],
   );
   assert.deepEqual(
     store.messages(item.id).map((m) => [m.author, m.body]),
     [["factory", "Merged by the Operator"]],
   );
+  // Without the commit the Operator saw, nothing is confirmed.
+  const blind = await app.request(
+    `/api/items/${item.id}/merge`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    },
+    bindings(),
+  );
+  assert.equal(blind.status, 400);
   // The merge itself completes nothing: the poller reports it.
   assert.equal(store.item(item.id)?.stage, "handoff");
   assert.equal(store.item(item.id)?.pr_merged, 0);
@@ -1178,7 +1200,11 @@ test("after the poller reports the Operator's merge, the item completes through 
   });
   const merged = await app.request(
     `/api/items/${item.id}/merge`,
-    { method: "POST" },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ headSha: MERGE_HEAD }),
+    },
     bindings(),
   );
   assert.equal(merged.status, 200);

@@ -332,12 +332,21 @@ export function GateChecks({ checks }: { checks: Item["handoffGate"] }) {
 export function MergeButton({
   itemId,
   prLabel,
+  headSha,
+  admin,
 }: {
   itemId: number;
   prLabel: string;
+  headSha: string;
+  /** Merge without the approval GitHub asks for. */
+  admin: boolean;
 }) {
+  const label = `Merge ${prLabel}${admin ? " with admin rights" : ""}`;
   const [open, setOpen] = useState(false);
-  const mutation = useItemMutation(() => mergeItemPr(itemId));
+  // The commit shown when the dialog opened: a refetch behind it must not
+  // change what the Operator confirms.
+  const [seen, setSeen] = useState(headSha);
+  const mutation = useItemMutation(() => mergeItemPr(itemId, seen, admin));
   // Until the poller reports the merge, the card stays; do not offer it twice.
   if (mutation.isSuccess)
     return (
@@ -355,27 +364,31 @@ export function MergeButton({
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
+        if (next) setSeen(headSha);
         if (next && mutation.isError) mutation.reset();
       }}
     >
       <Dialog.Trigger className="primary flex items-center gap-1">
         <Icon name="git-merge" className="h-3 w-3" />
-        Merge {prLabel}
+        {label}
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="modal-overlay" />
         <Dialog.Content className="modal">
           <div className="modal-head">
-            <Dialog.Title className="font-semibold">
-              Merge {prLabel}?
-            </Dialog.Title>
+            <Dialog.Title className="font-semibold">{label}?</Dialog.Title>
           </div>
           <div className="modal-body">
             <Dialog.Description>
-              Nakara merges with the first method the repository allows (squash,
-              merge commit, rebase). Branch protection still applies and the
-              branch is kept. The merge wakes the foreman, which completes the
-              item.
+              This confirms commit{" "}
+              <span className="font-mono">{seen.slice(0, 7)}</span>. If the pull
+              request changes first, nothing merges and you decide again. Nakara
+              merges with the first method the repository allows (squash, merge
+              commit, rebase).{" "}
+              {admin
+                ? "GitHub asks for an approval, and this merge skips it and the branch's other rules. CI must still pass."
+                : "Branch protection still applies."}{" "}
+              The branch is kept.
             </Dialog.Description>
             <FormError error={mutation.error} />
           </div>
@@ -389,7 +402,7 @@ export function MergeButton({
                 mutation.mutate(undefined, { onSuccess: () => setOpen(false) })
               }
             >
-              {mutation.isPending ? "Merging…" : `Merge ${prLabel}`}
+              {mutation.isPending ? "Merging…" : label}
             </button>
           </div>
         </Dialog.Content>

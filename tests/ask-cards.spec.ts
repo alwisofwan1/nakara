@@ -26,7 +26,7 @@ const ASKS = [
   },
   {
     title: "Retry failed work items",
-    label: "Handoff: ready for you to merge",
+    label: "Handoff: confirm the merge",
     buttons: ["Merge PR #14", "Request changes"],
   },
   {

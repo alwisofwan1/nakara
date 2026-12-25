@@ -300,6 +300,31 @@ export async function ensureBareClone(
 }
 
 /**
+ * Nakara's cache of a repository, holding commit `sha` of GitHub: a head
+ * pushed after the last fetch, or on a fork's branch, is fetched by its SHA.
+ */
+export async function cacheWithCommit(
+  cacheDir: string,
+  owner: string,
+  name: string,
+  sha: string,
+  freshMs?: number,
+): Promise<string> {
+  // Never an option or a ref name to git.
+  if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(sha))
+    throw new Error(`"${sha.slice(0, 80)}" is not a commit id`);
+  const { path } = await ensureBareClone(cacheDir, owner, name, freshMs);
+  await run("git", ["cat-file", "-e", `${sha}^{commit}`], path).catch(() =>
+    run(
+      "git",
+      ["-c", "gc.pruneExpire=never", "fetch", "--quiet", "origin", sha],
+      path,
+    ),
+  );
+  return path;
+}
+
+/**
  * Clone the cache into `path`: made in a directory Nakara owns, then moved
  * into place, so host git never runs in agent-writable files. Its objects stay
  * in the cache (alternates), so a clone costs little disk; its origin is the

@@ -665,7 +665,15 @@ test("pull request DTO summarises checks", () => {
     additions: 184,
     deletions: 22,
     checks: "none",
+    review: null,
+    adminMerge: false,
   });
+  const review = (reviewDecision: string) =>
+    pullRequestDto(PR, { ...pr, reviewDecision }).review;
+  assert.equal(review("REVIEW_REQUIRED"), "approval");
+  assert.equal(review("CHANGES_REQUESTED"), "changes");
+  assert.equal(review("APPROVED"), null);
+  assert.equal(review(""), null);
   assert.equal(
     checks(
       { status: "COMPLETED", conclusion: "SUCCESS" },
