@@ -886,6 +886,24 @@ repositories:
     setup: [uv sync]                                 # default: the runner's setupCommands
 ```
 
+Nakara can propose these rules. Press **Check repositories** under Settings →
+Proposed rules; a new factory and a repository you approve are checked by
+themselves. A model reads the documents and CI files in the foreman's
+container, with the clones read-only and no GitHub token, and gets the last 30
+merged pull requests. Nakara checks each quote and pull request it names.
+
+- A base branch or branch name that at least 5 merged pull requests and 80% of
+  the listed ones follow applies at once. **Undo** takes it back.
+- Every other rule waits for you: setup commands, the Meta Repository, and
+  guesses.
+- A rule you set yourself is never replaced, and one you refused or undid does
+  not come back.
+- One check may cost $2 by default, on claude and pi; codex and qwen report no
+  cost to stop at. The cost counts toward the daily budget. The limit and the
+  model can be changed there.
+
+What each rule does:
+
 - **Branch name.** Nakara fills in `{id}` and `{title}`; a format needs at
   least one of them. `{type:feat|fix}` is a choice the foreman makes. Any other
   name, such as `{ticket}`, must be in the request or in a human's message.

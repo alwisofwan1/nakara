@@ -1193,6 +1193,32 @@ export const saveLimits = (slug: string, json: LimitsEdit) =>
     "Unable to save the limits",
   );
 
+/** A factory's last rules check, what it proposes and what Nakara applied. */
+export const rulesQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["factories", slug, "rules"],
+    queryFn: () =>
+      body(
+        factoryApi.rules.$get({ param: { slug } }),
+        "Unable to load the proposed rules",
+      ),
+  });
+
+export const checkRules = (slug: string) =>
+  body(
+    factoryApi.rules.check.$post({ param: { slug } }),
+    "Unable to start the check",
+  );
+
+export type RulesDecision = InferRequestType<
+  typeof factoryApi.rules.decide.$post
+>["json"];
+export const decideRules = (slug: string, json: RulesDecision) =>
+  body(
+    factoryApi.rules.decide.$post({ param: { slug }, json }),
+    "Unable to save the decision",
+  );
+
 export type NotificationsEdit = InferRequestType<
   typeof factoryApi.settings.notifications.$put
 >["json"];

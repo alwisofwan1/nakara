@@ -145,7 +145,8 @@ export class RunRepository extends Repository {
   spentSince(factoryId: number, since: string): number {
     return (
       this.get<{ spent: number | null }>(
-        "SELECT SUM(cost_usd) AS spent FROM runs WHERE factory_id = ? AND ended_at >= ?",
+        `SELECT (SELECT TOTAL(cost_usd) FROM runs WHERE factory_id = ?1 AND ended_at >= ?2)
+              + (SELECT TOTAL(cost_usd) FROM rules_checks WHERE factory_id = ?1 AND ended_at >= ?2) AS spent`,
         factoryId,
         since,
       )?.spent ?? 0

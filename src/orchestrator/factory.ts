@@ -1,3 +1,8 @@
+import {
+  readFactoryFile,
+  type RepositoryRulesEdit,
+} from "../definition/write.ts";
+import { RulesChecks } from "./rules-check.ts";
 import type { Config } from "../config.ts";
 import { dailyBudgetHeld } from "./daily-budget.ts";
 import type { DailyBudgetHold } from "../domain/policy.ts";
@@ -8,7 +13,11 @@ import type {
   Store,
   WorkItem,
 } from "../db.ts";
-import type { Definition, LoadResult } from "../definition/load.ts";
+import {
+  factoryRepositories,
+  type Definition,
+  type LoadResult,
+} from "../definition/load.ts";
 import type { Action } from "../domain/policy.ts";
 import { scheduledWork } from "../intake/schedule.ts";
 import type { RecordedAction } from "../mcp/types.ts";
@@ -74,6 +83,8 @@ export class Factory {
   private readonly actions: ActionApplier;
   private readonly scheduler: Scheduler;
   private readonly human: HumanInput;
+  /** Looks for the rules of its repositories; none when standalone. */
+  readonly rules: RulesChecks | undefined;
 
   readonly store: Store;
   /** In a registry, definitionDir is this factory's definition directory. */
@@ -184,6 +195,21 @@ export class Factory {
           },
         },
         telemetry.log,
+      );
+    this.rules =
+      options.record &&
+      new RulesChecks(
+        store,
+        config,
+        options.record.id,
+        {
+          definition: () => this.definition,
+          held: () => this.holdReason,
+          rules: async () =>
+            (await readFactoryFile(config.definitionDir))?.rules ?? null,
+          save: (rules) => this.saveRules(rules),
+        },
+        telemetry,
       );
     this.human = new HumanInput(
       store,
@@ -337,8 +363,20 @@ export class Factory {
     return this.definitions.pendingReach();
   }
 
+  /** Approve the wider reach; a repository it adds is checked for its rules. */
   approveReach(): Promise<LoadResult> | null {
-    return this.definitions.approveReach();
+    const repos = () =>
+      this.definition ? factoryRepositories(this.definition) : [];
+    const before = new Set(repos());
+    const approved = this.definitions.approveReach();
+    return (
+      approved &&
+      approved.then((result) => {
+        if (result.ok && repos().some((r) => !before.has(r)))
+          this.rules?.start();
+        return result;
+      })
+    );
   }
 
   rejectReach(): boolean {
@@ -366,6 +404,24 @@ export class Factory {
       );
   }
 
+  /** Write Repository Rules a rules check proposed; why it was refused, or null. */
+  private async saveRules(
+    rules: RepositoryRulesEdit[],
+  ): Promise<string | null> {
+    const file = await readFactoryFile(this.config.definitionDir);
+    if (!file) return "factory.yaml cannot be read.";
+    const saved = await this.definitions.saveFactory(
+      { repositories: { rules } },
+      file.revision,
+    );
+    if (!saved.ok)
+      return saved.code === "conflict"
+        ? saved.message
+        : saved.errors.map((e) => e.message).join(" ");
+    if (saved.reload?.ok) void this.checkRepositories();
+    return null;
+  }
+
   private def(): Definition {
     if (!this.definition)
       throw new Error("No valid factory definition is loaded.");
@@ -381,6 +437,7 @@ export class Factory {
    */
   async start(): Promise<void> {
     await this.reloadDefinition();
+    if (this.record) this.store.repos.rules.endInterrupted(this.record.id);
     // A due verify a restart cut short starts again, with this definition.
     for (const key of this.store.repos.kv.kvKeys(VERIFY_DUE)) {
       const itemId = Number(key.slice(VERIFY_DUE.length));
@@ -426,9 +483,9 @@ export class Factory {
     return this.conversations.titlesSettled();
   }
 
-  /** Stop this factory's title runs for a shutdown, and wait for them to settle. */
-  stopConversationTitles(): Promise<void> {
-    return this.conversations.stopTitles();
+  /** Stop this factory's title runs and rules check for a shutdown, and wait for them to settle. */
+  async stopConversationTitles(): Promise<void> {
+    await Promise.all([this.conversations.stopTitles(), this.rules?.stop()]);
   }
 
   /** The number of foreman turns and agent runs in flight. */

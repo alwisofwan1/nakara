@@ -38,6 +38,7 @@ import { HandoffGateRow } from "../features/settings/handoff-gate-row";
 import { MergeRow } from "../features/settings/merge-row";
 import { NotificationsSection } from "../features/settings/notifications-section";
 import { RepositoriesSection } from "../features/settings/repositories-section";
+import { RulesSection } from "../features/settings/rules-section";
 import { WhereWorkComesFrom } from "../features/settings/intake-row";
 import { SpecRuleRow } from "../features/settings/spec-rule-row";
 import {
@@ -88,6 +89,11 @@ function SettingsPage() {
           queue={factoryFile}
         />
       )}
+      <RulesSection
+        slug={data.slug}
+        settings={data.limits.rulesCheck}
+        foreman={data.factoryFile?.agentDefaults.harness ?? "claude"}
+      />
       <WhereWorkComesFrom slug={data.slug} intake={data.intake} />
       <Limits settings={data} />
       <DailyBudgetSection

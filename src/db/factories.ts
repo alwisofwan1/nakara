@@ -191,6 +191,8 @@ export class FactoryRepository extends Repository {
          OR conversation_id IN (SELECT id FROM conversations WHERE factory_id = ?1)`,
         id,
       );
+      this.run("DELETE FROM rules_proposals WHERE factory_id = ?", id);
+      this.run("DELETE FROM rules_checks WHERE factory_id = ?", id);
       this.run("DELETE FROM runs WHERE factory_id = ?", id);
       this.run("DELETE FROM conversations WHERE factory_id = ?", id);
       this.run("DELETE FROM work_items WHERE factory_id = ?", id);

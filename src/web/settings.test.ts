@@ -142,6 +142,7 @@ test("factory settings: the record, its definition and its active items", () => 
         },
         dailyBudget: NO_DAILY_BUDGET,
         adminMerge: false,
+        rulesCheck: { usd: 2, model: null },
       },
       dailySpendUsd: 0,
       paused: false,
@@ -409,6 +410,7 @@ test("limits: a factory without settings uses the env defaults, a saved one its 
     defaults,
     dailyBudget: NO_DAILY_BUDGET,
     adminMerge: false,
+    rulesCheck: { usd: 2, model: null },
   });
 
   const saved = await call("PUT", "f/harbor/settings/limits", {
@@ -431,6 +433,7 @@ test("limits: a factory without settings uses the env defaults, a saved one its 
       defaults,
       dailyBudget: NO_DAILY_BUDGET,
       adminMerge: false,
+      rulesCheck: { usd: 2, model: null },
     },
   });
   assert.deepEqual(limitsOf(create(harborId)), [5, 3, 0, 120, 3]);
@@ -466,6 +469,7 @@ test("limits: a factory without settings uses the env defaults, a saved one its 
     defaults,
     dailyBudget: NO_DAILY_BUDGET,
     adminMerge: false,
+    rulesCheck: { usd: 2, model: null },
   });
   assert.deepEqual(limitsOf(create(harborId)), [15, 3, 4, 120, 3]);
 });

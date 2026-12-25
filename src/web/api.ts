@@ -406,6 +406,14 @@ const messageBody = (hint: string) =>
     if (!parsed.success) return c.json(apiError("invalid", hint), 400);
     return parsed.data;
   });
+const rulesDecisionBody = jsonBody(
+  z.strictObject({
+    ids: z.array(z.number().int().positive()).min(1).max(200),
+    decision: z.enum(["approve", "refuse", "undo"]),
+  }),
+  "Invalid decision",
+);
+
 /** The commit the Operator saw when confirming a merge. */
 const mergeBody = validator("json", (value, c) => {
   const parsed = z
@@ -792,6 +800,37 @@ function createFactoryApi(
               404,
             ),
       )
+      // The rules check (ADR 0008 rule 1): its last run, what it proposes and
+      // what Nakara applied, and the Operator's decisions.
+      .get("/rules", (c) => {
+        const id = c.var.factory.record?.id;
+        if (id === undefined)
+          return c.json(apiError("not_found", "Factory not found"), 404);
+        return c.json(
+          {
+            check: store.repos.rules.latest(id),
+            proposals: store.repos.rules.open(id),
+          },
+          200,
+        );
+      })
+      .post("/rules/check", (c) => {
+        const started = c.var.factory.rules?.start();
+        if (!started)
+          return c.json(apiError("not_found", "Factory not found"), 404);
+        return started.ok
+          ? c.json({ ok: true }, 202)
+          : c.json(apiError("policy", started.reason), 409);
+      })
+      .post("/rules/decide", rulesDecisionBody, async (c) => {
+        const { ids, decision } = c.req.valid("json");
+        const decided = await c.var.factory.rules?.decide(ids, decision);
+        if (!decided)
+          return c.json(apiError("not_found", "Factory not found"), 404);
+        return decided.ok
+          ? c.json({ ok: true }, 200)
+          : c.json(apiError("policy", decided.reason), 409);
+      })
       // A factory's MCP servers and the Connectors Conversations read (#188).
       .route("/connectors", connectorRoutes())
       .get("/items", (c) =>
@@ -1086,6 +1125,10 @@ export function createApi(
     gh: (args) => wizard.gh(args),
     scaffold: scaffoldDeps,
     clone: wizard.clone ?? ensureBareClone,
+    // With clones of its own the wizard is offline (tests, the smoke server).
+    ...(!wizard.clone && {
+      checkRules: (factory: Factory) => void factory.rules?.start(),
+    }),
     checkout: ghCheckout(wizard.gh),
     git: (args, cwd) => run("git", args, cwd),
   });

@@ -96,6 +96,28 @@ export const validBaseBranch = (branch: string): boolean =>
 export const needsInput = (format: string): boolean =>
   parse(format).some((p) => p.kind === "choice" || p.kind === "value");
 
+/** Whether `branch` could have been named by `format`. */
+export function matchesFormat(format: string, branch: string): boolean {
+  const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const parts = parse(format);
+  // Each free part multiplies the work of a match, and a model wrote the format.
+  if (parts.filter((p) => p.kind === "title" || p.kind === "value").length > 3)
+    return false;
+  const pattern = parts
+    .map((p) =>
+      p.kind === "text"
+        ? literal(p.text)
+        : p.kind === "id"
+          ? "\\d+"
+          : p.kind === "choice"
+            ? `(?:${p.options.map(literal).join("|")})`
+            : "[^/]+",
+    )
+    .join("");
+  // Nobody names a branch this long; a short text keeps the match cheap.
+  return branch.length <= 200 && new RegExp(`^${pattern}$`, "i").test(branch);
+}
+
 /** What of `format` the Foreman gives, in words for it. */
 export const inputsOf = (format: string): string =>
   parse(format)
