@@ -30,13 +30,17 @@ test("the sidebar lists every factory, and Inbox and Runs filter by factory", as
       "href",
       new RegExp(`/f/${slug}/threads$`),
     );
-    const inbox = await (
-      await page.request.get(`./api/inbox?factory=${slug}`)
-    ).json();
-    expect(inbox.counts.all).toBeGreaterThan(0);
-    await expect(row).toHaveAccessibleDescription(
-      new RegExp(`${inbox.counts.all} waiting`),
-    );
+    // Another spec may decide Harbor's proposed rules meanwhile.
+    await expect(async () => {
+      const inbox = await (
+        await page.request.get(`./api/inbox?factory=${slug}`)
+      ).json();
+      expect(inbox.counts.all).toBeGreaterThan(0);
+      await expect(row).toHaveAccessibleDescription(
+        new RegExp(`${inbox.counts.all} waiting`),
+        { timeout: 500 },
+      );
+    }).toPass();
   }
   // On the Inbox no factory is open, so none lists its pages.
   await expect(factories.getByRole("group")).toHaveCount(0);
@@ -59,7 +63,7 @@ test("the sidebar lists every factory, and Inbox and Runs filter by factory", as
     page
       .getByRole("group", { name: "Filter by kind" })
       .getByRole("button", { name: /^All \d+$/ }),
-  ).toHaveText("All 1");
+  ).toHaveText(/^All [12]$/);
   await page.screenshot({
     path: testInfo.outputPath("inbox-harbor.png"),
     fullPage: true,

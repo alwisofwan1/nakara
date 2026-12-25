@@ -161,6 +161,37 @@ export class RulesRepository extends Repository {
     ).map(proposal);
   }
 
+  /**
+   * What the checks after `seen` left open: how many rules wait, how many
+   * Nakara applied, and the last of those checks. Null when nothing is open.
+   */
+  news(
+    factoryId: number,
+    seen: number,
+  ): { check: number; at: string; waiting: number; applied: number } | null {
+    const row = this.get<{
+      check_id: number | null;
+      at: string;
+      waiting: number;
+      applied: number;
+    }>(
+      `SELECT MAX(check_id) AS check_id, MAX(created_at) AS at,
+              TOTAL(status = 'waiting') AS waiting, TOTAL(status = 'applied') AS applied
+       FROM rules_proposals
+       WHERE factory_id = ? AND status IN ('waiting', 'applied') AND check_id > ?`,
+      factoryId,
+      seen,
+    );
+    return row && row.check_id !== null
+      ? {
+          check: row.check_id,
+          at: row.at,
+          waiting: row.waiting,
+          applied: row.applied,
+        }
+      : null;
+  }
+
   /** Whether the Operator refused or undid this same rule before. */
   declined(
     factoryId: number,

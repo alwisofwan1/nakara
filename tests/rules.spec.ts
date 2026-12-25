@@ -10,7 +10,22 @@ test("Proposed rules: evidence, approve into factory.yaml, refuse, undo and the 
   test.skip(testInfo.project.name === "dev");
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto("./f/harbor/settings");
+  await page.goto("./inbox?factory=harbor");
+  const news = page.getByRole("list", { name: "Proposed rules" });
+  await expect(news).toContainText(
+    "2 rules wait for you. It applied 1 branch rule, and you can undo it.",
+  );
+  if (testInfo.project.name === "root") {
+    await page.screenshot({ path: testInfo.outputPath("rules-inbox.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("./inbox?factory=harbor");
+    await expect(news).toBeVisible();
+    expect(await noOverflow(page)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("rules-inbox-390.png") });
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+  await news.getByRole("link", { name: "Look at the rules" }).click();
+  await expect(page).toHaveURL(/\/f\/harbor\/settings#settings-rules$/);
   const box = page.getByRole("region", { name: "Proposed rules" });
   const waiting = box.getByRole("list", { name: "Rules that wait for you" });
   await expect(waiting.getByText("uv sync npm ci")).toBeVisible();

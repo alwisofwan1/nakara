@@ -68,6 +68,7 @@ Done when:
 What building it settled:
 
 - A check is not a **Run**: it has its own table, because a **Run** always belongs to a **Work Item** or a **Conversation**. Its cost counts toward the **Daily Budget**.
+- The **Inbox** has one card per **Factory** for a check's news. Dismissing it decides nothing.
 - What the container lacks is listed; the change that fixes it is not made yet.
 
 Hooks: the proposal lists the project's hooks and what each one runs. The **Operator** allows them; all others stay off.

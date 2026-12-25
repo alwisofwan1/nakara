@@ -264,6 +264,16 @@ export const dismissConnectorAlert = (factory: string, name: string) =>
     "Unable to dismiss",
   );
 
+/** Hides the Inbox card of proposed rules until a later check finds more. */
+export const dismissRules = (factory: string, check: number) =>
+  body(
+    client.inbox.rules[":factory"].dismiss.$post({
+      param: { factory },
+      json: { check },
+    }),
+    "Unable to dismiss the proposed rules",
+  );
+
 /** Tests a Connector as factory.yaml has it, in the Foreman's sandbox (#243); kept as its last read. */
 export const testConnector = (slug: string, name: string) =>
   body(

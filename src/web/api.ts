@@ -91,6 +91,7 @@ import { readItem } from "./item-detail.ts";
 import {
   approvalDecision,
   connectorDismissKey,
+  rulesDismissKey,
   inboxQuery,
   lessonDecision,
   readInbox,
@@ -209,6 +210,7 @@ export type {
   InboxKind,
   InboxLessonDto,
   InboxLoginDto,
+  InboxRulesDto,
   InboxReachDto,
   LessonDecision,
 } from "./inbox.ts";
@@ -1657,6 +1659,28 @@ export function createApi(
       );
       return c.json({ ok: true }, 200);
     })
+    // The Inbox card of proposed rules, dismissed until a later check. The
+    // check the page showed is named, so a newer one is not hidden unseen.
+    .post(
+      "/inbox/rules/:factory/dismiss",
+      jsonBody(
+        z.strictObject({ check: z.number().int().positive() }),
+        "Invalid check",
+      ),
+      (c) => {
+        const factory = store.repos.factories.factory(c.req.param("factory"));
+        const { check } = c.req.valid("json");
+        const latest = factory && store.repos.rules.latest(factory.id);
+        if (!factory || !latest || check > latest.id)
+          return c.json(apiError("not_found", "No such rules check"), 404);
+        const key = rulesDismissKey(factory.id);
+        store.setKv(
+          key,
+          String(Math.max(check, Number(store.getKv(key) ?? 0))),
+        );
+        return c.json({ ok: true }, 200);
+      },
+    )
     .post("/approvals/:id", approvalParam, decisionBody, (c) => {
       const { id } = c.req.valid("param");
       const { decision, answer } = c.req.valid("json");

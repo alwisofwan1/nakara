@@ -33,6 +33,7 @@ function useWaiting(): Map<string, number> {
     ...data.lessons,
     ...data.logins,
     ...data.connectors,
+    ...data.rules,
   ])
     waiting.set(factory, (waiting.get(factory) ?? 0) + 1);
   return waiting;

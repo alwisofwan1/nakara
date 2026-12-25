@@ -143,7 +143,7 @@ function inbox(
   const { entries, counts } = readInbox(store, { factoryId }, now);
   const other = counts.all - entries.length;
   const more = other
-    ? `\n\n${other} more in the Inbox (budget holds, lessons or logins).`
+    ? `\n\n${other} more in the Inbox (such as budget holds, lessons, logins or proposed rules).`
     : "";
   if (!entries.length) return `Nothing needs you.${more}`;
   const lines = entries.map(

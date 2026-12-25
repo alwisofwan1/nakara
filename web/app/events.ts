@@ -25,8 +25,9 @@ const QUERY_KEYS: Record<ChangeEvent["type"], string[]> = {
   // A factory's Settings page lists its definition's history.
   definition: ["definition", "factories"],
   creation: ["creation"],
-  // The New work form starts from the factory's budget and Spec rule.
-  factories: ["factories", "new-work"],
+  // The New work form starts from the factory's budget and Spec rule. The
+  // Inbox and its badge show a rules check's news.
+  factories: ["factories", "new-work", "inbox", "status"],
   // A factory's Threads feed and Home list Conversations beside Work Items.
   // Titles, new and deleted Conversations also change what ⌘K finds.
   conversations: ["conversations", "timeline", "conversation-search"],
