@@ -1,3 +1,4 @@
+import { BUDGET_RAISE_MAX_USD } from "../domain/policy.ts";
 import { readFileSync } from "node:fs";
 import { MAX_ATTEMPTS } from "../db/attempts.ts";
 import { pickAttempt } from "../orchestrator/attempts.ts";
@@ -384,6 +385,15 @@ const refusedWrite = (code: string, message: string, errors: Problem[]) => ({
 /** Creating or deleting an agent always changes the tree, so it always reloads. */
 const reloaded = (reload: LoadResult | null): CheckResultDto =>
   reload ? checkResultDto(reload) : { ok: true, errors: [], warnings: [] };
+
+/** Raise budget: without an amount it adds one step. */
+const raiseBudgetBody = jsonBody(
+  z.strictObject({
+    amountUsd: z.number().min(1).max(BUDGET_RAISE_MAX_USD).optional(),
+    addReview: z.boolean().optional(),
+  }),
+  "Invalid amount",
+);
 
 const messageBody = (hint: string) =>
   validator("json", (value, c) => {
@@ -1495,9 +1505,9 @@ export function createApi(
         return c.json({ picked: attempt }, 200);
       },
     )
-    .post("/items/:id/raise-budget", itemParam, (c) => {
+    .post("/items/:id/raise-budget", itemParam, raiseBudgetBody, (c) => {
       const { id } = c.req.valid("param");
-      const result = orchestrator(id).raiseBudget(id);
+      const result = orchestrator(id).raiseBudget(id, c.req.valid("json"));
       if (!result.ok)
         return result.code === "not_found"
           ? c.json(apiError("not_found", result.reason), 404)

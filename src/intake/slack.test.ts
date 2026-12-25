@@ -651,6 +651,16 @@ test("notify: a waiting Spec or Question, a ready Pull Request and a pause each 
     String(posts[3]?.text),
     /It reached its Budget \(\$16\.00 of \$15\.00\)/,
   );
+  // A raise makes room; coming close to the new Budget warns once, ahead of it.
+  store.updateItem(item.id, { budget_usd: 30 });
+  store.addCost(item.id, 6);
+  store.addCost(item.id, 1);
+  await settle();
+  assert.equal(posts.length, 5);
+  assert.match(
+    String(posts[4]?.text),
+    /It has spent \$25\.00 of its \$30\.00 Budget/,
+  );
   assert.ok(posts.every((p) => p.channel === "C0NEEDS"));
 });
 

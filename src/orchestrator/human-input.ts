@@ -393,16 +393,23 @@ export class HumanInput {
     return { ok: true, run: queued };
   }
 
-  /** Add one budget step; an item its budget had stopped wakes the foreman. */
+  /**
+   * Add `amountUsd` to the budget, and with `addReview` a review in the same
+   * step; an item its budget had stopped wakes the foreman, once for both.
+   */
   raiseBudget(
     itemId: number,
+    {
+      amountUsd,
+      addReview = false,
+    }: { amountUsd?: number | undefined; addReview?: boolean | undefined } = {},
   ):
     | { ok: true; item: WorkItem }
     | { ok: false; code: "not_found" | "policy"; reason: string } {
     const item = this.store.item(itemId);
     if (!item)
       return { ok: false, code: "not_found", reason: "Work item not found." };
-    const raised = raiseBudget(policyState(item));
+    const raised = raiseBudget(policyState(item), amountUsd);
     if (!raised.ok) return { ok: false, code: "policy", reason: raised.reason };
     const budgetUsd = raised.next.budgetUsd;
     this.store.transaction(() => {
@@ -420,6 +427,10 @@ export class HumanInput {
           budgetUsd: budgetUsd.toFixed(2),
           costUsd: item.cost_usd.toFixed(2),
         });
+      // Read again: the raise above may have made the item active.
+      const now = this.store.item(itemId);
+      const review = addReview && now && raiseReviewLimit(policyState(now));
+      if (now && review && review.ok) this.applyReviewRaise(now, review);
     });
     this.pump();
     // biome-ignore lint/style/noNonNullAssertion: The item was read above.
@@ -473,39 +484,45 @@ export class HumanInput {
       return { ok: false, code: "not_found", reason: "Work item not found." };
     const raised = raiseReviewLimit(policyState(item));
     if (!raised.ok) return { ok: false, code: "policy", reason: raised.reason };
-    const maxReviews = raised.next.maxReviews;
-    this.store.transaction(() => {
-      this.store.updateItem(itemId, {
-        max_reviews: maxReviews,
-        status: raised.next.status,
-      });
-      this.store.addMessage(
-        itemId,
-        "human",
-        `Raised the review limit to ${maxReviews} review${maxReviews === 1 ? "" : "s"}.`,
-      );
-      if (!raised.unblocked) return;
-      // The foreman asked how to go on once the reviews were used up: the
-      // raise is the Operator's answer, so the question does not stay open
-      // (#100). The event below is its one wake-up.
-      const question = this.store
-        .approvals(itemId)
-        .find((a) => a.kind === "question" && a.status === "pending");
-      if (question)
-        this.store.resolveApproval(
-          question.id,
-          "answered",
-          `Added a review: the limit is now ${maxReviews}.`,
-        );
-      this.store.addEvent(itemId, "review_limit_raised", {
-        maxReviews: String(maxReviews),
-        reviewCount: String(item.review_count),
-        ...(question ? { answered: question.prompt.slice(0, 300) } : {}),
-      });
-    });
+    this.store.transaction(() => this.applyReviewRaise(item, raised));
     this.pump();
     // biome-ignore lint/style/noNonNullAssertion: The item was read above.
     return { ok: true, item: this.store.item(itemId)! };
+  }
+
+  /** Record a raised review limit; the caller holds the transaction and pumps. */
+  private applyReviewRaise(
+    item: WorkItem,
+    raised: Extract<ReturnType<typeof raiseReviewLimit>, { ok: true }>,
+  ): void {
+    const maxReviews = raised.next.maxReviews;
+    this.store.updateItem(item.id, {
+      max_reviews: maxReviews,
+      status: raised.next.status,
+    });
+    this.store.addMessage(
+      item.id,
+      "human",
+      `Raised the review limit to ${maxReviews} review${maxReviews === 1 ? "" : "s"}.`,
+    );
+    if (!raised.unblocked) return;
+    // The foreman asked how to go on once the reviews were used up: the
+    // raise is the Operator's answer, so the question does not stay open
+    // (#100). The event below is its one wake-up.
+    const question = this.store
+      .approvals(item.id)
+      .find((a) => a.kind === "question" && a.status === "pending");
+    if (question)
+      this.store.resolveApproval(
+        question.id,
+        "answered",
+        `Added a review: the limit is now ${maxReviews}.`,
+      );
+    this.store.addEvent(item.id, "review_limit_raised", {
+      maxReviews: String(maxReviews),
+      reviewCount: String(item.review_count),
+      ...(question ? { answered: question.prompt.slice(0, 300) } : {}),
+    });
   }
 
   /** Cancel the work item: its queued and running runs, pending events and workspace. */

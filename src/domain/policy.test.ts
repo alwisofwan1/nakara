@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   attemptRuns,
   BUDGET_STEP_USD,
+  budgetLow,
   check,
   checkRetry,
   decideSpec,
@@ -689,6 +690,26 @@ test("raise budget adds one step and unblocks a budget-stopped item", () => {
   assert.equal(raised.unblocked, true);
   assert.equal(raised.next.status, "active");
   assert.equal(check(raised.next, dispatch("TRIAGE"), repos).ok, true);
+});
+
+test("raise budget adds the amount asked for, within its bounds", () => {
+  const raised = raiseBudget({ ...fresh, costUsd: 25 }, 50);
+  assert.ok(raised.ok);
+  assert.equal(raised.next.budgetUsd, 60);
+  assert.equal(raised.unblocked, true);
+  for (const amount of [0, -5, Number.NaN, 1001])
+    assert.equal(raiseBudget(fresh, amount).ok, false, String(amount));
+});
+
+test("a budget is low from 80% until it is spent", () => {
+  const low = (costUsd: number) => budgetLow({ costUsd, budgetUsd: 10 });
+  assert.deepEqual([7.99, 8, 9.99, 10, 12].map(low), [
+    false,
+    true,
+    true,
+    false,
+    false,
+  ]);
 });
 
 test("raise budget does not wake an item its budget was not stopping", () => {

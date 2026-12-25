@@ -577,8 +577,11 @@ export class Factory {
     return this.owner(itemId).human.retry(itemId);
   }
 
-  raiseBudget(itemId: number) {
-    return this.owner(itemId).human.raiseBudget(itemId);
+  raiseBudget(
+    itemId: number,
+    raise?: Parameters<HumanInput["raiseBudget"]>[1],
+  ) {
+    return this.owner(itemId).human.raiseBudget(itemId, raise);
   }
 
   raiseReviewLimit(itemId: number) {

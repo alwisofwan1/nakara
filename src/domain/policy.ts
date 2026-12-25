@@ -682,8 +682,17 @@ export const RUN_STEP = 10;
 const closed = (state: PolicyState) =>
   state.stage === "complete" || state.stage === "cancelled";
 
-/** How much one Raise budget adds to the work item's budget. */
+/** How much Raise budget adds to the work item's budget when no amount is given. */
 export const BUDGET_STEP_USD = 10;
+/** The most one Raise budget may add. */
+export const BUDGET_RAISE_MAX_USD = 1000;
+/** The share of its budget at which a work item is low on it: the operator hears it once, ahead of the cap. */
+export const BUDGET_LOW_RATIO = 0.8;
+
+/** Close to the budget but not at it yet. */
+export const budgetLow = (state: Pick<PolicyState, "costUsd" | "budgetUsd">) =>
+  state.costUsd < state.budgetUsd &&
+  state.costUsd >= state.budgetUsd * BUDGET_LOW_RATIO;
 
 /**
  * The operator retries a failed agent run. It spends budget but is not a
@@ -703,9 +712,10 @@ export function checkRetry(state: PolicyState): Verdict {
   return { ok: true, next: { ...state, status: "active" } };
 }
 
-/** The operator adds BUDGET_STEP_USD; `unblocked` says the item was stopped by its budget and no longer is. */
+/** The operator adds `amountUsd`; `unblocked` says the item was stopped by its budget and no longer is. */
 export function raiseBudget(
   state: PolicyState,
+  amountUsd = BUDGET_STEP_USD,
 ):
   | { ok: true; next: PolicyState; unblocked: boolean }
   | { ok: false; reason: string } {
@@ -714,7 +724,12 @@ export function raiseBudget(
       ok: false,
       reason: `The work item is ${state.stage}; its budget is final.`,
     };
-  const next = { ...state, budgetUsd: state.budgetUsd + BUDGET_STEP_USD };
+  if (!(amountUsd > 0 && amountUsd <= BUDGET_RAISE_MAX_USD))
+    return {
+      ok: false,
+      reason: `Raise the budget by more than $0 and at most $${BUDGET_RAISE_MAX_USD}.`,
+    };
+  const next = { ...state, budgetUsd: state.budgetUsd + amountUsd };
   // Still held by its run limit, the item stays as it is.
   const unblocked =
     budgetSpent(state) && !budgetSpent(next) && !runsUsed(state);

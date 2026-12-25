@@ -1866,6 +1866,56 @@ test("Add review raises the item's review limit and wakes the foreman", async (t
   assert.equal(factory.raiseReviewLimit(9999).ok, false);
 });
 
+test("one Raise budget adds an amount and a review, answers the question and wakes the foreman", async () => {
+  const store = new Store(":memory:", { defaultBudgetUsd: 10 });
+  const factory = new Factory(
+    store,
+    loadConfig({ NAKARA_GITHUB_MIRROR: "false" }),
+  );
+  let pumps = 0;
+  factory.pump = async () => {
+    pumps++;
+  };
+  const item = store.createItem({
+    title: "Raise both",
+    request: "Test",
+    source: "manual",
+  });
+  store.updateItem(item.id, {
+    stage: "reviewing",
+    status: "waiting_human",
+    review_count: 1,
+    max_reviews: 1,
+  });
+  store.addCost(item.id, 12);
+  const question = store.addApproval(item.id, "question", "How now?", null);
+  const raised = factory.raiseBudget(item.id, {
+    amountUsd: 25,
+    addReview: true,
+  });
+  assert.ok(raised.ok);
+  assert.equal(raised.item.budget_usd, 35);
+  assert.equal(raised.item.max_reviews, 2);
+  assert.equal(raised.item.status, "active");
+  assert.equal(pumps, 1);
+  assert.deepEqual(
+    store.pendingEvents(item.id).map((e) => e.kind),
+    ["budget_raised", "review_limit_raised"],
+  );
+  assert.equal(
+    store.approvals(item.id).find((a) => a.id === question)?.status,
+    "answered",
+  );
+  // A refused amount changes nothing, the reviews included.
+  const refused = factory.raiseBudget(item.id, {
+    amountUsd: 5000,
+    addReview: true,
+  });
+  assert.equal(refused.ok ? "" : refused.code, "policy");
+  assert.equal(store.item(item.id)?.max_reviews, 2);
+  store.db.close();
+});
+
 test("a due verify starts after the foreman's turn and again at startup, and keeps the item from stalling (#98)", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "nakara-verify-due-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -981,9 +981,15 @@ export const retryItem = (id: number) =>
     "Unable to retry the run",
   );
 
-export const raiseBudget = (id: number) =>
+export const raiseBudget = (
+  id: number,
+  raise: { amountUsd: number; addReview: boolean },
+) =>
   body(
-    client.items[":id"]["raise-budget"].$post({ param: { id: String(id) } }),
+    client.items[":id"]["raise-budget"].$post({
+      param: { id: String(id) },
+      json: raise,
+    }),
     "Unable to raise the budget",
   );
 

@@ -20,6 +20,8 @@ import {
   GateChecks,
   type Item,
   money,
+  RaiseBudgetButton,
+  reviewsUsedUp,
   RUN_STATUS,
   useItemMutation,
   useNow,
@@ -130,8 +132,7 @@ function ReviewsProp({ item }: { item: Item }) {
   const { used, max } = item.counters.reviews;
   const raise = useItemMutation(() => raiseReviewLimit(item.id));
   const usedUp = used >= max;
-  const offer =
-    usedUp && !item.closed && item.details.pr && !item.details.pr.merged;
+  const offer = reviewsUsedUp(item);
   return (
     <Prop label="Reviews">
       <span className="flex items-center justify-end gap-2">
@@ -238,7 +239,17 @@ export function Properties({ item, now: page }: { item: Item; now: number }) {
           </span>
           <span className="text-muted">{Math.round(budget.ratio * 100)}%</span>
         </p>
-        <BudgetBar ratio={budget.ratio} exhausted={budget.exhausted} />
+        <BudgetBar {...budget} />
+        {!item.closed && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {budget.low && (
+              <span className="text-caption text-attn">
+                Close to its limit. At the limit, work stops.
+              </span>
+            )}
+            <RaiseBudgetButton item={item} />
+          </div>
+        )}
         <dl className="flex flex-col gap-2">
           <ReviewsProp item={item} />
           <Prop label="Revisions">
@@ -264,6 +275,26 @@ export function Properties({ item, now: page }: { item: Item; now: number }) {
         </section>
       )}
       <Attempts item={item} />
+      {item.agentCosts.length > 0 && (
+        <section
+          className="flex flex-col gap-2"
+          aria-labelledby={`costs-${item.id}`}
+        >
+          <h2 id={`costs-${item.id}`} className="pane-heading">
+            Cost by agent
+          </h2>
+          <dl className="flex flex-col gap-2">
+            {item.agentCosts.map(({ agent, runs, costUsd }) => (
+              <Prop key={agent} label={agent}>
+                <span className="text-caption text-muted">
+                  {runs} {runs === 1 ? "run" : "runs"} ·{" "}
+                </span>
+                <span className="tabular-nums">{money(costUsd)}</span>
+              </Prop>
+            ))}
+          </dl>
+        </section>
+      )}
       <section className="flex flex-col gap-2">
         <h2 className="pane-heading">Runs</h2>
         {item.runs.length === 0 ? (
