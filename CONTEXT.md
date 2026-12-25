@@ -31,6 +31,18 @@ _Avoid_: Local definition
 **Repository Definition**:
 A **Definition** kept in a folder of one of the **Factory**'s own repositories.
 
+**Meta Repository**:
+The one repository of a **Factory**, marked by the **Operator**, whose folder holds the **Factory**'s other repositories as separate clones and whose instructions apply to all of them.
+_Avoid_: Monorepo (one repository with many packages), parent repo, root repo
+
+**Repository Rules**:
+What a **Definition** says about working in one repository: its base branch, its branch name format and its setup.
+_Avoid_: Repo config, conventions, repository profile
+
+**Rules Proposal**:
+The **Meta Repository** and **Repository Rules** that a read-only **Run** suggests for a **Factory**, each with its evidence; nothing applies until the **Operator** approves it.
+_Avoid_: Detection, scan result
+
 **Agent**:
 A named worker in a **Definition**, with one **Agent Type** and one **Harness**.
 _Avoid_: Bot, worker, role
@@ -96,15 +108,18 @@ The Operator can also pause a **Factory**, which stops its **Work Items** from s
 _Avoid_: Suspended, halted
 
 **Spec**:
-The written plan for a **Work Item**, committed to its **Pull Request**, that a human must approve before implementation.
+The written plan for a **Work Item**, committed to one of its **Pull Requests**, that a human must approve before implementation.
 _Avoid_: Design doc, plan, spec PR
 
 **Spec rule**:
 Whether a **Factory** writes a **Spec** before code: always, when asked (the **Work Item** asks for one, or the **Foreman** decides) or never. A **Work Item** copies its factory's rule when it is created. Under always, neither implement nor the **Handoff** proceeds until a **Spec** is approved; a factory whose definition has no SPEC agent cannot meet that, so Settings warns and the **Foreman** is told to ask the human.
 
 **Pull Request**:
-The single pull request that carries a **Work Item**'s change, first as a draft and later ready for a human to merge.
+The one pull request that carries a **Work Item**'s change to one repository, first as a draft and later ready for a human to merge.
 _Avoid_: PR as a separate "spec PR" and "implementation PR"
+
+**Merge Order**:
+The order in which a human merges a **Work Item**'s **Pull Requests**, suggested by the **Foreman** and changeable by the **Operator**.
 
 **Event**:
 A fact recorded on a **Work Item** that wakes the **Foreman**.
@@ -160,10 +175,10 @@ The rules in code that allow or refuse every **Foreman** action.
 _Avoid_: Guardrail (as a noun for a single rule, use "policy rule")
 
 **Handoff**:
-The **Stage** where the factory has marked the pull request ready and a human must merge or close it.
+The **Stage** where the factory has marked every **Pull Request** of the **Work Item** ready and a human must merge or close them.
 
 **Handoff Gate**:
-The conditions a **Pull Request** must meet before **Handoff**: the work is pushed to it, its CI passes, and any checks its factory adds (Review accepted, Verification passed).
+The conditions every **Pull Request** of a **Work Item** must meet before **Handoff**: the work is pushed to it, it targets its repository's base branch, its CI passes, and any checks its factory adds (Review accepted, Verification passed).
 _Avoid_: CI gate, merge gate
 
 ### Humans
@@ -222,27 +237,29 @@ A summary of what **Factories** did and what waits on the **Operator**, built fr
 _Avoid_: Digest (that is the scheduled **Report** posted to **Home**), summary
 
 **Linked Work Item**:
-A **Work Item** that waits for another **Work Item**, possibly in another **Factory**, and starts no **Run** until that one's **Pull Request** merges.
+A **Work Item** that waits for another **Work Item**, possibly in another **Factory**, and starts no **Run** until all of that one's **Pull Requests** merge.
 _Avoid_: Dependency, sub-task, blocked item
 
 ## Relationships
 
 - A **Factory** has exactly one **Definition** and owns one or more repositories; a repository belongs to at most one **Factory**
+- A **Factory** has at most one **Meta Repository**; its other repositories sit inside that one's folder
 - A **Definition** has exactly one **Foreman** and zero or more other **Agents** and **Automations**
 - A **Work Item** has zero or one **Tracking Issue**
-- A **Work Item** targets exactly one repository and has at most one **Pull Request**; work across two repositories is two **Work Items**
+- A **Work Item** targets one or more repositories of its **Factory** and has at most one **Pull Request** in each; work across two **Factories** is two **Work Items**
+- A **Work Item** has one **Budget**, however many repositories it targets, and each **Review** judges all its **Pull Requests** together
 - A **Work Item** belongs to exactly one **Factory** and has many **Events**, **Runs**, **Messages** and **Approvals**
 - A **Conversation** belongs to one **Factory** or to **Home**, and has many **Messages** and **Conversation Turns**
 - A **Conversation** may become zero or more **Work Items**; each such **Work Item** links back to it, carries the **Conversation**'s transcript to its first **Foreman Turn**, and shows live in the **Conversation**
 - The **Operator** can permanently delete an archived **Conversation**; its **Messages**, attachments and **Conversation Turns** go with it, and its **Work Items** stay without the link back
 - A **Conversation Turn** belongs to exactly one **Foreman**; a **Conversation** with **Mentions** of two **Factories** gets one turn from each **Foreman**, each billed to its own **Factory**
 - A **Work Item** waits for at most one other **Work Item**; the waits never form a cycle
-- A **Linked Work Item** starts when the other's **Pull Request** merges; if the other closes without merging, it waits for the **Operator** to go on without it or cancel it
+- A **Linked Work Item** starts when all of the other's **Pull Requests** merge; if the other closes without merging, it waits for the **Operator** to go on without it or cancel it
 - An **Event** is handled by exactly one **Foreman Turn**; a **Foreman Turn** may dispatch **Agent Runs**
 - An **Agent Run**'s report is an **Event** that wakes the next **Foreman Turn**
 - A **Scorer** samples each succeeded **Agent Run** of its **Agents** at most once; a sampled one gets one **Score Run**
 - A **Work Item** gets a capped number of **Reviews** (one by default) and **Revisions**; a review run that is stopped or fails before stating a **Review Verdict** is not a **Review** and does not count
-- A **Work Item** with a **Pull Request** reaches complete only after a human merges it; one without a **Pull Request** completes with a summary
+- A **Work Item** reaches complete only after a human merges all its **Pull Requests**; one without a **Pull Request** completes with a summary
 
 ## Example dialogue
 
@@ -253,6 +270,8 @@ _Avoid_: Dependency, sub-task, blocked item
 
 ## Flagged ambiguities
 
+- "at most one **Pull Request**" was the rule for a whole **Work Item** — resolved by ADR-0008: at most one per repository. Until `docs/specs/meta-repositories.md` is built, the code still holds one repository layout side by side and one **Pull Request** per **Work Item**.
+
 - "conversation" named the time-ordered thread of a **Work Item** in the UI (`conversation.tsx`) before **Conversation** existed — resolved: that is the **Work Item**'s thread; **Conversation** is only the read-only talk with a **Foreman**.
 
 - "task" appears in the `complete_task` action but means **Work Item** — resolved: use **Work Item**.
@@ -262,4 +281,4 @@ _Avoid_: Dependency, sub-task, blocked item
 - The Warp-derived agent prompts called the **Foreman** "the orchestrator" and the **Tracking Issue** "the work item" — resolved: the bundled definition now uses **Foreman** and **Tracking Issue**.
 - "requester" was the issue author for GitHub intake and the string "schedule" for scheduled work — resolved: the **Requester** is whoever applied the **Factory Label**, and scheduled work has none.
 - "Harness" `claude` and `claude-code` name the same CLI — resolved: one **Harness**, two spellings in the definition format.
-- "spec PR" in the UI suggested a second pull request — resolved: the **Spec** lives in the one **Pull Request**; the UI labels its link "Spec". When an implement run opens its own PR anyway, the UI still shows both links, as a tolerated deviation.
+- "spec PR" in the UI suggested a second pull request — resolved: the **Spec** lives in a **Pull Request** that also carries the change; the UI labels its link "Spec". When an implement run opens its own PR anyway, the UI still shows both links, as a tolerated deviation.
