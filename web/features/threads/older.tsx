@@ -5,7 +5,13 @@ import type {
   InfiniteData,
   UseInfiniteQueryResult,
 } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   ConversationSummaryDto,
   ThreadItemDto,
@@ -71,7 +77,11 @@ export function Older({
     fetchNextPage,
   } = pages;
   const loaded = pages.data?.pages.length ?? 0;
+  // Counts settled loads, so the line is watched again after each one: a
+  // refresh can cancel a load before it ever renders as fetching.
+  const [settled, setSettled] = useState(0);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: watches again once a load has settled.
   useEffect(() => {
     const at = line.current;
     if (!at || !hasNextPage || isFetchingNextPage || isFetchNextPageError)
@@ -81,13 +91,19 @@ export function Older({
         if (!entry?.isIntersecting) return;
         near.disconnect();
         kept.current = firstInView();
-        void fetchNextPage();
+        void fetchNextPage().finally(() => setSettled((n) => n + 1));
       },
       { rootMargin: "100% 0px 0px 0px" },
     );
     near.observe(at);
     return () => near.disconnect();
-  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
+  }, [
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+    settled,
+  ]);
 
   // The page above is in: put back what was being read.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when a page is added.
