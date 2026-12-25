@@ -751,6 +751,50 @@ test("the feed loads older posts as it nears the top, keeps the post in view, an
   await page.screenshot({ path: testInfo.outputPath("feed-beginning.png") });
 });
 
+test("older posts still load when live updates reconnect as the feed asks for them", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // The reconnect lands right after the request, before the page has rendered
+  // it as loading, and cancels it.
+  await page.addInitScript(() => {
+    const sources: EventSource[] = [];
+    window.EventSource = class extends EventSource {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        sources.push(this);
+      }
+    };
+    const real = window.fetch;
+    let reconnected = false;
+    window.fetch = (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!reconnected && url.includes("before=")) {
+        reconnected = true;
+        queueMicrotask(() => {
+          for (const source of sources) source.dispatchEvent(new Event("open"));
+        });
+        return new Promise((done) => setTimeout(done, 300)).then(() =>
+          real(input, init),
+        );
+      }
+      return real(input, init);
+    };
+  });
+  await page.goto("./f/lighthouse/threads");
+  const log = (n: number) =>
+    page.locator(".thread-post", {
+      has: page.getByText(`Lighthouse log ${n}`, { exact: true }),
+    });
+  await expect(log(1)).toBeInViewport();
+  await page.evaluate(() => {
+    window.dispatchEvent(new PointerEvent("pointerdown"));
+    window.scrollTo(0, 0);
+  });
+  await expect(log(60)).toBeAttached();
+  await expect(log(50)).toBeInViewport();
+});
+
 test("a link to a post past the first page loads older pages until it is there (#234)", async ({
   page,
 }) => {
