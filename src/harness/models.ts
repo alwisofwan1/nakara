@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 
+import type { ListedHarness } from "../domain/harness.ts";
+
 export interface ModelOption {
   /** The value written to agent.md and passed to the CLI. */
   id: string;
@@ -16,8 +18,6 @@ export interface ModelOption {
   efforts: string[];
   defaultEffort: string | null;
 }
-
-export type ModelHarness = "claude" | "codex" | "pi";
 
 interface ClaudeModelInfo {
   value: string;
@@ -238,17 +238,17 @@ const CACHE_MS = 60 * 60_000;
 /** Lists a harness's models, cached for an hour. */
 export class ModelCatalog {
   private readonly cache = new Map<
-    ModelHarness,
+    ListedHarness,
     { at: number; models: Promise<ModelOption[]> }
   >();
-  private readonly bins: Record<ModelHarness, string>;
+  private readonly bins: Record<ListedHarness, string>;
   private readonly probe: Record<
-    ModelHarness,
+    ListedHarness,
     (bin: string) => Promise<ModelOption[]>
   >;
   constructor(
-    bins: Record<ModelHarness, string>,
-    probe: Record<ModelHarness, (bin: string) => Promise<ModelOption[]>> = {
+    bins: Record<ListedHarness, string>,
+    probe: Record<ListedHarness, (bin: string) => Promise<ModelOption[]>> = {
       claude: probeClaude,
       codex: probeCodex,
       pi: probePi,
@@ -258,7 +258,7 @@ export class ModelCatalog {
     this.probe = probe;
   }
 
-  list(harness: ModelHarness): Promise<ModelOption[]> {
+  list(harness: ListedHarness): Promise<ModelOption[]> {
     const hit = this.cache.get(harness);
     if (hit && Date.now() - hit.at < CACHE_MS) return hit.models;
     const models = this.probe[harness](this.bins[harness]);

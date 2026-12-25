@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   type AgentDefaultsForm,
   agentDefaultsEdit,
-  harnessOf,
   revisionQueue,
   runnerFor,
 } from "./agent-defaults";
+import { harnessOf } from "../models/model-choice";
 
 const saved: AgentDefaultsForm = {
   harness: "claude",

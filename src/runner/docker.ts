@@ -14,6 +14,7 @@ import { agentTokenOf, factoryTokenVariable } from "./agent-token.ts";
 import { EGRESS_PORT } from "./egress-proxy.ts";
 import type { Logger } from "../telemetry/log.ts";
 import { run } from "./workspace.ts";
+import type { HarnessKind } from "../domain/harness.ts";
 
 export interface DockerSpec {
   image: string;
@@ -135,10 +136,7 @@ export const DEFAULT_EGRESS_ALLOW = [
  * and auth.openai.com refreshes the login. qwen reaches the gateway its
  * wrapper names, which Nakara does not know.
  */
-export const HARNESS_HOSTS: Record<
-  "claude" | "codex" | "qwen" | "pi",
-  string[]
-> = {
+export const HARNESS_HOSTS: Record<HarnessKind, string[]> = {
   claude: ["api.anthropic.com"],
   codex: ["chatgpt.com", "auth.openai.com"],
   qwen: [],

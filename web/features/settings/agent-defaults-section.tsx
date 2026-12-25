@@ -5,12 +5,12 @@ import { useState } from "react";
 import { useToast } from "../../app/toast";
 import { ApiError, factorySettingsQuery, saveFactoryFile } from "../../lib/api";
 import { problemKey, problemLocation } from "../../lib/format";
-import { ModelPicker } from "../agents/model-picker";
+import { HARNESSES, harnessInfo } from "../models/harnesses";
+import { harnessOf } from "../models/model-choice";
+import { ModelPicker } from "../models/model-picker";
 import {
   type AgentDefaultsForm,
   agentDefaultsEdit,
-  HARNESSES,
-  harnessOf,
   isSandbox,
   type RunnerOption,
   type RevisionQueue,
@@ -133,16 +133,16 @@ export function AgentDefaultsSection({
         >
           {HARNESSES.map((option) => (
             <button
-              key={option.harness}
+              key={option}
               type="button"
               className="segmented-option"
-              aria-pressed={harness === option.harness}
+              aria-pressed={harness === option}
               onClick={() => {
-                if (option.harness !== harness)
-                  edit({ harness: option.harness, model: null, effort: null });
+                if (option !== harness)
+                  edit({ harness: option, model: null, effort: null });
               }}
             >
-              {option.label}
+              {harnessInfo(option).label}
             </button>
           ))}
         </fieldset>
@@ -155,15 +155,8 @@ export function AgentDefaultsSection({
             model: form.model,
             effort: form.effort,
           }}
-          defaultLabel="the harness's own model"
-          defaultHarness={harness}
-          onChange={(next) =>
-            edit({
-              harness: next.harness ?? harness,
-              model: next.model,
-              effort: next.effort,
-            })
-          }
+          align="end"
+          onChange={edit}
         />
       </div>
       <div className="box-row">

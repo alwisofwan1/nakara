@@ -18,6 +18,7 @@ import type {
   DeleteArchivedDto,
   DeletePreviewDto,
   RunStatus,
+  ListedHarness,
 } from "../../src/web/api.ts";
 import { factories, serverUrl } from "../app/runtime";
 
@@ -881,7 +882,7 @@ export const agentQuery = (slug: string, name: string) =>
   });
 
 /** The models a harness CLI offers, as it reports them; cached by the server for an hour. */
-export const modelsQuery = (harness: "claude" | "codex" | "pi") =>
+export const modelsQuery = (harness: ListedHarness) =>
   queryOptions({
     queryKey: ["models", harness],
     queryFn: async () => {

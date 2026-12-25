@@ -44,6 +44,7 @@ import {
   modelListOf,
   readFactoryFile,
 } from "../definition/write.ts";
+import { isListedHarness } from "../domain/harness.ts";
 import { ModelCatalog } from "../harness/models.ts";
 import {
   agentDeleteInput,
@@ -168,7 +169,9 @@ import {
 
 export type { ChangeEvent };
 export type { RunStatus } from "../db.ts";
+export type { HarnessKind, ListedHarness } from "../domain/harness.ts";
 export type { AgentType, Stage } from "../domain/policy.ts";
+export type { ModelOption } from "../harness/models.ts";
 export type { ThreadItemDto, ThreadSummaryDto } from "./thread.ts";
 export type { TimelineDto, TimelinePostDto } from "./timeline.ts";
 export type {
@@ -1219,7 +1222,7 @@ export function createApi(
     // The models the harness CLI offers, asked again at most once an hour.
     .get("/models/:harness", async (c) => {
       const harness = c.req.param("harness");
-      if (harness !== "claude" && harness !== "codex" && harness !== "pi")
+      if (!isListedHarness(harness))
         return c.json(
           {
             error: {

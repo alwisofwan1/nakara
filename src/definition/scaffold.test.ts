@@ -388,6 +388,28 @@ test("implement and the foreman cannot be turned off", async () => {
   }
 });
 
+test("a chosen model and effort land in agent.md, on the same harness or another", async () => {
+  const { definition } = await created(
+    choices(
+      { kind: "nakara" },
+      {
+        agents: {
+          implement: { harness: "claude", model: "sonnet", effort: "max" },
+          // Already codex: a new model replaces the template's model and effort.
+          review: { harness: "codex", model: "gpt-x" },
+        },
+      },
+    ),
+  );
+  const harness = (name: string) => definition.agents.get(name)?.harness;
+  assert.deepEqual(harness("implement"), {
+    kind: "claude",
+    model: "sonnet",
+    effort: "max",
+  });
+  assert.deepEqual(harness("review"), { kind: "codex", model: "gpt-x" });
+});
+
 test("harness, handle and intake choices land in the tree", async () => {
   const { definition, result } = await created(
     choices(

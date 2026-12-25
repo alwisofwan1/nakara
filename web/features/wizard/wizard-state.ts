@@ -1,4 +1,5 @@
-import type { CreationInput } from "../../../src/web/api.ts";
+import type { CreationInput, HarnessKind } from "../../../src/web/api.ts";
+import { isHarness, isListed } from "../models/harnesses";
 
 /** The New factory wizard's steps. */
 export const STEPS = [
@@ -36,8 +37,12 @@ export const ROLES = [
 export type Role = (typeof ROLES)[number];
 /** The agents every factory keeps: work must be able to end in a pull request. */
 export const LOCKED_ROLES: readonly Role[] = ["foreman", "implement"];
-export const HARNESSES = ["claude", "codex", "qwen", "pi"] as const;
-export type Harness = (typeof HARNESSES)[number];
+/** An agent's harness, with a model and effort when they are not the harness's own. */
+export interface AgentModel {
+  harness: HarnessKind;
+  model?: string | undefined;
+  effort?: string | undefined;
+}
 export const DEFAULT_FOLDER = "factory";
 export const DEFAULT_CRON = "0 6 * * 1";
 
@@ -49,6 +54,7 @@ export const HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 /** A folder inside a repository, as the server checks it. */
 export const FOLDER =
   /^(?!\.)[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/(?!\.)[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/;
+const EFFORT = /^[a-z]{1,20}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Everything the wizard has chosen, kept in the URL query so a reload keeps it. */
@@ -68,10 +74,10 @@ export interface WizardSearch {
   /** The repository and folder of a definition kept in a repository. */
   defRepo?: string | undefined;
   folder?: string | undefined;
-  /** Step 4: the foreman's handle, and each changed agent's toggle and harness. */
+  /** Step 4: the foreman's handle, and each changed agent's toggle and model. */
   handle?: string | undefined;
   off?: Role[] | undefined;
-  harness?: Partial<Record<Role, Harness>> | undefined;
+  models?: Partial<Record<Role, AgentModel>> | undefined;
   /** Step 5: intake sources the operator changed; unset ones keep their default. */
   github?: boolean | undefined;
   /** A UTC cron, or false for no schedule. */
@@ -86,6 +92,21 @@ const oneOf = <T extends string>(values: readonly T[], value: unknown) =>
   values.find((v) => v === value);
 const flag = (value: unknown) =>
   typeof value === "boolean" ? value : undefined;
+
+/** One agent's model from the query, as the server takes it: the gateway's harness has no models. */
+function agentModel(value: unknown): AgentModel | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { harness, model, effort } = value as Record<string, unknown>;
+  if (!isHarness(harness)) return undefined;
+  const id = isListed(harness) ? text(model, 200)?.trim() : undefined;
+  const level =
+    typeof effort === "string" && EFFORT.test(effort) ? effort : undefined;
+  return {
+    harness,
+    ...(id && { model: id }),
+    ...(id && level && { effort: level }),
+  };
+}
 
 /** Parse the query; anything malformed is dropped, not rejected. */
 export function wizardSearch(search: Record<string, unknown>): WizardSearch {
@@ -104,14 +125,13 @@ export function wizardSearch(search: Record<string, unknown>): WizardSearch {
   const off = ROLES.filter(
     (role) => rawOff.includes(role) && !LOCKED_ROLES.includes(role),
   );
-  const harness: Partial<Record<Role, Harness>> = {};
-  if (search.harness && typeof search.harness === "object")
+  const models: Partial<Record<Role, AgentModel>> = {};
+  if (search.models && typeof search.models === "object")
     for (const role of ROLES) {
-      const value = oneOf(
-        HARNESSES,
-        (search.harness as Record<string, unknown>)[role],
+      const value = agentModel(
+        (search.models as Record<string, unknown>)[role],
       );
-      if (value) harness[role] = value;
+      if (value) models[role] = value;
     }
   return {
     step: Number.isInteger(step) ? Math.min(Math.max(step, 1), LAST_STEP) : 1,
@@ -137,7 +157,7 @@ export function wizardSearch(search: Record<string, unknown>): WizardSearch {
     folder: text(search.folder, 200),
     handle: text(search.handle, 40),
     off: off.length ? off : undefined,
-    harness: Object.keys(harness).length ? harness : undefined,
+    models: Object.keys(models).length ? models : undefined,
     github: flag(search.github),
     cron: search.cron === false ? false : text(search.cron, 100),
     job:
@@ -190,8 +210,8 @@ export function creationBody(search: WizardSearch): CreationInput | null {
   if (!name || repositories.length === 0 || !template) return null;
   const agents: NonNullable<CreationInput["agents"]> = {};
   for (const role of search.off ?? []) agents[role] = { enabled: false };
-  for (const [role, harness] of Object.entries(search.harness ?? {}))
-    agents[role as Role] = { ...agents[role as Role], harness };
+  for (const [role, model] of Object.entries(search.models ?? {}))
+    agents[role as Role] = { ...agents[role as Role], ...model };
   const repo = definitionRepo(search);
   return {
     name,

@@ -15,7 +15,7 @@ import {
   saveAgent,
 } from "../lib/api";
 import { DeleteAgent } from "../features/agents/delete-agent";
-import { ModelPicker } from "../features/agents/model-picker";
+import { ModelPicker } from "../features/models/model-picker";
 import { DetailRow } from "../ui/detail-row";
 import { plural, problemKey, problemLocation } from "../lib/format";
 import { Icon } from "../ui/icons";
@@ -279,8 +279,10 @@ function Settings({
       >
         <ModelPicker
           value={form}
-          defaultHarness={defaults.harness}
-          defaultLabel={`${defaults.harness} · ${defaults.model}`}
+          inherited={{
+            harness: defaults.harness,
+            label: `${defaults.harness} · ${defaults.model}`,
+          }}
           onChange={edit}
         />
       </DetailRow>
