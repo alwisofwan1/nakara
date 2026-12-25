@@ -56,7 +56,7 @@ if (${commentFails} && process.argv[2] === "issue") { console.error("comment fai
       }),
     );
     assert.ok((await factory.reloadDefinition()).ok);
-    const issueUrl = "https://github.com/alwisofwan1/nakara-sandbox/issues/3";
+    const issueUrl = "https://github.com/alwisofwan1/nakara/issues/3";
     const item = store.createItem({
       title: "Handoff",
       request: "Ship it",
@@ -66,7 +66,7 @@ if (${commentFails} && process.argv[2] === "issue") { console.error("comment fai
     store.updateItem(item.id, { stage: "reviewing", review_count: 1 });
     const action = {
       type: "handoff",
-      prUrl: "https://github.com/alwisofwan1/nakara-sandbox/pull/1",
+      prUrl: "https://github.com/alwisofwan1/nakara/pull/1",
       summary: "Implemented",
     } as const;
     const pending = factory["applyActions"](item.id, [
@@ -107,7 +107,7 @@ if (${commentFails} && process.argv[2] === "issue") { console.error("comment fai
       .split("\n")
       .map((line) => JSON.parse(line));
     const expected = Array.from({ length: fails ? 1 : 2 }, () => [
-      ["api", "repos/alwisofwan1/nakara-sandbox/pulls/1"],
+      ["api", "repos/alwisofwan1/nakara/pulls/1"],
       ["pr", "checks", action.prUrl, "--json", "name,bucket,link"],
       ["pr", "ready", action.prUrl],
     ]).flat();
@@ -192,7 +192,7 @@ if (process.argv[3] === "checks") {
     });
     const action = {
       type: "handoff",
-      prUrl: "https://github.com/alwisofwan1/nakara-sandbox/pull/1",
+      prUrl: "https://github.com/alwisofwan1/nakara/pull/1",
       summary: "Done",
     } as const;
     // biome-ignore lint/complexity/useLiteralKeys: Exercise the production action path.

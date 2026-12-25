@@ -45,6 +45,17 @@ process.env.NAKARA_ALLOW_PERSONAL_GH_TOKEN = "1";
 const fixtureSwitches = { "slack-request": false, "telegram-request": true };
 const copyFactory = async (dest: string) => {
   await cp("factory", dest, { recursive: true });
+  // A second repository, whatever the bundled definition lists: some choices
+  // show only when a factory has several.
+  const file = join(dest, "factory.yaml");
+  const yaml = readFileSync(file, "utf8");
+  await writeFile(
+    file,
+    yaml.replace(
+      /^repositories:\n/m,
+      "repositories:\n  - owner: acme\n    name: second\n",
+    ),
+  );
   for (const [name, enabled] of Object.entries(fixtureSwitches)) {
     const path = join(dest, "automations", name, "automation.md");
     const text = readFileSync(path, "utf8");

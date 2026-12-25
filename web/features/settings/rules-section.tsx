@@ -131,6 +131,11 @@ export function RulesSection({
           It cost ${check.costUsd.toFixed(2)}.
         </p>
       )}
+      {check?.status === "done" && check.error && (
+        <p className="box-row text-meta whitespace-pre-line" role="status">
+          {check.error}
+        </p>
+      )}
       <ProposalList
         label="Rules that wait for you"
         proposals={waiting}

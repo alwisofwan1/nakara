@@ -13,6 +13,7 @@ import { createInterface } from "node:readline";
 import type { HarnessKind } from "../definition/load.ts";
 import {
   dockerize,
+  linuxProgram,
   nativeCodex,
   removeContainer,
   type DockerSpec,
@@ -60,6 +61,11 @@ export interface TurnRequest {
    * starts (pi's `--no-tools` could be wired up later).
    */
   noTools?: boolean | undefined;
+  /**
+   * The only built-in tools claude and qwen offer the model. `allowedTools`
+   * alone is not enough: dontAsk still runs Bash commands that only read.
+   */
+  tools?: string[] | undefined;
   /** "bypassPermissions" for agents working in a workspace, "dontAsk" for the allowlisted foreman. */
   permissionMode: "bypassPermissions" | "dontAsk";
   maxBudgetUsd?: number | undefined;
@@ -106,8 +112,12 @@ export interface TurnOutcome {
 
 export interface Binaries {
   claude: string;
+  /** The claude mounted into containers; unset, the host's own. */
+  containerClaude?: string | undefined;
   qwen: string;
   codex: string;
+  /** The codex containers run; unset, the host's own. */
+  containerCodex?: string | undefined;
   /** The operator's CODEX_HOME for factory runs, apart from ~/.codex; each run gets a copy of its login. */
   codexHome: string;
   pi: string;
@@ -156,6 +166,7 @@ async function claudeCommand(
   // Never inherit the operator's personal MCP servers into factory runs.
   args.push("--strict-mcp-config", "--permission-mode", req.permissionMode);
   if (req.noTools) args.push("--tools", "");
+  else if (req.tools) args.push("--tools", req.tools.join(","));
   if (req.allowedTools?.length)
     args.push("--allowedTools", ...req.allowedTools);
   if (req.disallowedTools?.length)
@@ -215,7 +226,9 @@ async function codexCommand(
   if (req.resumeSession) args.push(req.resumeSession);
   args.push("-");
   return {
-    bin: nativeCodex(bins.codex),
+    bin: req.docker
+      ? linuxProgram(nativeCodex(bins.containerCodex ?? bins.codex), "codex")
+      : nativeCodex(bins.codex),
     args,
     env: { CODEX_HOME: bins.codexHome },
   };
@@ -389,7 +402,7 @@ async function turn(
                 : []),
           ],
         },
-        bins.claude,
+        bins.containerClaude ?? bins.claude,
         req.cwd,
         // The image's own PATH, with the guard first.
         guard

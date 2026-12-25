@@ -1,6 +1,15 @@
+import { existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+  mkdir,
+  realpath,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -171,4 +180,65 @@ process.stdin.on("end", () => console.log('{"type":"result","subtype":"success",
   ]);
   // In the container the guard runs with the image's node.
   assert.match(await readFile(join(guard, "gh"), "utf8"), /exec "node" /);
+});
+
+test("a container runs its own codex, and one for macOS is refused before it starts", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nakara-session-codex-docker-"));
+  const oldPath = process.env.PATH;
+  t.after(async () => {
+    process.env.PATH = oldPath;
+    await rm(dir, { recursive: true, force: true });
+  });
+  const argsFile = join(dir, "docker-args.json");
+  await writeFile(
+    join(dir, "docker"),
+    `#!${process.execPath}
+const fs = require("node:fs");
+if (process.argv[2] === "run") fs.writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(process.argv.slice(2)));
+process.stdin.resume();
+`,
+  );
+  await chmod(join(dir, "docker"), 0o755);
+  process.env.PATH = `${dir}:${oldPath}`;
+  const mac = Buffer.from("cffaedfe0c000001", "hex");
+  const linux = join(await realpath(dir), "codex-linux");
+  await mkdir(join(linux, "bin"), { recursive: true });
+  await writeFile(join(linux, "bin/codex"), "ELF");
+  await writeFile(join(dir, "codex"), mac);
+  await writeFile(join(dir, "claude"), "#!/bin/sh\n");
+  await writeFile(join(dir, "system.md"), "");
+  await mkdir(join(dir, "login"));
+  const start = (containerCodex?: string) =>
+    runTurn(
+      {
+        harness: "codex",
+        model: undefined,
+        cwd: dir,
+        prompt: "review it",
+        systemPromptFile: join(dir, "system.md"),
+        permissionMode: "bypassPermissions",
+        idleTimeoutMs: 10_000,
+        logPath: join(dir, "log"),
+        docker: { image: "nakara-agent", mounts: [], home: join(dir, "home") },
+      },
+      {
+        claude: join(dir, "claude"),
+        qwen: "qwen",
+        codex: join(dir, "codex"),
+        containerCodex,
+        codexHome: join(dir, "login"),
+        pi: "pi",
+        piHome: "pi-home",
+      },
+    );
+  await assert.rejects(start(), /codex for macOS.*NAKARA_CONTAINER_CODEX_BIN/);
+  assert.ok(!existsSync(argsFile));
+  await start(join(linux, "bin/codex"));
+  const args = JSON.parse(await readFile(argsFile, "utf8")) as string[];
+  // Its helper programs sit beside its bin folder.
+  assert.ok(args.includes(`${linux}:${linux}:ro`));
+  assert.equal(
+    args[args.indexOf("nakara-agent") + 1],
+    join(linux, "bin/codex"),
+  );
 });

@@ -53,8 +53,12 @@ const env = z.object({
   /** Comma-separated peer IPs (besides loopback) allowed to reach the web UI. */
   NAKARA_ALLOW: z.string().default(""),
   NAKARA_CLAUDE_BIN: z.string().default("claude"),
+  /** The Linux claude mounted into containers. Default: `<data dir>/bin/claude-linux` when it exists, else NAKARA_CLAUDE_BIN. */
+  NAKARA_CONTAINER_CLAUDE_BIN: z.string().optional(),
   NAKARA_QWEN_BIN: z.string().default("claude-qwen"),
   NAKARA_CODEX_BIN: z.string().default("codex"),
+  /** The Linux codex containers run. Default: `<data dir>/bin/codex-linux/bin/codex` when it exists, else NAKARA_CODEX_BIN. */
+  NAKARA_CONTAINER_CODEX_BIN: z.string().optional(),
   /** Log in once with `CODEX_HOME=<this> codex login --device-auth`. */
   NAKARA_CODEX_HOME: z
     .string()
@@ -170,8 +174,18 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env) {
       .map((s) => s.trim())
       .filter(Boolean),
     claudeBin: e.NAKARA_CLAUDE_BIN,
+    containerClaudeBin:
+      e.NAKARA_CONTAINER_CLAUDE_BIN ??
+      (existsSync(join(dataDir, "bin/claude-linux"))
+        ? join(dataDir, "bin/claude-linux")
+        : e.NAKARA_CLAUDE_BIN),
     qwenBin: e.NAKARA_QWEN_BIN,
     codexBin: e.NAKARA_CODEX_BIN,
+    containerCodexBin:
+      e.NAKARA_CONTAINER_CODEX_BIN ??
+      (existsSync(join(dataDir, "bin/codex-linux/bin/codex"))
+        ? join(dataDir, "bin/codex-linux/bin/codex")
+        : e.NAKARA_CODEX_BIN),
     codexHome: resolve(e.NAKARA_CODEX_HOME),
     piBin:
       e.NAKARA_PI_BIN ??

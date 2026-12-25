@@ -19,10 +19,31 @@ import {
 } from "./docker.ts";
 import { run } from "./workspace.ts";
 
+/** Any file that is no macOS program. */
+const CLAUDE = PROXY_SCRIPT;
+
+test("a claude for macOS is refused before a container starts, with what to do", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nakara-claude-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const bin = join(dir, "claude");
+  const start = () =>
+    dockerize(
+      { image: "img", mounts: [], home: dir },
+      bin,
+      dir,
+      ["claude"],
+      {},
+    );
+  await writeFile(bin, Buffer.from("cffaedfe0c000001", "hex"));
+  assert.throws(start, /claude for macOS.*NAKARA_CONTAINER_CLAUDE_BIN/);
+  await writeFile(bin, Buffer.from("7f454c4602010100", "hex"));
+  assert.ok(start().args.some((a) => a.endsWith(":/usr/local/bin/claude:ro")));
+});
+
 test("dockerize mounts at host paths and keeps secrets out of argv", () => {
   const c = dockerize(
     { image: "img", mounts: ["/w/item-1"], home: "/w/item-1.home" },
-    process.execPath,
+    CLAUDE,
     "/w/item-1",
     ["claude", "-p"],
     {
@@ -50,7 +71,7 @@ test("dockerize puts the container on the egress network behind its proxy", () =
         proxy: "http://egress-proxy:3128",
       },
     },
-    process.execPath,
+    CLAUDE,
     "/w",
     ["claude"],
     {},
