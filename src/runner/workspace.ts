@@ -28,6 +28,8 @@ import {
   planRepositories,
   repositoryFolder,
   repositorySetup,
+  type RepositoryRules,
+  rulesOf,
 } from "../domain/repository-plan.ts";
 import {
   containerHome,
@@ -57,7 +59,10 @@ export interface Workspace {
     bare: string;
     /** Nakara's own object directory for the item's snapshots. */
     objects: string;
-    defaultBranch: string;
+    /** Where work starts: the rules' base branch, or GitHub's default branch. */
+    baseBranch: string;
+    /** Whether the rules name it, so pull requests must target it. */
+    baseRequired: boolean;
   }[];
 }
 
@@ -265,17 +270,36 @@ export async function ensureBareClone(
  */
 async function cloneFromCache(
   cache: string,
-  defaultBranch: string,
+  baseBranch: string,
   staging: string,
   path: string,
 ): Promise<void> {
   await initFromCache(cache, staging);
   await run(
     "git",
-    ["checkout", "--quiet", "--detach", `origin/${defaultBranch}`],
+    ["checkout", "--quiet", "--detach", `origin/${baseBranch}`],
     staging,
   );
   await rename(staging, path);
+}
+
+/** The branch work in `repo` starts from, checked to exist when the rules name it. */
+export async function baseOf(
+  repo: { slug: string; baseBranch: string | null },
+  cache: { path: string; defaultBranch: string },
+): Promise<string> {
+  const { slug, baseBranch } = repo;
+  if (baseBranch === null) return cache.defaultBranch;
+  await run(
+    "git",
+    ["show-ref", "--verify", "--quiet", `refs/remotes/origin/${baseBranch}`],
+    cache.path,
+  ).catch(() => {
+    throw new Error(
+      `The base branch "${baseBranch}" of ${slug} does not exist on GitHub. Create it, or change it on the factory's Settings page.`,
+    );
+  });
+  return baseBranch;
 }
 
 /** A new repository in `staging` with the cache's objects, origin and remote branches; nothing checked out. */
@@ -306,6 +330,8 @@ export async function prepareWorkspace(
   claudeBin = "claude",
   /** The Best-of-N attempt (#23) the run works on; null for the item's own clones. */
   attempt: number | null = null,
+  /** The rules the item works by (itemRules). */
+  rules: RepositoryRules[] = [],
 ): Promise<Workspace> {
   const root = itemRoot(dirs.workDir, itemId, attempt);
   const internal = internalDir(dirs.workDir, itemId);
@@ -313,15 +339,16 @@ export async function prepareWorkspace(
   await mkdir(join(internal, "logs"), { recursive: true });
 
   const repos: Workspace["repos"] = [];
-  for (const r of planRepositories(def, onlyRepo)) {
+  for (const r of planRepositories(def, onlyRepo, rules)) {
     const { path, objects } = repoPaths(dirs, itemId, r.owner, r.name, attempt);
     const bare = await ensureBareClone(dirs.repoCacheDir, r.owner, r.name);
+    const baseBranch = await baseOf(r, bare);
     // The agent and foreman runners may prepare one item at once.
     await withLock(path, async () => {
       if (await exists(path)) return;
       await cloneFromCache(
         bare.path,
-        bare.defaultBranch,
+        baseBranch,
         join(internal, `clone-${r.name}${attempt ? `.a${attempt}` : ""}`),
         path,
       );
@@ -335,7 +362,8 @@ export async function prepareWorkspace(
       path,
       bare: bare.path,
       objects,
-      defaultBranch: bare.defaultBranch,
+      baseBranch,
+      baseRequired: r.baseBranch !== null,
     });
   }
   return { root, internal, repos };
@@ -451,7 +479,7 @@ export async function removeAttempt(
 }
 
 /**
- * Checkouts of the factory's repositories at their default branch under
+ * Checkouts of the factory's repositories at their base branch under
  * `root`, for a Conversation Turn (ADR 0007), refreshed from the cache on
  * each call. Only Nakara writes them: the turn's container mounts `root`
  * read-only, so host git never runs in files an agent could change.
@@ -468,7 +496,7 @@ export async function readOnlyCheckouts(
   await mkdir(internal, { recursive: true });
   // Each repository on its own, at the same time.
   const checked = await Promise.all(
-    planRepositories(def).map((r) =>
+    planRepositories(def, null, rulesOf(def)).map((r) =>
       readOnlyCheckout(r, dirs, root, internal, freshMs),
     ),
   );
@@ -492,12 +520,13 @@ async function readOnlyCheckout(
       r.name,
       freshMs,
     );
+    const baseBranch = await baseOf(r, bare);
     const path = join(root, r.folder);
     await withLock(path, async () => {
       if (!(await exists(path))) {
         await cloneFromCache(
           bare.path,
-          bare.defaultBranch,
+          baseBranch,
           join(internal, `clone-${r.name}`),
           path,
         );
@@ -515,13 +544,7 @@ async function readOnlyCheckout(
       );
       await run(
         "git",
-        [
-          "checkout",
-          "--quiet",
-          "--force",
-          "--detach",
-          `origin/${bare.defaultBranch}`,
-        ],
+        ["checkout", "--quiet", "--force", "--detach", `origin/${baseBranch}`],
         path,
       );
     });
@@ -531,7 +554,8 @@ async function readOnlyCheckout(
         path,
         bare: bare.path,
         objects: join(path, ".git", "objects"),
-        defaultBranch: bare.defaultBranch,
+        baseBranch,
+        baseRequired: r.baseBranch !== null,
       },
       fetched: bare.fetched,
     };

@@ -1577,3 +1577,44 @@ test("factory.yaml repositories: a duplicate, an unknown or the last repository 
   }
   assert.deepEqual(await snapshot(root), before);
 });
+
+test("factory.yaml repositories: rules are set, kept and removed; a wrong one writes nothing", async () => {
+  const root = await tree();
+  const path = join(root, "factory.yaml");
+  await writeFile(path, REPOS);
+  const save = async (rules: RepositoriesEdit["rules"]) =>
+    writeFactoryFile(
+      root,
+      { repositories: { rules } },
+      fileRevision(await readFile(path)),
+      HARNESS_DEFAULT,
+    );
+  assert.deepEqual((await readFactoryFile(root))?.rules, {});
+  const branchName = "{type:feat|fix}/{ticket}-{title}";
+  const set = await save([{ repo: "O/R", baseBranch: "develop", branchName }]);
+  assert.ok(set.ok && set.changed);
+  assert.deepEqual((await readFactoryFile(root))?.rules, {
+    "o/r": { baseBranch: "develop", branchName },
+  });
+  assert.ok((await readFile(path, "utf8")).includes("# deployed daily"));
+
+  const before = await readFile(path, "utf8");
+  for (const [rules, message] of [
+    [{ repo: "o/r", baseBranch: "a b" }, /baseBranch must be a branch name/],
+    [{ repo: "o/r", branchName: "same" }, /branchName: it needs \{id\}/],
+    [{ repo: "o/x", baseBranch: "main" }, /not a repository of this factory/],
+  ] as const) {
+    const refused = await save([rules]);
+    assert.ok(!refused.ok && refused.code === "invalid", String(message));
+    assert.match(refused.errors[0]?.message ?? "", message);
+  }
+  assert.equal(await readFile(path, "utf8"), before);
+
+  // An omitted rule stays; null takes one away.
+  assert.ok((await save([{ repo: "o/r", branchName: null }])).ok);
+  assert.deepEqual((await readFactoryFile(root))?.rules, {
+    "o/r": { baseBranch: "develop", branchName: null },
+  });
+  assert.ok((await save([{ repo: "o/r", baseBranch: null }])).ok);
+  assert.equal(await readFile(path, "utf8"), REPOS);
+});

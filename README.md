@@ -741,7 +741,7 @@ What this version supports:
 
 | | Supported | Not yet |
 |---|---|---|
-| `factory.yaml` | `repositories` (with `verify`, `runner` and `verifyTimeoutMinutes` as a Nakara extension; see [Verify commands](#verify-commands)), `alias`, `agentDefaults`, `secrets`, `mcpServers` (`command`/`url`, `{{NAME}}` substitution of declared secrets, `tools` as a Nakara extension) | `integrations`, `cloudProviders`, `selfImprovement` |
+| `factory.yaml` | `repositories` (with `verify`, `runner` and `verifyTimeoutMinutes`, see [Verify commands](#verify-commands), and `baseBranch` and `branchName`, see [Branch rules](#branch-rules), as Nakara extensions), `alias`, `agentDefaults`, `secrets`, `mcpServers` (`command`/`url`, `{{NAME}}` substitution of declared secrets, `tools` as a Nakara extension) | `integrations`, `cloudProviders`, `selfImprovement` |
 | `agents/*/agent.md` | all agent types, `harness` `claude`/`codex`/`qwen`/`pi` (qwen and pi are Nakara extensions), `fallback` (Nakara extension, also in `agentDefaults`; see [Harness fallback](#harness-fallback)), `model` shorthand (`opus`/`sonnet`/`haiku`, `auto`), `secrets`, `mcpServers`, `spawnableBy`, `idleTimeoutMinutes`, per-agent skills | codex for the foreman or with `mcpServers` |
 | `automations/*` | `github/issue_labeled` (polling), `nakara/manual`, `telegram/message` (long polling, one trusted chat), `slack/message` (Socket Mode, `filter.members` required), `github/workflow_run_completed` (polling; see [CI and scheduled automations](#ci-and-scheduled-automations)), `schedule/cron_fired` (5-field UTC cron or `@hourly`, `@daily`/`@midnight`, `@weekly`, `@monthly`; no month/day names; missed minutes are not caught up) | Linear/Jira, other GitHub events, webhooks |
 | `runners/*` | `setupCommands` once per clone; `linux.dockerImage` runs agents in a container (no image = host); `instanceShape` as container CPU/memory limits; `egress.allow` (Nakara extension) as the hosts containers may reach | macOS/Windows |
@@ -866,6 +866,28 @@ is a warning, as it is for `harness`.
 
 The wait is kept in the `kv` table (`limit-wait:<item>`, and
 `fallback-of:<run>` for a moved run), so it survives a restart.
+
+### Branch rules
+
+A repository can say where work starts and how its branches are named. Set both
+on the factory's Settings page, or in `factory.yaml`:
+
+```yaml
+repositories:
+  - owner: acme
+    name: api
+    baseBranch: develop                              # default: GitHub's default branch
+    branchName: "{type:feat|fix}/{ticket}-{title}"   # default: nakara/{id}-{title}
+```
+
+- Nakara fills in `{id}` and `{title}`; a format needs at least one of them.
+- `{type:feat|fix}` is a choice the foreman makes.
+- Any other name, such as `{ticket}`, must be in the request or in a human's
+  message. When it is not, the foreman asks; it cannot make one up.
+- Handoff is refused while the pull request targets another branch than
+  `baseBranch`.
+- A work item copies the rules at its first foreman turn, so a change applies
+  to work items that start later.
 
 ### Verify commands
 

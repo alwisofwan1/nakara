@@ -1245,8 +1245,8 @@ async function attemptFixture(t: TestContext) {
   const f = await fixture(t);
   f.store.updateItem(f.item.id, { attempts: 2 });
   f.store.repos.attempts.open(f.item.id, [
-    workBranch(f.item, 1),
-    workBranch(f.item, 2),
+    workBranch(f.item, 1) ?? "",
+    workBranch(f.item, 2) ?? "",
   ]);
   f.store.db
     .prepare("UPDATE runs SET attempt = 1 WHERE id = ?")
@@ -1287,7 +1287,7 @@ test("Best-of-N (#23): an attempt works in its own clone, pushes its branch with
       };
     },
   );
-  const branch = workBranch(f.item, 1);
+  const branch = workBranch(f.item, 1) ?? "";
   assert.equal(cwd, join(f.config.workDir, `item-${f.item.id}.a1`));
   assert.ok(existsSync(join(cwd, "widgets", "README.md")));
   assert.ok(!existsSync(f.worktree), "the item's own clone is not made");
@@ -1427,7 +1427,7 @@ test("Best-of-N (#23): the PICK run compares the attempts read-only as the REVIE
     assert.equal(req.resumeSession, "s-2");
     return succeeded;
   }).run(follow);
-  assert.deepEqual(deleted, [`acme/widgets ${workBranch(f.item, 1)}`]);
+  assert.deepEqual(deleted, [`acme/widgets ${workBranch(f.item, 1) ?? ""}`]);
   assert.ok(!existsSync(loserDir));
   assert.deepEqual(
     f.store.repos.attempts.of(f.item.id).map((a) => a.status),
@@ -1435,7 +1435,9 @@ test("Best-of-N (#23): the PICK run compares the attempts read-only as the REVIE
   );
   assert.equal(cwd, join(f.config.workDir, `item-${f.item.id}.a2`));
   assert.ok(
-    prompt.includes(`create or reuse the branch \`${workBranch(f.item, 2)}\``),
+    prompt.includes(
+      `create or reuse the branch \`${workBranch(f.item, 2) ?? ""}\``,
+    ),
   );
   assert.doesNotMatch(prompt, /You are attempt/);
   // It reports to the Foreman like any implement run.

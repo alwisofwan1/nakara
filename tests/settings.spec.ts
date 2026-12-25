@@ -151,6 +151,48 @@ test("factory settings: rename, managed history, delete refused, move and delete
     fullPage: true,
   });
 
+  // A repository's branch rules: a wrong one shows why, a good one is kept.
+  const repositories = page.getByRole("region", { name: "Repositories" });
+  const rules = repositories.getByRole("form").first();
+  const saveRules = async (name: string) => {
+    await rules.getByRole("textbox", { name: "Base branch" }).fill("develop");
+    await rules.getByRole("textbox", { name: "Branch name" }).fill(name);
+    const response = page.waitForResponse(
+      (r) =>
+        r.request().method() === "PUT" &&
+        r.url().endsWith("/api/f/quarry/settings/definition"),
+    );
+    await rules.getByRole("button", { name: "Save branches" }).click();
+    return (await response).status();
+  };
+  await saveRules("same");
+  await expect(repositories.getByRole("alert")).toContainText(
+    "it needs {id} or {title}",
+  );
+  expect(await saveRules("{type:feat|fix}/{ticket}-{title}")).toBe(200);
+  await expect(repositories.getByRole("alert")).toHaveCount(0);
+  await expect(
+    rules.getByRole("button", { name: "Save branches" }),
+  ).toBeDisabled();
+  const ruled = await (await request.get("./api/f/quarry/settings")).json();
+  expect(Object.values(ruled.factoryFile.rules)).toEqual([
+    { baseBranch: "develop", branchName: "{type:feat|fix}/{ticket}-{title}" },
+  ]);
+  await repositories.screenshot({
+    path: testInfo.outputPath("branch-rules-desktop.png"),
+  });
+  const wide = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await repositories.screenshot({
+    path: testInfo.outputPath("branch-rules-390.png"),
+  });
+  if (wide) await page.setViewportSize(wide);
+
   // Delete is refused while the factory has an active item.
   const remove = page.getByRole("dialog", { name: "Delete Quarry Works?" });
   await page.getByRole("button", { name: "Delete factory" }).click();

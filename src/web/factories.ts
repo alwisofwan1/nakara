@@ -55,6 +55,11 @@ export function readFactorySettings(
       repositories: string[];
       /** The `verify` commands of each repository that lists any, keyed `owner/name`. */
       verify: Record<string, string[]>;
+      /** The branch rules of each repository that has any, keyed `owner/name`; null is Nakara's default. */
+      rules: Record<
+        string,
+        { baseBranch: string | null; branchName: string | null }
+      >;
       revision: string;
     } | null;
     /** The runners of the applied definition; a sandbox runs agents in a container. */
@@ -230,6 +235,29 @@ export const factoryFileInput = z
           .optional(),
         remove: z
           .array(z.string().max(200).regex(REPO, "remove takes owner/name"))
+          .max(20)
+          .optional(),
+        // The loader checks what each rule may be, as for a hand-written file.
+        rules: z
+          .array(
+            z.strictObject({
+              repo: z.string().max(200).regex(REPO, "repo must be owner/name"),
+              baseBranch: z
+                .string()
+                .trim()
+                .min(1)
+                .max(200)
+                .nullable()
+                .optional(),
+              branchName: z
+                .string()
+                .trim()
+                .min(1)
+                .max(150)
+                .nullable()
+                .optional(),
+            }),
+          )
           .max(20)
           .optional(),
       })

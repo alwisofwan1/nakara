@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRepo, refusedAt, repoRows } from "./repositories";
+import { parseRepo, refusedAt, repoRows, rulesFrom } from "./repositories";
 
 describe("Add repository input", () => {
   const listed = ["acme/web", "acme/api"];
@@ -67,5 +67,33 @@ describe("Where a refusal shows", () => {
     expect(refusedAt(remove, "acme/api")).toBe(false);
     expect(refusedAt(remove, "add")).toBe(false);
     expect(refusedAt(undefined, "add")).toBe(false);
+  });
+});
+
+describe("Branch rules", () => {
+  it("shows a repository's rules, and none for one without", () => {
+    const rules = { "acme/web": { baseBranch: "develop", branchName: null } };
+    expect(
+      repoRows(["acme/web", "acme/api"], null, {}, rules).map((r) => r.rules),
+    ).toEqual([
+      { baseBranch: "develop", branchName: null },
+      { baseBranch: null, branchName: null },
+    ]);
+  });
+
+  it("reads a blank input as no rule", () => {
+    expect(rulesFrom("  ", " {id}-{title} ")).toEqual({
+      baseBranch: null,
+      branchName: "{id}-{title}",
+    });
+  });
+
+  it("shows a refused rule under its own row", () => {
+    const change = {
+      rules: { repo: "acme/web", baseBranch: "x", branchName: null },
+    };
+    expect(refusedAt(change, "acme/web")).toBe(true);
+    expect(refusedAt(change, "acme/api")).toBe(false);
+    expect(refusedAt(change, "add")).toBe(false);
   });
 });

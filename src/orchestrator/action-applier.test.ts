@@ -1066,3 +1066,30 @@ test("Best-of-N (#23): the first implement dispatch queues one run per attempt, 
   // While they run, no implement goes out.
   assert.deepEqual(await apply(dispatch), []);
 });
+
+test("a dispatch stores the branch it settles; one with a made-up value is refused", async (t) => {
+  const { store, item, apply } = setup(t);
+  store.updateItem(item.id, {
+    request: "For ABC-1",
+    repository_plan: JSON.stringify({
+      repositories: [
+        { slug: "o/r", baseBranch: "develop", branchName: "{ticket}/{title}" },
+      ],
+    }),
+  });
+  const dispatch = (ticket: string) =>
+    ({
+      type: "dispatch_agent",
+      agent: "implement",
+      agentType: "IMPLEMENT",
+      brief: "Build",
+      branchValues: { ticket },
+    }) as const;
+  const plan = () => JSON.parse(store.item(item.id)?.repository_plan ?? "");
+  await apply(dispatch("ABC-2"));
+  assert.equal(plan().work, undefined);
+  assert.equal(store.runs(item.id).length, 0);
+  await apply(dispatch("ABC-1"));
+  assert.deepEqual(plan().work, { repo: "o/r", branch: "ABC-1/t" });
+  assert.equal(store.runs(item.id).length, 1);
+});

@@ -4,7 +4,7 @@
 // GitHub, so the check also warns when the default branch lacks it.
 import type { Store } from "../db.ts";
 import type { Definition } from "../definition/load.ts";
-import { ensureBareClone, run } from "./workspace.ts";
+import { baseOf, ensureBareClone, run } from "./workspace.ts";
 
 export interface RepoStatus {
   checkedAt: string;
@@ -20,6 +20,8 @@ export type RepoProbe = (
   cacheDir: string,
   owner: string,
   name: string,
+  /** The rules' base branch, which must exist. */
+  baseBranch?: string | null,
 ) => Promise<{ defaultBranch: string; protection?: string | null }>;
 
 export type GhApi = (path: string) => Promise<string>;
@@ -115,9 +117,16 @@ export async function branchProtection(
     .concat(". Protect it on GitHub: agents run with a token that can push.");
 }
 
-/** The default probe: fetch the bare clone, then check the default branch's protection. */
-export const probeRepository: RepoProbe = async (cacheDir, owner, name) => {
-  const { defaultBranch } = await ensureBareClone(cacheDir, owner, name);
+/** The default probe: fetch the bare clone, check that the base branch exists, then the default branch's protection. */
+export const probeRepository: RepoProbe = async (
+  cacheDir,
+  owner,
+  name,
+  baseBranch = null,
+) => {
+  const cache = await ensureBareClone(cacheDir, owner, name);
+  const { defaultBranch } = cache;
+  await baseOf({ slug: `${owner}/${name}`, baseBranch }, cache);
   return {
     defaultBranch,
     protection: await branchProtection(owner, name, defaultBranch),
@@ -130,8 +139,6 @@ export async function checkRepositories(
   cacheDir: string,
   probe: RepoProbe = probeRepository,
 ): Promise<void> {
-  // The factory's default probe is the bare clone alone; add the protection check.
-  const check = probe === ensureBareClone ? probeRepository : probe;
   for (const repo of def.factory.repositories) {
     if (repo.deferred) continue;
     const slug = `${repo.owner}/${repo.name}`;
@@ -139,10 +146,11 @@ export async function checkRepositories(
     const checkedAt = new Date().toISOString();
     let status: RepoStatus;
     try {
-      const { defaultBranch, protection } = await check(
+      const { defaultBranch, protection } = await probe(
         cacheDir,
         repo.owner,
         repo.name,
+        repo.baseBranch ?? null,
       );
       status = {
         checkedAt,

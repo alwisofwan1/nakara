@@ -13,7 +13,12 @@ import {
   type Limits,
   parseGateChecks,
 } from "../domain/policy.ts";
-import { workBranch } from "../domain/repository-plan.ts";
+import {
+  type BranchRules,
+  inputsOf,
+  needsInput,
+} from "../domain/branch-name.ts";
+import { planOf, workBranch } from "../domain/repository-plan.ts";
 import type { Proof } from "../runner/evidence.ts";
 import type { Workspace } from "../runner/workspace.ts";
 
@@ -62,7 +67,7 @@ const reposBlock = (ws: Workspace) =>
   ws.repos
     .map(
       (r) =>
-        `- \`${r.slug}\` at \`${r.path}\` (git clone, detached at origin/${r.defaultBranch})`,
+        `- \`${r.slug}\` at \`${r.path}\` (git clone, detached at origin/${r.baseBranch})${r.baseRequired ? `; pull requests must target \`${r.baseBranch}\`` : ""}`,
     )
     .join("\n");
 
@@ -80,6 +85,8 @@ export function foremanSystemPrompt(
   def: Definition,
   ws: Workspace,
   limits: Limits,
+  /** What the Foreman must settle before code is written, if anything. */
+  branches: BranchRules | null = null,
 ): string {
   const agents = [...def.agents.values()]
     .filter((a) => a.type !== "FOREMAN" && a.type !== "REFLECT")
@@ -126,7 +133,7 @@ ${verifyPolicyLine(def)}- Each work item has its own budget and run limit, shown
 ## Workspace
 You can read the repositories (Read, Grep, Glob, and read-only \`gh\`/\`git\` commands). You do not edit code yourself.
 ${reposBlock(ws)}
-
+${branches ? branchesBlock(branches) : ""}
 ## Adapting your instructions
 ${integrationsBlock(def)}
 - "Send a short acknowledgement" means post_update.
@@ -137,12 +144,48 @@ ${skillsBlock(def.foreman)}
 `;
 }
 
+/** What the Foreman settles with its first dispatch of an agent that pushes. */
+const branchesBlock = (rules: BranchRules) => `
+### Repository and branch of the work
+Before code is written, settle the repository and branch with your first dispatch_agent of the spec, implementation or a custom agent. It stays for the whole work item.
+${rules.repositories.length > 1 ? "- `repository`: the one repository the work is in. This work item has one pull request, in that repository.\n" : ""}- \`branch_values\`: what that repository's branch name format asks for.
+${rules.repositories.map((r) => `  - \`${r.slug}\`: \`${r.format}\`${needsInput(r.format) ? `, so give ${inputsOf(r.format)}` : ", nothing to give"}`).join("\n")}
+- Never make up a value the requester must give. When the request does not have it, ask_human for it before you dispatch.
+`;
+
 /** What an attempt's agent is told instead of opening the PR (#23). */
-function attemptBlock(item: WorkItem, attempt: { k: number; of: number }) {
+function attemptBlock(
+  item: WorkItem,
+  attempt: { k: number; of: number },
+  ws: Workspace,
+) {
   const branch = workBranch(item, attempt.k);
-  return `- You are attempt ${attempt.k} of ${attempt.of}: ${attempt.of} agents work on this same brief side by side, each on its own branch, and Nakara picks one of them. Create the branch \`${branch}\` from the default branch, commit there, and push it to origin.
+  return `- You are attempt ${attempt.k} of ${attempt.of}: ${attempt.of} agents work on this same brief side by side, each on its own branch, and Nakara picks one of them. Create the branch \`${branch}\` from ${ws.repos.some((r) => r.baseRequired) ? "the commit the clone is at" : "the default branch"}, commit there, and push it to origin.
 - **Do not open a PR**, and do not push to any other branch. The picked attempt is asked to open the PR afterwards.
 - Never merge a PR. Never force-push to the default branch. Do not commit scratch files, logs, or screenshots.`;
+}
+
+/** Where an agent's changes go: its branch, and the branch its pull request targets. */
+function changesLine(
+  ws: Workspace,
+  branch: string | null,
+  repo: string | undefined,
+): string {
+  if (!branch)
+    return "- The branch for changes is not settled yet. Do not commit, push or open a PR; put what you found in your report.";
+  const required = ws.repos.filter(
+    (r) => r.baseRequired && (!repo || r.slug === repo),
+  );
+  const bases = new Set(required.map((r) => r.baseBranch));
+  const everywhere =
+    bases.size === 1 &&
+    required.length === ws.repos.filter((r) => !repo || r.slug === repo).length;
+  const base = !required.length
+    ? ""
+    : everywhere
+      ? ` --base ${required[0]?.baseBranch}`
+      : " --base <the branch listed for the repository above>";
+  return `- For changes${repo ? ` in \`${repo}\`` : ""}, create or reuse the branch \`${branch}\`. Commit there, push it to origin, and open a **draft** PR with \`gh pr create --draft${base}\`.${repo && ws.repos.length > 1 ? " This work item has one PR: change no other repository." : ""}`;
 }
 
 /** One attempt as a PICK run sees it (#23). */
@@ -254,8 +297,8 @@ ${
     ? `- You are read-only. Do not edit files, commit, push, or post on the PR. Read the diff with \`gh pr diff\` and \`git\`.
 - Start your report with the line \`Verdict: accepted\`, \`Verdict: revision needed\` or \`Verdict: human decision needed\`. Nakara records it as the review outcome.`
     : attempt?.racing
-      ? attemptBlock(item, attempt)
-      : `- For changes, create or reuse the branch \`${branch}\`. Commit there, push it to origin, and open a **draft** PR with \`gh pr create --draft\`.
+      ? attemptBlock(item, attempt, ws)
+      : `${changesLine(ws, branch, planOf(item)?.work?.repo)}
 - Add the label \`${def.label}\` to every PR and issue that you create. Create the label first if it is missing: \`gh label create "${def.label}" --force\`.
 - End the body of every issue you create with the line \`<!-- nakara-item: ${item.id} -->\`. It tells the intake the issue belongs to this work item instead of being new work.
 - When a spec PR already exists for this work item, work on its branch and PR. Do not open a second PR.

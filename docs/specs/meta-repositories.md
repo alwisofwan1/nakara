@@ -109,7 +109,7 @@ repositories:
 
 - Every key is optional. Without `baseBranch` it is GitHub's default branch; without `branchName`, `nakara/{id}-{title}`; without `setup`, the runner's `setupCommands`.
 - `{id}` and `{title}` come from Nakara. `{type:a|b}` is a choice the **Foreman** makes. Any other name, such as `{ticket}`, is a value the **Foreman** gives. Nakara accepts it only when it appears in the request or in a human's **Message**; otherwise the **Foreman** must ask.
-- `setup` runs on the same **Runner** as today, because the **Agent** uses its result there. That image must hold the project's tools.
+- `setup` runs on the same **Runner** as today, because the **Agent** uses its result there. That image must hold the tools of every repository in the **Factory**, and the runner's `egress` must allow the sites they download from. The bundled image has Node only, and its `egress` allows npm but no other package registry: a Python repository, for example, needs Python in the image and PyPI's hosts in `egress`. Prepare both before a **Factory** with such a repository starts.
 
 ### The module
 
@@ -138,7 +138,7 @@ Every **Agent** except the **Foreman** and those that judge work (review, verify
 ### Slices
 
 1. The module, with today's behaviour and no new settings.
-2. Base branch, branch name and the new **Handoff Gate** condition.
+2. Base branch, branch name and the new **Handoff Gate** condition. With several repositories whose branch names differ, the **Foreman** also names the one repository the work is in, until Stage 3 allows several PRs.
 3. The **Meta Repository** layout, instructions with hooks off, and setup per repository with visible failures.
 
 ## Safety points to solve

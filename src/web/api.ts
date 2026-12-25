@@ -883,7 +883,10 @@ function createFactoryApi(
             ),
             422,
           );
-        if (result.reload?.ok && edit.repositories?.add?.length)
+        if (
+          result.reload?.ok &&
+          (edit.repositories?.add?.length || edit.repositories?.rules?.length)
+        )
           void c.var.factory.checkRepositories();
         // Nothing changed: the running definition stands as it is.
         const check: CheckResultDto = result.reload

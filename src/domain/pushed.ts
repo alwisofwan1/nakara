@@ -17,6 +17,8 @@ const exec = promisify(execFile);
 export interface PrHead {
   sha: string;
   branch: string;
+  /** The branch the pull request targets. */
+  base?: string;
 }
 
 /** GitHub, through gh; tests replace it. */
@@ -48,10 +50,17 @@ export const GH_PR: PrIO = {
       ["api", `repos/${owner}/${name}/pulls/${number}`],
       { timeout: 60_000 },
     );
-    const pr = JSON.parse(stdout) as { head?: { sha?: string; ref?: string } };
+    const pr = JSON.parse(stdout) as {
+      head?: { sha?: string; ref?: string };
+      base?: { ref?: string };
+    };
     if (typeof pr.head?.sha !== "string" || typeof pr.head.ref !== "string")
       throw new Error("Invalid response from GitHub for the pull request");
-    return { sha: pr.head.sha, branch: pr.head.ref };
+    return {
+      sha: pr.head.sha,
+      branch: pr.head.ref,
+      ...(typeof pr.base?.ref === "string" && { base: pr.base.ref }),
+    };
   },
   async onPr(prUrl, sha, head) {
     if (sha === head.sha) return true;
@@ -165,6 +174,22 @@ export function unpushedRefusal(u: Unpushed, prUrl: string): string {
       : `The ${u.slug} worktree is at ${u.local}`;
   return `The work is not on the PR: ${where}, but ${prUrl} is at ${u.head.sha} (branch ${u.head.branch}), and its checks ran there. Send the implementation agent a follow_up to push its commits, e.g. \`git push origin HEAD:${u.head.branch}\`, before you hand off.`;
 }
+
+/** Why a pull request to the wrong branch is not handed off, as an instruction for the foreman. */
+export const wrongBaseRefusal = (
+  prUrl: string,
+  base: string | undefined,
+  required: string,
+): string =>
+  `The pull request targets the wrong branch: ${prUrl} targets \`${base ?? "an unknown branch"}\`, but this repository's rules require \`${required}\`. Send the implementation agent a follow_up to change it with \`gh pr edit ${prUrl} --base ${required}\` and to check that the diff has only this work: a branch started elsewhere needs a rebase onto \`origin/${required}\`, pushed to a new branch and pull request, because force pushes are not allowed.`;
+
+/** The operator's view of the same. */
+export const wrongBaseStatus = (
+  prUrl: string,
+  base: string | undefined,
+  required: string,
+): string =>
+  `Not handed off yet: ${prUrl} targets ${base ?? "an unknown branch"}, and this repository's pull requests must target ${required}. Waiting for it to be changed.`;
 
 /** What a refused handoff adds to the refusal while the push-only follow_up is unused. */
 export const PUSH_ONLY_OFFER =

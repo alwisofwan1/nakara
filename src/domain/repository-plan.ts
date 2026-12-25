@@ -4,8 +4,31 @@
 // decide none of it themselves (ADR 0008, docs/specs/meta-repositories.md).
 import type { WorkItem } from "../db.ts";
 import type { Definition } from "../definition/load.ts";
+import {
+  type BranchRules,
+  branchName,
+  DEFAULT_BRANCH_NAME,
+  needsInput,
+} from "./branch-name.ts";
 
 type FactoryRepository = Definition["factory"]["repositories"][number];
+
+/** What factory.yaml says about working in one repository (CONTEXT.md: Repository Rules). */
+export interface RepositoryRules {
+  /** owner/name */
+  slug: string;
+  /** Where work starts and pull requests go; null is GitHub's default branch. */
+  baseBranch: string | null;
+  /** The branch name format (branch-name.ts); null is Nakara's own. */
+  branchName: string | null;
+}
+
+/** What a Work Item copies when it starts, so later rules leave it alone. */
+export interface ItemPlan {
+  repositories: RepositoryRules[];
+  /** The repository and branch of its code, once the Foreman settled them. */
+  work?: { repo: string; branch: string };
+}
 
 export interface PlannedRepository {
   owner: string;
@@ -14,6 +37,8 @@ export interface PlannedRepository {
   slug: string;
   /** Its folder inside the directory a run works in. */
   folder: string;
+  /** Where work starts; null is GitHub's default branch. */
+  baseBranch: string | null;
 }
 
 /** The folder of a repository inside the directory a run works in. */
@@ -26,7 +51,9 @@ export const repositoryFolder = (repo: { name: string }): string => repo.name;
 export function planRepositories(
   def: Definition,
   onlyRepo: string | null = null,
+  rules: RepositoryRules[] = [],
 ): PlannedRepository[] {
+  const bases = new Map(rules.map((r) => [r.slug, r.baseBranch]));
   return def.factory.repositories
     .filter((r) => !r.deferred)
     .map((r) => ({
@@ -34,6 +61,7 @@ export function planRepositories(
       name: r.name,
       slug: `${r.owner}/${r.name}`,
       folder: repositoryFolder(r),
+      baseBranch: bases.get(`${r.owner}/${r.name}`) ?? null,
     }))
     .filter((r) => !onlyRepo || r.slug === onlyRepo);
 }
@@ -57,21 +85,97 @@ export function repositorySetup(def: Definition) {
   return { runner, commands: runner?.setupCommands ?? [] };
 }
 
-/** The branch a Work Item's implement works on, or that of its Best-of-N attempt `attempt` (#23). */
-export function workBranch(
-  item: Pick<WorkItem, "id" | "title">,
-  attempt: number | null = null,
-): string {
-  const branch = `nakara/${item.id}-${titleSlug(item.title)}`;
-  return attempt ? `${branch}-a${attempt}` : branch;
+/** The rules a factory's repositories have now. */
+export const rulesOf = (def: Definition): RepositoryRules[] =>
+  def.factory.repositories.map((r) => ({
+    slug: `${r.owner}/${r.name}`,
+    baseBranch: r.baseBranch ?? null,
+    branchName: r.branchName ?? null,
+  }));
+
+/** The plan a Work Item copies when its first Foreman Turn starts. */
+export const newPlan = (
+  def: Definition,
+  item: Pick<WorkItem, "repo">,
+): ItemPlan => ({
+  repositories: rulesOf(def).filter((r) => !item.repo || r.slug === item.repo),
+});
+
+/** The plan a Work Item copied; null for one from before plans, or not started. */
+export function planOf(
+  item: Pick<WorkItem, "repository_plan">,
+): ItemPlan | null {
+  return item.repository_plan
+    ? (JSON.parse(item.repository_plan) as ItemPlan)
+    : null;
 }
 
-function titleSlug(s: string): string {
-  return (
-    s
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 40) || "work"
-  );
+/**
+ * The rules a Work Item works by: those it copied, and for a repository added
+ * to the factory since, the ones it has now. None without a plan.
+ */
+export function itemRules(
+  item: Pick<WorkItem, "repository_plan">,
+  def: Definition,
+): RepositoryRules[] {
+  const plan = planOf(item);
+  if (!plan) return [];
+  const copied = new Set(plan.repositories.map((r) => r.slug));
+  return [
+    ...plan.repositories,
+    ...rulesOf(def).filter((r) => !copied.has(r.slug)),
+  ];
+}
+
+/** The branch a pull request in `repo` (owner/name) must target; null when the rules name none. */
+export const requiredBase = (
+  item: Pick<WorkItem, "repository_plan">,
+  repo: string,
+): string | null =>
+  planOf(item)?.repositories.find(
+    (r) => r.slug.toLowerCase() === repo.toLowerCase(),
+  )?.baseBranch ?? null;
+
+/**
+ * What the Foreman must settle before code is written: null when the branch
+ * is settled, or every repository gives the same one without its help.
+ */
+export function branchRules(
+  item: Pick<WorkItem, "id" | "title" | "request" | "repository_plan">,
+  /** What humans wrote on the item since it was made. */
+  messages: string[],
+): BranchRules | null {
+  const plan = planOf(item);
+  if (!plan || plan.work) return null;
+  const repositories = plan.repositories.map((r) => ({
+    slug: r.slug,
+    format: r.branchName ?? DEFAULT_BRANCH_NAME,
+  }));
+  const formats = new Set(repositories.map((r) => r.format));
+  if (formats.size <= 1 && ![...formats].some(needsInput)) return null;
+  return {
+    item: { id: item.id, title: item.title },
+    repositories,
+    said: [item.title, item.request, ...messages].join("\n"),
+  };
+}
+
+/**
+ * The branch a Work Item's code goes on, or that of its Best-of-N attempt
+ * `attempt` (#23); null while the Foreman has not settled it.
+ */
+export function workBranch(
+  item: Pick<WorkItem, "id" | "title" | "repository_plan">,
+  attempt: number | null = null,
+): string | null {
+  const plan = planOf(item);
+  let branch = plan?.work?.branch;
+  if (!branch) {
+    if (branchRules({ ...item, request: "" }, [])) return null;
+    branch = branchName(
+      plan?.repositories[0]?.branchName ?? DEFAULT_BRANCH_NAME,
+      item,
+    );
+  }
+  return attempt ? `${branch}-a${attempt}` : branch;
 }

@@ -265,3 +265,44 @@ test("failed checks carry the end of their CI logs to the foreman, marked untrus
   );
   assert.ok(rendered.endsWith("### CI\n```\nboom\n```"));
 });
+
+test("prompts name the base branch, the settled branch, and what the Foreman must settle", async () => {
+  const loaded = await loadDefinition("factory", HARNESS_DEFAULT);
+  assert.ok(loaded.ok);
+  const def = loaded.definition;
+  const agent = def.agents.get("implement");
+  assert.ok(agent);
+  const ws = {
+    repos: [
+      { slug: "o/r", path: "/w/r", baseBranch: "develop", baseRequired: true },
+    ],
+  } as unknown as Workspace;
+  const plan = {
+    repositories: [
+      { slug: "o/r", baseBranch: "develop", branchName: "{ticket}/{title}" },
+    ],
+  };
+  const prompt = (work?: { repo: string; branch: string }) =>
+    agentSystemPrompt(def, agent, ws, {
+      id: 3,
+      title: "T",
+      repository_plan: JSON.stringify({ ...plan, work }),
+    } as WorkItem);
+  const settled = prompt({ repo: "o/r", branch: "ABC-1/t" });
+  assert.match(settled, /branch `ABC-1\/t`/);
+  assert.match(settled, /gh pr create --draft --base develop`/);
+  assert.match(settled, /pull requests must target `develop`/);
+  assert.match(prompt(), /branch for changes is not settled yet/);
+
+  const { limits } = loadConfig({});
+  const foreman = foremanSystemPrompt(def, ws, limits, {
+    item: { id: 3, title: "T" },
+    repositories: [{ slug: "o/r", format: "{ticket}/{title}" }],
+    said: "",
+  });
+  assert.match(foreman, /`ticket` \(exactly as the requester wrote it\)/);
+  assert.doesNotMatch(
+    foremanSystemPrompt(def, ws, limits),
+    /Repository and branch of the work/,
+  );
+});

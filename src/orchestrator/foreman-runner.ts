@@ -5,6 +5,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { itemRules, newPlan } from "../domain/repository-plan.ts";
 import type { Config } from "../config.ts";
 import { policyState, type Store, type WorkItem } from "../db.ts";
 import {
@@ -195,6 +196,9 @@ export class ForemanRunner {
       return;
     }
 
+    // The item copies the rules at its first turn; one that ran before plans keeps none.
+    const starts = item.repository_plan === null && item.foreman_turns === 0;
+    if (starts) item.repository_plan = JSON.stringify(newPlan(def, item));
     let ws: Workspace;
     try {
       ws = await prepareWorkspace(
@@ -203,7 +207,14 @@ export class ForemanRunner {
         this.config,
         item.repo,
         this.config.claudeBin,
+        null,
+        itemRules(item, def),
       );
+      // Only once its clones are made by them: until then a wrong rule can be fixed.
+      if (starts)
+        this.store.updateItem(itemId, {
+          repository_plan: item.repository_plan,
+        });
     } catch (error) {
       itemLog.error("workspace.prepare_failed", { error });
       this.store.markEventsProcessed(eventIds);
@@ -285,7 +296,12 @@ export class ForemanRunner {
     };
     await writeInternal(
       systemPromptFile,
-      foremanSystemPrompt(def, ws, snapshot.policy) + def.foreman.instructions,
+      foremanSystemPrompt(
+        def,
+        ws,
+        snapshot.policy,
+        snapshot.policy.branchRules,
+      ) + def.foreman.instructions,
     );
     await writeInternal(statePath, JSON.stringify(snapshot));
     await writeInternal(actionsPath, "");

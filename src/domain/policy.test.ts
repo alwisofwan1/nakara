@@ -1046,3 +1046,40 @@ test("Best-of-N (#23): while attempts are open no implement is dispatched or fol
   }
   assert.ok(check(open, { type: "post_update", message: "m" }, repos).ok);
 });
+
+test("the first dispatch that writes code settles the branch, with values a human gave", () => {
+  const state: PolicyState = {
+    ...fresh,
+    branchRules: {
+      item: { id: 1, title: "Login" },
+      repositories: [{ slug: "o/r", format: "{ticket}/{title}" }],
+      said: "For ABC-1",
+    },
+  };
+  // Triage writes no code, so it needs no branch and settles none.
+  const triaged = check(state, dispatch("TRIAGE"), repos);
+  assert.ok(triaged.ok && triaged.next.branchRules);
+  for (const type of ["SPEC", "IMPLEMENT", "CUSTOM"] as const) {
+    const refused = check(
+      { ...state, specRequested: type === "SPEC" },
+      dispatch(type),
+      repos,
+    );
+    assert.ok(!refused.ok, type);
+    assert.match(refused.reason, /ask_human/);
+  }
+  const invented = check(
+    state,
+    { ...dispatch("IMPLEMENT"), branchValues: { ticket: "ABC-2" } } as Action,
+    repos,
+  );
+  assert.ok(!invented.ok);
+  assert.match(invented.reason, /Do not make one up/);
+  const settled = check(
+    state,
+    { ...dispatch("IMPLEMENT"), branchValues: { ticket: "ABC-1" } } as Action,
+    repos,
+  );
+  assert.ok(settled.ok);
+  assert.equal(settled.next.branchRules, null);
+});

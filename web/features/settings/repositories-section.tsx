@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useToast } from "../../app/toast";
 import { ApiError, factorySettingsQuery, saveFactoryFile } from "../../lib/api";
@@ -9,9 +9,11 @@ import type { RevisionQueue } from "./agent-defaults";
 import {
   parseRepo,
   type RepoChange,
+  type RepoRules,
   refusedAt,
   repoOf,
   repoRows,
+  rulesFrom,
 } from "./repositories";
 
 /**
@@ -30,6 +32,8 @@ export function RepositoriesSection({
     repositories: string[];
     /** The `verify` commands of each repository that lists any, keyed `owner/name`. */
     verify?: Record<string, string[]>;
+    /** The branch rules of each repository that has any, keyed `owner/name`. */
+    rules?: Record<string, RepoRules>;
     revision: string;
   };
   /** What a saved edit adds to agents' reach, waiting for approval; null when nothing waits. */
@@ -49,7 +53,9 @@ export function RepositoriesSection({
           repositories:
             "add" in change
               ? { add: [change.add] }
-              : { remove: [change.remove] },
+              : "remove" in change
+                ? { remove: [change.remove] }
+                : { rules: [change.rules] },
         }),
       ),
     onSuccess: (result, change) => {
@@ -63,9 +69,20 @@ export function RepositoriesSection({
                 repositories:
                   "add" in change
                     ? [...current.factoryFile.repositories, repo]
-                    : current.factoryFile.repositories.filter(
-                        (r) => r !== repo,
-                      ),
+                    : "remove" in change
+                      ? current.factoryFile.repositories.filter(
+                          (r) => r !== repo,
+                        )
+                      : current.factoryFile.repositories,
+                ...("rules" in change && {
+                  rules: {
+                    ...current.factoryFile.rules,
+                    [repo]: {
+                      baseBranch: change.rules.baseBranch,
+                      branchName: change.rules.branchName,
+                    },
+                  },
+                }),
                 revision: result.revision,
               },
             }
@@ -80,11 +97,17 @@ export function RepositoriesSection({
         result.ok
           ? {
               title:
-                "add" in change ? "Repository added" : "Repository removed",
+                "add" in change
+                  ? "Repository added"
+                  : "remove" in change
+                    ? "Repository removed"
+                    : "Branch rules saved",
               description:
                 "add" in change
                   ? `New Work Items can target ${repo}.`
-                  : `New Work Items can no longer target ${repo}.`,
+                  : "remove" in change
+                    ? `New Work Items can no longer target ${repo}.`
+                    : `Work Items that start from now on follow them in ${repo}.`,
               tone: "ok",
             }
           : result.errors.some((e) =>
@@ -126,66 +149,77 @@ export function RepositoriesSection({
         </p>
       </div>
       <ul aria-label="Repositories" className="grid border-t-0">
-        {repoRows(file.repositories, pendingReach, file.verify).map((row) => (
-          <li key={row.repo} className="box-row grid gap-1">
-            <div className="flex flex-wrap items-center gap-3">
-              <code className="flex-1">{row.repo}</code>
-              {row.pending && (
-                <span className="chip text-attn">
-                  Waits for approval on the{" "}
-                  <Link
-                    to="/f/$slug/definition"
-                    params={{ slug }}
-                    className="underline"
-                  >
-                    Definition page
-                  </Link>
-                </span>
-              )}
-              <button
-                type="button"
-                className="ghost"
-                aria-label={`Remove ${row.repo}`}
-                title={
-                  row.removable
-                    ? undefined
-                    : "A factory needs at least one repository"
-                }
-                disabled={!row.removable || save.isPending}
-                onClick={() => save.mutate({ remove: row.repo })}
-              >
-                Remove
-              </button>
-            </div>
-            {!row.removable && (
-              <p className="text-meta text-muted">
-                A factory keeps at least one repository; add another before
-                removing this one.
-              </p>
-            )}
-            {row.verify.length > 0 && (
-              <div className="grid gap-1">
-                <p className="text-meta text-muted">
-                  Verify: Nakara runs these on the PR head after each
-                  implementation run, in order, and stops at the first failure.
-                  Edit them in factory.yaml.
-                </p>
-                <ol
-                  aria-label={`Verify commands of ${row.repo}`}
-                  className="grid gap-1 text-meta"
+        {repoRows(file.repositories, pendingReach, file.verify, file.rules).map(
+          (row) => (
+            <li key={row.repo} className="box-row grid gap-1">
+              <div className="flex flex-wrap items-center gap-3">
+                <code className="flex-1">{row.repo}</code>
+                {row.pending && (
+                  <span className="chip text-attn">
+                    Waits for approval on the{" "}
+                    <Link
+                      to="/f/$slug/definition"
+                      params={{ slug }}
+                      className="underline"
+                    >
+                      Definition page
+                    </Link>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="ghost"
+                  aria-label={`Remove ${row.repo}`}
+                  title={
+                    row.removable
+                      ? undefined
+                      : "A factory needs at least one repository"
+                  }
+                  disabled={!row.removable || save.isPending}
+                  onClick={() => save.mutate({ remove: row.repo })}
                 >
-                  {row.verify.map((command, index) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: The same command may run twice; the list is read-only.
-                    <li key={index}>
-                      <code>{command}</code>
-                    </li>
-                  ))}
-                </ol>
+                  Remove
+                </button>
               </div>
-            )}
-            {refusal(row.repo)}
-          </li>
-        ))}
+              {!row.removable && (
+                <p className="text-meta text-muted">
+                  A factory keeps at least one repository; add another before
+                  removing this one.
+                </p>
+              )}
+              {row.verify.length > 0 && (
+                <div className="grid gap-1">
+                  <p className="text-meta text-muted">
+                    Verify: Nakara runs these on the PR head after each
+                    implementation run, in order, and stops at the first
+                    failure. Edit them in factory.yaml.
+                  </p>
+                  <ol
+                    aria-label={`Verify commands of ${row.repo}`}
+                    className="grid gap-1 text-meta"
+                  >
+                    {row.verify.map((command, index) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: The same command may run twice; the list is read-only.
+                      <li key={index}>
+                        <code>{command}</code>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+              <BranchRules
+                key={`${row.rules.baseBranch}\n${row.rules.branchName}`}
+                repo={row.repo}
+                rules={row.rules}
+                saving={save.isPending}
+                onSave={(rules) =>
+                  save.mutate({ rules: { repo: row.repo, ...rules } })
+                }
+              />
+              {refusal(row.repo)}
+            </li>
+          ),
+        )}
       </ul>
       <form
         className="box-row grid gap-1"
@@ -233,6 +267,78 @@ export function RepositoriesSection({
         </p>
       </form>
     </section>
+  );
+}
+
+/** Where work in one repository starts, and how its branches are named. */
+function BranchRules({
+  repo,
+  rules,
+  saving,
+  onSave,
+}: {
+  repo: string;
+  rules: RepoRules;
+  saving: boolean;
+  onSave: (rules: RepoRules) => void;
+}) {
+  const id = useId();
+  const [base, setBase] = useState(rules.baseBranch ?? "");
+  const [name, setName] = useState(rules.branchName ?? "");
+  const next = rulesFrom(base, name);
+  const changed =
+    next.baseBranch !== rules.baseBranch ||
+    next.branchName !== rules.branchName;
+  return (
+    <form
+      aria-label={`Branches of ${repo}`}
+      className="grid gap-1"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (changed) onSave(next);
+      }}
+    >
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="grid min-w-56 flex-1 gap-1">
+          <label htmlFor={`${id}-base`} className="field-label">
+            Base branch
+          </label>
+          <input
+            id={`${id}-base`}
+            className="input"
+            placeholder="GitHub's default branch"
+            autoComplete="off"
+            spellCheck={false}
+            value={base}
+            onChange={(event) => setBase(event.target.value)}
+          />
+        </div>
+        <div className="grid min-w-56 flex-1 gap-1">
+          <label htmlFor={`${id}-name`} className="field-label">
+            Branch name
+          </label>
+          <input
+            id={`${id}-name`}
+            className="input"
+            placeholder="nakara/{id}-{title}"
+            autoComplete="off"
+            spellCheck={false}
+            aria-describedby={`${id}-help`}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </div>
+        <button type="submit" className="ghost" disabled={!changed || saving}>
+          Save branches
+        </button>
+      </div>
+      <p id={`${id}-help`} className="text-meta text-muted">
+        Work starts from the base branch, and pull requests must target it. A
+        name such as <code>{"{type:feat|fix}/{ticket}-{title}"}</code> lets the
+        Foreman choose the type, and asks you for the ticket when the request
+        does not name one.
+      </p>
+    </form>
   );
 }
 

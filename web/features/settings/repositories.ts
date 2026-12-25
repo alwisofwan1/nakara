@@ -40,12 +40,13 @@ const reachLine = (repo: string) => `repository ${repo}`;
 /**
  * One row per repository factory.yaml lists: whether it waits for the
  * Operator's approval, whether it can be removed (a factory keeps at least
- * one), and the `verify` commands Nakara runs on its PRs.
+ * one), the `verify` commands Nakara runs on its PRs and its branch rules.
  */
 export function repoRows(
   repositories: string[],
   pendingReach: string[] | null,
   verify: Record<string, string[]> = {},
+  rules: Record<string, RepoRules> = {},
 ) {
   const pending = new Set(pendingReach ?? []);
   return repositories.map((repo) => ({
@@ -53,15 +54,38 @@ export function repoRows(
     pending: pending.has(reachLine(repo)),
     removable: repositories.length > 1,
     verify: verify[repo] ?? [],
+    rules: rules[repo] ?? NO_RULES,
   }));
 }
 
-/** What one save does: add a repository or remove one. */
-export type RepoChange = { add: RepoRef } | { remove: string };
+/** Where work in a repository starts and how its branches are named; null is Nakara's default. */
+export interface RepoRules {
+  baseBranch: string | null;
+  branchName: string | null;
+}
 
-/** The `owner/name` a change adds or removes. */
+/** What Nakara does without a rule, shown in the empty inputs. */
+export const NO_RULES: RepoRules = { baseBranch: null, branchName: null };
+
+/** What the rule inputs say: blank is no rule. */
+export const rulesFrom = (base: string, name: string): RepoRules => ({
+  baseBranch: base.trim() || null,
+  branchName: name.trim() || null,
+});
+
+/** What one save does: add a repository, remove one or change its rules. */
+export type RepoChange =
+  | { add: RepoRef }
+  | { remove: string }
+  | { rules: RepoRules & { repo: string } };
+
+/** The `owner/name` a change is about. */
 export const repoOf = (change: RepoChange) =>
-  "add" in change ? `${change.add.owner}/${change.add.name}` : change.remove;
+  "add" in change
+    ? `${change.add.owner}/${change.add.name}`
+    : "remove" in change
+      ? change.remove
+      : change.rules.repo;
 
 /**
  * Whether the refusal of the failed `change` shows at `place`: under the
@@ -74,5 +98,5 @@ export function refusedAt(
   if (!change) return false;
   return place === "add"
     ? "add" in change
-    : "remove" in change && change.remove === place;
+    : !("add" in change) && repoOf(change) === place;
 }

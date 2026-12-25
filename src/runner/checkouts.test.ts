@@ -50,13 +50,15 @@ function fixture(t: TestContext) {
     },
   } as unknown as Definition;
   const turn = join(root, "turn");
-  const checkouts = () =>
-    readOnlyCheckouts(
+  const checkouts = (baseBranch?: string) => {
+    Object.assign(def.factory.repositories[0] ?? {}, { baseBranch });
+    return readOnlyCheckouts(
       def,
       { repoCacheDir: cache },
       join(turn, "root"),
       join(turn, "internal"),
     );
+  };
   return { seed, bare, checkouts };
 }
 
@@ -65,7 +67,7 @@ test("a Conversation reads each repository at its default branch, the latest on 
   const [repo, ...rest] = await f.checkouts();
   assert.equal(rest.length, 0);
   assert.equal(repo?.slug, "acme/app");
-  assert.equal(repo?.defaultBranch, "main");
+  assert.equal(repo?.baseBranch, "main");
   assert.equal(repo?.bare, f.bare);
   assert.equal(readFileSync(join(repo?.path ?? "", "app.txt"), "utf8"), "v1");
 
@@ -73,4 +75,19 @@ test("a Conversation reads each repository at its default branch, the latest on 
   const [again] = await f.checkouts();
   assert.equal(again?.path, repo?.path);
   assert.equal(readFileSync(join(again?.path ?? "", "app.txt"), "utf8"), "v2");
+});
+
+test("a repository with a base branch is read there, and a missing one is named", async (t) => {
+  const f = fixture(t);
+  git(f.seed, "checkout", "--quiet", "-b", "develop");
+  commit(f.seed, "next");
+  git(f.seed, "checkout", "--quiet", "main");
+  const [repo] = await f.checkouts("develop");
+  assert.equal(repo?.baseBranch, "develop");
+  assert.equal(repo?.baseRequired, true);
+  assert.equal(readFileSync(join(repo?.path ?? "", "app.txt"), "utf8"), "next");
+  await assert.rejects(
+    f.checkouts("gone"),
+    /base branch "gone" of acme\/app does not exist on GitHub/,
+  );
 });

@@ -3,6 +3,7 @@
 // reported as warnings so Warp example trees load unchanged.
 import { z } from "zod";
 
+import { branchFormatProblem, validBaseBranch } from "../domain/branch-name.ts";
 import { AGENT_TYPES } from "../domain/policy.ts";
 
 /** Nakara extension: the server's tools the foreman may call. */
@@ -136,6 +137,23 @@ const factoryRepo = repoRef.extend({
     .optional(),
   runner: z.string().optional(),
   verifyTimeoutMinutes: z.number().int().min(1).max(240).optional(),
+  /** Where work starts and pull requests go (ADR 0008); GitHub's default branch when absent. */
+  baseBranch: z
+    .string()
+    .refine(
+      validBaseBranch,
+      "baseBranch must be a branch name, such as develop",
+    )
+    .optional(),
+  /** The branch name format, such as `{type:feat|fix}/{ticket}-{title}` (domain/branch-name.ts). */
+  branchName: z
+    .string()
+    .max(150)
+    .superRefine((format, ctx) => {
+      const why = branchFormatProblem(format);
+      if (why) ctx.addIssue({ code: "custom", message: `branchName: ${why}` });
+    })
+    .optional(),
 });
 
 export const factorySchema = z.looseObject({

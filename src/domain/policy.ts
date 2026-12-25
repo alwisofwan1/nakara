@@ -3,6 +3,7 @@
 // and how it moves the work item. Pure: no I/O, so the MCP server and the
 // orchestrator apply the exact same rules.
 
+import { type BranchRules, settleBranch } from "./branch-name.ts";
 import { samePr } from "./pr-url.ts";
 
 export const STAGES = [
@@ -210,6 +211,12 @@ export interface PolicyState {
    * let it go on without.
    */
   waitsFor?: { label: string; merged: boolean; closed: boolean } | null;
+  /**
+   * What the Foreman must settle before an agent writes code: the repository
+   * and the values its branch name format asks for. Null or absent when
+   * nothing is left to settle.
+   */
+  branchRules?: BranchRules | null;
 }
 
 /** The review and revision caps a work item snapshotted from its factory. */
@@ -221,6 +228,10 @@ export type Action =
       agent: string;
       agentType: AgentType;
       brief: string;
+      /** The repository (owner/name) the work is in, when branch names differ. */
+      repository?: string;
+      /** The values the repository's branch name format asks for. */
+      branchValues?: Record<string, string>;
     }
   | {
       type: "follow_up";
@@ -247,6 +258,24 @@ const refuse = (reason: string): Verdict => ({ ok: false, reason });
 
 // Agent types whose work changes code and therefore must wait for an approved spec.
 const BUILDS_CODE: ReadonlySet<AgentType> = new Set(["IMPLEMENT", "CUSTOM"]);
+
+/**
+ * The repository and branch the action settles for the item: the first
+ * dispatch of an agent that pushes does; null for any other action. Throws
+ * with the reason when the dispatch does not settle them.
+ */
+export function settledBranch(
+  state: PolicyState,
+  action: Action,
+): { repo: string; branch: string } | null {
+  if (
+    !state.branchRules ||
+    action.type !== "dispatch_agent" ||
+    !(action.agentType === "SPEC" || BUILDS_CODE.has(action.agentType))
+  )
+    return null;
+  return settleBranch(state.branchRules, action);
+}
 
 /**
  * How many runs an accepted action queues: the item's Best-of-N attempts
@@ -349,6 +378,12 @@ export function check(
           `This work item runs ${runs} attempts of its implement, and ${runs} runs would pass the run limit (${state.runCount} of ${state.maxRuns} used). Tell the user the work waits until they press Raise run limit on the work item, or cancel it.`,
         );
       const verdict = checkAgentWork(state, action);
+      if (verdict.ok)
+        try {
+          if (settledBranch(state, action)) verdict.next.branchRules = null;
+        } catch (error) {
+          return refuse((error as Error).message);
+        }
       // The runs it queues count at once, so one turn cannot queue past the limit.
       return verdict.ok
         ? {

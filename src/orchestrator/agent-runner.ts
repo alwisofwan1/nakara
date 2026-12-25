@@ -11,6 +11,7 @@ import { isAuthFailure } from "../harness/auth.ts";
 import { mcpTool, writesLike } from "../domain/write-tools.ts";
 import { join } from "node:path";
 
+import { itemRules } from "../domain/repository-plan.ts";
 import type { Config } from "../config.ts";
 import {
   policyState,
@@ -440,6 +441,7 @@ export class AgentRunner {
         item.repo,
         this.config.claudeBin,
         queued.attempt,
+        itemRules(item, def),
       );
     } catch (error) {
       return fail(
@@ -1132,7 +1134,7 @@ export class AgentRunner {
       if (a.status !== "reported" || !a.repo || !a.head) continue;
       const own = runs.filter((r) => r.attempt === a.attempt);
       const [owner = "", name = ""] = a.repo.split("/");
-      const base = ws.repos.find((r) => r.slug === a.repo)?.defaultBranch;
+      const base = ws.repos.find((r) => r.slug === a.repo)?.baseBranch;
       let diff: string | null = null;
       try {
         const cwd = repoPaths(
@@ -1249,11 +1251,7 @@ export class AgentRunner {
     const diffStat = clone
       ? await runCmd(
           "git",
-          [
-            "diff",
-            "--shortstat",
-            `origin/${clone.defaultBranch}...${found.head}`,
-          ],
+          ["diff", "--shortstat", `origin/${clone.baseBranch}...${found.head}`],
           clone.path,
         ).catch(() => null)
       : null;

@@ -339,6 +339,15 @@ export interface RepoRef {
 export interface RepositoriesEdit {
   add?: readonly RepoRef[] | undefined;
   remove?: readonly string[] | undefined;
+  /** New Repository Rules of listed repositories; null removes a rule, an omitted one stays. */
+  rules?: readonly RepositoryRulesEdit[] | undefined;
+}
+
+export interface RepositoryRulesEdit {
+  /** owner/name */
+  repo: string;
+  baseBranch?: string | null | undefined;
+  branchName?: string | null | undefined;
 }
 
 /** An `owner/name` as GitHub compares it. */
@@ -379,6 +388,20 @@ function putRepositories(doc: Document, edit: RepositoriesEdit): boolean {
       );
     list.items.push(doc.createNode({ owner, name }));
     changed = true;
+  }
+  for (const { repo, ...rules } of edit.rules ?? []) {
+    const node = list.items.find((item) => keyOf(item) === repoKey(repo));
+    if (!isMap(node))
+      throw new Error(
+        `repositories: ${repo} is not a repository of this factory`,
+      );
+    for (const key of ["baseBranch", "branchName"] as const) {
+      const value = rules[key];
+      if (value === undefined || (node.get(key) ?? null) === value) continue;
+      if (value === null) node.delete(key);
+      else node.set(key, value);
+      changed = true;
+    }
   }
   if (list.items.length === 0)
     throw new Error(
@@ -659,6 +682,11 @@ export async function readFactoryFile(root: string): Promise<{
   repositories: string[];
   /** The `verify` commands of each `owner/name` that lists any; read-only in Settings. */
   verify: Record<string, string[]>;
+  /** The Repository Rules of each `owner/name` that has any. */
+  rules: Record<
+    string,
+    { baseBranch: string | null; branchName: string | null }
+  >;
   revision: string;
 } | null> {
   const bytes = await readFile(join(root, FACTORY_FILE)).catch(() => null);
@@ -668,7 +696,13 @@ export async function readFactoryFile(root: string): Promise<{
   const d = isRecord(data.agentDefaults) ? data.agentDefaults : {};
   const harness = isRecord(d.harness) ? d.harness : {};
   const idle = d.idleTimeoutMinutes;
-  type Repo = { owner: string; name: string; verify?: unknown };
+  type Repo = {
+    owner: string;
+    name: string;
+    verify?: unknown;
+    baseBranch?: unknown;
+    branchName?: unknown;
+  };
   const repos: Repo[] = (
     Array.isArray(data.repositories) ? data.repositories : []
   ).filter(
@@ -691,6 +725,14 @@ export async function readFactoryFile(root: string): Promise<{
           ? [[`${r.owner}/${r.name}`, r.verify.map(String)]]
           : [],
       ),
+    ),
+    rules: Object.fromEntries(
+      repos
+        .filter((r) => r.baseBranch !== undefined || r.branchName !== undefined)
+        .map((r) => [
+          `${r.owner}/${r.name}`,
+          { baseBranch: text(r.baseBranch), branchName: text(r.branchName) },
+        ]),
     ),
     revision: fileRevision(bytes),
   };

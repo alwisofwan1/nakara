@@ -38,8 +38,11 @@ import {
   reachOf,
   widening,
 } from "../definition/reach.ts";
-import { checkRepositories, type RepoProbe } from "../runner/repos.ts";
-import { ensureBareClone } from "../runner/workspace.ts";
+import {
+  checkRepositories,
+  probeRepository,
+  type RepoProbe,
+} from "../runner/repos.ts";
 
 /** A definition write: refused and untouched, or written (`reload` is null when nothing changed). */
 export type DefinitionWrite =
@@ -57,7 +60,7 @@ export class DefinitionService {
   private repoCheck: Promise<void> | undefined;
   private repoRecheck = false;
   /** Clones or fetches one repository; replaced in tests to stay offline. */
-  probeRepository: RepoProbe = ensureBareClone;
+  probeRepository: RepoProbe = probeRepository;
 
   private readonly store: Store;
   private readonly config: Config;

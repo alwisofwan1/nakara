@@ -27,10 +27,13 @@ import {
   unpushedPaused,
   unpushedRefusal,
   unpushedStatus,
+  wrongBaseRefusal,
+  wrongBaseStatus,
 } from "../domain/pushed.ts";
 import { run } from "../runner/workspace.ts";
 import { type Logger, silentLogger } from "../telemetry/log.ts";
-import { samePr } from "../domain/pr-url.ts";
+import { parsePrUrl, samePr } from "../domain/pr-url.ts";
+import { branchRules, requiredBase } from "../domain/repository-plan.ts";
 import { prFeedbackOpen } from "./pr-feedback.ts";
 import { clearVerify, latestVerify, verifyPolicy } from "./verify.ts";
 
@@ -86,6 +89,13 @@ export function policyFor(store: Store, item: WorkItem): PolicyState {
       : null,
     prFeedback: prFeedbackOpen(store, item.id),
     waitsFor: linkState(store, item),
+    branchRules: branchRules(
+      item,
+      store
+        .messages(item.id)
+        .filter((m) => m.author === "human")
+        .map((m) => m.body),
+    ),
     attemptsState: attemptsState(store.repos.attempts.of(item.id)),
   };
 }
@@ -214,11 +224,13 @@ export class PullRequestGate {
     const log = this.log.child({ item_id: itemId });
     const refused = { ok: false } as const;
     let headSha: string;
+    let base: string | undefined;
     let unpushed: Unpushed | null;
     try {
       // Read before the checks: they are the checks of this commit.
       const head = await this.io.readPrHead(prUrl);
       headSha = head.sha;
+      base = head.base;
       unpushed = this.workspaces
         ? await findUnpushed(
             this.io,
@@ -235,6 +247,24 @@ export class PullRequestGate {
       this.store.setKv(WAIT + itemId, "");
       this.store.updateItem(itemId, { status: "waiting_human" });
       this.store.addMessage(itemId, "factory", prHeadReadError(prUrl, error));
+      return refused;
+    }
+    const pr = parsePrUrl(prUrl);
+    const item = this.store.item(itemId);
+    const required =
+      pr && item ? requiredBase(item, `${pr.owner}/${pr.name}`) : null;
+    if (required !== null && base !== required) {
+      log.info("action.refused", { action: "handoff", reason: "wrong_base" });
+      this.store.setKv(WAIT + itemId, "");
+      this.store.addMessage(
+        itemId,
+        "factory",
+        wrongBaseStatus(prUrl, base, required),
+      );
+      this.store.addEvent(itemId, "checks_updated", {
+        prUrl,
+        message: wrongBaseRefusal(prUrl, base, required),
+      });
       return refused;
     }
     const pushOnly = PUSH_ONLY + itemId;
