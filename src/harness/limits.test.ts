@@ -6,7 +6,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { runTurn } from "./claude.ts";
-import { isClaudeLimit, isCodexLimit, resetFromText } from "./limits.ts";
+import {
+  isClaudeLimit,
+  isCodexLimit,
+  LimitWatch,
+  resetFromText,
+} from "./limits.ts";
 
 const FIXTURES = fileURLToPath(new URL("./fixtures/", import.meta.url));
 
@@ -133,19 +138,48 @@ test("reset times in the limit texts", () => {
   const now = new Date(2026, 10, 27, 16, 0, 0).getTime();
   const after = (ms: number) => new Date(now + ms).toISOString();
   assert.equal(
-    resetFromText("try again in 2 days 3 hours 4 minutes.", now),
+    resetFromText("try again in 2 days 3 hours 4 minutes.", false, now),
     after(((2 * 24 + 3) * 60 + 4) * 60_000),
   );
-  assert.equal(resetFromText("Please try again in 1.5s.", now), after(1500));
-  assert.equal(resetFromText("Please try again in 20ms.", now), after(20));
+  assert.equal(
+    resetFromText("Please try again in 1.5s.", false, now),
+    after(1500),
+  );
+  assert.equal(
+    resetFromText("Please try again in 20ms.", false, now),
+    after(20),
+  );
   // A time of day already past today is tomorrow's.
   assert.equal(
-    resetFromText("or try again at 3:04 PM.", now),
+    resetFromText("or try again at 3:04 PM.", false, now),
     new Date(2026, 10, 28, 15, 4).toISOString(),
   );
   assert.equal(
-    resetFromText("or try again at 5:30 PM.", now),
+    resetFromText("or try again at 5:30 PM.", false, now),
     new Date(2026, 10, 27, 17, 30).toISOString(),
   );
-  assert.equal(resetFromText("Please try again later.", now), null);
+  assert.equal(resetFromText("Please try again later.", false, now), null);
+});
+
+test("a clock time from a container is read as UTC, whatever the host's zone", (t) => {
+  const zone = process.env.TZ;
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  process.env.TZ = "Asia/Jakarta";
+  const text =
+    "You've hit your usage limit. Upgrade to Pro or try again at Dec 27th, 2026 4:30 AM.";
+  const reset = (inContainer: boolean) => {
+    const watch = new LimitWatch(inContainer);
+    watch.codex({ type: "error", message: text });
+    return watch.limit()?.resetAt;
+  };
+  assert.equal(reset(true), "2026-12-27T04:30:00.000Z");
+  assert.equal(reset(false), "2026-12-26T21:30:00.000Z");
+  // Only a time: the next one in the container's zone.
+  const now = Date.parse("2026-12-25T16:20:00Z");
+  const next = (at: string) => resetFromText(`try again at ${at}.`, true, now);
+  assert.equal(next("5:00 PM"), "2026-12-25T17:00:00.000Z");
+  assert.equal(next("4:00 PM"), "2026-12-26T16:00:00.000Z");
 });

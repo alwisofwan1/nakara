@@ -460,7 +460,7 @@ async function turn(
   req.signal?.addEventListener("abort", kill, { once: true });
   // A model host the egress proxy refuses ends the run instead of retrying until the idle timeout.
   const egress = new EgressWatch(req.harness, req.docker?.egress?.allow, kill);
-  const limits = new LimitWatch();
+  const limits = new LimitWatch(Boolean(req.docker));
 
   let final: Record<string, unknown> | undefined;
   let lastAssistantText: string | null = null;

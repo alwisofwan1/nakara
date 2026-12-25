@@ -138,10 +138,15 @@ const MONTHS = [
 
 /**
  * When a limit text says it resets: "|<epoch>", "try again in 2 days 3 hours",
- * "try again in 1.5s", "try again at 3:04 PM" (the next such time, local) or
- * "try again at Jan 5th, 2026 3:04 PM" (local). Null when it does not say.
+ * "try again in 1.5s", "try again at 3:04 PM" (the next such time) or "try
+ * again at Jan 5th, 2026 3:04 PM". A clock time is the CLI's own: the host's
+ * local time, or with `utc` a container's. Null when it does not say.
  */
-export function resetFromText(text: string, now = Date.now()): string | null {
+export function resetFromText(
+  text: string,
+  utc: boolean,
+  now = Date.now(),
+): string | null {
   const legacy = /usage limit reached\|(\d{9,13})/i.exec(text);
   if (legacy) return epoch(legacy[1]);
   const after = /try again in ((?:\s*(?:and\s+)?[\d.]+\s*[a-z]+,?)+)/i.exec(
@@ -164,16 +169,22 @@ export function resetFromText(text: string, now = Date.now()): string | null {
     const [, month, day, year, h, m, ampm] = at;
     let hour = Number(h) % (ampm ? 12 : 24);
     if (ampm?.toUpperCase() === "PM") hour += 12;
-    const date = new Date(now);
+    const today = new Date(now);
+    let y = utc ? today.getUTCFullYear() : today.getFullYear();
+    let mo = utc ? today.getUTCMonth() : today.getMonth();
+    let d = utc ? today.getUTCDate() : today.getDate();
     if (month && day && year) {
-      const mi = MONTHS.indexOf(month.toLowerCase());
-      if (mi < 0) return null;
-      date.setFullYear(Number(year), mi, Number(day));
+      y = Number(year);
+      mo = MONTHS.indexOf(month.toLowerCase());
+      d = Number(day);
+      if (mo < 0) return null;
     }
-    date.setHours(hour, Number(m), 0, 0);
+    const on = (dayOfMonth: number) =>
+      utc
+        ? Date.UTC(y, mo, dayOfMonth, hour, Number(m))
+        : new Date(y, mo, dayOfMonth, hour, Number(m)).getTime();
     // A time of day that has passed today is tomorrow's.
-    if (!month && date.getTime() <= now) date.setDate(date.getDate() + 1);
-    return iso(date.getTime());
+    return iso(!month && on(d) <= now ? on(d + 1) : on(d));
   }
   return null;
 }
@@ -184,12 +195,18 @@ export function resetFromText(text: string, now = Date.now()): string | null {
  * succeeded) never fails the run, so it is never reported.
  */
 export class LimitWatch {
+  /** The CLI runs in a container, whose clock is on UTC whatever the host's zone. */
+  private readonly utc: boolean;
   private resetAt: string | null = null;
   private message: string | null = null;
   /** A rate_limit_event of this run said the account's limit refused a request. */
   private rejected = false;
   /** Model output arrived that was not a limit refusal: the run did work. */
   worked = false;
+
+  constructor(inContainer: boolean) {
+    this.utc = inContainer;
+  }
 
   /** A claude stream-json event. */
   claude(event: Record<string, unknown>): void {
@@ -204,7 +221,7 @@ export class LimitWatch {
         isClaudeLimit(text) ||
         (API_429.test(text) && this.rejected)
       ) {
-        this.resetAt = resetFromText(text) ?? this.resetAt;
+        this.resetAt = resetFromText(text, this.utc) ?? this.resetAt;
         this.message ??= text || "usage limit reached";
       }
       return;
@@ -236,7 +253,7 @@ export class LimitWatch {
     ) {
       this.resetAt =
         epoch(params?.rate_limit_info?.resetsAt) ??
-        (text ? resetFromText(text) : null) ??
+        (text ? resetFromText(text, this.utc) : null) ??
         this.resetAt;
       this.message = text ?? this.message ?? "rate limit";
     } else if (!synthetic) this.worked = true;
@@ -254,7 +271,7 @@ export class LimitWatch {
           : "";
     if (text && isCodexLimit(text)) {
       this.message = text;
-      this.resetAt = resetFromText(text) ?? this.resetAt;
+      this.resetAt = resetFromText(text, this.utc) ?? this.resetAt;
     } else if (String(event.type).startsWith("item.")) this.worked = true;
   }
 
@@ -263,7 +280,7 @@ export class LimitWatch {
     const text = message.errorMessage ?? "";
     if (message.stopReason === "error" && PI_LIMIT.test(text)) {
       this.message = text;
-      this.resetAt = resetFromText(text) ?? this.resetAt;
+      this.resetAt = resetFromText(text, this.utc) ?? this.resetAt;
     } else if (message.stopReason !== "error") this.worked = true;
   }
 
