@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "./base-path.ts";
 import { loadHistory, toFoot } from "./feed.ts";
 
 /** The top bar's health pill, opened: GitHub, live, Telegram, slots, backup. */
@@ -136,7 +136,7 @@ test("a page that fails to render shows its error inside the shell", async ({
   await expect(page).toHaveTitle("Error · Default · Nakara");
 });
 
-test("shell, live status, legacy navigation and mobile menu", async ({
+test("shell, live status, legacy navigation and mobile menu @proxy @dev", async ({
   page,
 }, testInfo) => {
   // One long walk through the shell; on the vite dev server it takes ~30s.

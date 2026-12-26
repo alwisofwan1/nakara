@@ -1,7 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-// Linked Work Items across factories (#148). These create Work Items in the
-// root server, so the dev project, which shares it, skips them.
+// Linked Work Items across factories (#148).
 
 const conversationId = async (page: Page, title: string) => {
   const { conversations } = await (
@@ -18,7 +17,6 @@ for (const width of [1440, 390]) {
   test(`Create both makes linked Work Items in two factories, and each page shows the other, at ${width}px`, async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name === "dev", "Shares the root server");
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize({ width, height: 900 });

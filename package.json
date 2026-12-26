@@ -22,7 +22,8 @@
     "test:web": "vitest run",
     "pretest:smoke": "npm run build",
     "test:smoke": "playwright test",
-    "ci": "npm run build && npm run check && npm run typecheck && npm test && npm run test:web && npm run test:smoke"
+    "ci:checks": "npm run build && npm run check && npm run typecheck && npm test && npm run test:web",
+    "ci": "npm run ci:checks && playwright test"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",

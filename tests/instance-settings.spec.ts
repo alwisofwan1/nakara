@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-// Projects share servers and the shell tests read "Slots · 1/2 busy", so this
+// Specs share the server and the shell tests read "Slots · 1/2 busy", so this
 // test only saves the default's own value (2) and clears it again: the
 // effective concurrency never changes. src/web/api.test.ts and
 // src/orchestrator/registry.test.ts cover other values.

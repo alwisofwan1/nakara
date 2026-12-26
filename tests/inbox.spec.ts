@@ -201,7 +201,7 @@ for (const theme of ["light", "dark"] as const) {
 test("acting in the Inbox thread takes the row out of Needs you, without a reload", async ({
   page,
 }, testInfo) => {
-  // See tests/server.ts: each project acts on its own items, because root and dev share a server.
+  // See tests/server.ts: the fixture has items to act on for each project name.
   const project = testInfo.project.name;
   await page.goto("./inbox");
   const needs = page.getByRole("list", { name: "Needs you" });

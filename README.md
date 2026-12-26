@@ -225,11 +225,11 @@ npm test
 ```
 
 Run `npx biome format --write .` to format supported files. `npm run ci` runs
-these checks plus the web checks below, in order, stopping at the first failure.
-CI runs that same script on every pull request and on pushes to `main`; while
-GitHub Actions is unavailable, run it locally before merging. Markdown
-formatting is disabled because Biome currently rewrites YAML frontmatter
-indentation in the factory definitions.
+these checks plus the web checks below, in order, stopping at the first failure;
+`npm run ci:checks` is the same without the e2e tests. CI runs the same checks on
+every pull request and on pushes to `main`; while GitHub Actions is unavailable,
+run `npm run ci` locally before merging. Markdown formatting is disabled because
+Biome currently rewrites YAML frontmatter indentation in the factory definitions.
 
 ### React web development
 
@@ -287,8 +287,17 @@ npm run typecheck
 npm test                            # node:test, including API/read-model/SSE tests
 npm run test:web                     # Vitest query invalidation tests
 npx playwright install chromium     # use --with-deps on a fresh Linux machine
-npm run test:smoke                   # root + /proxy/7788 + Vite, desktop + 390px
+npm run test:smoke                   # all e2e tests at /, tagged ones at /proxy/7788 and on Vite
 ```
+
+`npm run test:smoke` runs three Playwright projects. `root` runs every test, at
+desktop and 390px widths. `proxy` (served under `/proxy/7788`) and `dev` (through
+Vite) run only the tests with `@proxy` or `@dev` in their title: the ones about
+the base path, Vite's proxy, sign-in, event streams and routing. A new test
+therefore runs in `root` only; tag it when it covers one of those paths and no
+tagged test does yet. A spec with a `@proxy` test imports `test` from
+`tests/base-path.ts`, which fails the test when the page requests a URL outside
+the base path. Run one project with `npm run test:smoke -- --project=proxy`.
 
 The smoke fixture uses the real Store, poller and HTTP server, with external
 intake and agent execution disabled. CI uploads desktop, mobile and open-menu

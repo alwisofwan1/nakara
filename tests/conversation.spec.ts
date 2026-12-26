@@ -113,7 +113,6 @@ test("conversation: days, messages, events and run cards that open", async ({
   await expect(log).toBeVisible();
   const line = (text: string) =>
     `${JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text }] } })}\n`;
-  // The dev project shares this server with root: each writes its own lines.
   const tag = testInfo.project.name;
   appendFileSync(live.logPath ?? "", line(`Checking the retry flow (${tag}).`));
   const first = log.locator(".run-log-line").filter({

@@ -3,8 +3,7 @@ import { expect, test } from "@playwright/test";
 test("Stop run cancels a running run after confirmation and refuses it again", async ({
   page,
 }, testInfo) => {
-  // See tests/server.ts: root and dev share a server, so each stops its own run.
-  const runId = testInfo.project.name === "dev" ? 12 : 11;
+  const runId = 11; // See tests/server.ts.
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   let loads = 0;

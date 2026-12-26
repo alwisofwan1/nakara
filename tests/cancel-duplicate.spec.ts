@@ -5,7 +5,7 @@ test("Cancel asks for confirmation and Duplicate creates a prefilled new item", 
 }, testInfo) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  // Projects share servers, so each cancels and duplicates its own item.
+  // Other specs share the server, so this cancels and duplicates its own item.
   const title = `Cancel and duplicate (${testInfo.project.name})`;
   const request = "Copy **this** request.\n\nAcceptance: it is copied.";
   await page.goto("./activity");

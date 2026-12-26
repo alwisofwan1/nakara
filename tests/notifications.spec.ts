@@ -5,8 +5,6 @@ import { expect, test } from "@playwright/test";
 test("Notifications: a Slack channel and three switches, saved per factory", async ({
   page,
 }, testInfo) => {
-  // The dev project shares the root project's server: only one changes Harbor.
-  test.skip(testInfo.project.name === "dev");
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("./f/harbor/settings");

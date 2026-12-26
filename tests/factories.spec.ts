@@ -171,8 +171,6 @@ test("a factory without a valid definition is flagged while the others keep runn
 test("a broken definition shows its errors on its own factory only", async ({
   page,
 }, testInfo) => {
-  // The dev project shares the root project's server; only one may edit its files.
-  test.skip(testInfo.project.name === "dev", "Shares the root server");
   const baseURL = testInfo.project.use.baseURL ?? "";
   const yaml = join(
     smokeHarborDir(Number(new URL(baseURL).port)),

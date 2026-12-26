@@ -1,11 +1,9 @@
 import { expect, test } from "@playwright/test";
 
-// Doing what a Foreman's answer offers. It changes the root server's data,
-// so the dev project, which shares it, skips it.
+// Doing what a Foreman's answer offers.
 test("offered actions: one press archives, a delete asks once more", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name === "dev", "Shares the root server");
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const { conversations } = await (

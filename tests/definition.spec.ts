@@ -54,11 +54,6 @@ test("definition page: repositories, defaults, files, validate and reload", asyn
     fullPage: true,
   });
 
-  // The dev project shares the root project's server; only one may edit its files.
-  if (testInfo.project.name === "dev") {
-    expect(errors).toEqual([]);
-    return;
-  }
   const baseURL = testInfo.project.use.baseURL ?? "";
   const broken = join(
     smokeDefinitionDir(Number(new URL(baseURL).port)),
@@ -148,14 +143,6 @@ test("agent page edits settings and prompt, saves and reloads", async ({
     .getByRole("main")
     .getByRole("tab", { name: "Settings", exact: true });
 
-  // The dev project shares the root project's server; only one may edit its files.
-  if (testInfo.project.name === "dev") {
-    await page.goto("./agents/review");
-    await expect(prompt).toHaveValue(/^# Review/);
-    await expect(save).toBeDisabled();
-    expect(errors).toEqual([]);
-    return;
-  }
   const baseURL = testInfo.project.use.baseURL ?? "";
   const dir = smokeDefinitionDir(Number(new URL(baseURL).port));
   const path = join(dir, "agents/review/agent.md");
@@ -314,11 +301,6 @@ test("agents are created from + New agent and deleted from the danger zone", asy
   await name.fill("Docs Writer");
   await expect(page.getByText("Use lowercase letters")).toBeVisible();
   await expect(create).toBeDisabled();
-  // The dev project shares the root project's server; only one may edit its files.
-  if (testInfo.project.name === "dev") {
-    expect(errors).toEqual([]);
-    return;
-  }
   const baseURL = testInfo.project.use.baseURL ?? "";
   const dir = smokeDefinitionDir(Number(new URL(baseURL).port));
   const folder = join(dir, "agents/docs-writer");
@@ -544,13 +526,6 @@ test("automation switch, instructions and Run now write the definition and creat
     page.getByRole("switch", { name: "Nakara manual enabled" }),
   ).toBeDisabled();
 
-  // The dev project shares the root project's server; only one may edit its files.
-  if (testInfo.project.name === "dev") {
-    await open.click();
-    await expect(pane.getByRole("button", { name: "Run now" })).toBeVisible();
-    expect(errors).toEqual([]);
-    return;
-  }
   const baseURL = testInfo.project.use.baseURL ?? "";
   const dir = smokeDefinitionDir(Number(new URL(baseURL).port));
   const path = join(dir, "automations/telegram-request/automation.md");

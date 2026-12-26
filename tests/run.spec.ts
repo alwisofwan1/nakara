@@ -1,13 +1,13 @@
 import { appendFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./base-path.ts";
 
 const assistant = (text: string) =>
   `${JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text }] } })}\n`;
 
-test("run page streams the log live, ends cleanly and queues a follow-up", async ({
+test("run page streams the log live, ends cleanly and queues a follow-up @proxy @dev", async ({
   page,
 }, testInfo) => {
-  // See tests/server.ts: each project gets its own item, because root and dev share a server.
+  // See tests/server.ts: dev gets its own item, because it shares root's server.
   const [agentRun, liveRun] = testInfo.project.name === "dev" ? [4, 5] : [2, 3];
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -95,7 +95,7 @@ test("run Diff tab shows the git diff per repository, or the log's edits for run
 }, testInfo) => {
   // See tests/server.ts: the agent run's worktrees were snapshotted around a
   // sed edit in widgets and a large generated file in gadgets.
-  const [agentRun, liveRun] = testInfo.project.name === "dev" ? [4, 5] : [2, 3];
+  const [agentRun, liveRun] = [2, 3];
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`./runs/${agentRun}`);
