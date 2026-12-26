@@ -1,6 +1,6 @@
 // The phone layout (#43): navigation, every action and the widths. The
 // Foreman's status card and what floats are in phone-status.spec.ts.
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import {
   ask,
   askInThread,
@@ -67,6 +67,14 @@ test("phone: Configure opens all five pages and shows a Definition problem", asy
   for (const label of CONFIG) {
     await configure.click();
     const entry = page.getByRole("menuitem", { name: label });
+    // The whole menu lies over the header, its top edge too.
+    expect(
+      await page.getByRole("menu").evaluate((menu) => {
+        const box = menu.getBoundingClientRect();
+        const at = document.elementFromPoint(box.x + box.width / 2, box.y + 3);
+        return menu.contains(at);
+      }),
+    ).toBe(true);
     if (label === "Definition") await expect(entry).toContainText("2");
     await entry.click();
     await expect(page).toHaveURL(
@@ -478,4 +486,90 @@ test("phone: the layout starts below 900px", async ({ page }) => {
   await expect(page.locator(".bottom-nav, .phone-header")).toHaveCount(0);
   await page.setViewportSize({ width: 899, height: 800 });
   await expect(page.locator(".bottom-nav, .phone-header")).toHaveCount(2);
+});
+
+/** A token as the browser computes it: backgrounds are compared with this. */
+const colour = (page: Page, token: string) =>
+  page.evaluate((name) => {
+    const probe = document.createElement("i");
+    probe.style.background = `var(${name})`;
+    document.body.append(probe);
+    const { backgroundColor } = getComputedStyle(probe);
+    probe.remove();
+    return backgroundColor;
+  }, token);
+
+test("phone: solid amber marks only what waits on the Operator", async ({
+  page,
+}) => {
+  const talk = await archivedTalk(page, "default", "No amber here", false);
+  const seen: string[] = [];
+  for (const path of [
+    "threads",
+    `threads?conversation=${talk}`,
+    "activity",
+    "agents",
+    "automations",
+  ]) {
+    await page.goto(`./f/default/${path}`);
+    await expect(page.locator(".phone-header").first()).toBeVisible();
+    if (path === "threads")
+      await expect(page.locator(".thread-pinned")).toBeVisible();
+    const amber = [
+      await colour(page, "--color-attn-dot"),
+      await colour(page, "--color-phone-attn"),
+    ];
+    const places = await page.evaluate(
+      (fills) =>
+        [...document.querySelectorAll("body *")]
+          .filter(
+            (e) =>
+              e.getClientRects().length > 0 &&
+              fills.includes(getComputedStyle(e).backgroundColor),
+          )
+          .map((e) => {
+            const place = e.closest(
+              ".thread-pinned, .tab-count-attention",
+            );
+            return place?.classList[0] ?? `not allowed: ${e.className}`;
+          }),
+      amber,
+    );
+    seen.push(...places);
+  }
+  expect(seen).toContain("thread-pinned");
+  expect(seen.filter((place) => place.startsWith("not allowed"))).toEqual([]);
+});
+
+test("phone: Send alone is violet, only with text, and Stop is ink", async ({
+  page,
+}) => {
+  await page.goto("./f/harbor/threads");
+  const dock = page.locator(".thread-composer-dock");
+  await expect(dock).toBeVisible();
+  const violet = await colour(page, "--color-phone-action");
+  /** The names of the dock's buttons that stand filled in a colour. */
+  const filled = (foot: string, fill: string) =>
+    page
+      .locator(`${foot} button:visible`)
+      .evaluateAll(
+        (buttons, wanted) =>
+          buttons
+            .filter((b) => getComputedStyle(b).backgroundColor === wanted)
+            .map((b) => b.getAttribute("aria-label") ?? b.textContent),
+        fill,
+      );
+  expect(await filled(".thread-composer-dock", violet)).toEqual([]);
+  await page.locator(".thread-composer-input").fill("[slow] What is violet?");
+  await expect
+    .poll(() => filled(".thread-composer-dock", violet))
+    .toEqual(["Ask the Foreman"]);
+  await page.getByRole("button", { name: "Ask the Foreman" }).click();
+  await expect(
+    page.getByRole("button", { name: "Stop the answer" }),
+  ).toBeVisible();
+  expect(await filled(".thread-foot", violet)).toEqual([]);
+  expect(
+    await filled(".thread-foot", await colour(page, "--color-text")),
+  ).toEqual(["Stop the answer"]);
 });

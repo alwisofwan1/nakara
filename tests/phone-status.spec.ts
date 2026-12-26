@@ -150,7 +150,16 @@ test("phone status: a dead stream says Reconnecting, and a live one tells the tr
   await expect(card).toHaveCount(0);
 });
 
-/** Three failed archives: three toasts, held while the window is not active. */
+/** Toasts wait while the window is not active: hold them, whatever comes after. */
+const holdToasts = (page: Page) =>
+  page.evaluate(() => {
+    window.addEventListener("focus", (e) => e.stopImmediatePropagation(), {
+      capture: true,
+    });
+    window.dispatchEvent(new Event("blur"));
+  });
+
+/** Three failed archives: three toasts, held. */
 async function threeToasts(page: Page) {
   await page.route("**/api/conversations/*/archive", (route) =>
     route.fulfill({
@@ -163,7 +172,7 @@ async function threeToasts(page: Page) {
     await page.getByRole("menuitem", { name: "Archive" }).click();
     await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(page.locator(".toast")).toHaveCount(count);
-    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await holdToasts(page);
   }
 }
 
@@ -215,6 +224,7 @@ test("phone stacking: a list with three toasts at 360px", async ({ page }) => {
   // A toast's Dismiss, then a page, both while toasts are still up.
   await page.getByRole("button", { name: "Dismiss" }).last().click();
   await expect(page.locator(".toast")).toHaveCount(2);
+  await holdToasts(page);
   await page
     .getByRole("navigation", { name: "Factory pages" })
     .getByRole("link", { name: "Activity" })
@@ -284,6 +294,7 @@ test("phone stacking: a working thread with files, long text and toasts at 360px
 
   await page.getByRole("button", { name: "Dismiss" }).last().click();
   await expect(page.locator(".toast")).toHaveCount(2);
+  await holdToasts(page);
   await page.getByRole("button", { name: "Stop the answer" }).click();
   expect(await page.locator(".toast").count()).toBeGreaterThan(0);
   await expect(cardOf(page)).toHaveCount(0);
@@ -295,7 +306,10 @@ test("phone stacking: a working thread with files, long text and toasts at 360px
   );
 
   // And with the toasts gone.
-  await expect(page.locator(".toast")).toHaveCount(0, { timeout: 30_000 });
+  for (const left of [1, 0]) {
+    await page.getByRole("button", { name: "Dismiss" }).last().click();
+    await expect(page.locator(".toast")).toHaveCount(left);
+  }
   await expect.poll(gap).toBeGreaterThanOrEqual(0);
 });
 

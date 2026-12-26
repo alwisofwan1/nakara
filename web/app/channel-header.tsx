@@ -107,7 +107,12 @@ export function ConfigureMenu({
         )}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="start" sideOffset={4} className="menu">
+        <DropdownMenu.Content
+          align={phone ? "end" : "start"}
+          sideOffset={4}
+          collisionPadding={phone ? 8 : 0}
+          className={phone ? "menu phone-menu" : "menu"}
+        >
           {CONFIG.map(({ to, icon, label }) => (
             <DropdownMenu.Item key={to} asChild className="menu-item menu-link">
               <Link to={to} params={{ slug }}>

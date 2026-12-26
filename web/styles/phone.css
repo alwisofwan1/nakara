@@ -105,6 +105,10 @@
     .phone-rename > .form-error {
       @apply mb-2 w-full;
     }
+    /* Radix copies it to the popper; over the header and the navigation. */
+    .menu {
+      z-index: var(--z-popover);
+    }
     .phone-menu .menu-item {
       @apply min-h-touch text-body;
     }
