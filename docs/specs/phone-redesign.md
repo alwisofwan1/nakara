@@ -1,6 +1,6 @@
 # Phone redesign: bottom navigation, a compact thread and the Foreman status card
 
-> **Status: WAITS FOR APPROVAL.** Work Item 43. No product code exists yet.
+> **Status: approved by the Operator (2026-12-26) and implemented.** Work Item 43.
 > The Operator's answers (2026-12-26):
 > - Q1: direction **C · Gema**.
 > - Q2: the tool's target comes **later**. S1, S2 and S3 stay out of this PR.
