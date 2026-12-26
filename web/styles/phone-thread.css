@@ -6,6 +6,11 @@
     display: contents;
   }
   @variant max-drawer {
+    /* No room for them over the keyboard: the header's health button still
+       says that something is wrong. */
+    :root[data-keyboard] .shell[data-phone="thread"] main > .shell-alerts {
+      display: none;
+    }
     /* The Inbox and a Work Item's own page show the same parts, and stay as
        they are: only the open thread of a feed is laid out so. */
     .shell[data-phone="thread"] {
@@ -22,8 +27,12 @@
         @apply flex flex-col;
         height: calc(100dvh - var(--keyboard-inset, 0px));
       }
-      main > .shell-alert {
-        @apply m-2 shrink-0;
+      main > .shell-alerts {
+        @apply block shrink-0 overflow-y-auto;
+        max-height: 25dvh;
+      }
+      .shell-alerts > .shell-alert {
+        @apply mx-2 mt-2 mb-0 last:mb-2;
       }
       .threads {
         @apply min-h-0 flex-1;

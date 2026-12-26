@@ -247,6 +247,9 @@
   .import-issue {
     @apply grid gap-2 rounded-control bg-soft px-3 py-3;
   }
+  .shell-alerts {
+    display: contents;
+  }
   .shell-alert {
     @apply mb-4 rounded-control border border-bad-line bg-bad-soft px-3 py-2 text-bad text-meta;
   }

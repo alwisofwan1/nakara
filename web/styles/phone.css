@@ -29,6 +29,7 @@
       --dock-max: calc(
         var(--visible) -
         var(--phone-head) -
+        var(--alerts-height, 0px) -
         var(--nav-dock, 0px) -
         min(var(--toast-newest, 0px), var(--visible) * 0.3)
       );
@@ -311,6 +312,7 @@
         100dvh -
         var(--keyboard-inset, 0px) -
         var(--dock-height, 0px) -
+        var(--alerts-height, 0px) -
         var(--spacing-phone-header) -
         var(--safe-top)
       );

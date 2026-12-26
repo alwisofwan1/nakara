@@ -476,17 +476,22 @@ for (const viewport of PHONES)
       data: { message: `@harbor ${long}` },
     });
     const home = ((await started.json()).conversation as { id: number }).id;
-    for (const id of [talk, home])
-      await page.request.patch(`./api/conversations/${id}`, {
-        data: { title: `${"A very long title ".repeat(8)}${"x".repeat(56)}` },
+    // The longest title the server takes.
+    const title = `${"A very long title ".repeat(4)}${"x".repeat(48)}`;
+    for (const id of [talk, home]) {
+      const renamed = await page.request.patch(`./api/conversations/${id}`, {
+        data: { title },
       });
+      expect(renamed.ok()).toBe(true);
+    }
     const item = await newItem(
       page,
       `${"A long Work Item ".repeat(5)}${word}`.slice(0, 200),
     );
-    await page.request.post(`./api/items/${item}/messages`, {
+    const told = await page.request.post(`./api/items/${item}/messages`, {
       data: { message: `${word} ${path}` },
     });
+    expect(told.ok()).toBe(true);
     // The seeded factories have short names: every answer that names harbor
     // carries a long one, as a rename would.
     const paths = [
@@ -510,6 +515,7 @@ for (const viewport of PHONES)
           await expect(
             page.locator('[data-author="foreman"] table'),
           ).toBeVisible({ timeout: 15_000 });
+          await expect(page.locator(".phone-thread-title")).toHaveText(title);
         } else if (path.startsWith("f/") && !path.includes("item="))
           await name.evaluate((e) => {
             e.textContent = "a-factory-with-a-very-long-name".repeat(3);

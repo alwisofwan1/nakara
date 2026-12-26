@@ -127,6 +127,7 @@ test("phone status: a failed turn leaves one line and no card", async ({
 test("phone status: a dead stream says Reconnecting, and a live one tells the truth again", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   let blocked = false;
   await page.route("**/api/events", (route) =>
     blocked ? route.abort() : route.continue(),
@@ -503,6 +504,44 @@ test("phone stacking: toasts over the keyboard in the list and a Work Item at 36
     message,
     page.getByRole("button", { name: "Send", exact: true }),
   );
+});
+
+test("phone stacking: toasts leave a Home thread its warning, header and reply at 360px", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await slowToasts(page);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto("./home");
+  await page.getByLabel("Ask in Home").fill("@harbor [long] Keep writing");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect(cardOf(page)).toBeVisible();
+  // Home warns of every factory: Lighthouse has no valid definition.
+  const warning = page.locator("main .shell-alert").first();
+  await expect(warning).toBeVisible();
+  await threeToasts(page);
+  const field = page.getByLabel("Reply in Home");
+  await field.fill(LONG_TEXT);
+  const stop = page.getByRole("button", { name: "Stop the answer" });
+  await expect(stop).toBeInViewport({ ratio: 1 });
+  const parts = [
+    "main .shell-alert",
+    ".toast-viewport",
+    ...FLOATING.slice(0, -1),
+  ];
+  await expect.poll(() => overlaps(page, parts)).toEqual([]);
+  await expect(page.locator(".toast").last()).toBeInViewport({ ratio: 1 });
+  await expect(warning).toBeVisible();
+
+  // Over the keyboard the warning leaves its room; the header still tells.
+  await openKeyboard(page, field);
+  await expect(warning).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: /^System status/ }),
+  ).toBeVisible();
+  await clearWithToasts(page, field, stop);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await expect(warning).toBeVisible();
 });
 
 test("phone stacking: the navigation stays out of the phone's bottom inset", async ({

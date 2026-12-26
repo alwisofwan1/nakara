@@ -13,6 +13,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { statusQuery } from "../lib/api";
@@ -26,7 +27,7 @@ import { PALETTE_KEY, PaletteProvider, useOpenPalette } from "./palette";
 import { Rail } from "./rail";
 import { Sidebar } from "./sidebar";
 import { PhoneHeader } from "./phone-header";
-import { useKeyboardOpen, usePhone } from "./phone";
+import { useAlertsHeight, useKeyboardOpen, usePhone } from "./phone";
 import { showBottomNav } from "./phone-layout";
 import { useChangeEvents } from "./live-events";
 import { NewWorkDialog } from "../features/new-work/newWork";
@@ -79,8 +80,10 @@ function Warnings({ slug }: { slug: string | null | undefined }) {
     (f) => !f.loaded && (slug === undefined || f.slug === slug),
   );
   const others = factories.length > 1;
+  const alerts = useRef<HTMLDivElement>(null);
+  useAlertsHeight(alerts);
   return (
-    <>
+    <div ref={alerts} className="shell-alerts">
       {broken.map(({ slug, errors }) => (
         <p key={slug} className="shell-alert" role="alert">
           {others
@@ -106,7 +109,7 @@ function Warnings({ slug }: { slug: string | null | undefined }) {
           GitHub polling: {data.github.error}
         </p>
       )}
-    </>
+    </div>
   );
 }
 

@@ -96,6 +96,27 @@ const keyboard = new Keyboard();
 export const useKeyboardOpen = (): boolean =>
   useSyncExternalStore(keyboard.subscribe, () => keyboard.open);
 
+/**
+ * Keep an element's height in `--alerts-height` on the root: the warnings over
+ * an open thread, which its foot and the toasts leave their room. It is 0
+ * where the CSS lays them out as the page's own (`display: contents`).
+ */
+export function useAlertsHeight(ref: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const { style } = document.documentElement;
+    const observer = new ResizeObserver(() =>
+      style.setProperty("--alerts-height", `${element.offsetHeight}px`),
+    );
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      style.removeProperty("--alerts-height");
+    };
+  }, [ref]);
+}
+
 /** What is docked at the foot of the screen now, and how high each part is. */
 const docked = new Map<Element, number>();
 const place = () => {
