@@ -8,17 +8,25 @@ on:
 permissions:
   contents: read
 
+# `npm run ci` runs both jobs' scripts locally; see "Development checks" in README.md.
 jobs:
-  check:
-    name: Quality checks
+  checks:
+    name: Unit tests and lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+      - run: npm ci
+      - run: npm run ci:checks
+  e2e:
+    name: E2E tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      # The same script runs locally; see "Development checks" in README.md.
-      - run: npm run ci
+      - run: npm run test:smoke
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -27,3 +35,14 @@ jobs:
           if-no-files-found: error
           # Every run uploads screenshots; the repository's storage quota fills otherwise.
           retention-days: 7
+  # The branch rules of main require a check with this name.
+  quality:
+    name: Quality checks
+    if: always()
+    needs: [checks, e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$CHECKS" = success && test "$E2E" = success
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          E2E: ${{ needs.e2e.result }}
