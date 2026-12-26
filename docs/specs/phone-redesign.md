@@ -1,25 +1,20 @@
 # Phone redesign: bottom navigation, a compact thread and the Foreman status card
 
-> **Status: DRAFT, waits for the Operator.** Work Item 43. No product code
-> exists yet. The Operator must answer Q1 before implementation starts. Q2 has
-> a default.
+> **Status: WAITS FOR APPROVAL.** Work Item 43. No product code exists yet.
+> The Operator's answers (2026-12-26):
+> - Q1: direction **C · Gema**.
+> - Q2: the tool's target comes **later**. S1, S2 and S3 stay out of this PR.
 
-## Pertanyaan untuk Operator
+## Ringkasan untuk Operator
 
-**Q1. Arah visual mana yang dipakai?**
-
-- **A · Lini**: tiap thread adalah stasiun pada satu jalur. Paling dekat dengan
-  desktop sekarang.
-- **B · Surat Kerja**: kertas formulir, buku besar, slip kerja yang mencetak
-  baris. Paling unik, paling padat.
-- **C · Gema** (rekomendasi): layar ungu penuh, navigasi melayang, cincin gema
-  yang bertambah tiap Foreman memulai alat baru. Paling berani.
-
-**Q2. Perlukah kartu status menyebut sasaran, misalnya "Files: src/web/api.ts"?**
-
-- **Nanti** (default): PR ini memakai data yang sudah dikirim server.
-- **Sekarang**: PR ini juga menambah data server S1 (lihat "Data the server does
-  not send"). PR menjadi lebih besar dan menyentuh tiga harness.
+- HP memakai arah **Gema**: header ungu, lembar isi membulat, navigasi bawah,
+  bubble untuk pesan Operator, composer satu baris yang membesar.
+- Kartu status di atas composer menunjukkan apa yang sudah dimulai Foreman. Satu
+  cincin bertambah untuk tiap alat baru, sampai 4 cincin.
+- Tampilan HP berlaku di bawah 900px. Layar terkecil yang didukung 360 × 640px.
+  Desktop tidak berubah.
+- Beberapa aturan `DESIGN.md` berubah, khusus HP. Daftar dan kalimat barunya ada
+  di bagian "DESIGN.md: rules that change".
 
 ## Summary
 
@@ -31,7 +26,8 @@ Foreman has really started. Desktop does not change.
 
 **Phone** means a viewport narrower than `--breakpoint-drawer` (900px), the
 `max-drawer` variant. **Desktop** means 900px and wider. **Smallest supported
-viewport** means 360 by 640px (assumption A1).
+viewport** means 360 by 640px. The Operator saw both limits and raised no
+objection.
 
 ## Findings on the current phone screens
 
@@ -77,16 +73,22 @@ Limits that the card must respect:
 
 ### What the card shows
 
-| State | Condition, first match wins | Text | Second line |
-|---|---|---|---|
-| Hidden | no `queued` or `running` turn, and no delta for an unfinished turn | none | none |
-| Reconnecting | live state is `lost` | "Reconnecting" | "Last update 0:38 ago. The Foreman may still be working." |
-| Stopping | this tab's `POST /stop` was accepted, and the turn is unfinished | "Stopping" | "What is written so far stays." |
-| Waiting | a turn is `queued`, none is `running`, and no delta exists | "Waiting to start" | "The Foreman has not started yet." |
-| Writing | the last change the tab saw added `text` | "Writing the answer" | the number of tools, or their names |
-| Working | a tool has started | "Foreman is working" and the latest new tool | the earlier tools |
-| No detail | the turn is `running`, with no tool and no text | "Foreman is working" | "No tool started yet." |
+The card has a small first line, a main line and a note.
 
+| State | Condition, first match wins | First line | Main line | Note |
+|---|---|---|---|---|
+| Hidden | no `queued` or `running` turn, and no delta for an unfinished turn | | | |
+| Reconnecting | live state is `lost` | "Connection lost" | "Reconnecting" | "Last update 0:38 ago. The Foreman may still be working." |
+| Stopping | this tab's `POST /stop` was accepted, and the turn is unfinished | "Foreman" | "Stopping" | "What is written so far stays." |
+| Waiting | a turn is `queued`, none is `running`, and no delta exists | "Foreman" | "Waiting to start" | "It has not started yet." |
+| Writing | the last change the tab saw added `text` | "Foreman is working" | "Writing the answer" | "4 tools used", or nothing for 0 |
+| Working | a tool has started | "Foreman is working" | the latest new tool, as "Code search" | "Before: " and the earlier tools, newest first, at most two lines |
+| No detail | the turn is `running`, with no tool and no text | "Foreman is working" | "No tool yet" | |
+
+- **The main line in Working** names the latest tool that started. The words
+  "is working" describe the Foreman, not the tool.
+- **Rings** equal the number of new tools, at most 4. Waiting, stopping and
+  reconnecting use the idle colours, and nothing moves.
 - **Elapsed time** counts from `startedAt`. It never shows less than 0:00. It is
   hidden while reconnecting.
 - **After a snapshot** (first load or reconnect), the tab does not know if text
@@ -122,7 +124,8 @@ as in "sentry · search issues".
 
 ### Data the server does not send
 
-These are options. This PR contains none of them unless Q2 says "Sekarang".
+These are options for later. The Operator chose "later" (Q2), so this PR contains
+none of them.
 
 | Option | Gives | Cost |
 |---|---|---|
@@ -130,82 +133,7 @@ These are options. This PR contains none of them unless Q2 says "Sekarang".
 | **S2. Tool end and repeat** | "Files, 3 calls", a true "now" | Medium. Needs an end event per harness and a counter in `Streaming`. codex and claude report ends differently. |
 | **S3. Start phases** | "Preparing the checkout", "Starting the sandbox" | Small. `conversation-runner.ts` already measures them for its log. They pass before `markRunStarted`, so `Streaming` must begin earlier. |
 
-## Visual directions
-
-- All mockups use invented content and a 390 by 844px viewport.
-- The HTML files are self-contained. They also show the motion. The PNG files
-  open directly on a phone.
-- UI words stay English, as in the product. Message content is Indonesian.
-- A list row in a mockup shows part of its tags. Implementation keeps every tag
-  that a post has today: attention, offer, files, pull request, repository,
-  links and new count.
-
-### A · Lini
-
-![Lini board](../design/phone/a-lini-board.png)
-
-| | Light | Dark |
-|---|---|---|
-| Thread list | [PNG](../design/phone/a-lini-list-light.png) | [PNG](../design/phone/a-lini-list-dark.png) |
-| Thread open | [PNG](../design/phone/a-lini-thread-light.png) | [PNG](../design/phone/a-lini-thread-dark.png) |
-| Foreman working | [PNG](../design/phone/a-lini-working-light.png) | [PNG](../design/phone/a-lini-working-dark.png) |
-| Typing, keyboard open | [PNG](../design/phone/a-lini-composing-light.png) | [PNG](../design/phone/a-lini-composing-dark.png) |
-| Card, every state | [PNG](../design/phone/a-lini-states-light.png) | [PNG](../design/phone/a-lini-states-dark.png) |
-
-Source: [`a-lini.html`](../design/phone/a-lini.html)
-
-- **Idea.** The factory is a line. Each thread is a station on it. Each tool the
-  Foreman starts is a stop.
-- **Structure.** A dark sign plate on top. One line runs through the list. The
-  navigation bar is docked, and the line's ring marks the current page. The
-  status card sits in the message flow as a route map.
-- **Typography.** Geist only. Factory name 19/700, thread title 16/650, message
-  16/400, meta 12.5.
-- **Colour.** Today's palette. New: a `sign` plate, ink in light and raised slate
-  in dark. The violet line is 3px wide.
-- **Shape.** Circles for stations, corners of 9 to 14px for everything else.
-- **Motion.** The navigation ring slides to the new tab (220ms). A new stop fades
-  in and rises 4px (280ms). The latest stop's ring fades between 100% and 35%
-  in a loop. Reduced motion: every ring stands still, new stops appear at once.
-- **DESIGN.md rules kept:** One Alarm, One Violet Fill, Flat-At-Rest, one type
-  family.
-- **DESIGN.md rules changed:** message rows, Channel header, Mobile, No-New-Size
-  (the 16px message), and "nothing else loops".
-
-### B · Surat Kerja
-
-![Surat Kerja board](../design/phone/b-surat-kerja-board.png)
-
-| | Light | Dark |
-|---|---|---|
-| Thread list | [PNG](../design/phone/b-surat-kerja-list-light.png) | [PNG](../design/phone/b-surat-kerja-list-dark.png) |
-| Thread open | [PNG](../design/phone/b-surat-kerja-thread-light.png) | [PNG](../design/phone/b-surat-kerja-thread-dark.png) |
-| Foreman working | [PNG](../design/phone/b-surat-kerja-working-light.png) | [PNG](../design/phone/b-surat-kerja-working-dark.png) |
-| Typing, keyboard open | [PNG](../design/phone/b-surat-kerja-composing-light.png) | [PNG](../design/phone/b-surat-kerja-composing-dark.png) |
-| Card, every state | [PNG](../design/phone/b-surat-kerja-states-light.png) | [PNG](../design/phone/b-surat-kerja-states-dark.png) |
-
-Source: [`b-surat-kerja.html`](../design/phone/b-surat-kerja.html)
-
-- **Idea.** A workshop desk with printer paper on it. The list is a ledger. The
-  Foreman's status is a job slip that prints one line per tool.
-- **Structure.** One sheet of paper on a grey desk. A time column leads each row.
-  The navigation is a row of folder tabs that hang from the sheet. The composer
-  is the last line of the form.
-- **Typography.** Geist Mono for names, times, counts and states. Geist for
-  titles and messages. No new font file.
-- **Colour.** Paper on desk. Violet becomes a darker stamp ink. The Operator's
-  bubble is a carbon copy.
-- **Shape.** Square corners of 0 to 3px, dashed rules, one folded corner, one torn
-  edge. State stamps tilt by 1.5 degrees.
-- **Motion.** A new line prints: it drops 8px and fades in (280ms). Nothing loops.
-  The elapsed time shows that the card is alive. Reduced motion: lines appear at
-  once.
-- **DESIGN.md rules kept:** One Alarm, One Violet Fill, Flat-At-Rest, "nothing
-  else loops".
-- **DESIGN.md rules changed:** message rows, Channel header, Mobile, No-New-Size,
-  the radius scale, and Copyable-Is-Mono (mono now also carries names and states).
-
-### C · Gema (recommended)
+## Visual direction: Gema
 
 ![Gema board](../design/phone/c-gema-board.png)
 
@@ -215,91 +143,169 @@ Source: [`b-surat-kerja.html`](../design/phone/b-surat-kerja.html)
 | Thread open | [PNG](../design/phone/c-gema-thread-light.png) | [PNG](../design/phone/c-gema-thread-dark.png) |
 | Foreman working | [PNG](../design/phone/c-gema-working-light.png) | [PNG](../design/phone/c-gema-working-dark.png) |
 | Typing, keyboard open | [PNG](../design/phone/c-gema-composing-light.png) | [PNG](../design/phone/c-gema-composing-dark.png) |
-| Card, every state | [PNG](../design/phone/c-gema-states-light.png) | [PNG](../design/phone/c-gema-states-dark.png) |
+| Card in every state, header with a problem | [PNG](../design/phone/c-gema-states-light.png) | [PNG](../design/phone/c-gema-states-dark.png) |
 
-Source: [`c-gema.html`](../design/phone/c-gema.html)
+Source: [`c-gema.html`](../design/phone/c-gema.html). It is self-contained and
+also shows the ring's motion. It uses invented content at 390 by 844px.
 
 - **Idea.** The nekara, a bronze drum whose face is made of rings. Each new tool
   adds one ring.
 - **Structure.** A violet field holds the header. A rounded sheet holds the
-  content. Composer and navigation float over the sheet. The status card is
-  docked above the composer, so it stays in view while the Operator reads older
-  messages.
-- **Typography.** Bricolage Grotesque for the factory name (25/700), the thread
-  name (18/700), the card (24/700) and small headings (15 to 17/700). Geist for
-  everything else.
-- **Colour.** Violet is a surface, not only an accent: `#5b35f0` in light,
-  `#251a5c` in dark. "Needs you" becomes a solid amber block in light and a deep
-  amber block in dark.
+  content. Composer and navigation are pills at the foot of the sheet. The status
+  card is docked above the composer, so it stays in view while the Operator reads
+  older messages.
+- **Typography.** Bricolage Grotesque for the factory name, the thread name, the
+  card's main line and small headings. Geist for everything else. Geist Mono for
+  code, as today.
+- **Colour.** Violet is a surface, not only an accent. "Needs you" is a solid
+  amber block in light and a deep amber block in dark.
 - **Shape.** Pills, discs, a 26px sheet and card, a 22px bubble with one 6px
   corner.
-- **Motion.** The navigation pill slides (220ms). A new ring grows from 60% and
-  fades in (280ms). The outer ring breathes from 90% to 104% in scale and from
-  100% to 35% in opacity (1.8s loop). Reduced motion: the rings stand still, and
-  a new ring appears at once.
-- **Ring limit.** The card draws at most 4 rings. The text carries the real
-  number, so rings are never the only signal.
-- **DESIGN.md rules kept:** One Alarm, Word-and-Colour, 4.5:1 text, no gradient,
-  no glow, no blur, no overshoot.
-- **DESIGN.md rules changed:** One Violet Fill (a violet field and the Operator's
-  bubble are surfaces, and the field's own action is white), "never a fill for
-  large areas", one type family, No-New-Size, "nothing else loops", message rows,
-  Channel header, Mobile.
-- **Extra cost.** One font file (`@fontsource-variable/bricolage-grotesque`,
-  OFL licence, 45 KB for Latin).
+- **Motion.** The navigation pill slides to the new page (`--duration-panel`). A
+  new ring grows from 60% and fades in (`--duration-enter`). The outer ring
+  breathes from 90% to 104% in scale and from 100% to 35% in opacity
+  (`--duration-ring`, looped). It breathes only in the states Working, No detail
+  and Writing. In No detail there is no ring, so nothing moves.
+- **Reduced motion.** The rings stand still. A new ring and the navigation pill
+  appear in place at once.
+- **Ring limit.** The card draws at most 4 rings. The text names or counts the
+  tools, so rings are never the only signal.
+- **List rows.** A mockup row shows part of its tags. Implementation keeps every
+  tag that a post has today: attention, offer, files, pull request, repository,
+  links and new count.
+- **UI words** stay English, as in the product. Message content in the mockups is
+  Indonesian.
 
-### Token values per direction
+### Tokens
 
-These colour values come from the mockups. Every text pair in the mockups
-measures 4.5:1 or better in both themes. Disabled controls are not in that
-check.
+All tokens go into `@theme` in `web/styles/tokens.css`. A row that names another
+token must reference it, so each value keeps one definition.
 
-| Token (`web/styles/tokens.css`) | A light / dark | B light / dark | C light / dark |
+| Colour token | Light | Dark | Use |
 |---|---|---|---|
-| `--color-phone-field` (header) | `#18161f` / `#1f1d28` | `#dcd9e6` / `#0b0a0f` | `#5b35f0` / `#251a5c` |
-| `--color-on-phone-field` | `#ffffff` / `#ecebf2` | `#18161f` / `#ecebf2` | `#ffffff` / `#ffffff` |
-| `--color-on-phone-field-muted` | `#bdb9ca` / `#a6a3b3` | `#5a5766` / `#aaa7b7` | `#e6e0ff` / `#c9bdff` |
-| `--color-phone-sheet` (content) | `#ffffff` / `#111015` | `#ffffff` / `#1d1b25` | `#ffffff` / `#13101f` |
-| `--color-bubble` | `#ebe5ff` / `#2b2350` | `#e6e0fb` / `#2f2759` | `#5b35f0` / `#7256ff` |
-| `--color-on-bubble` | `#24175e` / `#ece7ff` | `#2a1a7a` / `#ebe6ff` | `#ffffff` / `#ffffff` |
-| `--color-status-card` | `#f7f6fb` / `#18171e` | `#f4f2fa` / `#282533` | `#5b35f0` / `#251a5c` |
-| `--color-bottom-nav` | `#ffffff` / `#111015` | `#d2cede` / `#15131b` | `#19142e` / `#2c2350` |
-| `--radius-bubble` | 14px | 0 | 22px |
-| `--radius-phone-composer` | 12px | 0 | 26px |
-| `--spacing-phone-header` | 56px | 54px | 58px |
-| `--spacing-bottom-nav` | 64px | 62px | 62px |
-| `--spacing-touch` | 40px | 40px | 40px |
-| `--text-message-phone` | 16px / 1.5 | 16px / 1.5 | 16px / 1.52 |
+| `--color-phone-field` | `#5b35f0` | `#251a5c` | header, filter row, status card |
+| `--color-on-phone-field` | `#ffffff` | `#ffffff` | text, icons and focus ring on the field and the card |
+| `--color-on-phone-field-muted` | `#e6e0ff` | `#c9bdff` | second lines on the field and the card |
+| `--color-on-phone-field-live` | `#4ade80` | `#4ade80` | the healthy dot |
+| `--color-phone-field-selected` | `#4a27d6` | `#33257a` | the selected filter |
+| `--color-phone-field-action` | `#ffffff` | `#ffffff` | the New work disc |
+| `--color-on-phone-field-action` | `#4a27d6` | `#4a27d6` | its icon |
+| `--color-phone-sheet` | `#ffffff` | `#13101f` | the content sheet and the dock |
+| `--color-phone-soft` | `#f1eefc` | `#211c35` | composer, Work Item chip, read disc, inline code |
+| `--color-phone-composer-line` | `#8d83b3` | `#7468a6` | the composer's 1.5px edge |
+| `--color-phone-accent` | `#5b35f0` | `#a894ff` | "Foreman", day names, new counts, chip label |
+| `--color-phone-action` | `#5b35f0` | `#7256ff` | Send when it can send |
+| `--color-bubble` | `--color-phone-action` | same | the Operator's message, the unread disc |
+| `--color-on-bubble` | `--color-on-accent` | same | their text |
+| `--color-phone-attn` | `--color-attn-dot` | `#38260a` | the "Needs you" block |
+| `--color-on-phone-attn` | `--color-on-attn` | `#fcd58a` | its text |
+| `--color-bottom-nav` | `#19142e` | `#2c2350` | the navigation pill, "New activity" |
+| `--color-on-bottom-nav` | `#c3bbdf` | `#c3b9ea` | its other pages |
+| `--color-bottom-nav-current` | `#ffffff` | `#ffffff` | the current page's pill |
+| `--color-on-bottom-nav-current` | `#19142e` | `#19142e` | its text |
+| `--color-status-idle` | `#19142e` | `#2a2342` | the card while waiting, stopping or reconnecting |
+| `--color-status-ring` | `#b7a5ff` | `#8d77f5` | the inner rings |
+| `--color-status-core-idle` | `#a89fc9` | `#a89fc9` | the drum's centre in those three states |
 
-- Only the chosen column goes into `@theme`. The names are the same for every
-  direction, so Activity, Agents and Automations can use them later.
-- The HTML file of the chosen direction is the reference for every other
-  measurement. Add a token for each value that has none.
-- `--z-bottom-nav: 3` is new. It sits above `--z-sticky` and below `--z-popover`.
+| Other token | Value |
+|---|---|
+| `--spacing-phone-header` | 58px |
+| `--spacing-phone-filter` | 44px |
+| `--spacing-phone-composer` | 52px |
+| `--spacing-bottom-nav` | 62px |
+| `--spacing-status-card` | 118px, the least height |
+| `--spacing-status-card-compact` | 44px |
+| `--spacing-drum` | 96px |
+| `--spacing-touch` | 40px |
+| `--radius-phone-sheet` | 26px (sheet, status card, composer) |
+| `--radius-bubble`, `--radius-bubble-tail` | 22px, 6px |
+| `--duration-ring` | 1800ms |
+| `--z-bottom-nav` | 3, above `--z-sticky` and below `--z-popover` |
+| `--font-display` | "Bricolage Grotesque Variable", then `--font-sans` |
 
-### Recommendation
+| Type token | Size / line / weight / tracking | Font | Use |
+|---|---|---|---|
+| `--text-phone-factory` | 25px / 1.1 / 700 / -0.03em | display | factory name |
+| `--text-phone-status` | 24px / 1.12 / 700 / -0.025em | display | the card's main line |
+| `--text-phone-title` | 18px / 1.1 / 700 / -0.02em | display | thread name in the header |
+| `--text-phone-heading` | 17px / 1.2 / 700 / -0.01em | display | "Foreman", "Needs you" |
+| `--text-phone-day` | 15px / 1.2 / 700 | display | day names |
+| `--text-phone-row` | 16px / 1.32 / 600 / -0.01em | sans | a post's title, `--font-weight-unread` when unread |
+| `--text-phone-message` | 16px / 1.52 / 400 | sans | messages and fields |
+| `--text-phone-nav` | 11.5px / 1.4 / 600 | sans | navigation words |
 
-**C · Gema.**
+- Text, secondary text, hairlines and stage colours on the sheet use today's
+  tokens: `text`, `muted`, `line`, `building`, `building-soft`. Today's tokens do
+  not change, so desktop does not change.
+- The other small sizes use the existing roles: `tab`, `control`, `meta`,
+  `caption`, `label`.
+- `c-gema.html` is the reference for any measurement that is not in these tables.
+  Add a token for such a value. If the file and a table disagree, the table wins.
+- The font comes from `@fontsource-variable/bricolage-grotesque` (OFL licence,
+  45 KB for Latin, weight axis only). It is self-hosted, like Geist.
+- Every text pair in the mockups measures 4.5:1 or better in both themes.
+  Disabled controls are not in that check. The composer's edge, the healthy dot,
+  the amber badge and the rings measure 3:1 or better.
 
-- It answers "lebih berani" most clearly. The other two could pass for a refined
-  version of today's app.
-- Its card stays docked beside Stop, so status and control are together at any
-  scroll position. In A and B the card scrolls away with the messages.
-- The ring count follows real data: one ring for each new tool.
-- Its tokens are surfaces (field, sheet, bubble), so the next three pages can
-  follow with few changes.
+### Where solid amber appears
 
-Its price is real: it changes the most DESIGN.md rules, adds a font, and moves
-the phone further from the desktop. If the phone and desktop must feel like one
-product, choose A. If density matters most, choose B.
+"Solid amber" is a fill in `attn-dot` or `phone-attn`.
 
-## Product behavior (all directions)
+| Place | On a phone | Waits on the Operator? |
+|---|---|---|
+| "Needs you" block in the list | new as a solid block | yes, each row opens what waits |
+| Count of Definition problems on Configure | as today | yes, the menu leads to the problems |
+| Inbox and factory counts in the drawer | as today | yes |
+| Inbox group dot, budget bar from 80% | as today | yes, as DESIGN.md already allows |
+
+- The "Needs you" block is the **only new** solid amber, and the only amber
+  **block**. The Configure count also stays solid amber, because the request
+  keeps every existing attention mark.
+- Counts in the bottom navigation are never amber.
+- "Needs you" and "Offer waiting" on a post keep an amber text and edge, without
+  a solid fill.
+
+### How the main action stays clear on violet
+
+- **On the violet field**, the main action is white. The New work disc is the
+  only filled disc there while health is good. No action on the field is violet.
+- **On the sheet**, a violet disc with an icon means Send, and nothing else. It is
+  unfilled while there is nothing to send.
+- **Stop** is a disc in `text` with an icon in `phone-sheet`, so it does not
+  compete with the violet card above it.
+- **Violet shapes that are not actions** never hold an icon alone. The bubble
+  holds text. The unread disc holds a number, and it is part of its row's link.
+  The status card holds words and rings, and it has no button.
+- **Buttons in cards** (Create Work Item, Approve Spec) keep their present ink
+  fill.
+- **"New activity"** changes from violet to the ink of the navigation on a phone,
+  so it does not look like Send.
+- **Keyboard focus** on the field and the card is a white ring. A violet ring
+  would be invisible there.
+- **Bad health** is a red alert icon on a disc in `phone-sheet`. Red directly on
+  the violet field measures only 1.2:1.
+
+### Directions considered and not chosen
+
+The Operator chose from three directions. Commit
+[`55e1fd2`](https://github.com/alwisofwan1/nakara/tree/55e1fd2aa10d6dd035da7a966d558ff7b5f9b33d/docs/design/phone)
+holds the mockups of the other two.
+
+- **A · Lini.** Threads as stations on one line, the status card as a route map in
+  the message flow. It kept the most DESIGN.md rules and stood closest to the
+  desktop. Not chosen: it is the least bold, and its card scrolls away with the
+  messages.
+- **B · Surat Kerja.** A ledger on form paper, the status card as a printed job
+  slip. It was the most unusual and needed no new font. Not chosen: it is dense
+  and technical, and its card also scrolls away.
+
+## Product behavior
 
 ### Header
 
 1. Phone factory pages show one header row and no top bar. The row holds: menu,
-   factory name (cut with "…"), search, Configure, New work, health dot. A paused
-   factory shows "Paused" under its name.
+   factory name (cut with "…"), search, Configure, New work, health dot. It is 58px
+   high. A paused factory shows "Paused" under its name.
 2. An open thread replaces that row with: back, title on one line, "Read-only ·
    $4.10 of $100.00 today" under it, and a "⋯" thread menu. An archived
    Conversation adds "Archived" to the second line. Without a cap, the line says
@@ -314,8 +320,9 @@ product, choose A. If density matters most, choose B.
 
 ### Bottom navigation
 
-6. It holds Threads, Activity, Agents and Automations, each with an icon and a
-   word. It never scrolls sideways.
+6. It is a pill, 62px high, 10px from the left, right and bottom edges. It holds
+   Threads, Activity, Agents and Automations, each with an icon and a word. It
+   never scrolls sideways.
 7. Counts stay as today: open Work Items on Threads, the number of Agents, the
    number of Automations. A zero or unknown count shows nothing. Counts are
    plain, not amber.
@@ -355,8 +362,8 @@ product, choose A. If density matters most, choose B.
 
 ### Composer
 
-19. At rest it is one row: attach, field, Send. It is 48 to 58px high, by
-    direction. It is always at the foot of the screen, also in a short thread.
+19. At rest it is one row, 52px high: attach, field, Send. It is always
+    at the foot of the screen, also in a short thread.
 20. The field grows with its text up to the lower of `--spacing-composer-max` and
     30% of the visible height. It then scrolls inside. The buttons move to a row
     under the text from the second line on.
@@ -377,13 +384,15 @@ product, choose A. If density matters most, choose B.
 
 ### Stacking
 
-26. From bottom to top of the screen: keyboard, safe area, navigation, composer,
-    status card (C only), Work Item chip, content. None covers another.
+26. From bottom to top of the screen: keyboard, safe area, navigation (list only),
+    composer, status card (thread only), Work Item chip (thread only), content.
+    They stand 8px apart. None covers another. The dock behind them is opaque, in
+    the colour of the sheet, so no row shows between the pills.
 27. Toasts sit above the highest docked element. The newest toast is fully
     visible at 360 by 640px, also with the keyboard open. The toast stack scrolls
     inside when it does not fit between header and dock.
-28. With the keyboard open, the status card shrinks to one line: state, latest
-    tool and elapsed time.
+28. With the keyboard open, the status card shrinks to one 44px line without
+    rings: the main line and the elapsed time.
 29. Menus and dialogs open above the navigation. The @mention list opens above
     the composer and stays under the header.
 
@@ -397,8 +406,8 @@ product, choose A. If density matters most, choose B.
 | Health panel and Setup | Health dot in the header. In a thread: shown when bad |
 | Threads, Activity, Agents, Automations | Bottom navigation |
 | Blueprint, Connectors, Definition, Lessons, Settings | Configure button in the header |
-| Filter All, Work Items, Conversations, Archived | Filter row under the header. Below 390px only the selected filter shows its count. The names keep every count |
-| Open or fold Needs you, open an item from it | The strip under the filter |
+| Filter All, Work Items, Conversations, Archived | Filter row in the violet field. At 390px and wider, each filter shows its count if the four counts have at most 7 digits together. Else only the selected one does. The accessible names keep every count |
+| Open or fold Needs you, open an item from it | The amber block at the top of the list |
 | Open a thread, open a day's done items, load older posts, New activity | In the list, as today |
 | Delete all archived | Archived filter, as today |
 | Ask, New work, "Repository, Budget, Spec…", @mention, /report, paste | List composer |
@@ -437,11 +446,13 @@ product, choose A. If density matters most, choose B.
 | | `keyboardOpen({ editing, visibleHeight, fullHeight })` | true when a field has focus and more than 120px of height is gone |
 | | `navCount(count)` | the count, or nothing for 0 and unknown |
 | | `healthInThread(tone)` | health button in a thread |
+| | `showFilterCounts({ width, digits })` | every count, or only the selected one |
 | | `configureMark({ configPage, problems })` | current mark and amber count |
 | `web/features/threads/foreman-status.ts` | `foremanStatus(input)` | the card's state, by the table above |
 | | `lastChange(previous, next)` | `"tool"`, `"text"` or `null` between two deltas |
 | | `elapsed(startedAt, now)` | "0:42", never below 0:00 |
-| | `ringCount(tools)` | C only, 0 to 4 |
+| | `ringCount(tools)` | 0 to 4 |
+| | `cardSize({ status, keyboardOpen })` | hidden, compact or full card |
 | `web/features/threads/tools.ts` | `toolNoun(tool)` | the noun |
 | `web/features/threads/composer-layout.ts` | `composerExpanded({ focused, text, files, mode })` | full form or one row |
 | | `workChip({ answering, pending, keyboardOpen })` | hidden, disabled or enabled |
@@ -491,8 +502,8 @@ export function foremanStatus(input: {
 - `tests/server.ts`: the fake Foreman leaves its turn `queued` while it streams.
   It must call `store.markRunStarted`, so tests see the real `running` state. Its
   stop check must accept `running`.
-- `DESIGN.md` (see below), and the changed wording in `PRODUCT.md` only if it
-  contradicts the result.
+- `DESIGN.md` and two lines in `PRODUCT.md`, with the wording below.
+- `package.json` and `web/style.css`: the Bricolage Grotesque font.
 
 ### Thread layout on a phone
 
@@ -518,54 +529,87 @@ export function foremanStatus(input: {
 - Every other factory page gets a bottom padding of `--dock-height`, so its last
   row can scroll clear of the navigation.
 
-### DESIGN.md
+### DESIGN.md: rules that change
 
-The implementation PR updates these parts for the chosen direction:
+The implementation PR copies this wording into `DESIGN.md`. Each change applies
+only **on a phone**, below `--breakpoint-drawer`. The desktop rule stays in place
+beside it. By approving this Spec, the Operator approves these texts.
 
-- Front matter: the new tokens and their dark values.
-- Layout: phone begins below `--breakpoint-drawer`; the smallest viewport is 360
-  by 640px.
-- Components: Navigation (Mobile, Channel header, Bottom navigation), Thread
-  (bubble, header, composer), and a new Foreman status card.
-- Motion, Layers, and each rule that the direction changes. Each changed rule
-  says "on a phone" and gives the reason.
-- The deviation table gets a row for this Spec.
+| Rule today | Phone wording to add |
+|---|---|
+| **Primary**: Foreman Violet is "Never a fill for large areas." | "On a phone, violet is also a surface: `phone-field` fills the header, the filter row and the Foreman status card, and `bubble` fills the Operator's messages. Everything on the field uses `on-phone-field`, `on-phone-field-muted` or `on-phone-field-live`; its focus ring is `on-phone-field`." |
+| **The One Violet Fill Rule** and its Don't: `accent-btn` fills at most one action per view | "On a phone, count actions, not surfaces. The field, the status card, bubbles and unread discs are not actions and never hold an icon alone. On the sheet, `phone-action` fills one action: Send, only while it can send. On the field, the one filled action is New work, in `phone-field-action`. No action on the field is violet." |
+| **Waiting Amber**: `attn-soft` for the needs-you post and ask cards, `attn-dot` for badges, dots and the budget bar | "On a phone, the Needs you block above the list fills with `phone-attn`, with text in `on-phone-attn`. It is the only amber block. Ask cards keep `attn-soft`." |
+| **The One Alarm Rule** | No change. It applies on a phone word for word. |
+| **Display Font**: "none. Product UI; the sans carries every level." | "On a phone, `--font-display` (Bricolage Grotesque) carries the factory name, the thread name, the status card's main line, 'Foreman', 'Needs you' and day names. Never messages, buttons, fields or navigation. Desktop has no display font." |
+| **The No-New-Size Rule**: "The roles above are the whole scale." | "The phone roles (`phone-factory`, `phone-status`, `phone-title`, `phone-heading`, `phone-day`, `phone-row`, `phone-message`, `phone-nav`) complete the scale. They are used only on a phone. Fields use `phone-message`, because iOS zooms the page for a field below 16px." |
+| **Motion**: "The live dot pulses and the log cursor blinks; nothing else loops." | "On a phone, the outer ring of the status card also breathes while the Foreman works, in `scale` and `opacity`, over `--duration-ring`. Nothing else loops. Reduced motion holds it still." |
+| **Layout**, `--breakpoint-drawer` row, and "No horizontal scroll at 390px" | "Below it is the phone layout: one header, a bottom navigation, and a thread that fills the screen. The smallest supported viewport is 360 by 640px, with no horizontal scroll." The Do rule changes from "at 390px wide" to "at 390px and 360px wide". |
+| **Top bar**: "On a phone only the dot shows." | "On a phone, factory pages have no top bar. The header holds the health dot in `on-phone-field-live`. When something is wrong, it is a `bad` alert icon on a `phone-sheet` disc, and its name says the problem. An open thread shows it only then." |
+| **Channel header**: one row with tabs and Configure; it scrolls away while a thread is open | "On a phone, the header is one `phone-header` row on `phone-field`: menu, factory name, search, Configure, New work, health. It has no tabs. An open thread replaces it with back, title, one line of facts and a '⋯' menu." |
+| **Channel tabs**: "Horizontally scrollable with no visible scrollbar." | "On a phone, the tabs are the bottom navigation: a `bottom-nav` pill with Threads, Activity, Agents and Automations, each an icon, a word and a plain count. The current page is a `bottom-nav-current` pill. It never scrolls. It hides in an open thread and while the keyboard is open." |
+| **Mobile**: "a menu button in the top bar opens it" | "a menu button in the header opens it". The drawer does not change. |
+| **Message**: an avatar tile, name, time and text, for every author | "On a phone, the Operator's message is a `bubble` at the right, at most 84% wide, `radius-bubble` with a `radius-bubble-tail` corner, its time below. The Foreman's answer has no avatar and uses the full width under its name. Agents in a Work Item keep their avatar." |
+| **Composer**: `composer-min` to `composer-max`, `line2` border, `rounded-card` | "On a phone, the composer is a `phone-composer` pill in `phone-soft` with a `phone-composer-line` edge. It grows to the lower of `composer-max` and 30% of the visible height. Send becomes Stop while the Foreman answers." |
+| **Corner Style**: `card` for the composer | "On a phone, `phone-sheet` for the content sheet, the status card and the composer." |
+| **The Tinted-Surface Rule** lists `attn-soft`, `accent-soft`, `chrome`, `hover` | Add `phone-soft` to the list. |
+| **Fonts and icons**: "Geist and Geist Mono are self-hosted" | "Geist, Geist Mono and Bricolage Grotesque are self-hosted". |
+| **Layers** | Add `--z-bottom-nav`, "the phone's bottom navigation and docked composer". |
+
+Two more additions:
+
+- A new component section, **Foreman status card**: the state table, the ring
+  limit and the sentence "It never says that a tool is running now or has ended,
+  because the server does not send that."
+- A new row in the deviation table: the phone layout deviates from the mockup
+  `foundry-workspace.html`, with `docs/design/phone/c-gema.html` as its source.
+
+Rules that C keeps on a phone: One Alarm, Word-and-Colour, 4.5:1 text,
+Copyable-Is-Mono, Flat-At-Rest, no gradient, no glow, no blur, no sparkle icon in
+new parts, no overshoot, animation of `opacity` and transforms only.
+
+`PRODUCT.md` also states 390px, in lines 55 and 134. Both become "360px".
 
 ## Decisions
 
 | Decision | Options | Chosen | Why |
 |---|---|---|---|
-| Where the phone begins | 700px, 900px, a new width | 900px | The shell already becomes a drawer there. A second width would create a third layout. |
+| **Q1. Visual direction** | A · Lini, B · Surat Kerja, C · Gema | **C** (Operator, 2026-12-26) | The boldest of the three. Its card stays docked beside Stop, and its rings follow real data. Its price: the most DESIGN.md changes, one font, and the greatest distance from the desktop. |
+| **Q2. The tool's target on the card** | in this PR, later | **later** (Operator, 2026-12-26) | The card is useful without it. S1 needs a parser and fixtures for each harness. |
+| Where the phone begins | 700px, 900px, a new width | 900px, shown to the Operator | The shell already becomes a drawer there. A second width would create a third layout. |
 | Configure | a fifth navigation item, the drawer, a header button | header button | The request names four items. The drawer would hide the problem count. |
 | Navigation in a thread | always, hidden | hidden | The thread needs the height, and Back is one tap. |
 | Navigation on Inbox, Runs, Home | shown for the last factory, hidden | hidden | Its four pages belong to one factory. A guessed factory could be wrong. |
 | Counts | amber badges, plain numbers | plain numbers | Amber means "waits on you". These counts do not. |
 | "Now reading …" on the card | present tense, noun with "latest" | noun | The server does not say when a tool ends. |
 | Stop | on the card, in the composer | in the composer | One place for Stop, as today. |
-| New server data | in this PR, later | later, unless Q2 | The card is useful without it, and S1 touches three harness parsers. |
+| Unread disc, field and card in violet | recolour them, or keep them and define what an action looks like | keep and define | The Operator chose this look. An action is told by its icon and its place. |
+| Solid amber on the Configure count | remove it, or keep it | keep | It is an existing attention mark, and it leads to something the Operator can fix. |
 | Thread scrolling | the window, the thread | the thread | It fixes F3 and matches the Work Item thread. |
 
 ## Assumptions
 
-- **A1.** The smallest supported viewport is 360 by 640px. No file states one.
-  `PRODUCT.md`, `DESIGN.md` and most tests use 390px. `tests/settings.spec.ts:241`
-  uses 360px as a proxy for wider phone fonts.
-- **A2.** Tablets from 700 to 899px get the phone layout. Messages keep their
-  680px limit and stand centred.
+- **A1.** (Shown to the Operator, no objection.) The smallest supported viewport is
+  360 by 640px. No file states one. `PRODUCT.md`, `DESIGN.md` and most tests use
+  390px. `tests/settings.spec.ts:241` uses 360px as a proxy for wider phone fonts.
+- **A2.** (Shown to the Operator, no objection.) Every viewport below 900px gets the
+  phone layout, small tablets and narrow browser windows included. Messages keep
+  their 680px limit and stand centred.
 - **A3.** The Work Item thread is part of "layar thread". Its cards keep their
   content and order.
 - **A4.** UI words stay English.
 - **A5.** One PR delivers all four scope items. A half-changed phone layout would
   be worse than today's.
-- **A6.** Touch targets on the changed phone parts are at least 40px.
-  `PRODUCT.md` asks for 32px.
+- **A6.** Touch targets on the changed phone parts are at least 40px. The health
+  button is 32px wide, the least that `PRODUCT.md` allows, so the factory name
+  keeps its room.
 
 ## Out of scope
 
 - The content of Activity, Agents, Automations and the Configure pages. A second
   Work Item extends the style to the first three.
 - Any desktop change, including DESIGN.md's desktop rules.
-- S2 and S3. Also S1, unless Q2 says "Sekarang".
+- S1, S2 and S3 (Q2).
 - An Inbox mark on the menu button, swipe gestures, an installable app, and
   push notifications.
 - Pages without a factory in their path, except Home's open Conversation.
@@ -666,13 +710,29 @@ Each test clicks an enabled control at 390 by 844 and checks the changed state.
   and dark, of the list, an open thread and the Foreman at work, plus desktop.
   Add a video of the Foreman at work, from question to stored answer, and a
   second one with reduced motion.
-- [ ] **V26.** The after screenshots match the chosen direction's PNG files in
-  structure, colour and shape. The PR lists each deliberate difference.
+- [ ] **V26.** The after screenshots stand beside these files from
+  `docs/design/phone/`, and match them in structure, colour and shape:
+  - list: `c-gema-list-light.png`, `c-gema-list-dark.png`;
+  - open thread: `c-gema-thread-light.png`, `c-gema-thread-dark.png`;
+  - Foreman at work: `c-gema-working-light.png`, `c-gema-working-dark.png`;
+  - typing: `c-gema-composing-light.png`, `c-gema-composing-dark.png`;
+  - card states and header with a problem: `c-gema-states-light.png`,
+    `c-gema-states-dark.png`.
+
+  The PR lists each deliberate difference.
 - [ ] **V27.** Text contrast is at least 4.5:1 in both themes on the changed
-  screens. A field's border has at least 3:1.
+  screens. The composer's edge, the health mark, the amber count and the focus
+  ring on the field have at least 3:1.
 - [ ] **V28.** `npm run check` passes, so no colour literal stands outside
-  `@theme`. The new tokens are in `tokens.css` and in DESIGN.md with equal values.
+  `@theme`. The new tokens are in `tokens.css` and in DESIGN.md with
+  equal values. Each text in "DESIGN.md: rules that change" is in DESIGN.md.
 - [ ] **V29.** The PR lists the existing tests it changed and why. Expected:
   `tests/mobile.spec.ts`, `tests/shell.spec.ts`,
   `tests/threads-conversations.spec.ts`, `tests/thread-header.spec.ts` and
   `tests/agent-voices.spec.ts`. Tests at 1440px stay unchanged.
+- [ ] **V30.** Playwright "amber": on the list, a thread and the four navigation
+  pages, collect each visible element whose background is `attn-dot` or
+  `phone-attn`. Each one is in the table "Where solid amber appears".
+- [ ] **V31.** Playwright "main action": with an empty composer, no button on the
+  sheet's dock has the `phone-action` fill. With text, only Send has it. While
+  the Foreman answers, Stop has the `text` fill.
