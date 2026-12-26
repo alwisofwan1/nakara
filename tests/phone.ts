@@ -1,0 +1,103 @@
+// What the phone tests share (#43): the fixture's threads, and the checks a
+// phone's layout must pass.
+import { expect, type Page } from "@playwright/test";
+
+/** The smallest viewport the app supports, and a common phone. */
+export const PHONES = [
+  { width: 390, height: 844 },
+  { width: 360, height: 640 },
+];
+
+/** Ask harbor's Foreman; tests/server.ts reads the marks in the question. */
+export async function ask(page: Page, message: string): Promise<number> {
+  const started = await page.request.post("./api/f/harbor/conversations", {
+    data: { message },
+  });
+  expect(started.ok()).toBe(true);
+  return ((await started.json()).conversation as { id: number }).id;
+}
+
+/** Ask in an open harbor thread's own composer, so no step of the turn is missed. */
+export async function askInThread(page: Page, message: string) {
+  await page.goto("./f/harbor/threads");
+  await page.locator(".thread-composer-input").fill(message);
+  await page.getByRole("button", { name: "Ask the Foreman" }).click();
+  await expect(page).toHaveURL(/conversation=\d+/);
+}
+
+/** A Work Item of the default factory that no other test uses. */
+export async function newItem(page: Page, title: string): Promise<number> {
+  const created = await page.request.post("./api/f/default/items", {
+    data: {
+      title,
+      request: `The request of ${title}.`,
+      repo: "acme/gadgets",
+      automation: "issue-labeled",
+      budgetUsd: 5,
+      requester: "alwi",
+    },
+  });
+  expect(created.status()).toBe(201);
+  return ((await created.json()) as { id: number }).id;
+}
+
+/**
+ * Nothing scrolls the page sideways: each element that spills is walked up to
+ * a box that clips or scrolls it, and the page itself stays at 0.
+ */
+export async function noSidewaysScroll(page: Page) {
+  const seen = await page.evaluate(async () => {
+    const root = document.documentElement;
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    let left = 0;
+    // Row by row, from the top to the foot.
+    for (let y = 0; y < root.scrollHeight; y += innerHeight / 2) {
+      window.scrollTo(1000, y);
+      await frame();
+      left = Math.max(left, window.scrollX);
+    }
+    for (const row of document.querySelectorAll(
+      ".phone-row, .conversation-messages > *, .conversation > *",
+    )) {
+      row.scrollIntoView({ block: "center" });
+      root.scrollLeft = 1000;
+      left = Math.max(left, root.scrollLeft, window.scrollX);
+    }
+    // A thread or a pane that scrolls by itself must not go sideways either.
+    for (const box of document.querySelectorAll(
+      "main, main .thread-panel, main .thread-panel-body",
+    )) {
+      box.scrollLeft = 1000;
+      left = Math.max(left, box.scrollLeft);
+    }
+    return { left, scroll: root.scrollWidth, client: root.clientWidth };
+  });
+  expect(seen.left).toBe(0);
+  expect(seen.scroll).toBeLessThanOrEqual(seen.client);
+}
+
+/** Whether any two of these boxes cover each other, by more than a pixel. */
+export async function overlaps(page: Page, selectors: string[]) {
+  return page.evaluate((list) => {
+    const boxes = list.flatMap((selector) => {
+      // The list stays behind an open thread, hidden: the shown one counts.
+      const box = [...document.querySelectorAll(selector)]
+        .map((element) => element.getBoundingClientRect())
+        .find(({ height }) => height > 0);
+      return box ? [{ selector, box }] : [];
+    });
+    return boxes.flatMap(({ selector: a, box: x }, index) =>
+      boxes.slice(index + 1).flatMap(({ selector: b, box: y }) => {
+        const across = Math.min(x.right, y.right) - Math.max(x.left, y.left);
+        const down = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top);
+        return across > 1 && down > 1 ? [`${a} and ${b}: ${down}px`] : [];
+      }),
+    );
+  }, selectors);
+}
+
+/** Pick an entry of a menu that a button opens. */
+export async function pick(page: Page, button: string, entry: string | RegExp) {
+  await page.getByRole("button", { name: button, exact: true }).click();
+  await page.getByRole("menuitem", { name: entry }).click();
+}

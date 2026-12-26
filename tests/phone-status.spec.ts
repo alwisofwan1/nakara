@@ -1,0 +1,326 @@
+// The Foreman's status card on a phone, and what floats over the page (#43):
+// the dock, the navigation and the toasts never cover each other.
+import { expect, type Page, test } from "@playwright/test";
+import { askInThread, overlaps } from "./phone.ts";
+
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+const cardOf = (page: Page) => page.locator(".status-card");
+
+/** Every state the thread's status region says, in order. */
+async function announcements(page: Page) {
+  await page.addInitScript(() => {
+    const said: string[] = [];
+    Object.assign(window, { said });
+    new MutationObserver(() => {
+      const text = document.querySelector(
+        '.status-region [role="status"]',
+      )?.textContent;
+      if (text && said.at(-1) !== text) said.push(text);
+    }).observe(document, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  });
+  return () =>
+    page.evaluate(() => (window as unknown as { said: string[] }).said);
+}
+
+test("phone status: from the question to the stored answer, each state said once", async ({
+  page,
+}) => {
+  const said = await announcements(page);
+  await page.goto("./f/harbor/threads");
+  await page.locator(".thread-composer-input").fill("How is the import?");
+  await page.getByRole("button", { name: "Ask the Foreman" }).click();
+  const card = cardOf(page);
+  await expect(card).toContainText("Writing the answer", { timeout: 15_000 });
+  await expect(card).toContainText("2 tools used");
+  await expect(page.locator('[data-author="foreman"]')).toContainText(
+    "Harbor here: the tide import is green.",
+    { timeout: 15_000 },
+  );
+  await expect(card).toHaveCount(0);
+  const heard = await said();
+  expect(heard.at(-1)).toContain("Writing the answer");
+  expect(heard.some((text) => text.includes("Work Items"))).toBe(true);
+  // Once each, though the time beside them ticked meanwhile.
+  expect(new Set(heard).size).toBe(heard.length);
+  expect(heard.join()).not.toMatch(/\d:\d\d/);
+  // Nothing of a file, a share done or a tool that runs "now".
+  expect(heard.join()).not.toMatch(/%|\.ts|now/i);
+});
+
+test("phone status: the times are not read out, and motion is opacity and transform", async ({
+  page,
+}) => {
+  await askInThread(page, "[slow] Look around");
+  const card = cardOf(page);
+  await expect(card).toHaveAttribute("data-kind", "working");
+  await expect(card).toHaveAttribute("aria-hidden", "true");
+  await expect(card.locator(".status-card-time")).toHaveText(/^\d+:\d\d$/);
+  const properties = () =>
+    card.evaluate((element) =>
+      element
+        .getAnimations({ subtree: true })
+        .filter((animation) => animation.playState === "running")
+        .flatMap((animation) =>
+          (animation.effect as KeyframeEffect)
+            .getKeyframes()
+            .flatMap((frame) => Object.keys(frame)),
+        )
+        .filter(
+          (key) =>
+            !["offset", "computedOffset", "easing", "composite"].includes(key),
+        ),
+    );
+  await expect.poll(async () => (await properties()).length).toBeGreaterThan(0);
+  expect(
+    [...new Set(await properties())].filter(
+      (key) => !["opacity", "transform", "scale", "rotate"].includes(key),
+    ),
+  ).toEqual([]);
+
+  // Reduced motion: the same card and words, with nothing moving.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(card).toHaveAttribute("data-kind", "working");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document
+            .getAnimations()
+            .filter((animation) => animation.playState === "running").length,
+      ),
+    )
+    .toBe(0);
+});
+
+test("phone status: Stop ends the card and keeps the words", async ({
+  page,
+}) => {
+  await askInThread(page, "[long] Say something");
+  await expect(cardOf(page)).toContainText("Writing the answer", {
+    timeout: 15_000,
+  });
+  await page.getByRole("button", { name: "Stop the answer" }).click();
+  await expect(cardOf(page)).toHaveCount(0);
+  await expect(page.locator('[data-author="foreman"]')).toContainText(
+    "Stopped by you",
+  );
+});
+
+test("phone status: a failed turn leaves one line and no card", async ({
+  page,
+}) => {
+  await askInThread(page, "[fail] What now?");
+  await expect(cardOf(page)).toBeVisible();
+  const line = page.getByText(/^The Foreman could not answer/);
+  await expect(line).toHaveCount(1, { timeout: 15_000 });
+  await expect(cardOf(page)).toHaveCount(0);
+});
+
+test("phone status: a dead stream says Reconnecting, and a live one tells the truth again", async ({
+  page,
+}) => {
+  let blocked = false;
+  await page.route("**/api/events", (route) =>
+    blocked ? route.abort() : route.continue(),
+  );
+  await page.clock.install();
+  await askInThread(page, "[slow] Keep working");
+  const card = cardOf(page);
+  await expect(card).toHaveAttribute("data-kind", "working");
+  // Offline ends the open stream; the clock then passes the watchdog's 35 s.
+  blocked = true;
+  await page.clock.fastForward(41_000);
+  await expect(card).toHaveAttribute("data-kind", "reconnecting");
+  await expect(card).toContainText("Reconnecting");
+  await expect(
+    page.getByRole("button", { name: "Stop the answer" }),
+  ).toBeEnabled();
+  blocked = false;
+  await page.clock.fastForward(40_000);
+  await expect(card).not.toHaveAttribute("data-kind", "reconnecting");
+  await expect(page.locator('[data-author="foreman"]')).toContainText(
+    "tide import is green",
+    { timeout: 30_000 },
+  );
+  await expect(card).toHaveCount(0);
+});
+
+/** Three failed archives: three toasts, held while the window is not active. */
+async function threeToasts(page: Page) {
+  await page.route("**/api/conversations/*/archive", (route) =>
+    route.fulfill({
+      status: 500,
+      json: { error: { code: "internal", message: "Could not archive it" } },
+    }),
+  );
+  for (const count of [1, 2, 3]) {
+    await page.getByRole("button", { name: "Thread menu" }).click();
+    await page.getByRole("menuitem", { name: "Archive" }).click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(page.locator(".toast")).toHaveCount(count);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  }
+}
+
+/** What stands still. A toast lies over the scroller, whose foot leaves it room. */
+const FLOATING = [
+  ".phone-header",
+  ".status-card",
+  ".phone-chip",
+  ".thread-composer-dock .thread-composer",
+  ".conversation-reply",
+  ".bottom-nav",
+  ".toast:nth-last-child(1 of .toast)",
+];
+
+test("phone stacking: a list with three toasts at 360px", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await askInThread(page, "[say] A row to archive");
+  await page.getByRole("link", { name: "Back to Threads" }).click();
+  await expect(page.locator(".phone-row").first()).toBeVisible();
+
+  // The last row stands fully above the dock, without and with toasts.
+  const clear = async () => {
+    await page.evaluate(() => window.scrollTo(0, 1e6));
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const rows = [...document.querySelectorAll(".phone-row")];
+          const foot = rows.at(-1)?.getBoundingClientRect().bottom ?? 0;
+          const top = [".toast", ".thread-composer-dock"].map(
+            (s) =>
+              document.querySelector(s)?.getBoundingClientRect().top ??
+              Number.POSITIVE_INFINITY,
+          );
+          return Math.min(...top) - foot;
+        }),
+      )
+      .toBeGreaterThanOrEqual(0);
+  };
+  await clear();
+  // The toasts of three failed archives come along from the thread.
+  await page.goBack();
+  await threeToasts(page);
+  await page.getByRole("link", { name: "Back to Threads" }).click();
+  await expect(page.locator(".bottom-nav")).toBeVisible();
+  await expect(page.locator(".toast")).toHaveCount(3);
+  await clear();
+  expect(await overlaps(page, FLOATING)).toEqual([]);
+
+  // A toast's Dismiss, then a page, both while toasts are still up.
+  await page.getByRole("button", { name: "Dismiss" }).last().click();
+  await expect(page.locator(".toast")).toHaveCount(2);
+  await page
+    .getByRole("navigation", { name: "Factory pages" })
+    .getByRole("link", { name: "Activity" })
+    .click();
+  expect(await page.locator(".toast").count()).toBeGreaterThan(0);
+  await expect(page).toHaveURL(/\/f\/harbor\/activity$/);
+});
+
+test("phone stacking: a working thread with files, long text and toasts at 360px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await askInThread(page, "[slow] Work on this");
+  await expect(cardOf(page)).toHaveAttribute("data-kind", "working");
+  await page.locator('.conversation-reply input[type="file"]').setInputFiles(
+    Array.from({ length: 5 }, (_, i) => ({
+      name: `a-file-with-a-long-name-${i}.log`,
+      mimeType: "text/plain",
+      buffer: Buffer.from(`file ${i}`),
+    })),
+  );
+  await expect(
+    page.getByRole("list", { name: "Files to send" }).getByRole("listitem"),
+  ).toHaveCount(5);
+  await page.getByLabel(/^Reply/).fill("A long reply. ".repeat(60));
+  await threeToasts(page);
+  expect(await overlaps(page, FLOATING)).toEqual([]);
+  // The toasts' room does not push the composer off the short screen.
+  expect(
+    await page
+      .locator(".conversation-reply")
+      .evaluate((e) => e.getBoundingClientRect().bottom),
+  ).toBeLessThanOrEqual(640);
+  expect(
+    await overlaps(page, [
+      ".thread-panel > .phone-header",
+      ".thread-panel-body",
+      ".status-card",
+      ".phone-chip",
+      ".conversation-reply",
+    ]),
+  ).toEqual([]);
+  await expect(cardOf(page)).toBeVisible();
+
+  // The last message scrolls clear of everything docked,
+  // while all three toasts stand.
+  const gap = () =>
+    page.evaluate(() => {
+      const body = document.querySelector(".thread-panel-body");
+      if (body) body.scrollTop = 1e6;
+      const last = [
+        ...document.querySelectorAll(".conversation-messages .message"),
+      ].at(-1);
+      const tops = [
+        ".toast",
+        ".status-card",
+        ".phone-chip",
+        ".conversation-reply",
+      ].map((selector) => {
+        const box = document.querySelector(selector)?.getBoundingClientRect();
+        return box?.height ? box.top : Number.POSITIVE_INFINITY;
+      });
+      return Math.min(...tops) - (last?.getBoundingClientRect().bottom ?? 0);
+    });
+  await expect.poll(gap).toBeGreaterThanOrEqual(0);
+  await expect(page.locator(".toast")).toHaveCount(3);
+
+  await page.getByRole("button", { name: "Dismiss" }).last().click();
+  await expect(page.locator(".toast")).toHaveCount(2);
+  await page.getByRole("button", { name: "Stop the answer" }).click();
+  expect(await page.locator(".toast").count()).toBeGreaterThan(0);
+  await expect(cardOf(page)).toHaveCount(0);
+  const send = page.getByRole("button", { name: "Send reply" });
+  await send.click();
+  expect(await page.locator(".toast").count()).toBeGreaterThan(0);
+  await expect(page.locator(".message-mine").last()).toContainText(
+    "A long reply.",
+  );
+
+  // And with the toasts gone.
+  await expect(page.locator(".toast")).toHaveCount(0, { timeout: 30_000 });
+  await expect.poll(gap).toBeGreaterThanOrEqual(0);
+});
+
+test("phone stacking: the navigation stays out of the phone's bottom inset", async ({
+  page,
+}) => {
+  await page.goto("./f/harbor/threads");
+  await page.addStyleTag({
+    content: ":root { --safe-bottom: 34px !important }",
+  });
+  const foot = () =>
+    page
+      .locator(".bottom-nav-item")
+      .evaluateAll((items) =>
+        Math.max(...items.map((i) => i.getBoundingClientRect().bottom)),
+      );
+  await expect.poll(foot).toBeLessThanOrEqual(844 - 34);
+  await page.evaluate(() => window.scrollTo(0, 1e6));
+  await expect
+    .poll(() =>
+      overlaps(page, [
+        ".phone-row:last-child",
+        ".thread-composer",
+        ".bottom-nav",
+      ]),
+    )
+    .toEqual([]);
+});

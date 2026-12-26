@@ -1,0 +1,481 @@
+// The phone layout (#43): navigation, every action and the widths. The
+// Foreman's status card and what floats are in phone-status.spec.ts.
+import { expect, test } from "@playwright/test";
+import {
+  ask,
+  askInThread,
+  newItem,
+  noSidewaysScroll,
+  overlaps,
+  PHONES,
+  pick,
+} from "./phone.ts";
+import { archivedTalk } from "./talks.ts";
+
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+const PAGES = ["Threads", "Activity", "Agents", "Automations"];
+const CONFIG = ["Blueprint", "Connectors", "Definition", "Lessons", "Settings"];
+
+test("phone: the bottom navigation opens each page and carries the counts", async ({
+  page,
+}) => {
+  await page.goto("./f/harbor/threads");
+  const nav = page.getByRole("navigation", { name: "Factory pages" });
+  for (const label of [...PAGES.slice(1), "Threads"]) {
+    const link = nav.getByRole("link", { name: label });
+    await link.click();
+    await expect(page).toHaveURL(
+      new RegExp(`/f/harbor/${label.toLowerCase()}$`),
+    );
+    await expect(link).toHaveAttribute("aria-current", "page");
+    await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
+  }
+  const get = async (path: string) =>
+    (await page.request.get(`./api/f/harbor/${path}`)).json();
+  // Other tests start harbor work meanwhile: ask for the count until it holds.
+  await expect(async () => {
+    const { open } = (await get("items")).summary as { open: number };
+    await expect(nav.getByRole("link", { name: "Threads" })).toHaveText(
+      open ? `Threads ${open}` : "Threads ",
+      { timeout: 500 },
+    );
+  }).toPass();
+  for (const label of ["Agents", "Automations"])
+    await expect(nav.getByRole("link", { name: label })).toHaveText(
+      `${label} ${(await get(label.toLowerCase())).length}`,
+    );
+});
+
+test("phone: Configure opens all five pages and shows a Definition problem", async ({
+  page,
+}) => {
+  await page.route("**/api/f/harbor/definition", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    const problem = { file: "factory.yaml", message: "A problem", line: 1 };
+    await route.fulfill({
+      response,
+      json: { ...json, warnings: [problem, problem] },
+    });
+  });
+  await page.goto("./f/harbor/threads");
+  const configure = page.getByRole("button", { name: "Configure" });
+  await expect(configure).toHaveText(/^2/);
+  await expect(configure).toHaveAccessibleDescription("2 definition problems");
+  await expect(configure).not.toHaveAttribute("aria-current");
+  for (const label of CONFIG) {
+    await configure.click();
+    const entry = page.getByRole("menuitem", { name: label });
+    if (label === "Definition") await expect(entry).toContainText("2");
+    await entry.click();
+    await expect(page).toHaveURL(
+      new RegExp(`/f/harbor/${label.toLowerCase()}`),
+    );
+    await expect(configure).toHaveAttribute("aria-current", "page");
+    // The navigation stays, and marks none of its own pages.
+    const nav = page.getByRole("navigation", { name: "Factory pages" });
+    await expect(nav.getByRole("link")).toHaveCount(4);
+    await expect(nav.locator("[aria-current]")).toHaveCount(0);
+  }
+});
+
+test("phone: the thread menu renames, archives, deletes, searches and starts work", async ({
+  page,
+}) => {
+  const old = "Tide notes for the menu";
+  const id = await archivedTalk(page, "harbor", old, false);
+  await page.goto(`./f/harbor/threads?conversation=${id}`);
+  const title = page.locator(".phone-thread-title");
+  await expect(title).toHaveText(old);
+
+  await pick(page, "Thread menu", "Rename");
+  await page
+    .getByRole("textbox", { name: "Conversation title" })
+    .fill("Never saved");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(title).toHaveText(old);
+
+  await pick(page, "Thread menu", "Rename");
+  await page
+    .getByRole("textbox", { name: "Conversation title" })
+    .fill("Tide notes, saved");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(title).toHaveText("Tide notes, saved");
+  await page.reload();
+  await expect(title).toHaveText("Tide notes, saved");
+
+  // Delete is offered only once it is archived.
+  const menu = page.getByRole("button", { name: "Thread menu" });
+  await menu.click();
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Rename",
+    "Archive",
+    "Search",
+    "New work",
+  ]);
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  const archived = async () =>
+    (await (await page.request.get(`./api/conversations/${id}`)).json())
+      .conversation.archivedAt !== null;
+  await expect.poll(archived).toBe(true);
+  await page.reload();
+  await pick(page, "Thread menu", "Unarchive");
+  await expect.poll(archived).toBe(false);
+  await pick(page, "Thread menu", "Archive");
+  await expect.poll(archived).toBe(true);
+
+  await pick(page, "Thread menu", "Search");
+  const palette = page.getByRole("dialog", { name: "Search or jump to" });
+  await expect(palette).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(palette).toHaveCount(0);
+  await pick(page, "Thread menu", "New work");
+  await expect(page.getByRole("dialog", { name: /new work/i })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await pick(page, "Thread menu", "Delete permanently");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /^Delete/ }).click();
+  await expect(page).toHaveURL(/\/f\/harbor\/threads$/);
+  expect((await page.request.get(`./api/conversations/${id}`)).status()).toBe(
+    404,
+  );
+});
+
+test("phone: a thread goes back, drafts a Work Item, sends a file and stops", async ({
+  page,
+}, testInfo) => {
+  const id = await ask(page, "How is the tide?");
+  await page.goto("./f/harbor/threads");
+  await page.locator(`#conversation-${id}`).getByRole("link").first().click();
+  await expect(page).toHaveURL(new RegExp(`conversation=${id}$`));
+  // One header: neither the page's nor the navigation shows with a thread.
+  await expect(page.locator(".phone-header")).toHaveCount(1);
+  await expect(page.locator(".bottom-nav")).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to Threads" }).click();
+  await expect(page).toHaveURL(/\/f\/harbor\/threads$/);
+  await expect(page.locator(".bottom-nav")).toBeVisible();
+  await page.goBack();
+
+  // A file goes on, comes off, and goes along with a message.
+  const send = page.getByRole("button", { name: "Send reply" });
+  await expect(send).toBeDisabled({ timeout: 30_000 });
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach images or files" }).click();
+  const file = (name: string) => ({
+    name,
+    mimeType: "text/plain",
+    buffer: Buffer.from(name),
+  });
+  await (await chooser).setFiles([file("tide.log"), file("other.log")]);
+  const chips = page.getByRole("list", { name: "Files to send" });
+  await expect(chips.locator('[data-state="ready"]')).toHaveCount(2);
+  await page.getByRole("button", { name: "Remove other.log" }).click();
+  await expect(chips.getByRole("listitem")).toHaveCount(1);
+  await page.getByLabel(/^Reply/).fill("[long] The log is attached.");
+  await send.click();
+  const sent = page.locator(".message-mine").last();
+  await expect(sent).toContainText("The log is attached.");
+  await expect(sent.getByRole("link", { name: /tide\.log/ })).toBeVisible();
+  await expect(chips).toHaveCount(0);
+
+  // The chip waits while the Foreman answers; Stop ends that.
+  const chip = page.getByRole("button", {
+    name: "Make a Work Item from this thread",
+  });
+  await expect(chip).toBeDisabled();
+  await page.getByRole("button", { name: "Stop the answer" }).click();
+  await expect(page.locator(".status-card")).toHaveCount(0);
+  await expect(chip).toBeEnabled();
+  await chip.click();
+  await expect(page.locator(".message-mine").last()).toContainText("/work");
+
+  // An offered Work Item is edited and created (the fixture's answer has one).
+  const offered = (
+    (await (
+      await page.request.get("./api/f/default/conversations")
+    ).json()) as {
+      conversations: { id: number; title: string }[];
+    }
+  ).conversations.find((c) => /Imports keep failing/.test(c.title));
+  if (!offered) throw new Error("The fixture has an offer");
+  await page.goto(`./f/default/threads?conversation=${offered.id}`);
+  await page
+    .getByRole("article")
+    .filter({ hasText: "The tide import drops a file" })
+    .getByRole("button", { name: "Make it a Work Item" })
+    .click();
+  const draft = page.getByRole("form", { name: "Draft Work Item" });
+  const name = `Tide work from a phone ${testInfo.project.name}`;
+  await draft.getByLabel("Title").fill(name);
+  await draft.getByRole("button", { name: "Create Work Item" }).click();
+  await expect(page.getByText(new RegExp(`Created #\\d+ ${name}`))).toHaveCount(
+    1,
+  );
+});
+
+test("phone: the list's composer asks, and starts work with or without its dialog", async ({
+  page,
+}) => {
+  await page.goto("./f/harbor/threads");
+  const field = page.locator(".thread-composer-input");
+  const dock = page.locator(".thread-composer-dock");
+  // At rest it is one line: the choice of mode comes with the focus.
+  await expect(page.locator(".composer-mode")).toBeHidden();
+  const rest = (await dock.boundingBox())?.height ?? 0;
+  await field.click();
+  const mode = page.getByRole("radiogroup", { name: "Composer" });
+  await expect(mode).toBeVisible();
+  await mode.getByRole("radio", { name: "New work" }).click();
+  await field.fill("Paint the harbor wall");
+  await page.getByRole("button", { name: /Repository, Budget/ }).click();
+  const dialog = page.getByRole("dialog", { name: /new work/i });
+  await expect(dialog.getByRole("textbox", { name: /^Request/ })).toHaveValue(
+    "Paint the harbor wall",
+  );
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  await page.goto("./f/default/threads");
+  await field.click();
+  await mode.getByRole("radio", { name: "New work" }).click();
+  await field.fill("Started from a phone's composer");
+  await page.getByRole("button", { name: "Start work item" }).click();
+  await expect(page).toHaveURL(/item=\d+/);
+  await expect(page.locator(".phone-thread-title")).toHaveText(
+    "Started from a phone's composer",
+  );
+
+  await page.goto("./f/harbor/threads");
+  await field.click();
+  await field.fill(
+    Array.from({ length: 30 }, (_, i) => `Line ${i}`).join("\n"),
+  );
+  // It grows with the text, up to a limit, and then scrolls.
+  const tall = (await dock.boundingBox())?.height ?? 0;
+  expect(tall).toBeGreaterThan(rest);
+  expect(tall).toBeLessThan(844 / 2);
+  expect(await field.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(
+    true,
+  );
+  await field.fill("Is the quay free?");
+  await page.getByRole("button", { name: "Ask the Foreman" }).click();
+  await expect(page).toHaveURL(/conversation=\d+/);
+  await expect(page.locator(".message-mine")).toContainText(
+    "Is the quay free?",
+  );
+});
+
+test("phone: a Work Item thread shows details, takes messages and answers, and cancels", async ({
+  page,
+}) => {
+  const id = await newItem(page, "Phone thread to cancel");
+  await page.goto(`./f/default/threads?item=${id}`);
+  await expect(page.locator(".phone-thread-title")).toHaveText(
+    "Phone thread to cancel",
+  );
+  await pick(page, "Thread menu", "Details");
+  const details = page.getByRole("dialog", { name: "Details" });
+  await expect(details).toContainText("Status");
+  await details.getByRole("button", { name: "Close" }).click();
+  await expect(details).toHaveCount(0);
+
+  const field = page.getByLabel("Message the factory");
+  await field.fill("Ask ");
+  await page.getByRole("button", { name: "Mention an agent" }).click();
+  const agents = page.getByRole("listbox", { name: "Agents" });
+  await agents.getByRole("option").first().click();
+  await expect(field).toHaveValue(/^Ask @\S+ $/);
+  await field.fill("Please hurry, from a phone.");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(
+    page
+      .locator(".message-mine")
+      .filter({ hasText: "Please hurry, from a phone." }),
+  ).toBeVisible();
+  await expect(field).toHaveValue("");
+
+  await pick(page, "Thread menu", "Open as a page");
+  await expect(page).toHaveURL(new RegExp(`/items/${id}$`));
+  await page.goto(`./f/default/threads?item=${id}`);
+  await pick(page, "Thread menu", "Cancel");
+  await page
+    .getByRole("dialog", { name: `Cancel #${id}?` })
+    .getByRole("button", { name: /^Cancel/ })
+    .last()
+    .click();
+  await expect
+    .poll(
+      async () =>
+        (await (await page.request.get(`./api/items/${id}`)).json()).stage,
+    )
+    .toBe("cancelled");
+});
+
+test("phone: a question is answered from the Work Item thread", async ({
+  page,
+}) => {
+  const { items } = (await (
+    await page.request.get("./api/f/default/items")
+  ).json()) as { items: { id: number; needsYou: { kind: string } }[] };
+  const item = items.find((i) => i.needsYou.kind === "question");
+  if (!item) throw new Error("The fixture has a question");
+  let answer: unknown;
+  // Other tests need the question open, so the answer stops here.
+  await page.route("**/api/approvals/*", async (route) => {
+    answer = route.request().postDataJSON();
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.goto(`./f/default/threads?item=${item.id}`);
+  const card = page.getByRole("region", { name: "Action" });
+  await card.getByRole("textbox").fill("Re-run the review");
+  await card.getByRole("button", { name: "Send answer" }).click();
+  await expect
+    .poll(() => answer)
+    .toEqual({ decision: "answer", answer: "Re-run the review" });
+});
+
+test("phone: the header opens the drawer, the palette, New work and health", async ({
+  page,
+}) => {
+  await page.goto("./f/harbor/threads");
+  const close = async (name: RegExp) => {
+    const dialog = page.getByRole("dialog", { name });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  };
+  const status = async () => {
+    const button = page.getByRole("button", { name: /^System status/ });
+    const panel = page.getByRole("region", { name: "System status" });
+    await button.click();
+    await expect(panel).toContainText("Slots");
+    const box = await panel.boundingBox();
+    expect(box?.x).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+    await button.click();
+    await expect(panel).toBeHidden();
+  };
+  await page.getByRole("button", { name: "Open navigation menu" }).click();
+  await close(/Navigation/);
+  await page.getByRole("button", { name: "Search or jump to" }).click();
+  await close(/Search or jump to/);
+  await page.getByRole("button", { name: "New work", exact: true }).click();
+  await close(/new work/i);
+  await status();
+
+  // In a thread it shows while something is wrong, as here: Lighthouse has
+  // no valid definition.
+  const id = await archivedTalk(page, "harbor", "Health in a thread", false);
+  await page.goto(`./f/harbor/threads?conversation=${id}`);
+  await status();
+});
+
+for (const viewport of PHONES)
+  test(`phone: no page scrolls sideways, and the navigation's labels are complete, at ${viewport.width}px`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize(viewport);
+    const word = "unbroken".repeat(15);
+    const path = `src/${"a-long-directory/".repeat(9)}file.ts`;
+    const wide = `| ${Array.from({ length: 12 }, (_, i) => `Column ${i}`).join(" | ")} |`;
+    const table = `${wide}\n|${" --- |".repeat(12)}\n${wide}`;
+    const talk = await ask(
+      page,
+      `[say] ${word}\n\n\`${path}\`\n\n\`\`\`\n${path}${path}\n\`\`\`\n\n${table}`,
+    );
+    await page.request.patch(`./api/conversations/${talk}`, {
+      data: { title: `${"A very long title ".repeat(8)}${"x".repeat(56)}` },
+    });
+    const item = await newItem(
+      page,
+      `${"A long Work Item ".repeat(5)}${word}`.slice(0, 200),
+    );
+    await page.request.post(`./api/items/${item}/messages`, {
+      data: { message: `${word} ${path}` },
+    });
+    // The seeded factories have short names: every answer that names harbor
+    // carries a long one, as a rename would.
+    const paths = [
+      "f/harbor/threads",
+      `f/harbor/threads?conversation=${talk}`,
+      "f/default/threads",
+      `f/default/threads?item=${item}`,
+      "home",
+      ...[...PAGES.slice(1), ...CONFIG].map(
+        (p) => `f/default/${p.toLowerCase()}`,
+      ),
+    ];
+    for (const path of paths) {
+      await test.step(`${viewport.width}px ${path}`, async () => {
+        await page.goto(`./${path}`);
+        await expect(page.locator("main")).toBeVisible();
+        const name = page.locator(".phone-factory");
+        if (path.includes("conversation=")) {
+          // The answer's table and code, not only the question's.
+          await expect(
+            page.locator('[data-author="foreman"] table'),
+          ).toBeVisible({ timeout: 15_000 });
+        } else if (path.startsWith("f/") && !path.includes("item="))
+          await name.evaluate((e) => {
+            e.textContent = "a-factory-with-a-very-long-name".repeat(3);
+          });
+        await expect(
+          page.getByRole("status").filter({ hasText: /^Loading/ }),
+        ).toHaveCount(0);
+        await noSidewaysScroll(page);
+        expect(
+          await overlaps(page, [".phone-header-text", ".phone-new-work"]),
+        ).toEqual([]);
+        const cut = await page
+          .locator(".bottom-nav-label")
+          .evaluateAll((labels) =>
+            labels
+              .filter((l) => l.scrollWidth > l.clientWidth)
+              .map((l) => l.textContent),
+          );
+        expect(cut).toEqual([]);
+      });
+    }
+  });
+
+test("phone: the keyboard hides the navigation, and the composer meets it", async ({
+  page,
+}) => {
+  await page.goto("./f/harbor/threads");
+  const nav = page.locator(".bottom-nav");
+  await expect(nav).toBeVisible();
+  await page.locator(".thread-composer-input").click();
+  await expect(nav).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 544 });
+  await expect(nav).toHaveCount(0);
+  const dock = page.locator(".thread-composer-dock");
+  await expect
+    .poll(() => dock.evaluate((e) => e.getBoundingClientRect().bottom))
+    .toBeCloseTo(544, 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(nav).toBeVisible();
+  // The same without focus is a small window, not a keyboard.
+  await page.locator(".thread-composer-input").blur();
+  await page.setViewportSize({ width: 390, height: 544 });
+  await expect(nav).toBeVisible();
+});
+
+test("phone: the layout starts below 900px", async ({ page }) => {
+  const parts = [".status-card", ".phone-thread-header"];
+  await page.setViewportSize({ width: 899, height: 800 });
+  await askInThread(page, "[slow] Which layout is this?");
+  for (const part of parts) await expect(page.locator(part)).toHaveCount(1);
+  await page.setViewportSize({ width: 900, height: 800 });
+  for (const part of [...parts, ".phone-header"])
+    await expect(page.locator(part)).toHaveCount(0);
+  await page.goto("./f/harbor/threads");
+  await expect(
+    page.getByRole("tablist", { name: "Factory pages" }),
+  ).toBeVisible();
+  await expect(page.locator(".bottom-nav, .phone-header")).toHaveCount(0);
+  await page.setViewportSize({ width: 899, height: 800 });
+  await expect(page.locator(".bottom-nav, .phone-header")).toHaveCount(2);
+});
