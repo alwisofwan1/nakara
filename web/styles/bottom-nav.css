@@ -36,8 +36,10 @@
   .bottom-nav-item {
     @apply relative grid min-w-0 content-center justify-items-center gap-px rounded-full text-phone-nav;
   }
+  /* Its own ground once the pill has arrived: the word never needs the pill. */
   .bottom-nav-item[aria-current] {
-    @apply text-on-bottom-nav-current;
+    @apply bg-bottom-nav-current text-on-bottom-nav-current;
+    transition: background-color 0s var(--duration-panel);
   }
   .bottom-nav-item:focus-visible {
     outline-color: var(--color-bottom-nav-current);
