@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import type { RunsDto, SetupDto } from "../src/web/api.ts";
 
 // Runs and Setup in the page frame (#115), at desktop and phone widths in both
-// themes. Read-only, so every project shares the fixture.
+// themes. Read-only: other specs share the fixture.
 
 const noHorizontalScroll = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);

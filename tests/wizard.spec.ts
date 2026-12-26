@@ -223,7 +223,6 @@ test("New factory wizard: definition, agents, intake, review, and Create with a 
   test.setTimeout(90_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  // Each browser project creates its own factory; projects may share a server.
   const project = testInfo.project.name;
   const slug = `shop-${project}`;
   const repos = [`acme/shop-${project}`, `acme/shop-${project}-api`];

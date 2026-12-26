@@ -21,7 +21,6 @@ test("the composer sends on Enter, adds a line on Shift+Enter, and mentions an a
   ).json()) as { name: string; harness: string }[];
   const target = agents.find((a) => a.name === "review") ?? agents[0];
   if (!target) throw new Error("The fixture factory has agents");
-  // The dev project shares this server with root: each sends its own text.
   const tag = testInfo.project.name;
 
   for (const width of [1440, 390]) {

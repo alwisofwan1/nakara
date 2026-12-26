@@ -171,3 +171,19 @@ test("TypeScript colour enforcement rejects every literal colour form", () => {
   assert.equal(isCheckedTsFile("features/wizard/wizard-state.test.ts"), false);
   assert.equal(isCheckedTsFile("routes/inbox.tsx"), true);
 });
+
+// tests/base-path.ts fails a test that leaves the base path; Playwright's own
+// `test` would let it pass.
+test("specs with a @proxy test import the base path guard", () => {
+  const specs = readdirSync("tests")
+    .filter((file) => file.endsWith(".spec.ts"))
+    .map((file) => ({ file, source: readFileSync(`tests/${file}`, "utf8") }))
+    .filter(({ source }) => source.includes("@proxy"));
+  assert.ok(specs.length > 0);
+  for (const { file, source } of specs)
+    assert.match(
+      source,
+      /^import \{(?:[^}]*,)?\s*test\s*(?:,[^}]*)?\} from "\.\/base-path\.ts";/m,
+      `tests/${file} has a @proxy test, so import \`test\` from "./base-path.ts"`,
+    );
+});

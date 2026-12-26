@@ -393,7 +393,7 @@ store.createRun({
   status: "succeeded",
 });
 store.updateItem(item.id, { status: "waiting_human" });
-// One reviewed item per browser project (root and dev share this server): a
+// Two reviewed items, for root and dev, which share this server: each has a
 // finished agent run to follow up, and a live foreman turn whose log the test
 // appends to. A SMOKE_FINISH line ends the turn, as a harness exit would.
 /**
@@ -640,8 +640,8 @@ store.updateItem(done.id, {
   status: "done",
   review_count: 1,
 });
-// One running turn per browser project for the Stop run smoke test. No process
-// runs it here, so stopping it ends it at once (runs 11 and 12).
+// Two running turns. The Stop run smoke test stops the first (run 11): no
+// process runs it here, so it ends at once. Later run ids count on both.
 for (const name of ["A", "B"]) {
   const stoppable = store.createItem({
     title: `Stop run ${name}`,
@@ -689,7 +689,8 @@ store.finishRun(doneReview.id, {
   log_path: null,
   review_verdict: "accepted",
 });
-// Inbox: a ready PR, plus specs and a question per browser project to act on.
+// Inbox: a ready PR, plus specs and a question to act on per project name.
+// Only root's are used while no test that acts on them is tagged for the others.
 const handoff = store.createItem({
   title: "Dashboard card for cost per merged PR",
   request: "PR fixture",

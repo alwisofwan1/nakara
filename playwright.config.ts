@@ -6,7 +6,8 @@ import { defineConfig } from "@playwright/test";
 // - @dev: what depends on Vite (its proxy, its own index.html, the client's
 //   redirects). dev shares root's server, so these must not collide with root.
 // Tag a test when it covers such a path that no tagged test covers yet. A spec
-// with a @proxy test imports `test` from tests/base-path.ts.
+// with a @proxy test imports `test` from tests/base-path.ts; `npm run check`
+// fails otherwise.
 const cases = [
   { name: "root", port: 7791, base: "", grep: undefined },
   { name: "proxy", port: 7792, base: "/proxy/7788", grep: /@proxy\b/ },

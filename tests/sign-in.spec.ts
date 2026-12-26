@@ -7,6 +7,7 @@ test.use({ extraHTTPHeaders: {} });
 
 test("the token link signs the browser in, for the API and live updates @proxy @dev", async ({
   page,
+  baseURL,
 }, testInfo) => {
   // Vite proxies the API, the health check and MCP; they answer for themselves.
   for (const path of ["./api/status", "./mcp"]) {
@@ -23,9 +24,8 @@ test("the token link signs the browser in, for the API and live updates @proxy @
   await page.goto(`${signIn}?token=smoke-token`);
   await expect(page).toHaveURL(/\/f\/default\/activity$/);
 
-  const events = page.waitForResponse((response) =>
-    response.url().endsWith("/api/events"),
-  );
+  // The full URL: in dev, the page above has a stream of its own on 7791.
+  const events = page.waitForResponse(new URL("./api/events", baseURL).href);
   await page.goto("./inbox");
   await expect(page.getByRole("list", { name: "Needs you" })).toContainText(
     "Smoke test work item",

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // See tests/server.ts: a run a restart interrupted, and the queued run that
-// resumes it in its session. Read-only, so every project shares the fixture.
+// resumes it in its session. Read-only: other specs share the fixture.
 const TITLE = "Interrupted by a restart";
 
 test("an interrupted run shows on the Runs list, its run page and its work item", async ({

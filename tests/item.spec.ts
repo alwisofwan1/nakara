@@ -182,7 +182,7 @@ test("work item page renders each state's action card", async ({
       enabled: ["Duplicate as new work"],
     },
   ];
-  // Client-side navigation only: the dev project would rebuild every module on a reload.
+  // Client-side navigation only: faster than a page load per state.
   await page.goto("./activity");
   for (const { title, name, expected, disabled = [], enabled = [] } of states) {
     const link = page.getByRole("link", { name: title, exact: true });
