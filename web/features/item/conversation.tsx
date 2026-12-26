@@ -24,7 +24,7 @@ import { LogView } from "../run/log-view";
 import { AskCard } from "./ask-card";
 import { useRunLog } from "../run/run-log";
 import { foldedCount } from "./fold";
-import { type Item, Linkified, money, RUN_STATUS } from "./item-cards";
+import { type Item, money, RUN_STATUS } from "./item-cards";
 
 type Run = Extract<ConversationEntryDto, { kind: "run" }>;
 type LiveRun = Omit<Run, "kind" | "at" | "report">;
@@ -213,9 +213,9 @@ function RowView({
             {entry.routed ? (
               <RoutedCard routed={entry.routed} />
             ) : (
-              <p className="message-text whitespace-pre-wrap">
-                <Linkified text={entry.body} />
-              </p>
+              <div className="message-text">
+                <MarkdownText text={entry.body} />
+              </div>
             )}
           </Message>
         );
@@ -248,9 +248,9 @@ function RowView({
               />
             </>
           ) : (
-            <p className="message-text whitespace-pre-wrap">
-              <Linkified text={entry.body} />
-            </p>
+            <div className="message-text">
+              <MarkdownText text={entry.body} />
+            </div>
           )}
         </Message>
       );
@@ -401,9 +401,9 @@ function RunMessage({
         </p>
       ) : (
         run.report && (
-          <p className="message-text whitespace-pre-wrap">
-            <Linkified text={run.report} />
-          </p>
+          <div className="message-text">
+            <MarkdownText text={run.report} />
+          </div>
         )
       )}
       <RunCard run={run} durationMs={durationMs} now={now} />

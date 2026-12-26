@@ -258,3 +258,64 @@ test("past asks stay as resolved lines: spec decisions, merges and raised limits
   await page.unrouteAll({ behavior: "ignoreErrors" });
   expect(errors).toEqual([]);
 });
+
+test("a question the Foreman just asked is formatted, and said once", async ({
+  page,
+}, testInfo) => {
+  const id = await itemId(page, "Retry the last agent");
+  const question =
+    "Blocked by https://github.com/acme/widgets/pull/266.\n\n1. Open **Settings**\n2. Check `GH_TOKEN`\n\n```sh\ngh auth status\n```\n\nGo on?";
+  let later = false;
+  await page.route(`**/api/items/${id}`, async (route) => {
+    const response = await route.fetch();
+    const item = await response.json();
+    const say = (entry: number, author: string, body: string) => ({
+      kind: "message",
+      id: entry,
+      author,
+      name: author === "factory" ? "Foreman" : "You",
+      via: null,
+      routed: null,
+      body,
+      at: new Date().toISOString(),
+    });
+    await route.fulfill({
+      response,
+      json: {
+        ...item,
+        card: { ...item.card, prompt: question, options: ["Go on", "Stop"] },
+        conversation: [
+          ...item.conversation,
+          say(901, "factory", question),
+          ...(later ? [say(902, "human", "One moment")] : []),
+        ],
+      },
+    });
+  });
+  for (const width of [1440, 390]) {
+    later = false;
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`./items/${id}`);
+    const conversation = page.getByRole("region", { name: "Conversation" });
+    const card = conversation.getByRole("region", { name: "Action" });
+    const message = conversation.locator(".message").last();
+    await expect(message.locator("ol > li")).toHaveCount(2);
+    await expect(message.locator("strong")).toHaveText("Settings");
+    await expect(
+      message.getByRole("link", { name: "widgets#266" }),
+    ).toHaveAttribute("href", "https://github.com/acme/widgets/pull/266");
+    await expect(message.getByRole("button", { name: "Copy" })).toBeVisible();
+    await expect(card.getByRole("button", { name: "Go on" })).toBeVisible();
+    await expect(card.locator(".markdown")).toHaveCount(0);
+    expect(await noOverflow(page)).toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath(`question-said-once-${width}.png`),
+      fullPage: true,
+    });
+    // Once something else is said after it, the card says it in full again.
+    later = true;
+    await page.reload();
+    await expect(card.locator(".markdown strong")).toHaveText("Settings");
+  }
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});

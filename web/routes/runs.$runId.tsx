@@ -15,6 +15,7 @@ import { TerminalLog } from "../features/run/terminal-log";
 import { useRunLog } from "../features/run/run-log";
 import { defaultFactory, serverUrl } from "../app/runtime";
 import { usePageCrumbs } from "../app/shell";
+import { MarkdownText } from "../ui/markdown";
 import { StopRunButton } from "../features/run/stop-run";
 
 export const Route = createFileRoute("/runs/$runId")({
@@ -181,9 +182,9 @@ function RunDetailView({ run }: { run: RunDetail }) {
                   : "Dispatched by foreman"
               }
             >
-              <p className="max-h-panel overflow-auto text-meta whitespace-pre-wrap">
-                {run.input}
-              </p>
+              <div className="max-h-panel overflow-auto text-meta">
+                <MarkdownText text={run.input} />
+              </div>
             </Box>
           )}
           {run.role === "agent" && <FollowUp run={run} />}

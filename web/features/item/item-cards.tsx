@@ -18,6 +18,7 @@ import {
   runQuery,
   sendItemMessage,
 } from "../../lib/api";
+import { splitUrls } from "../../lib/markdown-text";
 import { formatDuration, relativeTime, runDuration } from "../../lib/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { Segmented } from "../../ui/segmented";
@@ -67,7 +68,7 @@ export const money = (usd: number) => `$${usd.toFixed(2)}`;
 
 /** Plain text with its URLs turned into links. */
 export function Linkified({ text }: { text: string }) {
-  const parts = text.split(/(https?:\/\/[^\s<>]+)/g);
+  const parts = splitUrls(text);
   return (
     <>
       {parts.map((part, index) =>

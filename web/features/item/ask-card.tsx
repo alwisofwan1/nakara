@@ -7,6 +7,7 @@ import {
   retryItem,
 } from "../../lib/api";
 import { Icon, type IconName } from "../../ui/icons";
+import { MarkdownText } from "../../ui/markdown";
 import { TONE_TEXT } from "../../ui/tone";
 import {
   Actions,
@@ -24,6 +25,7 @@ import {
   useItemMutation,
 } from "./item-cards";
 import { prVerifyLine } from "./pr-verify";
+import { saidAbove } from "./said-above";
 
 // What waits on the Operator, as an amber ask card in the conversation: the
 // spec to approve, the Foreman's question, the PR to merge, or a paused item.
@@ -32,11 +34,12 @@ import { prVerifyLine } from "./pr-verify";
 /** The ask card for the item's state, or nothing when nothing waits on the Operator. */
 export function AskCard({ item }: { item: Item }) {
   const { card } = item;
+  const said = "prompt" in card && saidAbove(item.conversation, card.prompt);
   switch (card.kind) {
     case "spec":
-      return <SpecAsk card={card} />;
+      return <SpecAsk card={card} said={said} />;
     case "question":
-      return <QuestionAsk card={card} />;
+      return <QuestionAsk card={card} said={said} />;
     case "pr":
       return <HandoffAsk item={item} card={card} />;
     case "failed": {
@@ -87,7 +90,14 @@ function Chip({
   );
 }
 
-export function SpecAsk({ card }: { card: Card<"spec"> }) {
+export function SpecAsk({
+  card,
+  said = false,
+}: {
+  card: Card<"spec">;
+  /** The message right above says it, so the card does not repeat it. */
+  said?: boolean;
+}) {
   const [changes, setChanges] = useState<string | null>(null);
   // Several asks may share a page: a Conversation's cards (#180).
   const changesId = useId();
@@ -97,9 +107,7 @@ export function SpecAsk({ card }: { card: Card<"spec"> }) {
   );
   return (
     <AskShell icon="file-text" label="Spec waits for your approval">
-      <p className="ask-text whitespace-pre-wrap">
-        <Linkified text={card.prompt} />
-      </p>
+      {!said && <MarkdownText text={card.prompt} />}
       {card.refUrl && (
         <ul className="ask-chips" aria-label="Spec">
           <li>
@@ -179,7 +187,14 @@ export function SpecAsk({ card }: { card: Card<"spec"> }) {
 }
 
 /** The Foreman's question: one chip per suggested answer, or an answer of the Operator's own. */
-export function QuestionAsk({ card }: { card: Card<"question"> }) {
+export function QuestionAsk({
+  card,
+  said = false,
+}: {
+  card: Card<"question">;
+  /** The message right above says it, so the card does not repeat it. */
+  said?: boolean;
+}) {
   const [answer, setAnswer] = useState("");
   const answerId = useId();
   const mutation = useItemMutation((text: string) =>
@@ -191,20 +206,19 @@ export function QuestionAsk({ card }: { card: Card<"question"> }) {
   };
   return (
     <AskShell icon="message-circle-question" label="The Foreman asks you">
-      <p className="ask-text whitespace-pre-wrap">
-        <Linkified text={card.prompt} />
-      </p>
+      {!said && <MarkdownText text={card.prompt} />}
       {card.options.length > 0 && (
-        <ul className="ask-chips" aria-label="Suggested answers">
+        <ul className="ask-options" aria-label="Suggested answers">
           {card.options.map((option) => (
             <li key={option}>
               <button
                 type="button"
-                className="ask-chip ask-option"
+                className="ask-option"
                 disabled={mutation.isPending}
                 onClick={() => mutation.mutate(option)}
               >
-                {option}
+                <span>{option}</span>
+                <Icon name="send" className="size-icon-sm" />
               </button>
             </li>
           ))}
@@ -214,25 +228,24 @@ export function QuestionAsk({ card }: { card: Card<"question"> }) {
         <label className="ask-hint" htmlFor={answerId}>
           {card.options.length > 0 ? "Or write your own answer" : "Your answer"}
         </label>
-        <textarea
-          id={answerId}
-          rows={2}
-          className="input"
-          placeholder="Type an answer…"
-          value={answer}
-          onChange={(event) => setAnswer(event.target.value)}
-        />
-        <FormError error={mutation.error} />
-        <Actions>
+        <div className="ask-answer">
+          <textarea
+            id={answerId}
+            rows={1}
+            placeholder="Type an answer…"
+            value={answer}
+            onChange={(event) => setAnswer(event.target.value)}
+          />
           <button
             type="submit"
-            className="primary flex items-center gap-1"
+            className="primary flex shrink-0 items-center gap-1"
             disabled={!answer.trim() || mutation.isPending}
           >
             <Icon name="send" className="h-3 w-3" />
             Send answer
           </button>
-        </Actions>
+        </div>
+        <FormError error={mutation.error} />
       </form>
     </AskShell>
   );

@@ -9,11 +9,14 @@
   }
   /* A work item's request as Markdown (#103). */
   .markdown {
-    @apply grid min-w-0 gap-2;
+    @apply grid min-w-0 gap-2.5;
     overflow-wrap: anywhere;
   }
   .markdown :where(h3, h4, h5, h6) {
-    @apply mt-1 text-text;
+    @apply mt-2 text-text;
+  }
+  .markdown > :first-child {
+    @apply mt-0;
   }
   .markdown .md-h3 {
     @apply text-title;
@@ -22,7 +25,7 @@
     @apply font-semibold text-body;
   }
   .markdown :where(ul, ol) {
-    @apply grid gap-1 pl-5;
+    @apply grid gap-1.5 pl-6;
   }
   .markdown ul {
     list-style: disc;
@@ -30,8 +33,17 @@
   .markdown ol {
     list-style: decimal;
   }
-  .markdown li > :where(ul, ol) {
-    @apply mt-1;
+  .markdown li {
+    @apply pl-0.5;
+  }
+  .markdown li::marker {
+    @apply font-semibold text-muted tabular-nums;
+  }
+  .markdown li > :where(ul, ol, * + p, * + .md-code) {
+    @apply mt-1.5;
+  }
+  .markdown .contains-task-list {
+    @apply list-none pl-0;
   }
   .markdown a {
     @apply text-accent underline-offset-2 hover:underline;
@@ -39,11 +51,34 @@
   .markdown strong {
     @apply font-semibold;
   }
+  /* A pull request, issue or commit on GitHub: its icon, then its name. */
+  .markdown .md-ref {
+    @apply font-semibold;
+  }
+  .md-ref > svg {
+    @apply mr-1 inline-block;
+    vertical-align: -0.125em;
+  }
   .markdown :not(pre) > code {
-    @apply rounded-xs bg-soft px-1 font-mono text-meta;
+    @apply rounded-xs border border-line bg-soft px-1 font-mono;
+    font-size: 0.92em;
+    box-decoration-break: clone;
+  }
+  .md-code {
+    @apply min-w-0 overflow-hidden rounded-control border border-line bg-code-bg;
+  }
+  .md-code-head {
+    @apply flex items-center justify-between border-line border-b py-1 pr-1.5 pl-inset-log text-caption text-muted;
+  }
+  .md-code-head button {
+    @apply flex items-center gap-1 rounded-sm px-1.5 py-0.5;
+    transition: background-color var(--duration-base) var(--ease-out-quart);
+  }
+  .md-code-head button:hover {
+    @apply bg-soft text-text;
   }
   .markdown pre {
-    @apply overflow-x-auto rounded-control border border-line bg-soft px-inset-log py-3 font-mono text-meta;
+    @apply overflow-x-auto px-inset-log py-3 font-mono text-mono;
   }
   .markdown blockquote {
     @apply border-line border-l-2 pl-3 text-muted;

@@ -1133,7 +1133,9 @@ function StreamingRow({
         </p>
         <div className="message-streaming">
           <div className="message-text">
-            {streaming.text ? <MarkdownText text={streaming.text} /> : null}
+            {streaming.text ? (
+              <MarkdownText text={streaming.text} streaming />
+            ) : null}
           </div>
           <span className="stream-cursor" aria-hidden="true" />
         </div>

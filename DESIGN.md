@@ -204,10 +204,10 @@ spacing:
   thread-panel-narrow: "420px"
   thread-panel: "460px"
   drawer: "540px"
-  run-card: "600px"
+  run-card: "680px"
   palette: "600px"
   search: "640px"
-  ask: "640px"
+  ask: "680px"
   message: "680px"
   post: "720px"
   settings: "860px"
@@ -789,6 +789,10 @@ The Work Item as a conversation, in time order.
   Do not build another harness or model select. A new harness starts in `src/domain/harness.ts`.
 - **Message:** an `avatar` tile in its `agent-*` colour (`me-*` for "You"), name at 700, the harness
   as a `tag`, time in `caption` and `faint`; text up to `message`. Hover fills `panel`.
+- **Message text:** Markdown, whoever wrote it (`MarkdownText` in `web/ui/markdown.tsx`): `muted` list
+  markers, inline code with a `line` edge, code blocks on `code-bg` with their language and a Copy
+  button. A GitHub pull request, issue or commit link carries its icon, and a bare one its short name
+  (`nakara#266`). Errors stay plain text.
 - **Event line:** `muted` text with a round `soft` icon at `avatar-md`.
 - **Run card** (`run-card`): inside its message; a `run-head` header with title, status (check
   `ok`, cross `bad`, or live `dot`), duration, cost and a chevron that rotates 90° over
@@ -796,7 +800,9 @@ The Work Item as a conversation, in time order.
   while live, and `log-add`, `log-del`, `log-hunk` for diffs.
 - **Ask card** (`ask-card`): what waits on the Operator, inset by `message-gutter` (by
   `inset-thread` in the panel), with an inset `attn-line`, an uppercase `label` in `attn` with an
-  icon, a `title`, then action chips and buttons. Answered, it collapses to a `resolved-line` with
+  icon, a `title`, then action chips and buttons. When the message right above already says the
+  ask, the card holds only the answer. Suggested answers are full-width numbered rows; an answer of
+  the Operator's own is one growing field with its button inside. Answered, it collapses to a `resolved-line` with
   an `ok` check, what was decided and when.
 - **Composer** (`composer`): `line2` border and the field focus ring; an auto-growing textarea from
   `composer-min` to `composer-max`, an @ button, the hint "Enter to send · Shift+Enter for a new
