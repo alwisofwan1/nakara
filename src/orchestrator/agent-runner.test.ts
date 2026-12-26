@@ -1498,3 +1498,12 @@ test("Best-of-N (#23): an attempt that pushed no branch, or failed, is out witho
     ["attempts_done"],
   );
 });
+
+test("the store knows the last total a session reported", async (t) => {
+  const f = await fixture(t);
+  f.store.repos.runs.setSessionCost(f.queued.id, 1);
+  f.store.setRunSession(f.queued.id, "s");
+  assert.equal(f.store.repos.runs.sessionCost("s"), 1);
+  assert.equal(f.store.repos.runs.sessionCost("other"), 0);
+  assert.equal(f.store.repos.runs.sessionCost(null), 0);
+});
