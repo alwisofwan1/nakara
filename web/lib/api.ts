@@ -1203,6 +1203,27 @@ export const saveLimits = (slug: string, json: LimitsEdit) =>
     "Unable to save the limits",
   );
 
+/** The approved lessons a factory's agents follow, and the room left for more. */
+export const lessonsQuery = (slug: string) =>
+  queryOptions({
+    queryKey: ["factories", slug, "lessons"],
+    queryFn: () =>
+      body(
+        factoryApi.lessons.$get({ param: { slug } }),
+        "Unable to load the lessons",
+      ),
+  });
+
+/** Edits one lesson, joins several into one, or, with no lines, removes them. */
+export const changeLessons = (
+  slug: string,
+  json: { ids: number[]; lines: string[] },
+) =>
+  body(
+    factoryApi.lessons.change.$post({ param: { slug }, json }),
+    "Unable to change the lesson",
+  );
+
 /** A factory's last rules check, what it proposes and what Nakara applied. */
 export const rulesQuery = (slug: string) =>
   queryOptions({

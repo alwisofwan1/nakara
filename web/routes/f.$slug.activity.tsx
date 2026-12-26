@@ -233,7 +233,9 @@ function Activity() {
           )}
         </div>
       )}
-      {data && data.lessons.length > 0 && <Lessons lessons={data.lessons} />}
+      {data && data.lessons.length > 0 && (
+        <Lessons slug={slug} lessons={data.lessons} />
+      )}
     </section>
   );
 }
@@ -463,7 +465,7 @@ function Learning({
         <Stat
           label="Approved lessons"
           value={String(lessons.length)}
-          note="in the learnings skill"
+          note="in the agents' prompt"
         />
         <Stat
           label="Recurrences"
@@ -481,7 +483,7 @@ function Learning({
   );
 }
 
-function Lessons({ lessons }: { lessons: LessonDto[] }) {
+function Lessons({ slug, lessons }: { slug: string; lessons: LessonDto[] }) {
   const [all, setAll] = useState(false);
   const sorted = sortLessons(lessons);
   const shown = all ? sorted : sorted.slice(0, LESSONS_SHOWN);
@@ -492,6 +494,13 @@ function Lessons({ lessons }: { lessons: LessonDto[] }) {
         <span className="text-meta font-normal text-muted">
           most repeated first
         </span>
+        <Link
+          to="/f/$slug/lessons"
+          params={{ slug }}
+          className="link-button ml-auto"
+        >
+          Edit lessons
+        </Link>
       </h2>
       <ul className="lesson-list">
         {shown.map((l) => {

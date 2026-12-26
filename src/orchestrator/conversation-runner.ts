@@ -7,12 +7,12 @@
 // the factory's Daily Budget and toward no Work Item.
 import { refreshIfDue } from "./connector-oauth.ts";
 import { conversationRefs } from "../domain/conversation-refs.ts";
-import { LEARNINGS_PATH } from "../definition/write.ts";
+import { readLearnings } from "../definition/write.ts";
 import type { IndexedConversation } from "../mcp/conversation-search.ts";
 import { CONVERSATIONS_INDEX } from "./conversation-delete.ts";
 import { transcript } from "./conversation-transcript.ts";
 import { existsSync, readFileSync } from "node:fs";
-import { copyFile, link, mkdir, readFile, rm } from "node:fs/promises";
+import { copyFile, link, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -204,18 +204,6 @@ export function attachmentsContract(harness: HarnessKind): string {
 export const INDEXED_CONVERSATIONS = 300;
 /** Each cut to its newest this many characters. */
 export const INDEXED_CHARS = 12_000;
-
-/** The approved lessons of a factory (#184): the list items of its learnings skill. */
-export async function readLearnings(defRoot: string): Promise<string[]> {
-  const text = await readFile(join(defRoot, LEARNINGS_PATH), "utf8").catch(
-    () => "",
-  );
-  return text
-    .split("\n")
-    .filter((line) => line.startsWith("- "))
-    .map((line) => line.slice(2).trim())
-    .filter(Boolean);
-}
 
 /** The runtime contract of a Foreman in a Conversation. */
 export function conversationSystemPrompt(

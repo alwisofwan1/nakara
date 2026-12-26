@@ -43,6 +43,7 @@ import {
   type KnownModels,
   modelListOf,
   readFactoryFile,
+  readLearnings,
 } from "../definition/write.ts";
 import { isListedHarness } from "../domain/harness.ts";
 import { ModelCatalog } from "../harness/models.ts";
@@ -94,6 +95,7 @@ import {
   rulesDismissKey,
   inboxQuery,
   lessonDecision,
+  lessonsChange,
   readInbox,
 } from "./inbox.ts";
 import { readSetup, repositoriesOf, verifyGithubToken } from "./setup.ts";
@@ -145,6 +147,7 @@ import {
   readInternal,
   run,
 } from "../runner/workspace.ts";
+import { readLessons } from "./items.ts";
 import {
   accessQuery,
   agentToken,
@@ -180,6 +183,7 @@ export type {
   Icon,
   ItemViewDto,
   LessonDto,
+  LessonsDto,
   OutcomeSide,
   OutcomesDto,
   ScorerDto,
@@ -408,6 +412,7 @@ const messageBody = (hint: string) =>
     if (!parsed.success) return c.json(apiError("invalid", hint), 400);
     return parsed.data;
   });
+const lessonsChangeBody = jsonBody(lessonsChange, "Invalid lesson");
 const rulesDecisionBody = jsonBody(
   z.strictObject({
     ids: z.array(z.number().int().positive()).min(1).max(200),
@@ -513,6 +518,8 @@ function createFactoryApi(
   slack: SlackChannels | null,
 ) {
   const store = registry.store;
+  /** Lessons being edited, joined or removed, so a double submit changes them once. */
+  const busy = new Set<number>();
   return (
     new Hono<{ Variables: { factory: Factory } }>()
       .use(async (c, next) => {
@@ -802,6 +809,57 @@ function createFactoryApi(
               404,
             ),
       )
+      // The approved lessons every agent of the factory follows.
+      .get("/lessons", async (c) => {
+        const { factory } = c.var;
+        if (!factory.record)
+          return c.json(apiError("not_found", "Factory not found"), 404);
+        return c.json(
+          readLessons(
+            store,
+            factory.record.id,
+            await readLearnings(factory.config.definitionDir),
+          ),
+          200,
+        );
+      })
+      .post("/lessons/change", lessonsChangeBody, async (c) => {
+        const { factory } = c.var;
+        const { ids, lines } = c.req.valid("json");
+        const wanted = new Set(ids);
+        const lessons = factory.record
+          ? store
+              .approvedLearnings(factory.record.id)
+              .filter((l) => wanted.has(l.id))
+          : [];
+        if (lessons.length !== wanted.size || ids.some((id) => busy.has(id)))
+          return c.json(
+            apiError("not_found", "A lesson changed meanwhile. Look again."),
+            404,
+          );
+        for (const id of ids) busy.add(id);
+        try {
+          const clean = lines.map((line) => line.trim());
+          const result = await factory.changeLearnings(
+            lessons.flatMap((l) => JSON.parse(l.lines) as string[]),
+            clean,
+          );
+          if (!result.ok)
+            return c.json(
+              apiError(
+                result.code === "conflict" ? "conflict" : "invalid",
+                result.code === "conflict"
+                  ? result.message
+                  : (result.errors[0]?.message ?? "The lesson was refused"),
+              ),
+              result.code === "conflict" ? 409 : 422,
+            );
+          store.repos.learnings.changeLearnings(lessons, clean);
+          return c.json({ ok: true }, 200);
+        } finally {
+          for (const id of ids) busy.delete(id);
+        }
+      })
       // The rules check (ADR 0008 rule 1): its last run, what it proposes and
       // what Nakara applied, and the Operator's decisions.
       .get("/rules", async (c) => {
@@ -1742,7 +1800,12 @@ export function createApi(
         const lines = decision.lines ?? (JSON.parse(lesson.lines) as string[]);
         deciding.add(id);
         try {
-          const result = await orchestrator(lesson.item_id).saveLearning(lines);
+          const result = await orchestrator(lesson.item_id).saveLearning(
+            lines,
+            store
+              .approvedLearnings(orchestrator(lesson.item_id).record?.id)
+              .map((l) => JSON.parse(l.lines) as string[]),
+          );
           if (!result.ok)
             return c.json(
               apiError(

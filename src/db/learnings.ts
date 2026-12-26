@@ -1,4 +1,4 @@
-import { now, Repository } from "./repository.ts";
+import { now, Repository, transaction } from "./repository.ts";
 
 /** The kv key counting a factory's corrections no reflect run checked. */
 export const uncheckedKey = (factoryId: number) =>
@@ -15,7 +15,8 @@ export interface Learning {
   mistake: string;
   /** 1 when the reflect run thinks a lint rule, type or test should hold the lesson instead. */
   suggest_check: number;
-  status: "pending" | "approved" | "rejected";
+  /** Retired: approved once, then removed or joined into another lesson. */
+  status: "pending" | "approved" | "rejected" | "retired";
   reason: string | null;
   /** Later corrections a reflect run found repeating this lesson's mistake. */
   recurrences: number;
@@ -94,6 +95,32 @@ export class LearningRepository extends Repository {
       );
     if (counted) this.changed();
     return counted;
+  }
+
+  /**
+   * Edit one approved lesson, or join several into the first: it takes
+   * `lines`, every mistake and all recurrences, so a repeat of any of them
+   * still counts. No lines retire them all.
+   */
+  changeLearnings(lessons: Learning[], lines: string[]): void {
+    const [first, ...others] = lessons;
+    if (!first) return;
+    transaction(this.db, () => {
+      if (lines.length)
+        this.run(
+          "UPDATE learnings SET lines = ?, mistake = ?, recurrences = ? WHERE id = ?",
+          JSON.stringify(lines),
+          lessons.map((l) => l.mistake).join(" "),
+          lessons.reduce((sum, l) => sum + l.recurrences, 0),
+          first.id,
+        );
+      for (const lesson of lines.length ? others : lessons)
+        this.run(
+          "UPDATE learnings SET status = 'retired' WHERE id = ?",
+          lesson.id,
+        );
+    });
+    this.changed();
   }
 
   /**

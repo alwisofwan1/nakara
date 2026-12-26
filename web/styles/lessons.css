@@ -1,0 +1,72 @@
+/* A factory's Lessons page: its approved lessons, edited, joined and removed. */
+@layer components {
+  .lessons-used {
+    @apply rounded-full bg-soft px-inset-row py-1 text-caption text-muted tabular-nums;
+  }
+  .lessons-used strong {
+    @apply text-text;
+  }
+  .lessons-used[data-full="true"] {
+    @apply bg-attn-soft text-attn;
+  }
+  /* Stays in view while the Operator picks further down the list. */
+  .lessons-bar {
+    @apply sticky flex flex-wrap items-center gap-2 rounded-card border border-accent-line bg-bg px-inset-card py-2 text-meta;
+    top: calc(var(--sticky-top) + var(--spacing) * 2);
+    z-index: var(--z-sticky);
+  }
+  .lessons-bar > span {
+    @apply mr-auto font-semibold;
+  }
+  .lesson-join {
+    @apply grid gap-3 rounded-card border border-accent-line p-inset-card;
+  }
+  .lesson[data-picked] {
+    @apply bg-accent-soft;
+  }
+  .lesson-pick {
+    @apply mt-1 ml-2 size-icon shrink-0;
+    accent-color: var(--color-accent-btn);
+  }
+  .lesson-lines {
+    @apply grid gap-1.5;
+  }
+  .lesson-lines > li:first-child {
+    @apply font-semibold;
+  }
+  .lesson-lines > li + li {
+    @apply text-muted;
+  }
+  .lesson-facts {
+    @apply flex flex-wrap gap-x-3 gap-y-1 text-caption text-muted;
+  }
+  .lesson-facts a {
+    @apply text-accent hover:underline;
+  }
+  .lesson-facts [data-repeats] {
+    @apply font-semibold text-bad;
+  }
+  .lesson-actions {
+    @apply ml-auto flex shrink-0 gap-2 self-start pr-2;
+  }
+  .lesson-confirm {
+    @apply mt-1 grid gap-2;
+  }
+  .lesson-input {
+    field-sizing: content;
+  }
+  .lesson-loose {
+    @apply grid list-disc gap-1.5 pl-5 text-meta;
+  }
+  @variant max-drawer {
+    .lesson:has(.lesson-pick) {
+      @apply flex-wrap;
+    }
+    .lesson-pick + .lesson-body {
+      flex-basis: 70%;
+    }
+    .lesson-actions {
+      @apply w-full pl-8;
+    }
+  }
+}

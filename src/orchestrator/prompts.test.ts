@@ -346,3 +346,28 @@ test("with a Meta Repository, prompts say who works by its instructions and whic
   for (const text of [implement, review, foreman])
     assert.match(text, /`o\/api`: `uv sync`: "uv: command not found"/);
 });
+
+test("an agent's prompt holds the approved lessons in place of the learnings skill's path", async () => {
+  const loaded = await loadDefinition("factory", HARNESS_DEFAULT);
+  assert.ok(loaded.ok);
+  const def = loaded.definition;
+  const agent = def.agents.get("implement");
+  assert.ok(agent);
+  agent.skills = [
+    { name: "learnings", path: "/f/skills/learnings/SKILL.md" },
+    { name: "ui-verification", path: "/f/skills/ui-verification/SKILL.md" },
+  ] as typeof agent.skills;
+  const ws = { repos: [] } as unknown as Workspace;
+  const item = { id: 1, title: "T", request: "R" } as unknown as WorkItem;
+  const prompt = (lessons: string[]) =>
+    agentSystemPrompt(def, agent, ws, item, [], [], null, lessons);
+  const held = prompt(["Run the tests.", "Name the file."]);
+  assert.match(
+    held,
+    /## Lessons this factory learned\n.*\n- Run the tests\.\n- Name the file\.\n/,
+  );
+  assert.doesNotMatch(held, /skills\/learnings/);
+  assert.match(held, /skills\/ui-verification/);
+  // No lessons to show: the prompt stays as it was.
+  assert.doesNotMatch(prompt([]), /Lessons this factory learned/);
+});

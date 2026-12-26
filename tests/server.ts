@@ -913,6 +913,40 @@ const harborRun = store.createRun({
   input: "Import the tide tables",
   status: "running",
 });
+// Lessons its agents follow, one of them repeated (the Lessons page).
+for (const { lines, mistake, suggestCheck } of [
+  {
+    lines: [
+      "Send the revision returned by the last save, never the one from a query that is still refetching.",
+      "Add a test that saves twice in a row and asserts the second save succeeds.",
+    ],
+    mistake: "A quick second save sent an old revision and was refused.",
+    suggestCheck: true,
+  },
+  {
+    lines: [
+      "A held revision may be replaced only by one fetched after that save returned.",
+    ],
+    mistake: "A stale refetch replaced the revision of the last save.",
+    suggestCheck: false,
+  },
+  {
+    lines: [
+      "Test the shown and hidden cases of every UI condition in web/.",
+      "An API test of the data the UI reads does not count.",
+    ],
+    mistake: "A UI warning was tested only through its API.",
+    suggestCheck: false,
+  },
+]) {
+  const id = store.addLearning(harborWork.id, harborRun.id, {
+    lines,
+    mistake,
+    suggestCheck,
+  });
+  if (id !== null) store.resolveLearning(id, "approved", {});
+}
+store.addRecurrences([3], harborWork.factory_id);
 // A run without snapshots whose log records an edit: its Diff tab falls back to the log.
 const harborLog = logFile(harborRun);
 writeFileSync(

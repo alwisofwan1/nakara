@@ -89,6 +89,7 @@ import {
   recordFallback,
   waitForReset,
 } from "./limit-wait.ts";
+import { readLearnings } from "../definition/write.ts";
 import { applyReflection, countUnchecked } from "./reflect.ts";
 import { applyScore, queueScores } from "./score.ts";
 import {
@@ -548,6 +549,8 @@ export class AgentRunner {
                   racing: racer,
                 }
               : null,
+            // A reflect run's brief lists them, each with its id and mistake.
+            agent.type === "REFLECT" ? [] : await readLearnings(def.root),
           ) + agent.instructions,
     );
     const meta = startsInMeta(
