@@ -106,15 +106,12 @@ function lowContrastTexts(page: Page) {
   });
 }
 
-const pages = async (page: Page, project: string) => {
-  const [run] = project === "dev" ? [4] : [2];
-  return {
-    inbox: "./inbox",
-    factory: "./f/default/activity",
-    item: `./items/${await itemId(page, "Support month and day names in cron")}`,
-    run: `./runs/${run}`,
-  };
-};
+const pages = async (page: Page) => ({
+  inbox: "./inbox",
+  factory: "./f/default/activity",
+  item: `./items/${await itemId(page, "Support month and day names in cron")}`,
+  run: "./runs/2",
+});
 
 for (const scheme of ["light", "dark"] as const) {
   test(`${scheme} theme: tokens, fonts and 4.5:1 text on the main pages`, async ({
@@ -130,9 +127,7 @@ for (const scheme of ["light", "dark"] as const) {
       )
         foreign.push(request.url());
     });
-    for (const [name, path] of Object.entries(
-      await pages(page, testInfo.project.name),
-    )) {
+    for (const [name, path] of Object.entries(await pages(page))) {
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 });
         await page.goto(path);

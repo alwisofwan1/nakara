@@ -15,16 +15,6 @@ test("factory settings: rename, managed history, delete refused, move and delete
   const sidebar = page
     .locator(".desktop-sidebar")
     .getByRole("navigation", { name: "Factories" });
-  // The dev project shares the root project's server, which changes Quarry:
-  // it only opens Harbor's settings.
-  if (testInfo.project.name === "dev") {
-    await page.goto("./f/harbor/settings");
-    await expect(
-      page.getByRole("textbox", { name: "Display name" }),
-    ).toHaveValue("Harbor");
-    expect(errors).toEqual([]);
-    return;
-  }
   await page.goto("./f/quarry/settings");
   await expect(
     page.getByRole("heading", { name: "Settings", exact: true }),

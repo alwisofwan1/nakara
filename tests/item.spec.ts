@@ -438,8 +438,7 @@ test("Merge confirms the commit the page shows, and a changed pull request says 
     .getByRole("button", { name: "Merge PR #14 with admin rights" })
     .click();
   await expect(dialog).toContainText("CI must still pass");
-  if (testInfo.project.name === "root")
-    await page.screenshot({ path: testInfo.outputPath("merge.png") });
+  await page.screenshot({ path: testInfo.outputPath("merge.png") });
   await dialog
     .getByRole("button", { name: "Merge PR #14 with admin rights" })
     .click();
@@ -509,8 +508,7 @@ test("Best-of-N attempts (#23): each attempt's status, verify, size and cost, an
     2,
   );
   expect(await noOverflow(page)).toBe(true);
-  if (testInfo.project.name === "root")
-    await card.screenshot({ path: testInfo.outputPath("attempts.png") });
+  await card.screenshot({ path: testInfo.outputPath("attempts.png") });
 });
 
 test("Raise budget: a chosen amount, with a review when none is left, and the cost by agent", async ({

@@ -18,8 +18,6 @@ const openNewWork = async (page: Page) => {
 test("Spec before code: the Settings choice decides the New work switch", async ({
   page,
 }, testInfo) => {
-  // The dev project shares the root project's server: only one changes Harbor.
-  test.skip(testInfo.project.name === "dev");
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("./f/harbor/settings");
@@ -96,7 +94,6 @@ test("Spec before code: the Settings choice decides the New work switch", async 
 test("Spec before code: Always warns when the definition has no spec agent", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name === "dev");
   // Harbor's definition, as Settings reads it, without its spec agent.
   await page.route("**/api/f/harbor/settings", async (route) => {
     if (route.request().method() !== "GET") return route.continue();

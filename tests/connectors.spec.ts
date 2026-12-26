@@ -31,11 +31,10 @@ test("the Connectors tab lists the catalog and, for a repository-owned definitio
   for (const add of await catalog.getByRole("button", { name: "Add" }).all())
     await expect(add).toBeDisabled();
   await expect(catalog.getByRole("button", { name: "Browse" })).toBeDisabled();
-  if (testInfo.project.name !== "dev")
-    await page.screenshot({
-      path: testInfo.outputPath("connectors.png"),
-      fullPage: true,
-    });
+  await page.screenshot({
+    path: testInfo.outputPath("connectors.png"),
+    fullPage: true,
+  });
   expect(errors).toEqual([]);
 });
 
@@ -64,10 +63,9 @@ test("Home's Connectors lists the catalog across factories and adds to the ones 
   await expect(
     dialog.getByRole("checkbox", { name: "search_issues" }),
   ).toBeChecked();
-  if (testInfo.project.name !== "dev")
-    await page.screenshot({
-      path: testInfo.outputPath("home-connectors.png"),
-    });
+  await page.screenshot({
+    path: testInfo.outputPath("home-connectors.png"),
+  });
   await dialog.getByRole("button", { name: "Cancel" }).click();
   expect(errors).toEqual([]);
 });

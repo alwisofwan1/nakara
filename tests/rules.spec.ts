@@ -6,8 +6,6 @@ const noOverflow = (page: Page) =>
 test("Proposed rules: evidence, approve into factory.yaml, refuse, undo and the check's limits", async ({
   page,
 }, testInfo) => {
-  // The dev project shares the root project's server: only one changes Harbor.
-  test.skip(testInfo.project.name === "dev");
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("./inbox?factory=harbor");
@@ -15,15 +13,13 @@ test("Proposed rules: evidence, approve into factory.yaml, refuse, undo and the 
   await expect(news).toContainText(
     "3 rules wait for you. Nakara applied 1 branch rule, and you can undo it.",
   );
-  if (testInfo.project.name === "root") {
-    await page.screenshot({ path: testInfo.outputPath("rules-inbox.png") });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("./inbox?factory=harbor");
-    await expect(news).toBeVisible();
-    expect(await noOverflow(page)).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath("rules-inbox-390.png") });
-    await page.setViewportSize({ width: 1440, height: 900 });
-  }
+  await page.screenshot({ path: testInfo.outputPath("rules-inbox.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./inbox?factory=harbor");
+  await expect(news).toBeVisible();
+  expect(await noOverflow(page)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("rules-inbox-390.png") });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await news.getByRole("link", { name: "Look at the rules" }).click();
   await expect(page).toHaveURL(/\/f\/harbor\/settings#settings-rules$/);
   const box = page.getByRole("region", { name: "Proposed rules" });
@@ -33,18 +29,16 @@ test("Proposed rules: evidence, approve into factory.yaml, refuse, undo and the 
   await expect(waiting).toContainText("Guess");
   await expect(box.getByRole("status")).toContainText("It cost $0.42.");
   await expect(box).toContainText("The container may lack");
-  if (testInfo.project.name === "root") {
-    for (const [name, width] of [
-      ["desktop", 1440],
-      ["390", 390],
-    ] as const) {
-      await page.setViewportSize({ width, height: 900 });
-      await box.scrollIntoViewIfNeeded();
-      expect(await noOverflow(page)).toBe(true);
-      await box.screenshot({ path: testInfo.outputPath(`rules-${name}.png`) });
-    }
-    await page.setViewportSize({ width: 1440, height: 900 });
+  for (const [name, width] of [
+    ["desktop", 1440],
+    ["390", 390],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await box.scrollIntoViewIfNeeded();
+    expect(await noOverflow(page)).toBe(true);
+    await box.screenshot({ path: testInfo.outputPath(`rules-${name}.png`) });
   }
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await waiting.getByRole("button", { name: /^Approve setup of/ }).click();
   await expect(

@@ -5,8 +5,6 @@ import { expect, test } from "@playwright/test";
 test("Handoff Gate: CI is on and locked, Review and Verification switch on and off", async ({
   page,
 }, testInfo) => {
-  // The dev project shares the root project's server: only one changes Harbor.
-  test.skip(testInfo.project.name === "dev");
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("./f/harbor/settings");
@@ -79,7 +77,6 @@ test("Handoff Gate: CI is on and locked, Review and Verification switch on and o
 test("Merging: admin rights are off until the Operator allows them, and off again after", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name === "dev");
   await page.goto("./f/harbor/settings");
   const admin = page
     .getByRole("region", { name: "Limits" })
@@ -91,10 +88,8 @@ test("Merging: admin rights are off until the Operator allows them, and off agai
   ).toBeVisible();
   await page.reload();
   await expect(admin).toBeChecked();
-  if (testInfo.project.name === "root") {
-    await admin.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath("merging.png") });
-  }
+  await admin.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("merging.png") });
   await admin.click();
   await expect(admin).not.toBeChecked();
   await expect(admin).toBeEnabled();

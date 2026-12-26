@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "./base-path.ts";
 import { loadHistory } from "./feed.ts";
 import { archivedTalk } from "./talks.ts";
 
@@ -16,8 +16,6 @@ type Summary = { id: number; title: string; replyCount: number };
 test("Threads: Ask the Foreman by default, a Conversation post, its panel and a live answer", async ({
   page,
 }, testInfo) => {
-  // It counts and adds Conversations, so it must not race its twin on the same server.
-  test.skip(testInfo.project.name === "dev", "Shares the root server");
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -356,11 +354,10 @@ test("the filter starts over in another factory", async ({ page }) => {
   expect(summaries.length).toBeGreaterThan(0);
 });
 
-test("a pasted screenshot and a picked log go with the question: chips while writing, a thumbnail and a chip in the thread, a paperclip on the row (#182)", async ({
+test("a pasted screenshot and a picked log go with the question: chips while writing, a thumbnail and a chip in the thread, a paperclip on the row (#182) @proxy", async ({
   page,
 }, testInfo) => {
   // In harbor: the counting test reads default's feed while others add to it.
-  test.skip(testInfo.project.name === "dev", "Shares the root server");
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -431,11 +428,10 @@ test("a pasted screenshot and a picked log go with the question: chips while wri
   expect(errors).toEqual([]);
 });
 
-test("a Work Item made from a Conversation shows its files under the request (#182)", async ({
+test("a Work Item made from a Conversation shows its files under the request (#182) @proxy", async ({
   page,
 }, testInfo) => {
   // In harbor: the counting test reads default's feed while others add to it.
-  test.skip(testInfo.project.name === "dev", "Shares the root server");
   const upload = await page.request.post("./api/conversation-files", {
     multipart: {
       file: {
@@ -487,7 +483,6 @@ test("a Work Item made from a Conversation shows its files under the request (#1
 test("c#N in a message is a link that opens that Conversation beside its feed (#184)", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name === "dev", "Shares the root server");
   const post = async (message: string) =>
     (
       await (
@@ -1013,9 +1008,7 @@ test("A bulk delete that loses a later answer says what it did, what it does not
 
 test("Delete all archived takes a factory's archive as the dialog counted it, and skips what came back (#237)", async ({
   page,
-}, testInfo) => {
-  // It empties an archive, so it must not race its twin on the same server.
-  test.skip(testInfo.project.name === "dev", "Shares the root server");
+}) => {
   const ids: number[] = [];
   for (const name of ["one", "two", "three"])
     ids.push(await archivedTalk(page, "harbor", `Harbor ${name}`));

@@ -1,7 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-// Making a Work Item from a Conversation (#145). These create Work Items in
-// the root server, so the dev project, which shares it, skips them.
+// Making a Work Item from a Conversation (#145).
 
 const conversationId = async (page: Page, title: string) => {
   const { conversations } = await (
@@ -28,7 +27,6 @@ for (const width of [1440, 390]) {
   test(`an offered Work Item is drafted, created and opened, at ${width}px`, async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name === "dev", "Shares the root server");
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize({ width, height: 900 });
@@ -98,8 +96,7 @@ for (const width of [1440, 390]) {
 
 test("any Foreman answer can be drafted from its menu, and Discard leaves nothing", async ({
   page,
-}, testInfo) => {
-  test.skip(testInfo.project.name === "dev", "Shares the root server");
+}) => {
   const id = await conversationId(page, "What is blocked right now?");
   await page.goto(`./f/default/threads?conversation=${id}`);
   const panel = page.getByRole("complementary", {

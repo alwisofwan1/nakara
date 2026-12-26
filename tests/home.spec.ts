@@ -1,8 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { archivedTalk } from "./talks.ts";
 
-// Home and @factory mentions (#147). Asking posts in the root server, so
-// the dev project, which shares it, skips those.
+// Home and @factory mentions (#147).
 
 const homeComposer = (page: Page) =>
   page.getByRole("combobox", { name: "Ask in Home" });
@@ -11,7 +10,6 @@ for (const width of [1440, 390]) {
   test(`Home lists the digest and asks the Foremen a message mentions, in turn, at ${width}px`, async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name === "dev", "Shares the root server");
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize({ width, height: 900 });
@@ -82,8 +80,7 @@ for (const width of [1440, 390]) {
 
 test("a Home message naming no Foreman asks who should answer", async ({
   page,
-}, testInfo) => {
-  test.skip(testInfo.project.name === "dev", "Shares the root server");
+}) => {
   await page.goto("./home");
   const composer = homeComposer(page);
   await composer.fill("Write a haiku about tides");
@@ -100,8 +97,7 @@ test("a Home message naming no Foreman asks who should answer", async ({
 
 test("Delete all archived in Home takes Home's archive only (#237)", async ({
   page,
-}, testInfo) => {
-  test.skip(testInfo.project.name === "dev", "Shares the root server");
+}) => {
   const ids = [
     await archivedTalk(page, null, "Home one"),
     await archivedTalk(page, null, "Home two"),

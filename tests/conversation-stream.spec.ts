@@ -1,8 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 // The e2e server's fake Foreman thinks for a moment, then streams its
-// answer a word at a time (tests/server.ts). Asking and counting share the
-// root server with the dev project, so only root and proxy run these.
+// answer a word at a time (tests/server.ts).
 const FINAL = "Two work items are open; none is blocked.";
 
 async function ask(page: Page, question: string) {
@@ -18,7 +17,6 @@ async function ask(page: Page, question: string) {
 test("the answer streams in as it is written, then shows once as the final message", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name === "dev", "Shares the root server");
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const panel = await ask(page, `Stream it (${testInfo.project.name})`);
@@ -60,7 +58,6 @@ test("the answer streams in as it is written, then shows once as the final messa
 test("Stop ends the answer while it streams, and on a phone too", async ({
   page,
 }, testInfo) => {
-  test.skip(testInfo.project.name === "dev", "Shares the root server");
   await page.setViewportSize({ width: 390, height: 844 });
   const panel = await ask(page, `Stop it (${testInfo.project.name})`);
   const writing = panel.getByRole("article", { name: "Foreman is writing" });

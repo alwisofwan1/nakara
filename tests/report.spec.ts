@@ -1,14 +1,12 @@
 import { expect, test } from "@playwright/test";
 
 // /report (#146): a report card read from the factory's data, with no model
-// run. It posts Conversations in the root server, so the dev project, which
-// shares it, skips it.
+// run.
 
 for (const width of [1440, 390]) {
   test(`/report in the composer posts a report card, at ${width}px`, async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name === "dev", "Shares the root server");
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize({ width, height: 900 });
@@ -75,8 +73,7 @@ for (const width of [1440, 390]) {
 
 test("/report in a reply adds a card to that Conversation, and asks no Foreman", async ({
   page,
-}, testInfo) => {
-  test.skip(testInfo.project.name === "dev", "Shares the root server");
+}) => {
   // Its own Conversation, so no other spec's reply counts change.
   const started = await (
     await page.request.post("./api/f/default/conversations", {

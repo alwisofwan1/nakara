@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "./base-path.ts";
 
 // See tests/server.ts: gh is logged in as smoke-operator with the organization
 // acme, and the agent token can't see acme/gadgets. Harbor is a factory already.
@@ -423,7 +423,7 @@ test("New factory wizard: definition, agents, intake, review, and Create with a 
   expect(errors).toEqual([]);
 });
 
-test("New factory wizard: after a failed Create, change the choices and Create again in the same folder", async ({
+test("New factory wizard: after a failed Create, change the choices and Create again in the same folder @proxy", async ({
   page,
 }, testInfo) => {
   test.setTimeout(90_000);
