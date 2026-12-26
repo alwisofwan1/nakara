@@ -515,7 +515,9 @@ export function foremanStatus(input: {
   `--keyboard-inset` from `window.visualViewport` for iOS, which ignores
   `interactive-widget`. On Android the value is 0.
 - `fullHeight` for `keyboardOpen` is the greatest visible height seen at the
-  current width.
+  current width. A phone turned while the keyboard is open has not shown that
+  height yet: until the keyboard closes, it is estimated from the old width
+  (`screenWithoutKeyboard`).
 
 ### Navigation, composer and toast
 

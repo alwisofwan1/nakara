@@ -4,6 +4,7 @@ import {
   healthInThread,
   keyboardOpen,
   navCount,
+  screenWithoutKeyboard,
   showBottomNav,
   showFilterCounts,
 } from "./phone-layout";
@@ -28,6 +29,72 @@ describe("keyboardOpen", () => {
     // A browser's address bar takes less.
     expect(keyboardOpen({ ...at, visibleHeight: 724 })).toBe(false);
     expect(keyboardOpen({ ...at, visibleHeight: 723 })).toBe(true);
+  });
+});
+
+describe("screenWithoutKeyboard", () => {
+  const upright = { width: 390, height: 750, guessed: false };
+  const typing = { was: upright, keyboardOpen: true, editing: true };
+  const over = (height: number, visibleHeight: number) =>
+    keyboardOpen({ editing: true, visibleHeight, fullHeight: height });
+
+  it("is the greatest height seen at a width", () => {
+    expect(
+      screenWithoutKeyboard({ ...typing, width: 390, height: 450 }),
+    ).toEqual(upright);
+    expect(
+      screenWithoutKeyboard({ ...typing, width: 390, height: 790 }).height,
+    ).toBe(790);
+    // Another width without a keyboard starts anew.
+    expect(
+      screenWithoutKeyboard({
+        ...typing,
+        keyboardOpen: false,
+        width: 844,
+        height: 340,
+      }),
+    ).toEqual({ width: 844, height: 340, guessed: false });
+  });
+
+  it("still tells the keyboard once the phone is turned, both ways", () => {
+    const side = screenWithoutKeyboard({ ...typing, width: 844, height: 170 });
+    expect(side.guessed).toBe(true);
+    expect(over(side.height, 170)).toBe(true);
+    // The keyboard closes with the field still focused.
+    const closed = screenWithoutKeyboard({
+      ...typing,
+      was: side,
+      width: 844,
+      height: 340,
+    });
+    expect(closed).toEqual({ width: 844, height: 340, guessed: false });
+    const back = screenWithoutKeyboard({
+      ...typing,
+      was: side,
+      width: 390,
+      height: 450,
+    });
+    expect(over(back.height, 450)).toBe(true);
+    expect(over(back.height, 750)).toBe(false);
+  });
+
+  it("drops its guess when the typing ends", () => {
+    const side = screenWithoutKeyboard({ ...typing, width: 844, height: 170 });
+    expect(
+      screenWithoutKeyboard({
+        ...typing,
+        was: side,
+        editing: false,
+        width: 844,
+        height: 170,
+      }),
+    ).toEqual({ width: 844, height: 170, guessed: false });
+  });
+
+  it("keeps the height of a window that only gets wider", () => {
+    expect(
+      screenWithoutKeyboard({ ...typing, width: 420, height: 450 }).height,
+    ).toBe(750);
   });
 });
 

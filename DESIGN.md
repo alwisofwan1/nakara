@@ -963,7 +963,8 @@ The Work Item as a conversation, in time order.
   `mention-list` with `--shadow-float`.
   On a phone, the composer is a `phone-composer` pill in `phone-soft` with a `phone-composer-line`
   edge. It grows to the lower of `composer-max` and 30% of the visible height. Send becomes Stop
-  while the Foreman answers.
+  while the Foreman answers. Where a toast leaves less room than that, its text and files shrink and
+  scroll: the newest toast stays whole, and a line of the text and the buttons stay in reach.
 - **In the Threads panel** (`item-panel`), it reads like a Slack thread: a compact header (title,
   status pill, Cancel; one facts row of PR, budget and "Stage: X · n of 7"), the conversation
   scrolling on its own (`item-panel-scroll`), opening at its newest message and following new ones

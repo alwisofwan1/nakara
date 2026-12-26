@@ -22,6 +22,17 @@
     .shell[data-phone] .workspace {
       --sticky-top: var(--phone-head);
     }
+    /* What stands docked at the foot gives way to the newest toast, so that
+       one is whole even over the keyboard; a very tall one scrolls. */
+    .shell[data-phone] {
+      --visible: calc(100dvh - var(--keyboard-inset, 0px));
+      --dock-max: calc(
+        var(--visible) -
+        var(--phone-head) -
+        var(--nav-dock, 0px) -
+        min(var(--toast-newest, 0px), var(--visible) * 0.3)
+      );
+    }
 
     .phone-header {
       @apply sticky top-0 flex items-center bg-phone-field text-on-phone-field;
@@ -278,7 +289,8 @@
       );
     }
     .thread-composer-dock {
-      @apply fixed inset-x-0 bg-bg pt-2;
+      @apply fixed inset-x-0 flex flex-col bg-bg pt-2;
+      max-height: var(--dock-max);
       bottom: calc(var(--nav-dock, 0px) + var(--keyboard-inset, 0px));
       z-index: var(--z-bottom-nav);
       padding-inline: max(var(--spacing-phone-inset), var(--safe-left))
@@ -294,16 +306,13 @@
     .toast-viewport {
       @apply flex flex-col p-2;
       bottom: calc(var(--dock-height, 0px) + var(--keyboard-inset, 0px));
-      /* Between the header and the dock; never less than one short toast. */
-      max-height: max(
-        --spacing(16),
-        calc(
-          100dvh -
-          var(--keyboard-inset, 0px) -
-          var(--dock-height, 0px) -
-          var(--spacing-phone-header) -
-          var(--safe-top)
-        )
+      /* Between the header and the dock, which leaves the newest its room. */
+      max-height: calc(
+        100dvh -
+        var(--keyboard-inset, 0px) -
+        var(--dock-height, 0px) -
+        var(--spacing-phone-header) -
+        var(--safe-top)
       );
       padding-right: max(--spacing(2), var(--safe-right));
       overflow-y: auto;

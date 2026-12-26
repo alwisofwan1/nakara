@@ -73,7 +73,9 @@ export function Composer({
     const el = input.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
+    // A phone's own CSS does it there (use-composer-tall.ts).
+    if (phone) el.style.height = "";
+    else el.style.height = `${el.scrollHeight}px`;
     // Place the caret with the text that moved it, before any further key
     // lands: a frame later, fast typing would already be past it.
     const at = caretAt.current;

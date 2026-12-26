@@ -7,11 +7,26 @@
     .shell[data-phone] .composer {
       @apply m-0 grid items-center gap-0 rounded-phone-sheet border-0 bg-phone-soft p-0;
       grid-template-columns: auto minmax(0, 1fr) auto;
-      grid-template-rows: auto minmax(var(--spacing-phone-composer), auto) auto;
+      grid-template-rows:
+        minmax(0, auto) minmax(var(--spacing-phone-composer), auto)
+        auto;
       --buttons: 2;
       --errors: 3;
       box-shadow: inset 0 0 0 var(--stroke-composer)
         var(--color-phone-composer-line);
+    }
+    /* In a dock short of room, the text and the files give way and scroll; a
+       line of the text and the buttons stay. */
+    .thread-composer-dock > .thread-composer,
+    .thread-foot > .thread-composer,
+    .item-panel-foot > .composer {
+      flex-shrink: 1;
+      min-height: var(--spacing-phone-composer);
+    }
+    .thread-composer-dock > .thread-composer[data-tall],
+    .thread-foot > .thread-composer[data-tall],
+    .item-panel-foot > .composer[data-tall] {
+      min-height: calc(var(--spacing-phone-composer) + --spacing(10));
     }
     .thread-composer:focus-within,
     .shell[data-phone] .composer:focus-within {
@@ -19,7 +34,9 @@
     }
     .thread-composer[data-tall],
     .shell[data-phone] .composer[data-tall] {
-      grid-template-rows: auto auto auto var(--spacing-phone-composer) auto;
+      grid-template-rows:
+        minmax(0, auto) minmax(--spacing(9), auto)
+        auto var(--spacing-phone-composer) auto;
       --buttons: 4;
       --errors: 5;
     }
@@ -39,12 +56,18 @@
     .shell[data-phone] .composer-input {
       @apply w-full self-center overflow-y-auto bg-transparent px-1 py-3 text-phone-message;
       grid-area: 2 / 2;
-      min-height: 0;
-      max-height: min(
+      --field-max: min(
         var(--spacing-composer-max),
         calc((100dvh - var(--keyboard-inset, 0px)) * 0.3)
       );
+      min-height: 0;
+      max-height: var(--field-max);
       field-sizing: content;
+      /* Else the client measures the text (use-composer-tall.ts). */
+      @supports not (field-sizing: content) {
+        height: min(var(--field-height), var(--field-max));
+        max-height: 100%;
+      }
       overflow-wrap: anywhere;
     }
     .thread-composer-input:placeholder-shown,
@@ -58,7 +81,7 @@
     }
     [data-tall] > .thread-composer-input,
     .shell[data-phone] [data-tall] > .composer-input {
-      @apply px-4 pb-0;
+      @apply self-stretch px-4 pb-0;
       grid-column: 1 / -1;
     }
     .thread-attach,
@@ -107,7 +130,7 @@
       grid-area: 3 / 1 / auto / -1;
     }
     .thread-composer > .composer-files {
-      @apply flex-wrap overflow-y-auto px-3 pt-3;
+      @apply flex-wrap self-stretch overflow-y-auto px-3 pt-3;
       grid-area: 1 / 1 / auto / -1;
       max-height: calc((100dvh - var(--keyboard-inset, 0px)) * 0.16);
     }

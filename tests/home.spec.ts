@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { pick } from "./phone.ts";
 import { archivedTalk } from "./talks.ts";
 
 // Home and @factory mentions (#147).
@@ -96,36 +97,107 @@ test("a Home message naming no Foreman asks who should answer", async ({
   await expect(panel.getByText("Foreman is thinking")).toHaveCount(0);
 });
 
-test("Delete all archived in Home takes Home's archive only (#237)", async ({
-  page,
-}) => {
-  const ids = [
-    await archivedTalk(page, null, "Home one"),
-    await archivedTalk(page, null, "Home two"),
-  ];
-  const active = await archivedTalk(page, null, "Home active", false);
-  const lighthouse = await archivedTalk(page, "lighthouse", "Kept");
-  await page.goto("./home");
-  const filter = page.getByRole("radiogroup", { name: "Show" });
-  const open = page.getByRole("button", { name: "Delete all archived" });
-  await expect(filter).toBeVisible();
-  await expect(open).toHaveCount(0);
-  await filter.getByRole("radio", { name: "Archived, 2" }).click();
-  await open.click();
-  const dialog = page.getByRole("dialog", {
-    name: "Delete all archived Conversations of Home?",
+// One after the other: both archive at Home, and the second counts it all.
+test.describe("Home's archive", () => {
+  test.describe.configure({ mode: "default" });
+
+  test("a Home thread's menu on a phone renames, archives and deletes (#43)", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const id = await archivedTalk(page, null, "Home notes", false);
+    const url = `./api/conversations/${id}`;
+    try {
+      const stored = async () =>
+        (await (await page.request.get(url)).json()).conversation as {
+          title: string;
+          archivedAt: string | null;
+        };
+      await page.goto(`./home?conversation=${id}`);
+      const title = page.locator(".phone-thread-title");
+      const field = page.getByRole("textbox", { name: "Conversation title" });
+      await expect(title).toHaveText("Home notes");
+
+      await pick(page, "Thread menu", "Rename");
+      await field.fill("Never saved");
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(title).toHaveText("Home notes");
+      expect((await stored()).title).toBe("Home notes");
+      await pick(page, "Thread menu", "Rename");
+      await field.fill("Home notes, saved");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(title).toHaveText("Home notes, saved");
+      expect((await stored()).title).toBe("Home notes, saved");
+      await page.reload();
+      await expect(title).toHaveText("Home notes, saved");
+
+      // Delete is offered only once it is archived.
+      await page.getByRole("button", { name: "Thread menu" }).click();
+      await expect(page.getByRole("menuitem")).toHaveText([
+        "Rename",
+        "Archive",
+        "Search",
+        "New work",
+      ]);
+      await page.getByRole("menuitem", { name: "Archive" }).click();
+      const archived = async () => (await stored()).archivedAt !== null;
+      await expect.poll(archived).toBe(true);
+      await expect(page.locator(".phone-header-facts")).toContainText(
+        "Archived",
+      );
+      await page.reload();
+      await pick(page, "Thread menu", "Unarchive");
+      await expect.poll(archived).toBe(false);
+      await pick(page, "Thread menu", "Archive");
+      await expect.poll(archived).toBe(true);
+
+      await pick(page, "Thread menu", "Delete permanently");
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: /^Delete/ }).click();
+      await expect(page).toHaveURL(/\/home$/);
+      await expect(homeComposer(page)).toBeVisible();
+      await expect(page.locator(".thread-panel")).toHaveCount(0);
+      expect((await page.request.get(url)).status()).toBe(404);
+    } finally {
+      // Left archived by a failure, it would be counted below.
+      await page.request.post(`${url}/unarchive`);
+    }
   });
-  await expect(dialog).toContainText(
-    "2 archived Conversations of Home will be deleted with their 4 messages",
-  );
-  await dialog.getByRole("button", { name: "Delete permanently" }).click();
-  await expect(page.locator(".toast")).toContainText("2 Conversations deleted");
-  await expect(page.getByText("Nothing archived")).toBeVisible();
-  await expect(open).toHaveCount(0);
-  await filter.getByRole("radio", { name: /^Conversations/ }).click();
-  await expect(page.locator(`#conversation-${active}`)).toBeVisible();
-  const status = async (id: number) =>
-    (await page.request.get(`./api/conversations/${id}`)).status();
-  for (const id of ids) expect(await status(id)).toBe(404);
-  for (const id of [active, lighthouse]) expect(await status(id)).toBe(200);
+
+  test("Delete all archived in Home takes Home's archive only (#237)", async ({
+    page,
+  }) => {
+    const ids = [
+      await archivedTalk(page, null, "Home one"),
+      await archivedTalk(page, null, "Home two"),
+    ];
+    const active = await archivedTalk(page, null, "Home active", false);
+    const lighthouse = await archivedTalk(page, "lighthouse", "Kept");
+    await page.goto("./home");
+    const filter = page.getByRole("radiogroup", { name: "Show" });
+    const open = page.getByRole("button", { name: "Delete all archived" });
+    await expect(filter).toBeVisible();
+    await expect(open).toHaveCount(0);
+    await filter.getByRole("radio", { name: "Archived, 2" }).click();
+    await open.click();
+    const dialog = page.getByRole("dialog", {
+      name: "Delete all archived Conversations of Home?",
+    });
+    await expect(dialog).toContainText(
+      "2 archived Conversations of Home will be deleted with their 4 messages",
+    );
+    await dialog.getByRole("button", { name: "Delete permanently" }).click();
+    await expect(page.locator(".toast")).toContainText(
+      "2 Conversations deleted",
+    );
+    await expect(page.getByText("Nothing archived")).toBeVisible();
+    await expect(open).toHaveCount(0);
+    await filter.getByRole("radio", { name: /^Conversations/ }).click();
+    await expect(page.locator(`#conversation-${active}`)).toBeVisible();
+    const status = async (id: number) =>
+      (await page.request.get(`./api/conversations/${id}`)).status();
+    for (const id of ids) expect(await status(id)).toBe(404);
+    for (const id of [active, lighthouse]) expect(await status(id)).toBe(200);
+  });
 });

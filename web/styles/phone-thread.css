@@ -71,11 +71,15 @@
 
       .thread-foot,
       .item-panel-foot {
-        @apply relative grid shrink-0 gap-2 border-0 bg-phone-sheet pt-2;
-        grid-template-columns: minmax(0, 1fr);
+        @apply relative flex shrink-0 flex-col gap-2 border-0 bg-phone-sheet pt-2;
+        max-height: var(--dock-max);
         padding-inline: max(var(--spacing-phone-inset), var(--safe-left))
           max(var(--spacing-phone-inset), var(--safe-right));
         padding-bottom: calc(var(--spacing-phone-inset) + var(--safe-bottom));
+      }
+      .thread-foot > :not(form),
+      .item-panel-foot > :not(form) {
+        @apply shrink-0;
       }
       .thread-work {
         @apply grid justify-items-start gap-2;
@@ -175,7 +179,8 @@
         @apply overflow-x-hidden px-4 pt-0;
         padding-bottom: 0;
       }
-      .item-panel-actions {
+      .item-panel-foot > .item-panel-actions {
+        @apply shrink;
         max-height: calc((100dvh - var(--keyboard-inset, 0px)) * 0.28);
       }
       .phone-details .item-properties {

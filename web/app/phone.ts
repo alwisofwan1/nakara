@@ -1,5 +1,9 @@
 import { type RefObject, useEffect, useSyncExternalStore } from "react";
-import { keyboardOpen } from "./phone-layout";
+import {
+  keyboardOpen,
+  type Screen,
+  screenWithoutKeyboard,
+} from "./phone-layout";
 
 // The phone layout's live facts (#43): whether it applies, the on-screen
 // keyboard, and the height docked at the foot of the screen.
@@ -28,9 +32,7 @@ const FIELD =
 /** The keyboard: told by a field's focus and the height that is gone. */
 class Keyboard {
   open = false;
-  private width = 0;
-  /** The greatest visible height seen at this width: the screen without it. */
-  private full = 0;
+  private screen: Screen = { width: 0, height: 0, guessed: false };
   private readonly watchers = new Set<() => void>();
 
   subscribe = (watcher: () => void): (() => void) => {
@@ -60,15 +62,19 @@ class Keyboard {
     // Zoomed in, the visual viewport is smaller without any keyboard.
     const zoomed = view ? view.scale > 1.01 : false;
     const visible = view && !zoomed ? view.height : innerHeight;
-    if (this.width !== innerWidth) {
-      this.width = innerWidth;
-      this.full = visible;
-    }
-    this.full = Math.max(this.full, visible);
+    const editing = document.activeElement?.matches(FIELD) ?? false;
+    this.screen = screenWithoutKeyboard({
+      was: this.screen,
+      keyboardOpen: this.open,
+      editing,
+      width: innerWidth,
+      // iOS keeps the page's own height behind its keyboard.
+      height: Math.max(visible, innerHeight),
+    });
     const open = keyboardOpen({
-      editing: document.activeElement?.matches(FIELD) ?? false,
+      editing,
       visibleHeight: visible,
-      fullHeight: this.full,
+      fullHeight: this.screen.height,
     });
     // iOS lays the keyboard over the page; other browsers resize it (the
     // viewport's interactive-widget), and nothing is left to inset.

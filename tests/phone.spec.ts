@@ -383,6 +383,82 @@ test("phone: the header opens the drawer, the palette, New work and health", asy
   await status();
 });
 
+test("phone: a Home thread goes back, sends with and without a file, and stops", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const id = await archivedTalk(page, null, "Home talk from a phone", false);
+  await page.goto("./home");
+  await page.locator(`#conversation-${id}`).getByRole("link").first().click();
+  await expect(page).toHaveURL(new RegExp(`/home\\?conversation=${id}$`));
+  await expect(page.locator(".phone-thread-title")).toHaveText(
+    "Home talk from a phone",
+  );
+  await expect(page.locator(".phone-header")).toHaveCount(1);
+  await page.getByRole("link", { name: "Back to Home" }).click();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.locator(".thread-panel")).toHaveCount(0);
+  await expect(
+    page.getByRole("combobox", { name: "Ask in Home" }),
+  ).toBeVisible();
+  await page.goBack();
+
+  // Whether a file reached the server with the message, and what stopped.
+  const messages = async () =>
+    (
+      (await (await page.request.get(`./api/conversations/${id}`)).json()) as {
+        messages: {
+          author: string;
+          body: string;
+          meta: { stopped?: boolean } | null;
+        }[];
+      }
+    ).messages;
+  const field = page.getByLabel("Reply in Home");
+  const send = page.getByRole("button", { name: "Send reply" });
+  await expect(send).toBeDisabled();
+  await field.fill("@harbor [long] Tell me everything.");
+  await send.click();
+  await expect(page.locator(".message-mine").last()).toContainText(
+    "Tell me everything.",
+  );
+  await expect(field).toHaveValue("");
+  const card = page.locator(".status-card");
+  await expect(card).toContainText("Foreman of #harbor");
+  await expect(card).toContainText("Writing the answer", { timeout: 15_000 });
+  await page.getByRole("button", { name: "Stop the answer" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('[data-author="foreman"]').last()).toContainText(
+    "Stopped by you",
+  );
+  expect((await messages()).at(-1)?.meta?.stopped).toBe(true);
+
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach images or files" }).click();
+  const file = (name: string) => ({
+    name,
+    mimeType: "text/plain",
+    buffer: Buffer.from(name),
+  });
+  await (await chooser).setFiles([file("quay.log"), file("wrong.log")]);
+  const chips = page.getByRole("list", { name: "Files to send" });
+  await expect(chips.locator('[data-state="ready"]')).toHaveCount(2);
+  await page.getByRole("button", { name: "Remove wrong.log" }).click();
+  await expect(chips.getByRole("listitem")).toHaveCount(1);
+  await field.fill("@harbor [say] The quay log is in.");
+  await send.click();
+  await expect(chips).toHaveCount(0);
+  await page.reload();
+  const sent = page.locator(".message-mine").last();
+  await expect(sent).toContainText("The quay log is in.");
+  await expect(sent.getByRole("link", { name: /quay\.log/ })).toBeVisible();
+  await expect(sent).not.toContainText("wrong.log");
+  await expect(page.locator('[data-author="foreman"]').last()).toContainText(
+    "The quay log is in.",
+    { timeout: 15_000 },
+  );
+});
+
 for (const viewport of PHONES)
   test(`phone: no page scrolls sideways, and the navigation's labels are complete, at ${viewport.width}px`, async ({
     page,
@@ -393,13 +469,17 @@ for (const viewport of PHONES)
     const path = `src/${"a-long-directory/".repeat(9)}file.ts`;
     const wide = `| ${Array.from({ length: 12 }, (_, i) => `Column ${i}`).join(" | ")} |`;
     const table = `${wide}\n|${" --- |".repeat(12)}\n${wide}`;
-    const talk = await ask(
-      page,
-      `[say] ${word}\n\n\`${path}\`\n\n\`\`\`\n${path}${path}\n\`\`\`\n\n${table}`,
-    );
-    await page.request.patch(`./api/conversations/${talk}`, {
-      data: { title: `${"A very long title ".repeat(8)}${"x".repeat(56)}` },
+    const long = `[say] ${word}\n\n\`${path}\`\n\n\`\`\`\n${path}${path}\n\`\`\`\n\n${table}`;
+    const talk = await ask(page, long);
+    // At Home the message names who answers.
+    const started = await page.request.post("./api/conversations", {
+      data: { message: `@harbor ${long}` },
     });
+    const home = ((await started.json()).conversation as { id: number }).id;
+    for (const id of [talk, home])
+      await page.request.patch(`./api/conversations/${id}`, {
+        data: { title: `${"A very long title ".repeat(8)}${"x".repeat(56)}` },
+      });
     const item = await newItem(
       page,
       `${"A long Work Item ".repeat(5)}${word}`.slice(0, 200),
@@ -415,6 +495,7 @@ for (const viewport of PHONES)
       "f/default/threads",
       `f/default/threads?item=${item}`,
       "home",
+      `home?conversation=${home}`,
       ...[...PAGES.slice(1), ...CONFIG].map(
         (p) => `f/default/${p.toLowerCase()}`,
       ),
@@ -472,6 +553,63 @@ test("phone: the keyboard hides the navigation, and the composer meets it", asyn
   await page.locator(".thread-composer-input").blur();
   await page.setViewportSize({ width: 390, height: 544 });
   await expect(nav).toBeVisible();
+});
+
+test("phone: turned with the keyboard open, the composer still meets it", async ({
+  page,
+}) => {
+  await page.goto("./f/harbor/threads");
+  const nav = page.locator(".bottom-nav");
+  const field = page.locator(".thread-composer-input");
+  const foot = () =>
+    page
+      .locator(".thread-composer-dock")
+      .evaluate((e) => Math.round(e.getBoundingClientRect().bottom));
+  await expect(nav).toBeVisible();
+  await field.focus();
+  await page.setViewportSize({ width: 390, height: 544 });
+  await expect(nav).toHaveCount(0);
+  // On its side, its keyboard still open: no taller height was seen there.
+  await page.setViewportSize({ width: 844, height: 200 });
+  await expect.poll(foot).toBe(200);
+  await expect(nav).toHaveCount(0);
+  await field.fill("Typed on its side");
+  const send = page.getByRole("button", { name: "Ask the Foreman" });
+  await expect(send).toBeInViewport({ ratio: 1 });
+  expect(await overlaps(page, [".phone-header", ".thread-composer"])).toEqual(
+    [],
+  );
+  // The keyboard closes, and opens again.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(nav).toBeVisible();
+  await page.setViewportSize({ width: 844, height: 200 });
+  await expect(nav).toHaveCount(0);
+  // Upright again, with the keyboard, and then without.
+  await page.setViewportSize({ width: 390, height: 544 });
+  await expect.poll(foot).toBe(544);
+  await expect(nav).toHaveCount(0);
+  await field.blur();
+  await expect(nav).toBeVisible();
+
+  // The same in a thread at work: Stop stays in reach.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await askInThread(page, "[slow] Work while the phone turns");
+  await expect(page.locator(".status-card")).toBeVisible();
+  await page.getByLabel(/^Reply/).focus();
+  await page.setViewportSize({ width: 390, height: 544 });
+  await page.setViewportSize({ width: 844, height: 200 });
+  const stop = page.getByRole("button", { name: "Stop the answer" });
+  await expect(stop).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".status-card[data-compact]")).toHaveCount(1);
+  expect(
+    await overlaps(page, [
+      ".phone-header",
+      ".status-card",
+      ".conversation-reply",
+    ]),
+  ).toEqual([]);
+  await stop.click();
+  await expect(page.locator(".status-card")).toHaveCount(0);
 });
 
 test("phone: the layout starts below 900px", async ({ page }) => {

@@ -1433,6 +1433,12 @@ function ReplyComposer({
     <form
       className="thread-composer conversation-reply"
       data-tall={tall || undefined}
+      // As in the list's composer: a tap on a button keeps the field's focus
+      // and the keyboard, so nothing moves under the finger.
+      onMouseDown={(event) => {
+        if (phone && !(event.target as Element).closest("textarea"))
+          event.preventDefault();
+      }}
       {...attachments.dropProps}
       onSubmit={submit}
       onChange={() => reply.error && reply.reset()}

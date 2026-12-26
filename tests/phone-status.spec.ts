@@ -1,7 +1,8 @@
 // The Foreman's status card on a phone, and what floats over the page (#43):
 // the dock, the navigation and the toasts never cover each other.
-import { expect, type Page, test } from "@playwright/test";
-import { askInThread, overlaps } from "./phone.ts";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { askInThread, newItem, overlaps } from "./phone.ts";
+import { archivedTalk } from "./talks.ts";
 
 // Each walks many screens.
 test.describe.configure({ timeout: 60_000 });
@@ -194,7 +195,13 @@ async function threeToasts(page: Page) {
   await page.route("**/api/conversations/*/archive", (route) =>
     route.fulfill({
       status: 500,
-      json: { error: { code: "internal", message: "Could not archive it" } },
+      // Two lines of a toast at 360px.
+      json: {
+        error: {
+          code: "internal",
+          message: "Could not archive it: the disk of this machine is full",
+        },
+      },
     }),
   );
   for (const count of [1, 2, 3]) {
@@ -211,6 +218,7 @@ const FLOATING = [
   ".phone-chip",
   ".thread-composer-dock .thread-composer",
   ".conversation-reply",
+  ".item-panel-foot .composer",
   ".bottom-nav",
   ".toast:nth-last-child(1 of .toast)",
 ];
@@ -342,6 +350,159 @@ test("phone stacking: a working thread with files, long text and toasts at 360px
   });
   await expect(page.locator(".toast")).toHaveCount(0);
   await expect.poll(gap).toBeGreaterThanOrEqual(0);
+});
+
+/** The keyboard at 360 by 640px takes 300px, and the field has the focus. */
+async function openKeyboard(page: Page, field: Locator) {
+  await field.focus();
+  await page.setViewportSize({ width: 360, height: 340 });
+  await expect(page.locator(":root[data-keyboard]")).toHaveCount(1);
+}
+
+/**
+ * With three toasts and the keyboard: the newest toast is whole, nothing
+ * covers anything, and the composer's field and button can be used.
+ */
+async function clearWithToasts(page: Page, field: Locator, button: Locator) {
+  const seen = () =>
+    page.evaluate(() => {
+      const box = (selector: string) =>
+        [...document.querySelectorAll(selector)]
+          .map((element) => element.getBoundingClientRect())
+          .find(({ height }) => height > 0) as DOMRect;
+      const toast = box(".toast:nth-last-child(1 of .toast)");
+      const stack = box(".toast-viewport");
+      return {
+        // What the stack's own scroll cuts off counts as hidden.
+        whole: toast.top >= stack.top && toast.bottom <= stack.bottom + 0.5,
+        underHeader: stack.top - box(".phone-header").bottom >= -0.5,
+        aboveDock:
+          stack.bottom <=
+          box(".thread-composer-dock, .thread-foot, .item-panel-foot").top +
+            0.5,
+      };
+    });
+  await expect
+    .poll(seen)
+    .toEqual({ whole: true, underHeader: true, aboveDock: true });
+  expect(await overlaps(page, FLOATING)).toEqual([]);
+  await expect(field).toBeFocused();
+  // At least a line of the text, and the button, over the keyboard.
+  const line = await field.evaluate((e) => {
+    const { top, bottom } = e.getBoundingClientRect();
+    const { paddingTop, lineHeight } = getComputedStyle(e);
+    return {
+      top,
+      bottom,
+      needs: Number.parseFloat(paddingTop) + Number.parseFloat(lineHeight),
+    };
+  });
+  expect(line.bottom - line.top).toBeGreaterThan(line.needs - 1);
+  const send = await button.boundingBox();
+  if (!send) throw new Error("No button");
+  expect(send.y).toBeGreaterThanOrEqual(line.top);
+  expect(send.y + send.height).toBeLessThanOrEqual(340);
+  await expect(page.locator(".toast")).toHaveCount(3);
+}
+
+const LONG_TEXT = "A long reply that wraps. ".repeat(40);
+
+test("phone stacking: toasts over the keyboard in a working thread at 360px", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await slowToasts(page);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await askInThread(page, "[long] Keep writing");
+  const field = page.getByLabel(/^Reply/);
+  await openKeyboard(page, field);
+  const compact = page.locator(".status-card[data-compact]");
+  await expect(compact).toHaveCount(1);
+  await threeToasts(page);
+  // The menu took the focus; the Operator goes back to typing.
+  await field.focus();
+  await expect(compact).toHaveCount(1);
+  const stop = page.getByRole("button", { name: "Stop the answer" });
+  await clearWithToasts(page, field, stop);
+
+  await field.fill(LONG_TEXT);
+  await clearWithToasts(page, field, stop);
+  expect((await compact.boundingBox())?.height).toBe(44);
+
+  // The most a reply holds: files over the text.
+  await page.locator('.conversation-reply input[type="file"]').setInputFiles(
+    Array.from({ length: 5 }, (_, i) => ({
+      name: `a-file-with-a-long-name-${i}.log`,
+      mimeType: "text/plain",
+      buffer: Buffer.from(`file ${i}`),
+    })),
+  );
+  await expect(page.locator('.composer-file[data-state="ready"]')).toHaveCount(
+    5,
+  );
+  await field.focus();
+  await clearWithToasts(page, field, stop);
+
+  // It works there: Stop keeps the field and the keyboard, and the newest
+  // toast goes.
+  await stop.click();
+  await expect(cardOf(page)).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await expect(page.locator(".toast")).toHaveCount(3);
+  await page.getByRole("button", { name: "Dismiss" }).last().click();
+  await expect(page.locator(".toast")).toHaveCount(2);
+});
+
+test("phone stacking: toasts over the keyboard in the list and a Work Item at 360px", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await slowToasts(page);
+  await page.setViewportSize({ width: 360, height: 640 });
+  const item = await newItem(page, "Phone keyboard and toasts");
+  const talk = await archivedTalk(
+    page,
+    "harbor",
+    "Toasts to come along",
+    false,
+  );
+  await page.goto(`./f/harbor/threads?conversation=${talk}`);
+  await openKeyboard(page, page.getByLabel(/^Reply/));
+  await threeToasts(page);
+  await page.getByRole("link", { name: "Back to Threads" }).click();
+
+  const field = page.locator(".thread-composer-dock .thread-composer-input");
+  const mode = page.getByRole("radiogroup", { name: "Composer" });
+  await field.focus();
+  await expect(page.locator(".bottom-nav")).toHaveCount(0);
+  const ask = page.getByRole("button", { name: "Ask the Foreman" });
+  await clearWithToasts(page, field, ask);
+  await field.fill(LONG_TEXT);
+  await clearWithToasts(page, field, ask);
+  // New work has one more row.
+  await mode.getByRole("radio", { name: "New work" }).click();
+  await field.focus();
+  await expect(
+    page.getByRole("button", { name: /Repository, Budget/ }),
+  ).toBeVisible();
+  await clearWithToasts(
+    page,
+    field,
+    page.getByRole("button", { name: "Start work item" }),
+  );
+
+  // Within the app, so the toasts come along.
+  await page.evaluate((id) => {
+    history.pushState({}, "", `/f/default/threads?item=${id}`);
+    dispatchEvent(new PopStateEvent("popstate"));
+  }, item);
+  const message = page.getByLabel("Message the factory");
+  await message.fill(LONG_TEXT);
+  await clearWithToasts(
+    page,
+    message,
+    page.getByRole("button", { name: "Send", exact: true }),
+  );
 });
 
 test("phone stacking: the navigation stays out of the phone's bottom inset", async ({

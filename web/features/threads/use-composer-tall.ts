@@ -4,7 +4,7 @@ import { composerTall } from "./composer-layout";
 /**
  * Whether a phone's composer has its buttons under the text (#43), measured
  * after each change. A browser without `field-sizing` also gets its field's
- * height set here; the CSS caps it.
+ * height told to the CSS here, which caps it.
  */
 export function useComposerTall(
   phone: boolean,
@@ -17,8 +17,9 @@ export function useComposerTall(
     const field = input.current;
     if (!field) return;
     if (!CSS.supports("field-sizing", "content")) {
-      field.style.height = "auto";
-      if (phone && text) field.style.height = `${field.scrollHeight}px`;
+      field.style.removeProperty("--field-height");
+      if (phone && text)
+        field.style.setProperty("--field-height", `${field.scrollHeight}px`);
     }
     if (!phone || tall) return;
     if (text === "") {
