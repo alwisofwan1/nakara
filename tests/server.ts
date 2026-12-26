@@ -21,6 +21,7 @@ import { Store, stubFactorySeed } from "../src/db.ts";
 import { GithubPoller } from "../src/intake/github.ts";
 import type { Factory } from "../src/orchestrator/factory.ts";
 import { FactoryRegistry } from "../src/orchestrator/registry.ts";
+import type { RunControl } from "../src/orchestrator/run-support.ts";
 import {
   endSnapshots,
   recordDiff,
@@ -179,6 +180,9 @@ for (const f of registry.factories) f.pump = async () => {};
 const answering = new Set<number>();
 /** Conversations with a turn being answered now. */
 const busy = new Set<number>();
+/** What Stop aborts, per turn: the registry's own, which it keeps private. */
+const { controllers } = (registry as unknown as { control: RunControl })
+  .control;
 const said: Record<string, string> = {
   default: "Two work items are open; **none** is blocked.",
   harbor: "Harbor here: the tide import is green.",
@@ -190,57 +194,117 @@ registry.pump = async () => {
     const id = turn.factory_id;
     if (!said[slug] || answering.has(turn.id) || busy.has(turn.conversation_id))
       continue;
-    const words = (said[slug] ?? "").split(" ");
     answering.add(turn.id);
     busy.add(turn.conversation_id);
-    // It thinks for a moment, then writes a word every 400 ms: a slow CI
-    // runner still sees it mid-answer.
-    live.begin(turn.conversation_id, turn.id);
+    // It waits a moment, thinks, starts two tools, then writes a word every
+    // 400 ms: a slow CI runner still sees each step. Its turn is `running`
+    // while it does, with a controller that Stop aborts, as a real one (#43).
+    const tools = ["mcp__nakara__list_work_items", "Read"];
+    // A question can ask for more: [fail] fails the turn, [slow] works for a
+    // while before it writes, [long] writes for over a minute, and [say]
+    // answers the Markdown after it, at once.
+    const asked =
+      store.repos.conversations.messages(turn.conversation_id).at(-1)?.body ??
+      "";
+    const failing = asked.includes("[fail]");
+    const slow = asked.includes("[slow]");
+    const long = asked.includes("[long]");
+    const say = asked.split("[say]")[1]?.trim();
+    const words = say
+      ? [say]
+      : long
+        ? Array.from({ length: 200 }, (_, at) => `word-${at}`)
+        : (said[slug] ?? "").split(" ");
+    let step = 0;
     let written = 0;
-    const tick = () => {
-      if (store.repos.runs.conversationTurn(turn.id)?.status !== "queued") {
-        live.end(turn.id); // Stopped: it writes no more.
-        busy.delete(turn.conversation_id);
-        void registry.pump();
-        return;
-      }
-      if (written === 0) {
-        live.tool(turn.id, "mcp__nakara__list_work_items");
-        live.tool(turn.id, "Read");
-      }
-      if (written < words.length) {
-        live.text(turn.id, `${written ? " " : ""}${words[written++]}`);
-        setTimeout(tick, 400);
-        return;
-      }
+    const status = () => store.repos.runs.conversationTurn(turn.id)?.status;
+    const release = () => {
       live.end(turn.id);
+      controllers.delete(turn.id);
+      busy.delete(turn.conversation_id);
+    };
+    const finish = (
+      end: "succeeded" | "failed" | "cancelled",
+      message: Parameters<typeof store.repos.conversations.addMessage>[1],
+    ) => {
+      release();
       store.transaction(() => {
         store.repos.runs.finishRun(turn.id, {
-          status: "succeeded",
-          result: "Answered.",
-          error: null,
+          status: end,
+          result: end === "succeeded" ? "Answered." : null,
+          error: end === "failed" ? "it gave no answer" : null,
           cost_usd: 0.04,
           num_turns: 1,
           duration_ms: 900,
           session_id: null,
           log_path: null,
         });
-        store.repos.conversations.addMessage(turn.conversation_id, {
+        store.repos.conversations.addMessage(turn.conversation_id, message);
+      });
+      // The next Foreman named in this Conversation goes on.
+      void registry.pump();
+    };
+    const foreman = { author: "foreman", factoryId: id, runId: turn.id };
+    const stopped = () => {
+      const text = live.written(turn.id);
+      finish(
+        "cancelled",
+        text
+          ? {
+              ...foreman,
+              author: "foreman",
+              body: text,
+              meta: { stopped: true },
+            }
+          : {
+              author: "nakara",
+              body: "Stopped before the Foreman answered.",
+              meta: { turn: turn.id },
+            },
+      );
+    };
+    const tick = () => {
+      // Stopped: it writes no more.
+      if (status() !== "running") return;
+      const tool = tools[step++];
+      if (tool) {
+        live.tool(turn.id, tool);
+        setTimeout(tick, slow && step === tools.length ? 25_000 : 400);
+      } else if (failing) {
+        finish("failed", {
+          author: "nakara",
+          body: "The Foreman could not answer: it gave no answer",
+          meta: { turn: turn.id },
+        });
+      } else if (written < words.length) {
+        live.text(turn.id, `${written ? " " : ""}${words[written++]}`);
+        setTimeout(tick, 400);
+      } else {
+        finish("succeeded", {
+          ...foreman,
           author: "foreman",
-          factoryId: id,
-          runId: turn.id,
           body: words.join(" "),
           meta: {
             tools: { mcp__nakara__list_work_items: 1, Read: 3 },
             costUsd: 0.04,
           },
         });
-      });
-      // The next Foreman named in this Conversation goes on.
-      busy.delete(turn.conversation_id);
-      void registry.pump();
+      }
     };
-    setTimeout(tick, 2_000);
+    setTimeout(() => {
+      if (status() !== "queued") {
+        // Stopped before it started.
+        release();
+        void registry.pump();
+        return;
+      }
+      live.begin(turn.conversation_id, turn.id);
+      store.repos.runs.markRunStarted(turn.id, "");
+      const controller = new AbortController();
+      controller.signal.addEventListener("abort", stopped);
+      controllers.set(turn.id, controller);
+      setTimeout(tick, 1_500);
+    }, 500);
   }
 };
 // The definition page may reload the definition from disk, so the fixture

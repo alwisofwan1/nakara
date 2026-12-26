@@ -1,0 +1,186 @@
+/* An open thread on a phone (#43): a column of the visible height with its
+   header, the messages scrolling on their own, and the docked reply. */
+@layer components {
+  /* Around a Conversation's reply; the desktop panel lays it out itself. */
+  .thread-foot {
+    display: contents;
+  }
+  @variant max-drawer {
+    /* The Inbox and a Work Item's own page show the same parts, and stay as
+       they are: only the open thread of a feed is laid out so. */
+    .shell[data-phone="thread"] {
+      &,
+      > .frame,
+      .threads {
+        display: block;
+        min-height: 0;
+      }
+      .workspace {
+        padding-bottom: 0;
+      }
+      main {
+        @apply flex flex-col;
+        height: calc(100dvh - var(--keyboard-inset, 0px));
+      }
+      main > .shell-alert {
+        @apply m-2 shrink-0;
+      }
+      .threads {
+        @apply min-h-0 flex-1;
+      }
+      .thread-column,
+      .thread-panel .resize-rail {
+        display: none;
+      }
+      .thread-panel {
+        @apply static h-full border-l-0 bg-phone-field;
+      }
+      .thread-panel > .phone-header {
+        @apply relative shrink-0;
+      }
+      .thread-panel-body {
+        @apply overflow-x-hidden overflow-y-auto bg-phone-sheet px-4 pt-1;
+        border-radius: var(--radius-phone-sheet) var(--radius-phone-sheet) 0 0;
+        padding-inline: max(--spacing(4), var(--safe-left))
+          max(--spacing(4), var(--safe-right));
+        padding-bottom: 0;
+      }
+      /* While toasts show, the last message can scroll clear of them. Content,
+         not padding: a padding would keep the scroller from shrinking, and push
+         the composer off a short screen. */
+      .thread-panel-body::after,
+      .item-panel-scroll::after {
+        @apply block shrink-0;
+        height: calc(--spacing(3.5) + var(--toast-space, 0px));
+        content: "";
+      }
+      .thread-panel-body-item::after {
+        content: none;
+      }
+      .thread-panel-body-item {
+        @apply overflow-hidden p-0;
+      }
+      .conversation-thread > *,
+      .item-panel-scroll > * {
+        @apply mx-auto w-full;
+        max-width: var(--spacing-message);
+      }
+      .conversation-thread > :first-child {
+        @apply mt-3;
+      }
+
+      .thread-foot,
+      .item-panel-foot {
+        @apply relative grid shrink-0 gap-2 border-0 bg-phone-sheet pt-2;
+        grid-template-columns: minmax(0, 1fr);
+        padding-inline: max(var(--spacing-phone-inset), var(--safe-left))
+          max(var(--spacing-phone-inset), var(--safe-right));
+        padding-bottom: calc(var(--spacing-phone-inset) + var(--safe-bottom));
+      }
+      .thread-work {
+        @apply grid justify-items-start gap-2;
+      }
+      .phone-chip {
+        @apply relative inline-flex h-phone-chip items-center gap-1 rounded-full bg-phone-soft pr-3 pl-2.5 font-semibold text-phone-accent text-tab;
+      }
+      /* A finger's height, though the chip is less. */
+      .phone-chip::after {
+        content: "";
+        @apply absolute inset-x-0 -inset-y-1;
+      }
+      .phone-chip:disabled {
+        @apply opacity-50;
+        cursor: progress;
+      }
+
+      /* The Operator at the right, in a bubble; everyone else full width. */
+      .message,
+      .message:hover {
+        @apply bg-transparent px-0 pt-3 pb-1;
+      }
+      .message-mine {
+        @apply ml-auto grid justify-items-end gap-1;
+        width: fit-content;
+        max-width: 84%;
+      }
+      .bubble {
+        @apply min-w-0 max-w-full rounded-bubble bg-bubble px-4 py-2.5 text-on-bubble text-phone-message;
+        border-bottom-right-radius: var(--radius-bubble-tail);
+        overflow-wrap: anywhere;
+      }
+      .bubble > .markdown {
+        @apply max-w-full;
+      }
+      /* What a bubble's Markdown holds reads on violet too. */
+      .bubble .markdown :where(a, blockquote, h3, h4, h5, h6, li)::marker,
+      .bubble :is(a, blockquote, h3, h4, h5, h6) {
+        color: inherit;
+      }
+      .bubble a {
+        @apply underline;
+      }
+      .bubble .markdown li::marker {
+        color: inherit;
+      }
+      .bubble .markdown :not(pre) > code,
+      .bubble .markdown th {
+        @apply border-0 bg-phone-field-selected text-on-phone-field;
+      }
+      .bubble .md-code {
+        @apply text-text;
+      }
+      .bubble a:focus-visible {
+        outline-color: var(--color-on-bubble);
+      }
+      .message-mine-meta {
+        @apply mr-1.5 flex flex-wrap justify-end gap-x-2 font-normal text-caption text-muted tabular-nums;
+      }
+      .message-mine .message-files {
+        @apply mt-1 justify-items-end;
+      }
+      .thread-panel .message-text {
+        @apply text-phone-message;
+      }
+      .thread-panel .message-time {
+        @apply font-normal text-muted;
+      }
+      .message[data-author="foreman"] .message-meta {
+        @apply items-center;
+      }
+      .message[data-author="foreman"] .message-name {
+        @apply font-display text-phone-accent text-phone-heading;
+      }
+      .thread-panel .message-more {
+        @apply -my-1.5 -mr-2 size-touch;
+      }
+      .tools-line {
+        @apply mt-1.5 font-normal text-control text-muted;
+        overflow-wrap: anywhere;
+      }
+      .thread-panel .markdown :not(pre) > code {
+        @apply border-0 bg-phone-soft;
+      }
+      .thread-panel .bubble .markdown :not(pre) > code {
+        @apply bg-phone-field-selected;
+      }
+      .thread-panel :is(.input, .ask-answer, .ask-answer textarea) {
+        @apply text-phone-message;
+      }
+
+      /* A Work Item: its facts on one line, then its thread. */
+      .phone-facts {
+        @apply shrink-0 px-4 pt-3 pb-2;
+      }
+      .item-panel-scroll {
+        @apply overflow-x-hidden px-4 pt-0;
+        padding-bottom: 0;
+      }
+      .item-panel-actions {
+        max-height: calc((100dvh - var(--keyboard-inset, 0px)) * 0.28);
+      }
+      .phone-details .item-properties {
+        @apply border-0 p-0;
+      }
+    }
+  }
+}

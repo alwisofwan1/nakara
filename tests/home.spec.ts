@@ -36,7 +36,8 @@ for (const width of [1440, 390]) {
     const composer = homeComposer(page);
     await expect(composer).toHaveAttribute(
       "placeholder",
-      /^Ask @default, @harbor/,
+      // Shorter on a phone: it stays on the one line (#43).
+      width > 390 ? /^Ask @default, @harbor/ : /^Ask @default/,
     );
     await composer.click();
     await composer.pressSequentially("@har");

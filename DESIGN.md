@@ -54,6 +54,29 @@ colors:
   log-hunk: "#93c5fd"
   log-bad: "#ff8a8a"
   scrim: "#14121c52"
+  phone-field: "#5b35f0"
+  on-phone-field: "#ffffff"
+  on-phone-field-muted: "#e6e0ff"
+  on-phone-field-live: "#4ade80"
+  phone-field-selected: "#4a27d6"
+  phone-field-action: "#ffffff"
+  on-phone-field-action: "#4a27d6"
+  phone-sheet: "#ffffff"
+  phone-soft: "#f1eefc"
+  phone-composer-line: "#8d83b3"
+  phone-accent: "#5b35f0"
+  phone-action: "#5b35f0"
+  bubble: "#5b35f0"
+  on-bubble: "#ffffff"
+  phone-attn: "#f59e0b"
+  on-phone-attn: "#2b1700"
+  bottom-nav: "#19142e"
+  on-bottom-nav: "#c3bbdf"
+  bottom-nav-current: "#ffffff"
+  on-bottom-nav-current: "#19142e"
+  status-idle: "#19142e"
+  status-ring: "#b7a5ff"
+  status-core-idle: "#a89fc9"
 typography:
   page-title:
     fontSize: "21px"
@@ -128,6 +151,48 @@ typography:
     fontSize: "12px"
     fontWeight: 400
     lineHeight: 1.75
+  phone-factory:
+    fontFamily: "Bricolage Grotesque Variable, Geist, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "25px"
+    fontWeight: 700
+    lineHeight: 1.1
+    letterSpacing: "-0.03em"
+  phone-status:
+    fontFamily: "Bricolage Grotesque Variable, Geist, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "24px"
+    fontWeight: 700
+    lineHeight: 1.12
+    letterSpacing: "-0.025em"
+  phone-title:
+    fontFamily: "Bricolage Grotesque Variable, Geist, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "18px"
+    fontWeight: 700
+    lineHeight: 1.1
+    letterSpacing: "-0.02em"
+  phone-heading:
+    fontFamily: "Bricolage Grotesque Variable, Geist, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "17px"
+    fontWeight: 700
+    lineHeight: 1.2
+    letterSpacing: "-0.01em"
+  phone-day:
+    fontFamily: "Bricolage Grotesque Variable, Geist, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "15px"
+    fontWeight: 700
+    lineHeight: 1.2
+  phone-row:
+    fontSize: "16px"
+    fontWeight: 600
+    lineHeight: 1.32
+    letterSpacing: "-0.01em"
+  phone-message:
+    fontSize: "16px"
+    fontWeight: 400
+    lineHeight: 1.52
+  phone-nav:
+    fontSize: "11.5px"
+    fontWeight: 600
+    lineHeight: 1.4
 rounded:
   xs: "5px"
   sm: "6px"
@@ -138,6 +203,9 @@ rounded:
   frame: "12px"
   card: "14px"
   modal: "18px"
+  phone-sheet: "26px"
+  bubble: "22px"
+  bubble-tail: "6px"
   full: "999px"
 spacing:
   "0.5": "2px"
@@ -212,6 +280,22 @@ spacing:
   post: "720px"
   settings: "860px"
   page: "1080px"
+  phone-header: "58px"
+  phone-filter: "44px"
+  phone-composer: "52px"
+  phone-inset: "10px"
+  phone-disc: "40px"
+  phone-chip: "34px"
+  bottom-nav: "62px"
+  status-card: "118px"
+  status-card-compact: "44px"
+  drum: "96px"
+  drum-core: "26px"
+  ring-1: "40px"
+  ring-2: "57px"
+  ring-3: "74px"
+  ring-4: "91px"
+  touch: "40px"
 components:
   button-primary:
     backgroundColor: "{colors.accent-btn}"
@@ -427,6 +511,7 @@ this file is the one to fix. General design-skill rules never override this file
 | D11 | `ok-soft` (light) at 4.499:1 under `ok` text | a touch lighter | 4.5:1 | #102 |
 | D12 | Current factory row in `accent-btn`; rail captions; Setup on the rail; a three-row channel header with eight tabs; a sidebar search and status footer | `accent-soft` row; tiles only; Setup and status in the top bar's health pill; one-row header with four tabs and Configure; one search in the top bar | the shell said each thing two or three times; the revamp keeps one way to each place (`docs/design/revamp-shell-activity.html`) | revamp |
 | D13 | Activity opened on rows of outcome, scorer and lesson tiles | one outcome strip, then the Work Items, then Quality and Learning cards and a lessons list | the tiles were the SaaS hero-metric row `PRODUCT.md` rules out | revamp |
+| D14 | The mockup's narrow layout is the desktop, stacked | the phone layout below `--breakpoint-drawer`: violet field, content sheet, bottom navigation, bubbles, status card; its source is `docs/design/phone/c-gema.html` | direction C · Gema, chosen by the Operator | #43 |
 
 Radii, type sizes and component dimensions keep the mockup's values exactly; D9 touches insets and
 gaps only.
@@ -464,7 +549,7 @@ If a design needs a value that has no token, add the token here and in `@theme` 
   colour literals in TypeScript strings, hex or colour functions, outside `AVATAR_COLORS` and tests
   (`scripts/check-ts-colors.ts`). Sizes, durations and z-indexes written in TypeScript (inline
   `style`, constants) are not machine-checked; review holds them to the data-only rule above.
-- **Fonts and icons:** Geist and Geist Mono are self-hosted (no font CDN). Icons use Lucide
+- **Fonts and icons:** Geist, Geist Mono and Bricolage Grotesque are self-hosted (no font CDN). Icons use Lucide
   geometry (24px viewBox, 2px stroke, round caps and joins), drawn at `icon`, `icon-sm` inline and
   `icon-rail` in the rail.
 
@@ -473,11 +558,11 @@ If a design needs a value that has no token, add the token here and in `@theme` 
 | Token | Value | Below it |
 |---|---|---|
 | `--breakpoint-panel` | `1180px` | the thread panel narrows to `thread-panel-narrow`; three-column grids go to two |
-| `--breakpoint-drawer` | `900px` | the rail and sidebar become an off-canvas drawer; the frame loses its radius and inset; list and thread show one at a time with a back button; the search bar shrinks to an `icon-button` |
+| `--breakpoint-drawer` | `900px` | the rail and sidebar become an off-canvas drawer; the frame loses its radius and inset; list and thread show one at a time with a back button; the search bar shrinks to an `icon-button`. Below it is the phone layout: one header, a bottom navigation, and a thread that fills the screen. The smallest supported viewport is 360 by 640px, with no horizontal scroll. |
 
 The shell: `top-bar` and `rail` on `chrome`; the `sidebar` and the content sit in one frame with
 `rounded-frame`, inset by `2` from the right and bottom edges. Pages centre their content at
-`page` (`settings` for Settings) with `inset-page` padding. No horizontal scroll at 390px.
+`page` (`settings` for Settings) with `inset-page` padding. No horizontal scroll at 390px or 360px.
 
 ### Motion
 
@@ -489,18 +574,23 @@ The shell: `top-bar` and `rail` on `chrome`; the `sidebar` and the content sit i
 | `--duration-base` | `150ms` | hover and focus on controls |
 | `--duration-toggle` | `180ms` | switches, scrim fade, chevron rotation |
 | `--duration-panel` | `220ms` | drawers, palette, mobile navigation |
-| `--duration-enter` | `280ms` | a message or ask card arriving live |
+| `--duration-enter` | `280ms` | a message or ask card arriving live; on a phone, a new status ring |
+| `--duration-ring` | `1800ms` | on a phone, the status card's outer ring breathing |
 
 Restrained and state-only. A message or ask card that *arrives live* rises by `1` and fades in;
 messages present on first render do not animate. The live dot pulses and the log cursor blinks;
 nothing else loops. Only `opacity` and `transform` animate. `prefers-reduced-motion: reduce`
 removes all of it.
 
+On a phone, the outer ring of the status card also breathes while the Foreman works, in `scale` and
+`opacity`, over `--duration-ring`. Nothing else loops. Reduced motion holds it still.
+
 ### Layers
 
 | Token | Value | Use |
 |---|---|---|
 | `--z-sticky` | `2` | sticky list heads |
+| `--z-bottom-nav` | `3` | the phone's bottom navigation and docked composer |
 | `--z-popover` | `5` | @mention list, menus |
 | `--z-overlay` | `50` | palette, drawers, dialogs |
 | `--z-nav-scrim` | `55` | mobile navigation scrim |
@@ -525,6 +615,10 @@ labels for stage and outcome. Strategy: **Restrained**.
 
 - **Foreman Violet** (`accent`): links, the current tab's underline and icon, the current rail
   tile's icon, focus rings, the planning stage, selection text. Never a fill for large areas.
+  On a phone, violet is also a surface: `phone-field` fills the header, the filter row and the
+  Foreman status card, and `bubble` fills the Operator's messages. Everything on the field uses
+  `on-phone-field`, `on-phone-field-muted` or `on-phone-field-live`; its focus ring is
+  `on-phone-field`.
 - **Violet Button** (`accent-btn`, hover `accent-btn-hover`, text `on-accent`): the one filled
   action per view (Send, Approve Spec, Start), switches that are on.
 - **Violet Wash** (`accent-soft`) with **Violet Edge** (`accent-line`): the selected row in lists
@@ -535,6 +629,8 @@ labels for stage and outcome. Strategy: **Restrained**.
 - **Waiting Amber**: the attention family. `attn` for text and icons that say "needs you";
   `attn-dot` for badges, dots and the budget bar at 80% or more; `attn-soft` with `attn-line` for
   ask cards, attention tags and the needs-you feed post; `on-attn` for text on an `attn-dot` badge.
+  On a phone, the Needs you block above the list fills with `phone-attn`, with text in
+  `on-phone-attn`. It is the only amber block. Ask cards keep `attn-soft`.
 
 ### Tertiary
 
@@ -567,7 +663,8 @@ labels for stage and outcome. Strategy: **Restrained**.
 - **Log** (`log-*`): the run log and diff, dark in both themes; `log-control` for controls inside
   it. `code-bg` for Definition files. `scrim` behind overlays.
 
-**Dark theme values.** The only place dark values are defined; translucent ones as 8-digit hex.
+**Dark theme values.** The only place dark values are defined, with the Phone table below; translucent
+ones as 8-digit hex.
 
 | Token | Dark | Token | Dark |
 |---|---|---|---|
@@ -587,7 +684,37 @@ labels for stage and outcome. Strategy: **Restrained**.
 | accent-soft | `#8c76ff24` | log-bg | `#09080c` |
 | accent-line | `#8c76ff61` | scrim | `#0000008c` |
 
-Every other token keeps its light value in dark.
+Every other token outside the Phone table keeps its light value in dark.
+
+### Phone
+
+Used only below `--breakpoint-drawer`.
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `phone-field` | `#5b35f0` | `#251a5c` | the header, the filter row, the status card at work |
+| `on-phone-field` | `#ffffff` | `#ffffff` | text, icons and the focus ring on the field |
+| `on-phone-field-muted` | `#e6e0ff` | `#c9bdff` | facts and notes on the field |
+| `on-phone-field-live` | `#4ade80` | `#4ade80` | the health dot on the field |
+| `phone-field-selected` | `#4a27d6` | `#33257a` | the chosen filter |
+| `phone-field-action` | `#ffffff` | `#ffffff` | New work, the field's one filled action |
+| `on-phone-field-action` | `#4a27d6` | `#4a27d6` | its icon |
+| `phone-sheet` | `#ffffff` | `#13101f` | the content sheet |
+| `phone-soft` | `#f1eefc` | `#211c35` | the composer and the Work Item chip |
+| `phone-composer-line` | `#8d83b3` | `#7468a6` | the composer's edge |
+| `phone-accent` | `#5b35f0` | `#a894ff` | links, "new" counts and names on the sheet |
+| `phone-action` | `#5b35f0` | `#7256ff` | Send, while it can send |
+| `bubble` | `#5b35f0` | `#7256ff` | the Operator's messages |
+| `on-bubble` | `#ffffff` | `#ffffff` | text in a bubble |
+| `phone-attn` | `#f59e0b` | `#38260a` | the Needs you block |
+| `on-phone-attn` | `#2b1700` | `#fcd58a` | its text |
+| `bottom-nav` | `#19142e` | `#2c2350` | the bottom navigation |
+| `on-bottom-nav` | `#c3bbdf` | `#c3b9ea` | its words and counts |
+| `bottom-nav-current` | `#ffffff` | `#ffffff` | the current page's pill |
+| `on-bottom-nav-current` | `#19142e` | `#19142e` | its word |
+| `status-idle` | `#19142e` | `#2a2342` | the status card while waiting, stopping or reconnecting |
+| `status-ring` | `#b7a5ff` | `#8d77f5` | its rings |
+| `status-core-idle` | `#a89fc9` | `#a89fc9` | its core while idle |
 
 ### Named Rules
 
@@ -597,16 +724,23 @@ Operator can take, it is the wrong colour.
 
 **The One Violet Fill Rule.** `accent-btn` fills at most one action per view, plus the current
 sidebar row. A screen with three violet buttons has two that should be secondary.
+On a phone, count actions, not surfaces. The field, the status card, bubbles and unread discs are
+not actions and never hold an icon alone. On the sheet, `phone-action` fills one action: Send, only
+while it can send. On the field, the one filled action is New work, in `phone-field-action`. No
+action on the field is violet.
 
 **The Word-and-Colour Rule.** No state is carried by colour alone. Every amber, red or green mark
 travels with a word or an icon ("Needs you", "Paused", a check, a cross).
 
-**The Tinted-Surface Rule.** On `attn-soft`, `accent-soft`, `chrome` and `hover`, secondary text is
-`muted`, never `faint`, so it keeps 4.5:1 in both themes.
+**The Tinted-Surface Rule.** On `attn-soft`, `accent-soft`, `chrome`, `hover` and `phone-soft`,
+secondary text is `muted`, never `faint`, so it keeps 4.5:1 in both themes.
 
 ## 3. Typography
 
 **Display Font:** none. Product UI; the sans carries every level.
+On a phone, `--font-display` (Bricolage Grotesque) carries the factory name, the thread name, the
+status card's main line, "Foreman", "Needs you" and day names. Never messages, buttons, fields or
+navigation. Desktop has no display font.
 **Body Font:** Geist (`--font-sans`, with Inter, ui-sans-serif, system-ui), defined once on
 `typography.body` and inherited by every sans role.
 **Label/Mono Font:** Geist Mono (`--font-mono`), defined once on `typography.mono` and used by
@@ -637,6 +771,10 @@ values.
 - **`heading`**: also the values of Activity's outcome strip and cards, tabular.
 - **`stat`**, **`stat-lg`**: numbers on Blueprint nodes, always tabular.
 - **`mono`**, **`log`**: code and Definition files; the run log.
+- On a phone only: **`phone-factory`** (factory name), **`phone-status`** (the status card's main
+  line), **`phone-title`** (thread name), **`phone-heading`** ("Foreman", "Needs you"),
+  **`phone-day`** (day names), **`phone-row`** (a row's title), **`phone-message`** (messages and
+  fields), **`phone-nav`** (the bottom navigation's words).
 
 Weights in use: 400, 550, 600, 650, 700, and 750 for unread row titles only. Numbers that change or
 compare (cost, counts, durations) use `tabular-nums`.
@@ -644,7 +782,9 @@ compare (cost, counts, durations) use `tabular-nums`.
 ### Named Rules
 
 **The No-New-Size Rule.** The roles above are the whole scale. A new screen picks a role; it does
-not invent a size.
+not invent a size. The phone roles (`phone-factory`, `phone-status`, `phone-title`, `phone-heading`, `phone-day`,
+`phone-row`, `phone-message`, `phone-nav`) complete the scale. They are used only on a phone. Fields
+use `phone-message`, because iOS zooms the page for a field below 16px.
 
 **The Copyable-Is-Mono Rule.** `#142`, `acme/shop-web`, `docs/specs/x.md`, `opus`, a branch name:
 if the Operator might paste it somewhere, it is set in `--font-mono` at 0.92em of its context.
@@ -719,7 +859,8 @@ Compact and familiar; they look like buttons in Linear or GitHub, nothing more.
 ### Cards / Containers
 
 - **Corner Style:** `card` for cards, ask cards and the composer; `frame` for the shell frame, list
-  rows and run cards; `modal` for the palette.
+  rows and run cards; `modal` for the palette. On a phone, `phone-sheet` for the content sheet, the
+  status card and the composer.
 - **Background:** `bg` for cards; `panel` for run cards; `attn-soft` for ask cards.
 - **Shadow Strategy:** none at rest (see Elevation).
 - **Border:** a `hairline` in `line`; `bad-line` for the danger zone in Settings.
@@ -749,8 +890,10 @@ One way to each place: one search, one place for status, one row of tabs.
   `meta` ("GitHub poll failed", "Reconnecting", "Backup stale", "2 setup checks fail"), or "All
   systems normal"; `bad` text when something is wrong. It opens a popover (`bg`, `line`,
   `rounded-frame`, `--shadow-float`) with the GitHub, Live, Telegram, Slots and Backup lines in
-  `caption`, each led by a `dot-sm`, and a Setup link with its failing checks. On a phone only the
-  dot shows.
+  `caption`, each led by a `dot-sm`, and a Setup link with its failing checks.   On a phone, factory pages have no top bar. The header holds the health dot in
+  `on-phone-field-live`. When something is wrong, it is a `bad` alert icon on a `phone-sheet` disc,
+  and its name says the problem. An open thread shows it only then. Other pages (Inbox, Runs, a Work
+  Item's own page) keep the top bar, where only the dot shows.
 - **Icon rail** (`rail`, `chrome`): logo tile, then Home, Inbox (`badge`), Runs (`badge-live`), a
   spacer, New work and the theme switch as round buttons, the Operator avatar. Tiles only: each
   name is its link's label and title. The current item is `rail-tile-current` with
@@ -766,10 +909,17 @@ One way to each place: one search, one place for status, one row of tabs.
   **Configure**, a menu of Blueprint, Connectors, Definition, Lessons and Settings. Configure carries the
   current underline while one of those is open, and Definition's problems as a `badge`-coloured
   count.
+  On a phone, the header is one `phone-header` row on `phone-field`: menu, factory name, search,
+  Configure, New work, health. It has no tabs. An open thread replaces it with back, title, one line
+  of facts and a "⋯" menu.
 - **Channel tabs** (`tab`, current `tab-current` with an `indicator` underline in `accent`): counts
   as plain `caption` numbers in `faint`. Horizontally scrollable with no visible scrollbar.
+  On a phone, the tabs are the bottom navigation: a `bottom-nav` pill with Threads, Activity, Agents
+  and Automations, each an icon, a word and a plain count. The current page is a
+  `bottom-nav-current` pill. It never scrolls. It hides in an open thread and while the keyboard is
+  open.
 - **Mobile** (below `--breakpoint-drawer`): rail and sidebar slide in as one drawer from the left
-  over `scrim` (`--duration-panel`); a menu button in the top bar opens it, and the scrim or any
+  over `scrim` (`--duration-panel`); a menu button in the header opens it, and the scrim or any
   navigation closes it.
 
 ### Thread (signature component)
@@ -789,6 +939,9 @@ The Work Item as a conversation, in time order.
   Do not build another harness or model select. A new harness starts in `src/domain/harness.ts`.
 - **Message:** an `avatar` tile in its `agent-*` colour (`me-*` for "You"), name at 700, the harness
   as a `tag`, time in `caption` and `faint`; text up to `message`. Hover fills `panel`.
+  On a phone, the Operator's message is a `bubble` at the right, at most 84% wide, `radius-bubble`
+  with a `radius-bubble-tail` corner, its time below. The Foreman's answer has no avatar and uses
+  the full width under its name. Agents in a Work Item keep their avatar.
 - **Message text:** Markdown, whoever wrote it (`MarkdownText` in `web/ui/markdown.tsx`): `muted` list
   markers, inline code with a `line` edge, code blocks on `code-bg` with their language and a Copy
   button. A GitHub pull request, issue or commit link carries its icon, and a bare one its short name
@@ -808,6 +961,9 @@ The Work Item as a conversation, in time order.
   `composer-min` to `composer-max`, an @ button, the hint "Enter to send · Shift+Enter for a new
   line", and a `send` button in `accent-btn` (30% opacity while empty). Typing `@` opens a
   `mention-list` with `--shadow-float`.
+  On a phone, the composer is a `phone-composer` pill in `phone-soft` with a `phone-composer-line`
+  edge. It grows to the lower of `composer-max` and 30% of the visible height. Send becomes Stop
+  while the Foreman answers.
 - **In the Threads panel** (`item-panel`), it reads like a Slack thread: a compact header (title,
   status pill, Cancel; one facts row of PR, budget and "Stage: X · n of 7"), the conversation
   scrolling on its own (`item-panel-scroll`), opening at its newest message and following new ones
@@ -816,6 +972,30 @@ The Work Item as a conversation, in time order.
   capped at 45% of the screen, 28% on a phone, where card buttons keep one row that scrolls sideways). Past 20 rows the oldest fold behind "Show N earlier messages".
   ArrowUp in an empty composer goes to the newest message. Properties are the bar's ⓘ Details
   popover (`popover-panel`, `--shadow-float`); the item page keeps them beside the thread.
+
+### Foreman status card (phone)
+
+A `phone-field` card docked above an open thread's composer while the Foreman answers: a small first
+line, a main line in `phone-status`, a note, and a drum of rings at the left. It is `status-card`
+high, and one line of `status-card-compact` while the keyboard is open.
+
+| State | Condition, first match wins | First line | Main line | Note |
+|---|---|---|---|---|
+| Hidden | no `queued` or `running` turn, and no delta for an unfinished turn | | | |
+| Reconnecting | live state is `lost` | "Connection lost" | "Reconnecting" | "Last update 0:38 ago. The Foreman may still be working." |
+| Stopping | this tab's `POST /stop` was accepted, and the turn is unfinished | "Foreman" | "Stopping" | "What is written so far stays." |
+| Waiting | a turn is `queued`, none is `running`, and no delta exists | "Foreman" | "Waiting to start" | "It has not started yet." |
+| Writing | the last change the tab saw added `text` | "Foreman is working" | "Writing the answer" | "4 tools used", or nothing for 0 |
+| Working | a tool has started | "Foreman is working" | the latest new tool, as "Code search" | "Before: " and the earlier tools, newest first, at most two lines |
+| No detail | the turn is `running`, with no tool and no text | "Foreman is working" | "No tool yet" | |
+
+- **Rings:** one for each new tool the Foreman started, at most 4. Waiting, stopping and
+  reconnecting use `status-idle` and `status-core-idle`, and nothing moves.
+- **Words:** a tool is a noun ("Code search"), never a file name or its input. It never says that a
+  tool is running now or has ended, because the server does not send that. No percentage, remaining
+  time, cost or share of a total.
+- **Screen readers** hear each state once from a `role="status"` region; the elapsed time is not
+  read.
 
 ### Feed post (Threads tab)
 
@@ -854,7 +1034,7 @@ place a modal is the right answer.
 - **Do** set ids, repos, paths, models and code in `--font-mono`; tabular numbers for cost, counts
   and durations.
 - **Do** keep every existing route and link working when a layout changes.
-- **Do** check every new view at 390px wide with no horizontal scroll, in both themes.
+- **Do** check every new view at 390px and 360px wide with no horizontal scroll, in both themes.
 - **Do** respect `prefers-reduced-motion`; animate only `opacity` and `transform`.
 
 ### Don't:
@@ -879,7 +1059,8 @@ place a modal is the right answer.
 - **Don't** dim content with `opacity` to mean "done" or "inactive"; use `faint` text (D5).
 - **Don't** nest cards, wrap lists in cards, or use a modal where an inline panel, drawer or ask
   card would do.
-- **Don't** put `faint` text on `attn-soft`, `accent-soft`, `chrome` or `hover` (The Tinted-Surface Rule).
-- **Don't** put more than one `accent-btn` action in a view (The One Violet Fill Rule).
+- **Don't** put `faint` text on `attn-soft`, `accent-soft`, `chrome`, `hover` or `phone-soft` (The Tinted-Surface Rule).
+- **Don't** put more than one `accent-btn` action in a view (The One Violet Fill Rule); on a phone,
+  no more than one `phone-action` on the sheet and one `phone-field-action` on the field.
 - **Don't** write UI copy with em dashes, exclamation marks, emoji or words outside `CONTEXT.md`
   (task, ticket, bot, admin).

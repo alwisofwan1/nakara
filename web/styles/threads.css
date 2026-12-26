@@ -614,26 +614,20 @@
         );
     }
   }
-  /* One at a time: the feed, or the thread with a way back. */
+  /* One at a time: the feed, or the thread with a way back. The rest of the
+     phone layout is in phone.css, phone-thread.css and phone-composer.css. */
   @variant max-drawer {
     .threads[data-selected] {
       grid-template-columns: minmax(0, 1fr);
     }
-    .threads[data-selected] .thread-column {
-      display: none;
-    }
+    /* The Inbox: the thread under a bar with a way back. */
     .thread-panel {
       @apply static h-auto border-l-0;
-    }
-    /* A work item: full screen under the top bar; the thread scrolls, the composer stays. */
-    .thread-panel:has(> .thread-panel-body-item) {
-      @apply sticky;
-      height: calc(100dvh - var(--sticky-top));
     }
     .thread-panel .resize-rail {
       display: none;
     }
-    .thread-panel-body:not(.thread-panel-body-item) {
+    .thread-panel-body {
       @apply overflow-visible px-4;
     }
     .thread-back {
@@ -642,26 +636,6 @@
     .thread-panel-label,
     .thread-close {
       display: none;
-    }
-    .thread-feed {
-      @apply px-2;
-    }
-    .thread-composer-dock {
-      @apply px-3 pb-3;
-    }
-    .thread-composer-hint {
-      display: none;
-    }
-    /* Four filters (#183) are wider than a phone: they scroll, the page does not. */
-    .thread-filter {
-      @apply px-3;
-    }
-    .thread-filter > :first-child {
-      @apply max-w-full overflow-x-auto;
-      scrollbar-width: none;
-    }
-    .conversation-reply {
-      @apply sticky bottom-0 mx-3 mb-3;
     }
   }
 }

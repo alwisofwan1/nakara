@@ -37,7 +37,8 @@ import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icons";
 import { Segmented } from "../../ui/segmented";
 import { TONE, TONE_FILL } from "../../ui/tone";
-import { type Item, useNow } from "../item/item-cards";
+import { CancelDialog, type Item, money, useNow } from "../item/item-cards";
+import { itemStatus } from "../item/thread-header";
 import { ItemView, Properties } from "../item/item-view";
 import { Popover } from "../../ui/popover";
 import { NewWorkDialog } from "../new-work/newWork";
@@ -53,6 +54,14 @@ import {
 import { useFactoryMention } from "./factory-mention";
 import { loadedPosts, Older } from "./older";
 import { useFactories } from "../../app/factory";
+import { useDocked, usePhone, useViewportWidth } from "../../app/phone";
+import { showFilterCounts } from "../../app/phone-layout";
+import { composerExpanded } from "./composer-layout";
+import { PhoneRow } from "./phone-row";
+import { PhoneThreadHeader } from "./phone-thread-header";
+import { threadMenu } from "./thread-menu";
+import { useComposerTall } from "./use-composer-tall";
+import * as Dialog from "@radix-ui/react-dialog";
 import { NewBelow } from "./new-below";
 import {
   archivedTimeline,
@@ -143,6 +152,8 @@ export function Threads({
   const operator = useQuery(newWorkQuery(slug)).data?.defaults.requester;
   const now = useNow(60_000);
   const [filter, setFilter] = useState<Filter>("all");
+  const phone = usePhone();
+  const width = useViewportWidth();
   // The confirmation of Delete all archived (#237).
   const [deleting, setDeleting] = useState(false);
   const navigate = useNavigate();
@@ -245,6 +256,20 @@ export function Threads({
     },
   };
 
+  const filters: [Filter, string, number][] = [
+    ["all", "All", totals.items + totals.conversations],
+    ["items", "Work Items", totals.items],
+    ["conversations", "Conversations", totals.conversations],
+    ["archived", "Archived", archived.length],
+  ];
+  // On a narrow phone only the selected filter has room for its count (#43).
+  const everyCount =
+    !phone ||
+    showFilterCounts({
+      width,
+      digits: filters.map(([, , count]) => count).join("").length,
+    });
+
   const renderEntry = (entry: Entry) =>
     entry.kind === "item" ? (
       <Post
@@ -299,24 +324,23 @@ export function Threads({
                 label="Show"
                 value={filter}
                 onChange={setFilter}
-                options={[
-                  ["all", "All", totals.items + totals.conversations],
-                  ["items", "Work Items", totals.items],
-                  ["conversations", "Conversations", totals.conversations],
-                  ["archived", "Archived", archived.length],
-                ].map(([value, label, count]) => ({
-                  value: value as Filter,
+                options={filters.map(([value, label, count]) => ({
+                  value,
                   name: `${label}, ${count}`,
                   label: (
                     <>
                       {label}
-                      <span className="segmented-count">{count}</span>
+                      {(everyCount || value === filter) && (
+                        <span className="segmented-count">{count}</span>
+                      )}
                     </>
                   ),
                 }))}
               />
               {filter !== "archived" && needsYou.length > 0 && (
-                <NeedsYou slug={slug} entries={needsYou} />
+                <div className="thread-pinned-area">
+                  <NeedsYou slug={slug} entries={needsYou} />
+                </div>
               )}
             </div>
           )}
@@ -423,6 +447,7 @@ function NeedsYou({
 }) {
   const id = useId();
   const [open, setOpen] = useState(entries.length <= 3);
+  const phone = usePhone();
   return (
     <nav className="thread-pinned" aria-labelledby={`${id}-label`}>
       <button
@@ -433,7 +458,10 @@ function NeedsYou({
         aria-controls={id}
         onClick={() => setOpen(!open)}
       >
-        <Icon name="circle-alert" className="size-icon-sm" />
+        <Icon
+          name="circle-alert"
+          className={phone ? "size-icon-rail" : "size-icon-sm"}
+        />
         Needs you
         <span className="segmented-count">{entries.length}</span>
         <Icon
@@ -458,7 +486,11 @@ function NeedsYou({
                     {entry.item.title}
                   </span>
                   <span
-                    className={`chip ${TONE[NEEDS_YOU_TONE[entry.item.needsYou.kind]]}`}
+                    className={
+                      phone
+                        ? "thread-pinned-state"
+                        : `chip ${TONE[NEEDS_YOU_TONE[entry.item.needsYou.kind]]}`
+                    }
                   >
                     {entry.item.needsYou.label}
                   </span>
@@ -544,6 +576,65 @@ function Post({
   const stage = STAGE[item.stage];
   const closed = item.group === "complete";
   const replies = `${thread.replies} ${thread.replies === 1 ? "reply" : "replies"}`;
+  const link = (
+    <Link
+      to="/f/$slug/threads"
+      params={{ slug }}
+      search={{ item: item.id }}
+      resetScroll={false}
+    >
+      {item.title}
+    </Link>
+  );
+  const pr =
+    thread.pr &&
+    `PR ${thread.pr.label}${thread.pr.merged ? " merged" : closed ? "" : " open"}`;
+  if (usePhone())
+    return (
+      <PhoneRow
+        id={postId(item.id)}
+        selected={selected}
+        attention={waiting}
+        icon={
+          item.source === "schedule"
+            ? "clock"
+            : thread.pr?.merged
+              ? "git-merge"
+              : "git-pull-request"
+        }
+        running={item.agent.running}
+        title={link}
+        facts={[
+          `#${item.id}`,
+          !you && `${thread.poster} via ${INTAKE[item.source]}`,
+          stage.label,
+          item.agent.running && `${item.agent.name} running`,
+          pr,
+          thread.replies > 0 && replies,
+        ]}
+        at={thread.lastReplyAt ?? thread.createdAt}
+        tags={[
+          waiting && (
+            <li key="needs" className="thread-tag thread-tag-offer">
+              <Icon name="circle-alert" className="size-icon-sm" />
+              <span className="sr-only">Needs you: </span>
+              {item.needsYou.label}
+            </li>
+          ),
+          thread.repo && (
+            <li key="repo" className="thread-tag font-mono">
+              {thread.repo}
+            </li>
+          ),
+          item.waitsFor && !item.waitsFor.closed && (
+            <li key="waits" className="thread-tag">
+              <Icon name="link" className="size-icon-sm" />
+              Waits for {item.waitsFor.factory} #{item.waitsFor.id}
+            </li>
+          ),
+        ]}
+      />
+    );
   return (
     <article
       id={postId(item.id)}
@@ -567,16 +658,7 @@ function Post({
           </time>
           <span className="tabular-nums">#{item.id}</span>
         </p>
-        <h3 className="thread-title">
-          <Link
-            to="/f/$slug/threads"
-            params={{ slug }}
-            search={{ item: item.id }}
-            resetScroll={false}
-          >
-            {item.title}
-          </Link>
-        </h3>
+        <h3 className="thread-title">{link}</h3>
         {thread.requestLine && thread.requestLine !== item.title && (
           <p className="thread-request">{plainLine(thread.requestLine)}</p>
         )}
@@ -603,8 +685,7 @@ function Post({
                 name={thread.pr.merged ? "git-merge" : "git-pull-request"}
                 className="size-icon-sm"
               />
-              PR {thread.pr.label}
-              {thread.pr.merged ? " merged" : closed ? "" : " open"}
+              {pr}
             </li>
           )}
           {thread.repo && (
@@ -674,6 +755,9 @@ function ThreadPanel({ slug, id }: { slug: string; id: number }) {
     )
       close();
   };
+  const phone = usePhone();
+  const [dialog, setDialog] = useState<"details" | "cancel" | null>(null);
+  const closeDialog = (open: boolean) => !open && setDialog(null);
   return (
     <aside
       className="thread-panel"
@@ -685,51 +769,86 @@ function ThreadPanel({ slug, id }: { slug: string; id: number }) {
         edge="left"
         label="Resize the thread panel"
       />
-      <div className="thread-panel-bar">
-        <Link
-          className="thread-back"
-          to="/f/$slug/threads"
-          params={{ slug }}
-          search={{}}
-          resetScroll={false}
-        >
-          <Icon name="arrow-left" className="size-icon" />
-          Threads
-        </Link>
-        <span className="thread-panel-label">
-          Thread <span className="text-muted">#{id}</span>
-        </span>
-        {data && (
-          <Popover
-            label="Details"
-            title="Details: status, budget, runs"
-            className="item-details-popover"
-            button={<Icon name="info" className="size-icon" />}
+      {phone ? (
+        <>
+          <PhoneThreadHeader
+            slug={slug}
+            title={data?.title ?? `Work Item #${id}`}
+            facts={
+              data &&
+              `${itemStatus(data).label} · ${money(data.budget.usedUsd)} of ${money(data.budget.limitUsd)}`
+            }
+            entries={
+              data
+                ? threadMenu({
+                    kind: "item",
+                    archived: false,
+                    closed: data.closed,
+                  })
+                : []
+            }
+            onSelect={(entry) => {
+              if (entry === "open-page")
+                void navigate({
+                  to: "/items/$itemId",
+                  params: { itemId: String(id) },
+                });
+              else if (entry === "details" || entry === "cancel")
+                setDialog(entry);
+            }}
+          />
+          {data && (
+            <>
+              <DetailsDialog
+                item={data}
+                open={dialog === "details"}
+                onOpenChange={closeDialog}
+              />
+              <CancelDialog
+                item={data}
+                open={dialog === "cancel"}
+                onOpenChange={closeDialog}
+              />
+            </>
+          )}
+        </>
+      ) : (
+        <div className="thread-panel-bar">
+          <span className="thread-panel-label">
+            Thread <span className="text-muted">#{id}</span>
+          </span>
+          {data && (
+            <Popover
+              label="Details"
+              title="Details: status, budget, runs"
+              className="item-details-popover"
+              button={<Icon name="info" className="size-icon" />}
+            >
+              <PanelDetails item={data} />
+            </Popover>
+          )}
+          <Link
+            className="channel-icon"
+            to="/items/$itemId"
+            params={{ itemId: String(id) }}
+            aria-label="Open as a page"
+            title="Open as a page"
           >
-            <PanelDetails item={data} />
-          </Popover>
-        )}
-        <Link
-          className="channel-icon"
-          to="/items/$itemId"
-          params={{ itemId: String(id) }}
-          aria-label="Open as a page"
-          title="Open as a page"
-        >
-          <Icon name="square-arrow-out-up-right" className="size-icon" />
-        </Link>
-        <Link
-          className="channel-icon thread-close"
-          to="/f/$slug/threads"
-          params={{ slug }}
-          search={{}}
-          resetScroll={false}
-          aria-label="Close thread"
-          title="Close thread"
-        >
-          <Icon name="x" className="size-icon-rail" />
-        </Link>
-      </div>
+            <Icon name="square-arrow-out-up-right" className="size-icon" />
+          </Link>
+          <Link
+            className="channel-icon thread-close"
+            to="/f/$slug/threads"
+            params={{ slug }}
+            search={{}}
+            resetScroll={false}
+            aria-label="Close thread"
+            title="Close thread"
+          >
+            <Icon name="x" className="size-icon-rail" />
+          </Link>
+        </div>
+      )}
       <div className="thread-panel-body thread-panel-body-item">
         {data ? (
           <ItemView key={data.id} item={data} panel />
@@ -740,6 +859,39 @@ function ThreadPanel({ slug, id }: { slug: string; id: number }) {
         )}
       </div>
     </aside>
+  );
+}
+
+/** The same Details from a phone's thread menu (#43), as a dialog. */
+function DetailsDialog({
+  item,
+  open,
+  onOpenChange,
+}: {
+  item: Item;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="modal-overlay" />
+        <Dialog.Content
+          className="modal phone-details"
+          aria-describedby={undefined}
+        >
+          <div className="modal-head">
+            <Dialog.Title className="font-semibold">Details</Dialog.Title>
+            <Dialog.Close className="icon-button" aria-label="Close">
+              ×
+            </Dialog.Close>
+          </div>
+          <div className="modal-body">
+            <PanelDetails item={item} />
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
@@ -831,17 +983,39 @@ function ThreadComposer({
       spec: false,
     });
   };
+  // A phone's one-row pill (#43): its full form, with the mode switch and the
+  // buttons under the text, opens on focus and stays while there is a draft.
+  const phone = usePhone();
+  const [focused, setFocused] = useState(false);
+  const expanded =
+    phone &&
+    composerExpanded({ focused, text, files: attachments.files.length, mode });
+  useComposerTall(phone, text, input);
+  const dock = useRef<HTMLDivElement>(null);
+  useDocked(dock, phone);
   const switchMode = (next: Mode) => {
     setMode(next);
     create.reset();
     ask.reset();
   };
   return (
-    <div className="thread-composer-dock">
+    <div className="thread-composer-dock" ref={dock}>
       {above}
       <form
         className="thread-composer"
         data-mode={mode}
+        data-list=""
+        data-tall={expanded || undefined}
+        onFocus={() => setFocused(true)}
+        onBlur={(event) =>
+          setFocused(event.currentTarget.contains(event.relatedTarget))
+        }
+        // A tap on a button keeps the field's focus, and with it the keyboard
+        // and the open form.
+        onMouseDown={(event) => {
+          if (phone && !(event.target as Element).closest("textarea"))
+            event.preventDefault();
+        }}
         {...(mode === "ask" && attachments.dropProps)}
         onSubmit={submit}
         // A refusal belongs to the submitted text; editing clears it.
@@ -858,7 +1032,7 @@ function ThreadComposer({
               label: (
                 <>
                   <Icon name="message-circle" className="size-icon-sm" />
-                  Ask the Foreman
+                  {phone ? "Ask" : "Ask the Foreman"}
                 </>
               ),
               name: "Ask the Foreman",
@@ -886,11 +1060,13 @@ function ThreadComposer({
           onPaste={mode === "ask" ? attachments.onPaste : undefined}
           ref={input}
           id={id}
-          rows={2}
+          rows={phone ? 1 : 2}
           className="thread-composer-input"
           placeholder={
             mode === "ask"
-              ? `Ask the Foreman of #${slug}, brainstorm, or /report…`
+              ? phone
+                ? `Ask the Foreman of #${slug}`
+                : `Ask the Foreman of #${slug}, brainstorm, or /report…`
               : `Describe new work for #${slug}…`
           }
           value={text}
@@ -944,7 +1120,10 @@ function ThreadComposer({
             title={mode === "ask" ? "Ask the Foreman" : "Start work item"}
             disabled={!canSend}
           >
-            <Icon name="send" className="size-icon" />
+            <Icon
+              name="send"
+              className={phone ? "size-icon-rail" : "size-icon"}
+            />
           </button>
         </div>
         {mode === "work" && options && !ready && (

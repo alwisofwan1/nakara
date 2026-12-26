@@ -48,6 +48,12 @@ function useToastSpace() {
 export function Toaster({ children }: { children: ReactNode }) {
   const [notices, setNotices] = useState<(Notice & { id: number })[]>([]);
   const viewport = useToastSpace();
+  // Where the stack scrolls (a phone, #43), its newest toast stays in view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: again for each new toast.
+  useEffect(() => {
+    const stack = viewport.current;
+    if (stack) stack.scrollTop = stack.scrollHeight;
+  }, [notices, viewport]);
   const show = (notice: Notice) =>
     setNotices((list) => [
       ...list,

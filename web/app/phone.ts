@@ -1,0 +1,129 @@
+import { type RefObject, useEffect, useSyncExternalStore } from "react";
+import { keyboardOpen } from "./phone-layout";
+
+// The phone layout's live facts (#43): whether it applies, the on-screen
+// keyboard, and the height docked at the foot of the screen.
+
+const onResize = (changed: () => void) => {
+  addEventListener("resize", changed);
+  return () => removeEventListener("resize", changed);
+};
+
+/** Whether the phone layout applies. The breakpoint is the CSS's (shell.css). */
+export const usePhone = (): boolean =>
+  useSyncExternalStore(
+    onResize,
+    () =>
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--is-phone")
+        .trim() === "1",
+  );
+
+export const useViewportWidth = (): number =>
+  useSyncExternalStore(onResize, () => innerWidth);
+
+const FIELD =
+  "textarea, select, [contenteditable=true], input:not([type=radio], [type=checkbox], [type=button], [type=submit], [type=file], [type=range])";
+
+/** The keyboard: told by a field's focus and the height that is gone. */
+class Keyboard {
+  open = false;
+  private width = 0;
+  /** The greatest visible height seen at this width: the screen without it. */
+  private full = 0;
+  private readonly watchers = new Set<() => void>();
+
+  subscribe = (watcher: () => void): (() => void) => {
+    if (!this.watchers.size) this.listen(true);
+    this.watchers.add(watcher);
+    this.measure();
+    return () => {
+      this.watchers.delete(watcher);
+      if (!this.watchers.size) this.listen(false);
+    };
+  };
+
+  private listen(on: boolean) {
+    const change = on ? "addEventListener" : "removeEventListener";
+    window[change]("resize", this.measure);
+    window.visualViewport?.[change]("resize", this.measure);
+    window.visualViewport?.[change]("scroll", this.measure);
+    document[change]("focusin", this.measure);
+    document[change]("focusout", this.settle);
+  }
+
+  // The next field has the focus only after this event.
+  private settle = () => queueMicrotask(this.measure);
+
+  private measure = () => {
+    const view = window.visualViewport;
+    // Zoomed in, the visual viewport is smaller without any keyboard.
+    const zoomed = view ? view.scale > 1.01 : false;
+    const visible = view && !zoomed ? view.height : innerHeight;
+    if (this.width !== innerWidth) {
+      this.width = innerWidth;
+      this.full = visible;
+    }
+    this.full = Math.max(this.full, visible);
+    const open = keyboardOpen({
+      editing: document.activeElement?.matches(FIELD) ?? false,
+      visibleHeight: visible,
+      fullHeight: this.full,
+    });
+    // iOS lays the keyboard over the page; other browsers resize it (the
+    // viewport's interactive-widget), and nothing is left to inset.
+    const inset =
+      open && view
+        ? Math.max(0, innerHeight - view.height - view.offsetTop)
+        : 0;
+    const root = document.documentElement;
+    root.style.setProperty("--keyboard-inset", `${Math.round(inset)}px`);
+    root.toggleAttribute("data-keyboard", open);
+    if (open === this.open) return;
+    this.open = open;
+    for (const watcher of this.watchers) watcher();
+  };
+}
+
+const keyboard = new Keyboard();
+
+export const useKeyboardOpen = (): boolean =>
+  useSyncExternalStore(keyboard.subscribe, () => keyboard.open);
+
+/** What is docked at the foot of the screen now, and how high each part is. */
+const docked = new Map<Element, number>();
+const place = () => {
+  const root = document.documentElement;
+  let height = 0;
+  for (const part of docked.values()) height += part;
+  root.style.setProperty("--dock-height", `${height}px`);
+};
+let sizes: ResizeObserver | undefined;
+
+/**
+ * Count an element in `--dock-height` on the root while it is on screen: the
+ * page's foot and the toasts keep clear of it. `active` false: not docked.
+ */
+export function useDocked(
+  ref: RefObject<HTMLElement | null>,
+  active = true,
+): void {
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || !active) return;
+    sizes ??= new ResizeObserver((entries) => {
+      for (const { target } of entries)
+        if (docked.has(target))
+          docked.set(target, (target as HTMLElement).offsetHeight);
+      place();
+    });
+    docked.set(element, element.offsetHeight);
+    place();
+    sizes.observe(element);
+    return () => {
+      sizes?.unobserve(element);
+      docked.delete(element);
+      place();
+    };
+  }, [ref, active]);
+}

@@ -14,6 +14,8 @@ import {
   useState,
 } from "react";
 import { useFactories } from "../../app/factory";
+import { useDocked, usePhone } from "../../app/phone";
+import { useComposerTall } from "../threads/use-composer-tall";
 import {
   archivedHomeConversationsQuery,
   startHomeConversation,
@@ -228,6 +230,10 @@ function HomeComposer({ above }: { above?: ReactNode }) {
   const mention = useFactoryMention({ text, setText, input });
   const factories = useFactories() ?? [];
   const attachments = useAttachments();
+  const phone = usePhone();
+  const tall = useComposerTall(phone, text, input);
+  const dock = useRef<HTMLDivElement>(null);
+  useDocked(dock, phone);
   const client = useQueryClient();
   const navigate = useNavigate();
   const ask = useMutation({
@@ -254,10 +260,11 @@ function HomeComposer({ above }: { above?: ReactNode }) {
     ? `Ask ${names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names[0]}, or type /report…`
     : "Ask, or type /report…";
   return (
-    <div className="thread-composer-dock">
+    <div className="thread-composer-dock" ref={dock}>
       {above}
       <form
         className="thread-composer"
+        data-tall={tall || undefined}
         {...attachments.dropProps}
         onSubmit={submit}
         onChange={() => ask.error && ask.reset()}
@@ -271,9 +278,11 @@ function HomeComposer({ above }: { above?: ReactNode }) {
           onPaste={attachments.onPaste}
           ref={input}
           id={id}
-          rows={2}
+          rows={phone ? 1 : 2}
           className="thread-composer-input"
-          placeholder={placeholder}
+          placeholder={
+            phone && names[0] ? `Ask ${names[0]}, or /report` : placeholder
+          }
           value={text}
           {...mention.comboboxProps}
           onChange={(event) => {
@@ -311,7 +320,10 @@ function HomeComposer({ above }: { above?: ReactNode }) {
             title="Ask"
             disabled={!attachments.canSend(text) || ask.isPending}
           >
-            <Icon name="send" className="size-icon" />
+            <Icon
+              name="send"
+              className={phone ? "size-icon-rail" : "size-icon"}
+            />
           </button>
         </div>
         {ask.error && (

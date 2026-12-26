@@ -10,6 +10,7 @@ import { restorePanelSizes } from "./ui/resize-handle";
 import { ApiError } from "./lib/api";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
+import "@fontsource-variable/bricolage-grotesque";
 import "./style.css";
 
 const client = new QueryClient({
