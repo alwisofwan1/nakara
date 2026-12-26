@@ -32,7 +32,7 @@ Work can enter this procedure at any stage, not only at the top. A request can b
    - When the spec subagent is done, it will return a draft PR containing the spec(s). Link the draft PR to the triaged issue, if any, and call `request_spec_approval`. The user approves or requests changes in the factory inbox; a written "looks good" in a message is not an approval. Implementation cannot start before the approval.
    - The spec subagent splits large work into parts with a dependency map. When it wants to keep such work in one PR, relay that question to the user with its reason. Do not answer it yourself.
    - This work item delivers only the part that the spec names. You cannot create work items: tell the user which parts remain and that they create each one as new work, in the order of the map.
-4. Implement. Dispatch the implementation subagent to work on the task. When the spec splits the work, name the part to deliver in the brief. Do not ask for a full test suite: CI runs it. When it reports its PR, record the PR reference on the issue, if any.
+4. Implement. Dispatch the implementation subagent to work on the task. When the spec splits the work, name the part to deliver in the brief. Do not ask for a full test suite. When it reports its PR, record the PR reference on the issue, if any.
 5. Review. Dispatch the code review subagent to find any issues with the implementation.
    - The purpose of this step is to provide another set of eyes to perform an adversarial code review to identify potential issues with the initial implementation.
    - The review subagent will always return a report with its findings. It will never post a review on the PR by itself.

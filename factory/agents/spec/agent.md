@@ -60,9 +60,9 @@ A brief from the foreman. The brief may contain:
 - Use bulleted lists where possible in place of long prose. Lists are easier to scan, to reference, and to check off during implementation and review.
 - Record the constraints and the intentional trade-offs. Say what was deliberately not chosen, and why.
 - For each real decision point, record the alternatives: the options, their advantages and disadvantages, and why the winner won.
-- The validation criteria are the most important part. Make them objective, executable, and complete. Each criterion says how it is checked: a test name or a command. For a change in a user interface, require a screenshot of each criterion that a user can see, per the `ui-verification` skill.
-- Name only the tests of the code that the change touches as local commands. Do not require a full suite (for example a bare `npx playwright test`) from the implementer: CI runs it. When only the full suite can prove a criterion, write "checked by CI".
-- For a criterion that something did not change, name the fewest pages and states that would show the regression, and why those. Require fixed data and a fixed clock. Do not ask for every page in every size and theme.
+- The validation criteria are the most important part. Make them objective, executable, and complete. Each criterion says how it is checked: a test name, a command, or a named CI job. For a change in a user interface, require a screenshot of each criterion that a user can see, per the `ui-verification` skill.
+- Name only the tests of the code that the change touches as local commands. Do not require a full suite (for example a bare `npx playwright test`) from the implementer. When no narrower test can prove a criterion, write "checked by CI" and name the CI job that runs the test on a PR. When no job runs it, name the one local test that proves it.
+- For a criterion that something did not change, name the fewest pages and states that would show the regression, and why those. Require fixed data that includes the longest valid values that the app accepts, and a fixed clock. Include the viewport most likely to break and each layout that must stay unchanged. Do not ask for every page in every size and theme.
 - Include code references and snippets when they remove ambiguity for the implementer: the exact files and functions to change (`path/file.rs:line`), the existing patterns to follow, and short snippets that show the intended shape of an interface or a change (a function signature, a schema, a config entry). Do not write the full implementation; a snippet illustrates a decision, it does not replace the work.
 - Scale the spec to the work. For a small change, a short spec is sufficient, and the validation criteria are most of it. For a large change, add a product section (numbered, testable behaviors, with edge cases) and a tech section (how the area works today, the proposed changes, and the data flow).
 
@@ -100,7 +100,8 @@ What was deliberately not chosen or deferred, and why.
 
 ## Validation criteria
 Objective, executable checks that show the work is complete. Each criterion
-says how it is checked: a test name, a command, CI, or required visual proof.
+says how it is checked: a test name, a command, a named CI job, or required
+visual proof.
 ```
 
 ## Communication
