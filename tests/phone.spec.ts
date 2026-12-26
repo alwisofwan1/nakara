@@ -94,8 +94,9 @@ test("phone: the thread menu renames, archives, deletes, searches and starts wor
   page,
 }) => {
   const old = "Tide notes for the menu";
-  const id = await archivedTalk(page, "harbor", old, false);
-  await page.goto(`./f/harbor/threads?conversation=${id}`);
+  // In lighthouse: tests/threads-conversations.spec.ts counts what harbor has archived.
+  const id = await archivedTalk(page, "lighthouse", old, false);
+  await page.goto(`./f/lighthouse/threads?conversation=${id}`);
   const title = page.locator(".phone-thread-title");
   await expect(title).toHaveText(old);
 
@@ -147,7 +148,7 @@ test("phone: the thread menu renames, archives, deletes, searches and starts wor
   await pick(page, "Thread menu", "Delete permanently");
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: /^Delete/ }).click();
-  await expect(page).toHaveURL(/\/f\/harbor\/threads$/);
+  await expect(page).toHaveURL(/\/f\/lighthouse\/threads$/);
   expect((await page.request.get(`./api/conversations/${id}`)).status()).toBe(
     404,
   );
@@ -504,18 +505,19 @@ const colour = (page: Page, token: string) =>
 test("phone: solid amber marks only what waits on the Operator", async ({
   page,
 }) => {
-  const talk = await archivedTalk(page, "default", "No amber here", false);
+  // In harbor: tests/threads-conversations.spec.ts counts the default feed.
+  const talk = await archivedTalk(page, "harbor", "No amber here", false);
   const seen: string[] = [];
   for (const path of [
-    "threads",
-    `threads?conversation=${talk}`,
-    "activity",
-    "agents",
-    "automations",
+    "default/threads",
+    `harbor/threads?conversation=${talk}`,
+    "default/activity",
+    "default/agents",
+    "default/automations",
   ]) {
-    await page.goto(`./f/default/${path}`);
+    await page.goto(`./f/${path}`);
     await expect(page.locator(".phone-header").first()).toBeVisible();
-    if (path === "threads")
+    if (path === "default/threads")
       await expect(page.locator(".thread-pinned")).toBeVisible();
     const amber = [
       await colour(page, "--color-attn-dot"),

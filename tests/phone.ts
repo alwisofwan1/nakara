@@ -25,14 +25,17 @@ export async function askInThread(page: Page, message: string) {
   await expect(page).toHaveURL(/conversation=\d+/);
 }
 
-/** A Work Item of the default factory that no other test uses. */
+/**
+ * A Work Item of the default factory that no other test uses. It names no
+ * automation: an automation's pane lists its 5 newest items, and tests/shell.spec.ts
+ * looks for the fixture's own there.
+ */
 export async function newItem(page: Page, title: string): Promise<number> {
   const created = await page.request.post("./api/f/default/items", {
     data: {
       title,
       request: `The request of ${title}.`,
       repo: "acme/gadgets",
-      automation: "issue-labeled",
       budgetUsd: 5,
       requester: "alwi",
     },
