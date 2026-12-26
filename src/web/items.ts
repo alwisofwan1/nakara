@@ -1,6 +1,12 @@
 import { LIMIT_HIT } from "../harness/limits.ts";
 import type { Approval, LinkedItem, Run, Store, WorkItem } from "../db.ts";
-import { uncheckedKey } from "../db/learnings.ts";
+import { type Learning, uncheckedKey } from "../db/learnings.ts";
+import {
+  LEARNINGS_CAP,
+  LEARNINGS_MAX_CHARS,
+  learningChars,
+  looseLearnings,
+} from "../definition/write.ts";
 import { type AgentType, budgetLow, type Stage } from "../domain/policy.ts";
 
 export const STAGE_GROUPS = [
@@ -370,6 +376,19 @@ export interface LessonDto {
   approvedAt: string | null;
 }
 
+/** A factory's Lessons page: what its agents follow, and the room left. */
+export interface LessonsDto {
+  lessons: (LessonDto & { itemId: number; suggestCheck: boolean })[];
+  /** Lines of the learnings skill that no lesson here holds: written by hand. */
+  loose: string[];
+  /** Lessons and loose lines, of at most `cap`. */
+  used: number;
+  cap: number;
+  /** Characters of all of them together, of at most `maxChars`. */
+  chars: number;
+  maxChars: number;
+}
+
 export interface OutcomesDto extends OutcomeSide {
   /**
    * The same outcomes for closed items that ran one implement and those that
@@ -479,13 +498,7 @@ export function readActivity<T extends object = Record<never, never>>(
     },
     outcomes: readOutcomes(store, factoryId),
     scores: readScores(store, factoryId),
-    lessons: store.approvedLearnings(factoryId).map((l) => ({
-      id: l.id,
-      lines: JSON.parse(l.lines) as string[],
-      mistake: l.mistake,
-      recurrences: l.recurrences,
-      approvedAt: l.resolved_at,
-    })),
+    lessons: store.approvedLearnings(factoryId).map(lessonDto),
     uncheckedCorrections: store.repos.factories
       .factories()
       .filter((f) => factoryId === undefined || f.id === factoryId)
@@ -493,6 +506,39 @@ export function readActivity<T extends object = Record<never, never>>(
         (sum, f) => sum + Number(store.getKv(uncheckedKey(f.id)) ?? 0),
         0,
       ),
+  };
+}
+
+const lessonDto = (l: Learning): LessonDto => ({
+  id: l.id,
+  lines: JSON.parse(l.lines) as string[],
+  mistake: l.mistake,
+  recurrences: l.recurrences,
+  approvedAt: l.resolved_at,
+});
+
+/** `held` are the lines of the factory's learnings skill. */
+export function readLessons(
+  store: Pick<Store, "approvedLearnings">,
+  factoryId: number,
+  held: string[],
+): LessonsDto {
+  const lessons = store.approvedLearnings(factoryId).map((l) => ({
+    ...lessonDto(l),
+    itemId: l.item_id,
+    suggestCheck: l.suggest_check === 1,
+  }));
+  const loose = looseLearnings(
+    held,
+    lessons.map((l) => l.lines),
+  );
+  return {
+    lessons,
+    loose,
+    used: lessons.length + loose.length,
+    cap: LEARNINGS_CAP,
+    chars: learningChars(held),
+    maxChars: LEARNINGS_MAX_CHARS,
   };
 }
 

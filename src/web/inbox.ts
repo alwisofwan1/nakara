@@ -544,3 +544,11 @@ export const lessonDecision = z.discriminatedUnion("decision", [
   }),
 ]);
 export type LessonDecision = z.infer<typeof lessonDecision>;
+
+/** Edit one approved lesson, join several into one, or, with no lines, remove them. */
+export const lessonsChange = z.strictObject({
+  ids: z.array(z.number().int().positive()).min(1).max(100),
+  lines: z
+    .array(z.string().max(LEARNING_MAX_CHARS * 2))
+    .max(LEARNING_MAX_LINES),
+});

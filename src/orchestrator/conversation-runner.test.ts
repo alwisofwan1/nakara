@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import type { HttpBindings } from "@hono/node-server";
 
+import { readLearnings } from "../definition/write.ts";
 import { loadConfig } from "../config.ts";
 import { type ConversationMessage, Store, stubFactorySeed } from "../db.ts";
 import { GithubPoller } from "../intake/github.ts";
@@ -28,7 +29,6 @@ import {
   attachmentsContract,
   CONVERSATION_TOOLS,
   conversationSystemPrompt,
-  readLearnings,
   cleanTitle,
   conversationPrompt,
   TITLE_SYSTEM_PROMPT,

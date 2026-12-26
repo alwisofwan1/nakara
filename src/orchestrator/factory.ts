@@ -305,6 +305,12 @@ export class Factory {
     return this.definitions.saveLearning(...args);
   }
 
+  changeLearnings(
+    ...args: Parameters<DefinitionService["changeLearnings"]>
+  ): Promise<DefinitionWrite> {
+    return this.definitions.changeLearnings(...args);
+  }
+
   /**
    * Run now: create the work item the automation's schedule would, with source
    * manual. Refused for a disabled automation, as New work refuses it, and for

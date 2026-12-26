@@ -40,7 +40,11 @@ import {
   type AutomationEdit,
   appendLearning,
   LEARNINGS_CAP,
+  LEARNINGS_MAX_CHARS,
   LEARNINGS_PATH,
+  looseLearnings,
+  replaceLearnings,
+  serializeLearnings,
   createAgent,
   createAutomation,
   deleteAgent,
@@ -1653,4 +1657,61 @@ test("factory.yaml repositories: a new Meta Repository replaces the last one, an
   await save([{ repo: "o/r", setup: null }]);
   await save([{ repo: "o/api", meta: false }]);
   assert.equal(await readFile(path, "utf8"), original);
+});
+
+test("a lesson of three lines counts once against the cap; a line written by hand counts too", () => {
+  const lessons = Array.from({ length: LEARNINGS_CAP - 1 }, (_, i) => [
+    `Lesson ${i}, one.`,
+    `Lesson ${i}, two.`,
+    `Lesson ${i}, three.`,
+  ]);
+  const text = `# Learnings\n\n${lessons
+    .flat()
+    .map((line) => `- ${line}\n`)
+    .join("")}`;
+  assert.match(
+    serializeLearnings(text, ["The last one."], lessons),
+    /- The last one\.\n$/,
+  );
+  assert.deepEqual(looseLearnings(["By hand.", "Lesson 0, two."], lessons), [
+    "By hand.",
+  ]);
+  assert.throws(
+    () => serializeLearnings(`${text}- By hand.\n`, ["Too many."], lessons),
+    /holds 50 lessons/,
+  );
+});
+
+test("a lesson's lines are replaced where they stand, joined or removed, and the rest stays", () => {
+  const text = "# Learnings\n\nIntro.\n\n- A1\n- A2\n- B\n- C\n";
+  const head = "# Learnings\n\nIntro.\n\n";
+  assert.equal(
+    replaceLearnings(text, ["A1", "A2"], ["A"]),
+    `${head}- A\n- B\n- C\n`,
+  );
+  assert.equal(
+    replaceLearnings(text, ["A1", "A2", "C"], ["AC", "AC2"]),
+    `${head}- AC\n- AC2\n- B\n`,
+  );
+  assert.equal(replaceLearnings(text, ["B"], []), `${head}- A1\n- A2\n- C\n`);
+  // Another lesson's equal line stays; lines the file lost come back last.
+  assert.equal(replaceLearnings("- X\n- X\n", ["X"], []), "- X\n");
+  assert.equal(replaceLearnings("- X\n", ["gone"], ["new"]), "- X\n- new\n");
+  assert.throws(() => replaceLearnings(text, ["B"], ["# Heading"]));
+});
+
+test("all lessons together stay within the prompt's room, and an edit that shortens is always taken", () => {
+  const line = "x".repeat(200);
+  const full = `${`- ${line}\n`.repeat(LEARNINGS_MAX_CHARS / 200)}`;
+  const lessons = Array.from({ length: 20 }, () => [line, line, line]);
+  assert.throws(
+    () => serializeLearnings(full, ["One more."], lessons),
+    /characters/,
+  );
+  assert.throws(
+    () => replaceLearnings(full, [line], [line, "y"]),
+    /characters/,
+  );
+  const over = `${full}- ${line}\n- ${line}\n`;
+  assert.match(replaceLearnings(over, [line], ["Short."]), /^- Short\.\n/);
 });

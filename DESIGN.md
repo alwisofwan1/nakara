@@ -763,7 +763,7 @@ One way to each place: one search, one place for status, one row of tabs.
 - **Channel header** (one row, `header` high, sticky under the top bar; it scrolls away only while a
   thread is open full screen on a phone): factory avatar and slug in `title` (the description
   is its title), then the tabs Threads, Activity, Agents and Automations, a hairline, and
-  **Configure**, a menu of Blueprint, Connectors, Definition and Settings. Configure carries the
+  **Configure**, a menu of Blueprint, Connectors, Definition, Lessons and Settings. Configure carries the
   current underline while one of those is open, and Definition's problems as a `badge`-coloured
   count.
 - **Channel tabs** (`tab`, current `tab-current` with an `indicator` underline in `accent`): counts

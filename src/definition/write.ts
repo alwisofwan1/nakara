@@ -981,7 +981,18 @@ async function writeTextFile(
 export const LEARNINGS_PATH = join("skills", "learnings", "SKILL.md");
 export const LEARNING_MAX_LINES = 3;
 export const LEARNING_MAX_CHARS = 200;
+/** How many lessons a factory holds; each is up to LEARNING_MAX_LINES lines of every agent's prompt. */
 export const LEARNINGS_CAP = 50;
+/** All lessons together: every run of a working agent carries them, whatever its task. */
+export const LEARNINGS_MAX_CHARS = 12_000;
+
+export const learningChars = (lines: string[]): number =>
+  lines.reduce((sum, line) => sum + line.length, 0);
+
+const tooLong = (chars: number) =>
+  new Error(
+    `the lessons would have ${chars} characters together, and at most ${LEARNINGS_MAX_CHARS} fit in every agent's prompt; shorten, join or remove some on the Lessons page first`,
+  );
 
 const LEARNINGS_HEADER = `---
 name: learnings
@@ -1012,16 +1023,106 @@ export function checkLearning(lines: string[]): string[] {
   return clean;
 }
 
-/** Append lesson lines as list items; refused past LEARNINGS_CAP lessons in the file. */
-export function serializeLearnings(text: string, lines: string[]): string {
+/** The list items of a learnings skill: every line of every lesson. */
+const learningLines = (text: string): string[] =>
+  text
+    .split("\n")
+    .filter((line) => line.startsWith("- "))
+    .map((line) => line.slice(2).trim())
+    .filter(Boolean);
+
+/** The lines a factory's agents follow, from its learnings skill; none without the file. */
+export async function readLearnings(root: string): Promise<string[]> {
+  return learningLines(
+    await readFile(join(root, LEARNINGS_PATH), "utf8").catch(() => ""),
+  );
+}
+
+/**
+ * The lines no known lesson holds: written into the file by hand, or by a
+ * Nakara whose database is gone. Each counts as a lesson of its own.
+ */
+export function looseLearnings(held: string[], lessons: string[][]): string[] {
+  const known = new Set(lessons.flat());
+  return held.filter((line) => !known.has(line));
+}
+
+/**
+ * Append a lesson's lines as list items; refused when the file already holds
+ * LEARNINGS_CAP lessons, or when all lines would pass LEARNINGS_MAX_CHARS.
+ * `lessons` are the lines of those Nakara knows, so a
+ * lesson of three lines counts once.
+ */
+export function serializeLearnings(
+  text: string,
+  lines: string[],
+  lessons: string[][] = [],
+): string {
   const added = checkLearning(lines);
-  const count = text.split("\n").filter((l) => l.startsWith("- ")).length;
-  if (count + added.length > LEARNINGS_CAP)
+  const held = learningLines(text);
+  const loose = looseLearnings(held, lessons).length;
+  if (lessons.length + loose >= LEARNINGS_CAP)
     throw new Error(
-      `the learnings skill holds at most ${LEARNINGS_CAP} lessons; remove old ones first`,
+      `this factory holds ${LEARNINGS_CAP} lessons, the most it can; join or remove some on its Lessons page first`,
     );
+  const chars = learningChars([...held, ...added]);
+  if (chars > LEARNINGS_MAX_CHARS) throw tooLong(chars);
   const body = text.endsWith("\n") ? text : `${text}\n`;
   return `${body}${added.map((line) => `- ${line}\n`).join("")}`;
+}
+
+/**
+ * Put `lines` where the first of the `old` lines stands and drop the others;
+ * no lines remove them. New lines go last when the file holds no old one.
+ */
+export function replaceLearnings(
+  text: string,
+  old: string[],
+  lines: string[],
+): string {
+  const items = lines.length
+    ? checkLearning(lines).map((line) => `- ${line}`)
+    : [];
+  // Counted, so a line another lesson also holds stays once.
+  const left = [...old];
+  let placed = false;
+  const kept = text.split("\n").flatMap((row) => {
+    const at = row.startsWith("- ") ? left.indexOf(row.slice(2).trim()) : -1;
+    if (at < 0) return [row];
+    left.splice(at, 1);
+    if (placed) return [];
+    placed = true;
+    return items;
+  });
+  let next = kept.join("\n");
+  if (!placed && items.length)
+    next = `${next.endsWith("\n") ? next : `${next}\n`}${items.join("\n")}\n`;
+  // An edit that shortens is always taken, even while the file is too long.
+  const chars = learningChars(learningLines(next));
+  if (chars > LEARNINGS_MAX_CHARS && chars > learningChars(learningLines(text)))
+    throw tooLong(chars);
+  return next;
+}
+
+/** Edit, join or remove approved lessons in skills/learnings/SKILL.md. */
+export async function changeLearnings(
+  root: string,
+  old: string[],
+  lines: string[],
+  defaults: ResolvedHarness,
+): Promise<WriteResult> {
+  const file = await readFile(join(root, LEARNINGS_PATH)).catch(() => null);
+  if (!file)
+    return lines.length
+      ? appendLearning(root, lines, defaults)
+      : { ok: true, changed: false, warnings: [], revision: "" };
+  return writeTextFile(
+    root,
+    LEARNINGS_PATH,
+    (text) => replaceLearnings(text, old, lines),
+    fileRevision(file),
+    defaults,
+  );
 }
 
 /**
@@ -1032,6 +1133,7 @@ export async function appendLearning(
   root: string,
   lines: string[],
   defaults: ResolvedHarness,
+  lessons: string[][] = [],
 ): Promise<WriteResult> {
   try {
     // Before the file is created, so a refused first lesson leaves no file behind.
@@ -1053,7 +1155,7 @@ export async function appendLearning(
   return writeTextFile(
     root,
     LEARNINGS_PATH,
-    (text) => serializeLearnings(text, lines),
+    (text) => serializeLearnings(text, lines, lessons),
     fileRevision(await readFile(path)),
     defaults,
   );

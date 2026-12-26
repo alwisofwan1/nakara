@@ -271,7 +271,12 @@ export function LessonRow({ lesson }: { lesson: InboxLessonDto }) {
           : { decision: "reject", reason: reason.trim() || undefined },
       ),
     onSuccess: (_, approve) => {
-      for (const queryKey of [["inbox"], ["definition"], ["status"]])
+      for (const queryKey of [
+        ["inbox"],
+        ["definition"],
+        ["status"],
+        ["factories", lesson.factory, "lessons"],
+      ])
         void client.invalidateQueries({ queryKey });
       toast({
         title: approve ? "Lesson approved." : "Lesson rejected.",
@@ -279,8 +284,6 @@ export function LessonRow({ lesson }: { lesson: InboxLessonDto }) {
         tone: "ok",
       });
     },
-    onError: (error) =>
-      toast({ title: error.message, description: lesson.factory, tone: "bad" }),
   });
   const id = `lesson-${lesson.id}`;
   return (
@@ -329,6 +332,18 @@ export function LessonRow({ lesson }: { lesson: InboxLessonDto }) {
         onChange={(event) => setReason(event.target.value)}
         placeholder="Why not? (only for Reject)"
       />
+      {decide.error && (
+        <p className="form-error" role="alert">
+          {decide.error.message}{" "}
+          <Link
+            to="/f/$slug/lessons"
+            params={{ slug: lesson.factory }}
+            className="font-semibold underline"
+          >
+            Open Lessons
+          </Link>
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"

@@ -49,6 +49,7 @@ type ConfigRoute =
   | "/f/$slug/blueprint"
   | "/f/$slug/connectors"
   | "/f/$slug/definition"
+  | "/f/$slug/lessons"
   | "/f/$slug/settings";
 
 /** The factory's setup pages, behind one Configure menu. */
@@ -56,11 +57,12 @@ const CONFIG: { to: ConfigRoute; icon: IconName; label: string }[] = [
   { to: "/f/$slug/blueprint", icon: "workflow", label: "Blueprint" },
   { to: "/f/$slug/connectors", icon: "plug", label: "Connectors" },
   { to: "/f/$slug/definition", icon: "code-xml", label: "Definition" },
+  { to: "/f/$slug/lessons", icon: "sparkles", label: "Lessons" },
   { to: "/f/$slug/settings", icon: "sliders", label: "Settings" },
 ];
 
 /**
- * Blueprint, Connectors, Definition and Settings as one menu: pages the
+ * Blueprint, Connectors, Definition, Lessons and Settings as one menu: pages the
  * Operator sets up once, kept out of the daily tabs. Marked current while one
  * of them is open; Definition's problems show on it, as they did on its tab.
  */

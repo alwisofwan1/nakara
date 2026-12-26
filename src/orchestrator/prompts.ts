@@ -23,10 +23,25 @@ import { planOf, workBranch } from "../domain/repository-plan.ts";
 import type { Proof } from "../runner/evidence.ts";
 import { startsInMeta, type Workspace } from "../runner/workspace.ts";
 
-const skillsBlock = (agent: AgentDef) =>
-  agent.skills.length === 0
+const skillsBlock = (agent: AgentDef, except?: string) => {
+  const skills = agent.skills.filter((s) => s.name !== except);
+  return skills.length === 0
     ? ""
-    : `\n## Skills\nRead a skill file before the first operation it covers:\n${agent.skills.map((s) => `- \`${s.name}\`: ${s.path}`).join("\n")}\n`;
+    : `\n## Skills\nRead a skill file before the first operation it covers:\n${skills.map((s) => `- \`${s.name}\`: ${s.path}`).join("\n")}\n`;
+};
+
+/**
+ * The factory's approved lessons, in the prompt itself: named as a skill file
+ * only, 27 of 32 new implement runs never opened it.
+ */
+const lessonsBlock = (lessons: readonly string[]) =>
+  lessons.length === 0
+    ? ""
+    : `
+## Lessons this factory learned
+The Operator approved these after agents made these mistakes here. Pick the ones that apply before you start, follow them, and check your result against them before your final message:
+${lessons.map((l) => `- ${l}`).join("\n")}
+`;
 
 /** The foreman's configured MCP servers and the tools it may call, or the line that there are none. */
 const integrationsBlock = (def: Definition) => {
@@ -306,6 +321,8 @@ export function agentSystemPrompt(
    * when its branch is the item's.
    */
   attempt: { k: number; of: number; racing: boolean } | null = null,
+  /** The factory's approved lessons, in place of the learnings skill's path. */
+  lessons: readonly string[] = [],
 ): string {
   if (agent.type === "SCORE")
     return `# Nakara runtime contract (${agent.name}, SCORE)
@@ -345,7 +362,7 @@ ${metaBlock(ws, start !== null)}${
 }
 ${agentIntegrations(agent)}
 - Report the URLs of every issue and PR that you created or updated.
-${setupBlock(ws)}${attachments.length ? attachmentsBlock(start ?? ws.root, attachments) : ""}${evidence.length ? evidenceBlock(ws, evidence) : ""}${skillsBlock(agent)}
+${setupBlock(ws)}${attachments.length ? attachmentsBlock(start ?? ws.root, attachments) : ""}${evidence.length ? evidenceBlock(ws, evidence) : ""}${skillsBlock(agent, lessons.length ? "learnings" : undefined)}${lessonsBlock(lessons)}
 ---
 
 `;

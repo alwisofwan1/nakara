@@ -10,6 +10,7 @@ import { LEARNINGS_PATH } from "../definition/write.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
 import { createApi } from "./api.ts";
 import type { InboxDto } from "./inbox.ts";
+import type { LessonsDto } from "./items.ts";
 
 async function fixture(t: import("node:test").TestContext) {
   const dir = await mkdtemp(join(tmpdir(), "nakara-lessons-"));
@@ -61,7 +62,15 @@ async function fixture(t: import("node:test").TestContext) {
     (await (await api.request("/inbox")).json()) as InboxDto;
   const skill = () =>
     readFile(join(root, LEARNINGS_PATH), "utf8").catch(() => "");
-  return { store, item, propose, decide, inbox, skill, factory };
+  const page = async () =>
+    (await (await api.request("/f/default/lessons")).json()) as LessonsDto;
+  const change = (ids: number[], lines: string[]) =>
+    api.request("/f/default/lessons/change", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ids, lines }),
+    });
+  return { store, item, propose, decide, inbox, skill, factory, page, change };
 }
 
 test("a pending lesson shows in the Inbox and counts; approving writes the edited lines and reloads", async (t) => {
@@ -125,4 +134,42 @@ test("a refused edit keeps the lesson pending and writes nothing; reject keeps t
   assert.equal(store.learning(id)?.status, "rejected");
   assert.equal(store.learning(id)?.reason, "too vague");
   assert.equal(await skill(), "");
+});
+
+test("approved lessons are edited, joined and removed, in the skill file and the list", async (t) => {
+  const { store, item, propose, decide, skill, page, change } =
+    await fixture(t);
+  const approve = async (lines: string[]) => {
+    const id = propose(lines);
+    assert.equal((await decide(id, { decision: "approve" })).status, 200);
+    return id;
+  };
+  const a = await approve(["A one.", "A two."]);
+  const b = await approve(["B."]);
+  const c = await approve(["C."]);
+  store.addRecurrences([a, b], item.factory_id);
+  const before = await page();
+  assert.deepEqual([before.used, before.cap, before.loose], [3, 50, []]);
+
+  // A refused edit changes neither.
+  assert.equal((await change([a], ["# No"])).status, 422);
+  assert.equal((await change([a, 999], ["A."])).status, 404);
+  assert.match(await skill(), /- A one\.\n- A two\.\n- B\.\n- C\.\n$/);
+
+  assert.equal((await change([a, b], [" A and B. "])).status, 200);
+  assert.match(await skill(), /\n\n- A and B\.\n- C\.\n$/);
+  assert.equal(store.learning(b)?.status, "retired");
+  assert.deepEqual(
+    (await page()).lessons.map((l) => [l.id, l.lines, l.recurrences]),
+    [
+      [a, ["A and B."], 2],
+      [c, ["C."], 0],
+    ],
+  );
+
+  assert.equal((await change([c], [])).status, 200);
+  assert.doesNotMatch(await skill(), /- C\./);
+  assert.equal((await page()).used, 1);
+  // Gone once.
+  assert.equal((await change([c], [])).status, 404);
 });

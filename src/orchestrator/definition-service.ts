@@ -13,6 +13,7 @@ import {
 import {
   type AgentEdit,
   appendLearning,
+  changeLearnings,
   type AutomationEdit,
   createAgent,
   createAutomation,
@@ -307,10 +308,30 @@ export class DefinitionService {
     );
   }
 
-  /** Append Operator-approved lessons to the shared learnings skill, then reload. */
-  saveLearning(lines: string[]): Promise<DefinitionWrite> {
+  /**
+   * Append an Operator-approved lesson to the shared learnings skill, then
+   * reload. `lessons` are the lines of the approved ones, for the cap.
+   */
+  saveLearning(
+    lines: string[],
+    lessons: string[][] = [],
+  ): Promise<DefinitionWrite> {
     return this.writeDefinition("Add learnings", () =>
-      appendLearning(this.config.definitionDir, lines, HARNESS_DEFAULT),
+      appendLearning(
+        this.config.definitionDir,
+        lines,
+        HARNESS_DEFAULT,
+        lessons,
+      ),
+    );
+  }
+
+  /** Replace approved lessons' lines in the learnings skill; no `lines` remove them. */
+  changeLearnings(old: string[], lines: string[]): Promise<DefinitionWrite> {
+    return this.writeDefinition(
+      lines.length ? "Edit learnings" : "Remove learnings",
+      () =>
+        changeLearnings(this.config.definitionDir, old, lines, HARNESS_DEFAULT),
     );
   }
 
