@@ -373,6 +373,22 @@ export class RunRepository extends Repository {
     this.runChanged(id);
   }
 
+  /** The total claude reported for the run's whole session, the runs before it included. */
+  setSessionCost(id: number, usd: number): void {
+    this.run("UPDATE runs SET session_cost_usd = ? WHERE id = ?", usd, id);
+  }
+
+  /** The last total claude reported for a session: what a run that resumes it starts from. */
+  sessionCost(sessionId: string | null | undefined): number {
+    if (!sessionId) return 0;
+    return (
+      this.get<{ usd: number }>(
+        "SELECT session_cost_usd AS usd FROM runs WHERE session_id = ? AND session_cost_usd IS NOT NULL ORDER BY id DESC LIMIT 1",
+        sessionId,
+      )?.usd ?? 0
+    );
+  }
+
   /** Count one call of an external MCP tool. */
   countRunTool(id: number, tool: string): void {
     const path = `$."${tool}"`;

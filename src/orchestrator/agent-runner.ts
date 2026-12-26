@@ -591,6 +591,9 @@ export class AgentRunner {
         prompt: queued.input,
         systemPromptFile,
         resumeSession: session,
+        sessionSpentUsd: this.store.repos.runs.sessionCost(session),
+        onSessionCost: (usd) =>
+          this.store.repos.runs.setSessionCost(queued.id, usd),
         onSession: (id) => this.store.setRunSession(queued.id, id),
         onTool: (tool) => {
           log.info("tool.called", {

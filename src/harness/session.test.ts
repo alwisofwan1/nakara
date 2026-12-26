@@ -242,3 +242,59 @@ process.stdin.resume();
     join(linux, "bin/codex"),
   );
 });
+
+test("a resumed claude session's cost and budget leave out what the session had cost before", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nakara-session-cost-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const fake = join(dir, "claude");
+  await writeFile(
+    fake,
+    `#!/bin/sh\ncat > /dev/null\necho "$@" > ${dir}/args\necho '{"type":"result","subtype":"success","result":"done","session_id":"s","total_cost_usd":4.5}'\n`,
+  );
+  await chmod(fake, 0o755);
+  await writeFile(join(dir, "system.md"), "");
+  const turn = async (over: {
+    resumeSession?: string;
+    sessionSpentUsd?: number;
+  }) => {
+    const totals: number[] = [];
+    const outcome = await runTurn(
+      {
+        harness: "claude",
+        model: undefined,
+        cwd: dir,
+        prompt: "go on",
+        systemPromptFile: join(dir, "system.md"),
+        permissionMode: "bypassPermissions",
+        idleTimeoutMs: 10_000,
+        logPath: join(dir, "log"),
+        maxBudgetUsd: 2,
+        onSessionCost: (usd) => totals.push(usd),
+        ...over,
+      },
+      {
+        claude: fake,
+        qwen: "qwen",
+        codex: "codex",
+        codexHome: join(dir, "home"),
+        pi: "pi",
+        piHome: "pi-home",
+      },
+    );
+    assert.deepEqual(totals, [4.5]);
+    const cap = /--max-budget-usd (\S+)/.exec(
+      await readFile(join(dir, "args"), "utf8"),
+    )?.[1];
+    return [outcome.costUsd, cap];
+  };
+  assert.deepEqual(await turn({ resumeSession: "s", sessionSpentUsd: 4 }), [
+    0.5,
+    "6.00",
+  ]);
+  // A new session, and a session whose total started again at zero.
+  assert.deepEqual(await turn({ sessionSpentUsd: 4 }), [4.5, "2.00"]);
+  assert.deepEqual(await turn({ resumeSession: "s", sessionSpentUsd: 9 }), [
+    4.5,
+    "11.00",
+  ]);
+});

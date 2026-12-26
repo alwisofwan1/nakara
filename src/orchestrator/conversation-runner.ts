@@ -904,6 +904,9 @@ export class ConversationRunner {
         prompt,
         systemPromptFile,
         resumeSession,
+        sessionSpentUsd: this.store.repos.runs.sessionCost(resumeSession),
+        onSessionCost: (usd) =>
+          this.store.repos.runs.setSessionCost(turn.id, usd),
         mcpConfig: {
           nakara: {
             command: sandbox ? "node" : process.execPath,

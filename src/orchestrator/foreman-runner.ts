@@ -346,6 +346,11 @@ export class ForemanRunner {
         resumeSession: sandbox?.fresh
           ? undefined
           : (item.foreman_session ?? undefined),
+        sessionSpentUsd: this.store.repos.runs.sessionCost(
+          item.foreman_session,
+        ),
+        onSessionCost: (usd) =>
+          this.store.repos.runs.setSessionCost(run.id, usd),
         onTool: (tool) => {
           log.info("tool.called", {
             tool,

@@ -368,12 +368,14 @@ const contents = (db: DatabaseSync) =>
             gate_checks,
             attempts,
             attempt,
+            session_cost_usd,
             ...row
           }) => {
             assert.equal(instance_id ?? null, null);
             // Migration 034: older items run one implement, and no older run is an attempt.
             if (t === "work_items") assert.equal(attempts ?? 1, 1);
             assert.equal(attempt ?? null, null);
+            assert.equal(session_cost_usd ?? null, null);
             // Migration 027: every run before it belongs to a Work Item.
             assert.equal(conversation_id ?? null, null);
             // Migration 029: no older item waits for another.
@@ -1696,6 +1698,7 @@ const freedRows = (db: DatabaseSync) =>
               conversation_id: _c,
               factory_id: _f,
               attempt: _a,
+              session_cost_usd: _s,
               ...kept
             } = row;
             return kept;
@@ -2035,4 +2038,54 @@ test("migration 043 adds the rules checks, and its down drops them and their set
       VALUES (1, 1, 'o/r', 'setup', '[]', '[]', 'guess', 'waiting', 't');`);
   assert.equal(migrateDown(db, 42), 42);
   assert.deepEqual(schema(db), version42);
+});
+
+test("migration 044 makes each run's cost its own, and its down gives the session totals back", () => {
+  const db = new DatabaseSync(":memory:");
+  migrate(db, {
+    defaultBudgetUsd: 15,
+    factory: stubFactorySeed,
+    migrations: MIGRATIONS.slice(0, 43),
+  });
+  const version43 = schema(db);
+  db.exec(`
+    INSERT INTO work_items (title, request, source, budget_usd, cost_usd, created_at, updated_at, factory_id)
+      VALUES ('a', 'r', 'manual', 5, 13.5, 't', 't', 1);`);
+  const add = db.prepare(
+    `INSERT INTO runs (item_id, factory_id, role, agent, agent_type, harness, session_id, status, input, cost_usd, error, started_at)
+     VALUES (1, 1, 'agent', 'a', 'IMPLEMENT', ?, ?, ?, 'i', ?, ?, 't')`,
+  );
+  add.run("claude", "s", "succeeded", 2, null);
+  add.run("claude", "s", "succeeded", 3, null);
+  // Stopped: an estimate of its own, which the session's total never held.
+  add.run("claude", "s", "cancelled", 0.5, "Stopped");
+  add.run("claude", "s", "failed", 4, "Run ended with error_max_budget_usd.");
+  add.run("claude", "other", "succeeded", 1, null);
+  // Not claude: each run reports its own cost.
+  add.run("pi", "p", "succeeded", 1, null);
+  add.run("pi", "p", "succeeded", 2, null);
+  const before = rows(db);
+  migrate(db, { defaultBudgetUsd: 15, migrations: MIGRATIONS.slice(0, 44) });
+  assert.deepEqual(
+    db
+      .prepare("SELECT cost_usd, session_cost_usd AS total FROM runs")
+      .all()
+      .map((r) => [r.cost_usd, r.total]),
+    [
+      [2, 2],
+      [1, 3],
+      [0.5, null],
+      [1, 4],
+      [1, 1],
+      [1, null],
+      [2, null],
+    ],
+  );
+  assert.equal(
+    db.prepare("SELECT cost_usd FROM work_items").get()?.cost_usd,
+    8.5,
+  );
+  assert.equal(migrateDown(db, 43), 43);
+  assert.deepEqual(schema(db), version43);
+  assert.deepEqual(rows(db), before);
 });

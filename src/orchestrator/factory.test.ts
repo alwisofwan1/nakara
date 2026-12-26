@@ -1190,14 +1190,16 @@ test("after a hard stop, a run of a closed work item is cancelled, not resumed o
 test("nakara_items_over_budget_total counts each time a run's spend reaches its item's budget", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "nakara-budget-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  // A fake claude reporting the cost in `cost`; with a `hang` file it runs
+  // A fake claude whose turn costs what `cost` says, reported like claude does
+  // as the resumed session's total; with a `hang` file it runs
   // until SIGTERM and then reports the cost of the interrupted turn.
   const fake = join(dir, "claude");
   await writeFile(
     fake,
     `#!/bin/sh
 cat > /dev/null
-cost=$(cat "${dir}/cost")
+cost=$(awk "BEGIN { print $(cat "${dir}/total" 2>/dev/null || echo 0) + $(cat "${dir}/cost") }")
+echo "$cost" > "${dir}/total"
 echo '{"type":"system","subtype":"init","session_id":"s-budget"}'
 if [ -e "${dir}/hang" ]; then
   trap 'echo "{\\"type\\":\\"result\\",\\"subtype\\":\\"error_during_execution\\",\\"is_error\\":true,\\"session_id\\":\\"s-budget\\",\\"total_cost_usd\\":$cost}"; exit 1' TERM

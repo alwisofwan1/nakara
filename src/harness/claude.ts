@@ -46,6 +46,13 @@ export interface TurnRequest {
   systemPromptFile: string;
   /** Continue an existing conversation (follow-ups keep their context). */
   resumeSession?: string | undefined;
+  /**
+   * What claude last reported as the resumed session's total. Its result and
+   * its --max-budget-usd count the whole session, not this run.
+   */
+  sessionSpentUsd?: number | undefined;
+  /** The session's new total, when claude reports one: the next run's `sessionSpentUsd`. */
+  onSessionCost?: ((usd: number) => void) | undefined;
   /** Where the item's codex sessions are kept between its runs, outside every agent mount. */
   codexSessions?: string | undefined;
   /** Where the item's pi sessions are kept between its runs, outside every agent mount. */
@@ -125,6 +132,10 @@ export interface Binaries {
   piHome: string;
 }
 
+/** What the session a run resumes had cost before it; 0 for a new session. */
+const sessionSpent = (req: TurnRequest): number =>
+  req.resumeSession ? (req.sessionSpentUsd ?? 0) : 0;
+
 interface Command {
   bin: string;
   args: string[];
@@ -172,7 +183,10 @@ async function claudeCommand(
   if (req.disallowedTools?.length)
     args.push("--disallowedTools", ...req.disallowedTools);
   if (req.maxBudgetUsd !== undefined && req.harness === "claude")
-    args.push("--max-budget-usd", Math.max(req.maxBudgetUsd, 0.01).toFixed(2));
+    args.push(
+      "--max-budget-usd",
+      (sessionSpent(req) + Math.max(req.maxBudgetUsd, 0.01)).toFixed(2),
+    );
   return {
     bin: req.harness === "qwen" ? bins.qwen : bins.claude,
     args,
@@ -667,6 +681,9 @@ async function turn(
     };
   }
   const isError = final.is_error === true || final.subtype !== "success";
+  const total = req.harness === "qwen" ? 0 : Number(final.total_cost_usd ?? 0);
+  if (req.harness === "claude" && total > 0) req.onSessionCost?.(total);
+  const spent = sessionSpent(req);
   const limit = isError ? limits.limit() : null;
   return {
     ok: !isError,
@@ -679,7 +696,8 @@ async function turn(
         ? `Run ended with ${String(final.subtype)}.`
         : null,
     limit,
-    costUsd: req.harness === "qwen" ? 0 : Number(final.total_cost_usd ?? 0),
+    // A total below what the session had cost started again at zero.
+    costUsd: total >= spent ? total - spent : total,
     numTurns: typeof final.num_turns === "number" ? final.num_turns : null,
     durationMs,
     denied: deniedTools(final),
