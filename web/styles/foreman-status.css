@@ -1,0 +1,112 @@
+/* What the Foreman has started, over a phone's composer (#43): a drum whose
+   rings are the new tools so far, four at most, and what they are. */
+@layer components {
+  .status-region {
+    display: contents;
+  }
+  .status-card {
+    @apply flex items-center gap-3.5 overflow-hidden rounded-phone-sheet bg-phone-field py-3 pr-4 pl-3 text-on-phone-field;
+    min-height: var(--spacing-status-card);
+  }
+  .status-card[data-kind="waiting"],
+  .status-card[data-kind="stopping"],
+  .status-card[data-kind="reconnecting"] {
+    @apply bg-status-idle;
+  }
+  .status-card[data-compact] {
+    @apply px-4 py-0;
+    min-height: var(--spacing-status-card-compact);
+  }
+  .status-drum {
+    @apply grid size-drum shrink-0 place-items-center;
+  }
+  .status-drum > * {
+    @apply rounded-full;
+    grid-area: 1 / 1;
+  }
+  .status-core {
+    @apply size-drum-core bg-on-phone-field;
+  }
+  .status-card:is(
+      [data-kind="waiting"],
+      [data-kind="stopping"],
+      [data-kind="reconnecting"]
+    )
+    .status-core {
+    @apply bg-status-core-idle;
+  }
+  .status-ring {
+    @apply size-ring-1 border-status-ring;
+    border-width: 3px;
+    animation: ring-in var(--duration-enter) var(--ease-out-quart);
+  }
+  .status-ring:nth-child(3) {
+    @apply size-ring-2;
+  }
+  .status-ring:nth-child(4) {
+    @apply size-ring-3;
+  }
+  .status-ring:nth-child(5) {
+    @apply size-ring-4;
+  }
+  .status-ring[data-outer] {
+    @apply border-4 border-on-phone-field;
+  }
+  /* The only loop on a phone's new parts: the newest ring, while it works. */
+  .status-card:is([data-kind="working"], [data-kind="writing"])
+    .status-ring[data-outer] {
+    animation:
+      ring-in var(--duration-enter) var(--ease-out-quart),
+      ring-breathe var(--duration-ring) var(--ease-out-quart)
+      var(--duration-enter) infinite;
+  }
+  .status-card:is([data-kind="stopping"], [data-kind="reconnecting"])
+    .status-ring {
+    animation: none;
+  }
+  .status-card[data-kind="reconnecting"] .status-ring {
+    border-style: dashed;
+  }
+  .status-card-text {
+    @apply min-w-0 flex-1;
+  }
+  .status-card-first {
+    @apply flex items-baseline gap-2 font-normal text-on-phone-field-muted text-tab;
+  }
+  .status-card-time {
+    @apply ml-auto shrink-0 font-normal text-on-phone-field-muted text-tab tabular-nums;
+  }
+  .status-card-main {
+    @apply mt-0.5 font-display text-phone-status;
+    overflow-wrap: anywhere;
+  }
+  .status-card[data-compact] .status-card-main {
+    @apply mt-0 flex items-baseline gap-2 text-phone-heading;
+  }
+  .status-card[data-compact] .status-card-main > :first-child {
+    @apply min-w-0 truncate;
+  }
+  .status-card[data-compact] .status-card-time {
+    @apply font-sans;
+  }
+  .status-card-note {
+    @apply mt-1 line-clamp-2 font-normal text-on-phone-field-muted text-tab;
+    overflow-wrap: anywhere;
+  }
+}
+@keyframes ring-in {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+@keyframes ring-breathe {
+  from {
+    opacity: 1;
+    scale: 0.9;
+  }
+  to {
+    opacity: 0.35;
+    scale: 1.04;
+  }
+}

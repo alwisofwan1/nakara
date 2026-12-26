@@ -1,0 +1,316 @@
+/* The phone layout (#43): one header on a violet field, the content on a
+   rounded sheet, the feed's rows and everything docked at the foot.
+   docs/design/phone/c-gema.html is its mockup. */
+@layer components {
+  .thread-pinned-area {
+    display: contents;
+  }
+  @variant max-drawer {
+    .workspace {
+      padding-bottom: calc(var(--dock-height, 0px) + var(--toast-space, 0px));
+    }
+    /* The sheet is the page's ground, in both themes. */
+    .shell[data-phone] {
+      --color-bg: var(--color-phone-sheet);
+      --phone-head: calc(var(--spacing-phone-header) + var(--safe-top));
+      grid-template-rows: auto 1fr;
+      @apply bg-bg;
+    }
+    .shell[data-phone] > .frame {
+      min-height: calc(100dvh - var(--phone-head));
+    }
+    .shell[data-phone] .workspace {
+      --sticky-top: var(--phone-head);
+    }
+
+    .phone-header {
+      @apply sticky top-0 flex items-center bg-phone-field text-on-phone-field;
+      z-index: var(--z-bottom-nav);
+      height: var(--phone-head);
+      padding: var(--safe-top) max(--spacing(2), var(--safe-right)) 0
+        max(--spacing(1.5), var(--safe-left));
+    }
+    /* The sheet's round corners, cut out of the field above it. */
+    .phone-header::after {
+      content: "";
+      @apply pointer-events-none absolute inset-x-0 top-full h-phone-sheet-corner;
+      border-radius: var(--radius-phone-sheet) var(--radius-phone-sheet) 0 0;
+      box-shadow: 0 0 0 var(--radius-phone-sheet) var(--color-phone-field);
+      clip-path: inset(0);
+    }
+    .thread-panel .phone-header::after,
+    .shell:has(.thread-filter) .phone-header::after {
+      display: none;
+    }
+    .phone-header > :focus-visible,
+    .phone-header .health-pill:focus-visible {
+      outline-color: var(--color-on-phone-field);
+      outline-offset: calc(-1 * var(--stroke-indicator));
+    }
+    .phone-header-text {
+      @apply min-w-0 flex-1 pl-0.5;
+    }
+    .phone-factory {
+      @apply truncate font-display text-phone-factory;
+    }
+    .phone-thread-title {
+      @apply truncate font-display text-phone-title;
+    }
+    .phone-header-facts {
+      @apply truncate font-normal text-caption text-on-phone-field-muted tabular-nums;
+    }
+    .phone-button {
+      @apply relative flex size-touch shrink-0 items-center justify-center rounded-full;
+    }
+    .phone-button[data-active],
+    .phone-button[data-state="open"] {
+      @apply bg-phone-field-selected;
+    }
+    .phone-configure > .tab-count {
+      @apply absolute -top-0.5 -right-0.5 flex h-badge min-w-badge items-center justify-center px-1;
+    }
+    .phone-new-work {
+      @apply mx-1 flex size-touch shrink-0 items-center justify-center rounded-full bg-phone-field-action text-on-phone-field-action;
+    }
+    .phone-header .health-pill {
+      @apply h-touch w-icon-button justify-center rounded-full bg-transparent p-0 text-on-phone-field-muted;
+    }
+    .phone-header .status-dot {
+      @apply size-2;
+    }
+    .phone-header .health-pill .status-dot-ok {
+      @apply bg-on-phone-field-live;
+    }
+    .phone-header .health-pill .status-dot-idle {
+      @apply bg-on-phone-field-muted;
+    }
+    /* Red on the field would not be seen: the alert stands on the sheet. */
+    .phone-alert {
+      @apply flex size-pill items-center justify-center rounded-full bg-phone-sheet text-bad;
+    }
+    .phone-rename {
+      @apply flex-wrap content-center gap-x-1;
+      height: auto;
+      min-height: var(--phone-head);
+    }
+    .phone-rename > .conversation-rename-input {
+      @apply min-w-0 flex-1 basis-0 border-0 text-phone-message;
+    }
+    .phone-rename-button {
+      @apply h-touch shrink-0 rounded-full px-2 font-semibold text-on-phone-field-muted text-tab;
+    }
+    .phone-rename-save {
+      @apply text-on-phone-field;
+    }
+    .phone-rename > .form-error {
+      @apply mb-2 w-full;
+    }
+    .phone-menu .menu-item {
+      @apply min-h-touch text-body;
+    }
+
+    /* The filter, on the field under the header; then what needs the Operator. */
+    .thread-filter {
+      @apply items-stretch gap-0 bg-phone-field p-0;
+    }
+    /* Over the keyboard there is no room for it beside the messages. */
+    :root[data-keyboard] .thread-filter {
+      position: static;
+    }
+    .thread-filter > .segmented {
+      @apply flex h-phone-filter justify-between gap-0 rounded-none border-0 bg-transparent p-0;
+      padding-inline: max(var(--spacing-phone-inset), var(--safe-left))
+        max(var(--spacing-phone-inset), var(--safe-right));
+    }
+    .thread-filter .segmented-option {
+      @apply isolate h-touch gap-1 self-start rounded-full border-0 px-2 pb-2 text-control text-on-phone-field-muted;
+      @apply font-semibold;
+    }
+    .thread-filter .segmented-option::before {
+      content: "";
+      @apply absolute inset-x-0 top-0 bottom-2 -z-1 rounded-full;
+    }
+    .thread-filter .segmented-option:has(:checked) {
+      @apply bg-transparent text-on-phone-field shadow-none;
+    }
+    .thread-filter .segmented-option:has(:checked)::before {
+      @apply bg-phone-field-selected;
+    }
+    .thread-filter .segmented-option:has(:focus-visible) {
+      outline-color: var(--color-on-phone-field);
+      outline-offset: calc(-1 * var(--stroke-indicator));
+    }
+    .thread-filter .segmented-count {
+      @apply font-semibold text-inherit;
+    }
+    .thread-pinned-area,
+    .thread-filter:not(:has(.thread-pinned-area))::after {
+      @apply block bg-phone-sheet;
+      border-radius: var(--radius-phone-sheet) var(--radius-phone-sheet) 0 0;
+    }
+    .thread-pinned-area {
+      padding: var(--spacing-phone-inset)
+        max(var(--spacing-phone-inset), var(--safe-right)) --spacing(1)
+        max(var(--spacing-phone-inset), var(--safe-left));
+    }
+    .thread-filter:not(:has(.thread-pinned-area))::after {
+      content: "";
+      @apply h-phone-sheet-corner;
+    }
+    .thread-pinned {
+      @apply rounded-modal border-0 bg-phone-attn px-1.5 py-1 text-on-phone-attn;
+    }
+    .thread-pinned-head {
+      @apply min-h-touch font-display text-on-phone-attn text-phone-heading;
+    }
+    .thread-pinned-head > .segmented-count {
+      @apply font-bold text-inherit;
+    }
+    .thread-pinned-link {
+      @apply min-h-touch font-medium text-body hover:bg-transparent;
+    }
+    .thread-pinned-state {
+      @apply shrink-0 font-bold text-control;
+    }
+    .thread-pinned :focus-visible {
+      outline-color: var(--color-on-phone-attn);
+      outline-offset: calc(-1 * var(--stroke-indicator));
+    }
+
+    /* The feed: a disc, a title, one line of facts, then the tags. */
+    .thread-column {
+      min-height: 0;
+    }
+    .thread-feed {
+      @apply px-0;
+      padding-inline: var(--safe-left) var(--safe-right);
+    }
+    .thread-post {
+      @apply px-4 py-2.5;
+      scroll-margin-top: calc(
+        var(--sticky-top) +
+        var(--spacing-phone-filter) +
+        --spacing(2)
+      );
+      scroll-margin-bottom: calc(var(--dock-height, 0px) + --spacing(2));
+    }
+    .thread-post.phone-row,
+    .thread-post.phone-row:hover {
+      background: transparent;
+    }
+    .phone-disc {
+      @apply mt-px flex size-phone-disc shrink-0 items-center justify-center rounded-full bg-phone-soft font-display text-muted text-phone-heading tabular-nums;
+    }
+    .phone-disc[data-new] {
+      @apply bg-bubble text-on-bubble;
+    }
+    .phone-disc[data-running] {
+      @apply bg-building-soft text-building;
+      box-shadow:
+        0 0 0 var(--stroke-halo) var(--color-phone-sheet),
+        0 0 0 calc(var(--stroke-halo) + var(--stroke-indicator))
+        var(--color-building);
+    }
+    .phone-row-body {
+      @apply grid min-w-0 flex-1 content-start;
+    }
+    .phone-row .thread-title {
+      @apply line-clamp-2 text-phone-row;
+      overflow-wrap: anywhere;
+    }
+    .phone-row[data-unread] .thread-title {
+      @apply font-unread;
+    }
+    .phone-row-facts {
+      @apply mt-0.5 font-normal text-control text-muted tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    .phone-row-facts > b {
+      @apply font-bold text-phone-accent;
+    }
+    .phone-row .thread-tags {
+      @apply mt-1.5 min-w-0;
+    }
+    .phone-row .thread-tag {
+      @apply max-w-full;
+      overflow-wrap: anywhere;
+    }
+    /* A report's own links stay above the row's. */
+    .phone-row .report-card a {
+      @apply relative;
+    }
+    .thread-day-label {
+      @apply mt-2.5 mb-1 font-display text-phone-accent text-phone-day;
+      padding-left: var(--phone-row-text);
+    }
+    .thread-column {
+      --phone-row-text: calc(var(--spacing-phone-disc) + --spacing(7));
+    }
+    .thread-day-label::before,
+    .thread-day-label::after {
+      display: none;
+    }
+    .thread-day-label > span {
+      @apply border-0 p-0;
+    }
+    .thread-done-row {
+      @apply min-h-touch font-normal text-tab;
+      padding-left: var(--phone-row-text);
+    }
+    .thread-section-head {
+      @apply px-4 pt-2;
+    }
+    .thread-section-label {
+      @apply px-0;
+    }
+
+    /* Docked at the foot, from the bottom up: the keyboard, the safe area,
+       the navigation, the composer. Opaque, so no row shows between them. */
+    .shell:has(.bottom-nav-dock) {
+      --nav-dock: calc(
+        var(--spacing-bottom-nav) +
+        var(--spacing-phone-inset) +
+        var(--safe-bottom)
+      );
+    }
+    .thread-composer-dock {
+      @apply fixed inset-x-0 bg-bg pt-2;
+      bottom: calc(var(--nav-dock, 0px) + var(--keyboard-inset, 0px));
+      z-index: var(--z-bottom-nav);
+      padding-inline: max(var(--spacing-phone-inset), var(--safe-left))
+        max(var(--spacing-phone-inset), var(--safe-right));
+      padding-bottom: calc(var(--spacing-phone-inset) + var(--safe-bottom));
+    }
+    .shell:has(.bottom-nav-dock) .thread-composer-dock {
+      @apply pb-2;
+    }
+    .thread-new-below {
+      @apply min-h-pill bg-bottom-nav px-3.5 text-bottom-nav-current;
+    }
+    .toast-viewport {
+      @apply flex flex-col p-2;
+      bottom: calc(var(--dock-height, 0px) + var(--keyboard-inset, 0px));
+      /* Between the header and the dock; never less than one short toast. */
+      max-height: max(
+        --spacing(16),
+        calc(
+          100dvh -
+          var(--keyboard-inset, 0px) -
+          var(--dock-height, 0px) -
+          var(--spacing-phone-header) -
+          var(--safe-top)
+        )
+      );
+      padding-right: max(--spacing(2), var(--safe-right));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: none;
+    }
+    .toast-viewport > * {
+      @apply shrink-0;
+    }
+    .toast-close {
+      @apply top-0 right-0 size-touch;
+    }
+  }
+}

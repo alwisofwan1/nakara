@@ -3,6 +3,7 @@ import { type ReactNode, useRef } from "react";
 import { raiseReviewLimit } from "../../lib/api";
 import { formatDuration, relativeTime, runDuration } from "../../lib/format";
 import { Icon } from "../../ui/icons";
+import { useDocked, usePhone } from "../../app/phone";
 import { useStickInElement } from "../../lib/stick-in-element";
 import { NewBelow } from "../threads/new-below";
 import { AskCard } from "./ask-card";
@@ -79,6 +80,9 @@ const threadKeys = (item: Item) => [
 function PanelItemView({ item, now }: { item: Item; now: number }) {
   const scroller = useRef<HTMLDivElement>(null);
   const bottom = useStickInElement(scroller, item.id, threadKeys(item));
+  const foot = useRef<HTMLDivElement>(null);
+  const phone = usePhone();
+  useDocked(foot, phone);
   const toNewest = () => {
     bottom.jump(false);
     scroller.current?.focus();
@@ -99,9 +103,9 @@ function PanelItemView({ item, now }: { item: Item; now: number }) {
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes focus to scroll by keyboard.
         tabIndex={0}
       >
-        <Conversation item={item} now={now} fold ask={false} />
+        <Conversation item={item} now={now} fold ask={false} bubbles={phone} />
       </section>
-      <div className="item-panel-foot">
+      <div className="item-panel-foot" ref={foot}>
         <NewBelow shown={bottom.newBelow} onJump={() => bottom.jump()} />
         <div className="item-panel-actions">
           <WaitingNote item={item} />
@@ -109,7 +113,9 @@ function PanelItemView({ item, now }: { item: Item; now: number }) {
           <ActionCard item={item} now={now} />
           <VerifyCard item={item} />
         </div>
-        {!item.closed && <Composer item={item} onUpFromEmpty={toNewest} />}
+        {!item.closed && (
+          <Composer item={item} onUpFromEmpty={toNewest} phone={phone} />
+        )}
       </div>
     </div>
   );

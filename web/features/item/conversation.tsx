@@ -20,6 +20,7 @@ import {
 } from "../../lib/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { MarkdownText } from "../../ui/markdown";
+import { OperatorBubble } from "../threads/operator-bubble";
 import { LogView } from "../run/log-view";
 import { AskCard } from "./ask-card";
 import { useRunLog } from "../run/run-log";
@@ -61,11 +62,14 @@ export function Conversation({
   now,
   fold = false,
   ask = true,
+  bubbles = false,
 }: {
   item: Item;
   now: number;
   fold?: boolean;
   ask?: boolean;
+  /** A phone's open thread (#43): the Operator's messages as bubbles. */
+  bubbles?: boolean;
 }) {
   const operator = useQuery({
     ...newWorkQuery(item.factory),
@@ -153,6 +157,7 @@ export function Conversation({
               row={row}
               item={item}
               operator={operator}
+              bubbles={bubbles}
               now={now}
               durationMs={
                 row.kind === "entry" && row.entry.kind === "run"
@@ -172,12 +177,14 @@ function RowView({
   row,
   item,
   operator,
+  bubbles,
   now,
   durationMs,
 }: {
   row: Row;
   item: Item;
   operator: string | undefined;
+  bubbles: boolean;
   now: number;
   durationMs: number | null;
 }) {
@@ -222,6 +229,23 @@ function RowView({
       // The request is the requester's; later human messages are the Operator's.
       const you =
         entry.id !== 0 || entry.name === "You" || entry.name === operator;
+      if (bubbles && you)
+        return (
+          <OperatorBubble
+            via={entry.via}
+            at={entry.at}
+            after={
+              entry.id === 0 && (
+                <MessageFiles
+                  files={item.files}
+                  url={(file) => itemFileUrl(item.id, file)}
+                />
+              )
+            }
+          >
+            <MarkdownText text={entry.body} />
+          </OperatorBubble>
+        );
       return (
         <Message
           avatar={

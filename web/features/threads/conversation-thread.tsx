@@ -22,6 +22,8 @@ import type {
 import { AGENT_TILE } from "../../app/sidebar";
 import { useToast } from "../../app/toast";
 import { useConversationDeltas } from "../../app/live-events";
+import { useDocked, useKeyboardOpen, usePhone } from "../../app/phone";
+import { useStickInElement } from "../../lib/stick-in-element";
 import {
   ApiError,
   archiveConversation,
@@ -39,7 +41,11 @@ import { MarkdownText, RefText } from "../../ui/markdown";
 import { money } from "../item/item-cards";
 import { useFactories } from "../../app/factory";
 import { useFactoryMention } from "./factory-mention";
-import { ConversationTitle } from "./conversation-title-view";
+import {
+  ConversationTitle,
+  PhoneRename,
+  useRename,
+} from "./conversation-title-view";
 import { DeleteConversationsDialog } from "./delete-conversations";
 import { GONE } from "./delete-text";
 import { ReportCard, reportOf } from "./report-card";
@@ -53,7 +59,16 @@ import {
   MessageFiles,
   useAttachments,
 } from "./composer-files";
-import { connectorProblems, toolLabel, toolsOf } from "./tools";
+import { workChip } from "./composer-layout";
+import { lastChange } from "./foreman-status";
+import { ForemanStatusCard } from "./foreman-status-card";
+import { NewBelow } from "./new-below";
+import { OperatorBubble, Time } from "./operator-bubble";
+import { PhoneRow } from "./phone-row";
+import { PhoneThreadHeader } from "./phone-thread-header";
+import { threadMenu } from "./thread-menu";
+import { connectorProblems, toolLabel, toolsLine, toolsOf } from "./tools";
+import { useComposerTall } from "./use-composer-tall";
 import { actionsOf, doneActions } from "./action-text";
 import { OfferedActions } from "./offered-actions";
 
@@ -182,10 +197,10 @@ function useMarkRead(
  * Archive the Conversation, or bring it back (#183). Archived, it leaves the
  * feed; the panel stays open on it.
  */
-function ArchiveButton({ id, archived }: { id: number; archived: boolean }) {
+function useArchive(id: number, archived: boolean) {
   const client = useQueryClient();
   const toast = useToast();
-  const change = useMutation({
+  return useMutation({
     mutationFn: () => archiveConversation(id, !archived),
     onSuccess: ({ conversation }) => {
       client.setQueryData<ConversationDetailDto>(["conversation", id], (old) =>
@@ -197,6 +212,10 @@ function ArchiveButton({ id, archived }: { id: number; archived: boolean }) {
     },
     onError: (error) => toast({ title: error.message, tone: "bad" }),
   });
+}
+
+function ArchiveButton({ id, archived }: { id: number; archived: boolean }) {
+  const change = useArchive(id, archived);
   const label = archived ? "Unarchive" : "Archive";
   return (
     <button
@@ -231,6 +250,16 @@ export function ConversationPost({
   // Unread while the Foreman or Nakara wrote past the read mark (#183); the
   // open one is being read.
   const unread = conversation.unread > 0 && !selected;
+  const phone = usePhone();
+  if (phone)
+    return (
+      <PhoneConversationPost
+        slug={slug}
+        conversation={conversation}
+        selected={selected}
+        unread={unread}
+      />
+    );
   if (conversation.report)
     return (
       <ReportPost
@@ -344,6 +373,79 @@ export function ConversationPost({
   );
 }
 
+/**
+ * A Conversation as a phone's row (#43): the number of new messages on its
+ * disc, its title, its replies and time, then the tags a post has.
+ */
+function PhoneConversationPost({
+  slug,
+  conversation,
+  selected,
+  unread,
+}: {
+  slug: string | null;
+  conversation: ConversationSummaryDto;
+  selected: boolean;
+  unread: boolean;
+}) {
+  const { report, workItems, files, offerWaiting, replyCount } = conversation;
+  return (
+    <PhoneRow
+      id={conversationPostId(conversation.id)}
+      className="thread-post-conversation"
+      selected={selected}
+      icon={report ? "chart" : "message-square"}
+      unread={unread ? conversation.unread : 0}
+      title={
+        <FeedLink
+          slug={slug}
+          conversation={conversation.id}
+          aria-current={selected ? "page" : undefined}
+        >
+          {conversation.title}
+        </FeedLink>
+      }
+      facts={[
+        report && "Report",
+        // At Home, whose Foremen answered.
+        slug === null &&
+          conversation.foremen.map((factory) => `#${factory}`).join(" "),
+        unread ? (
+          <>
+            <b>{conversation.unread} new</b>
+            {replyCount > 0 && ` of ${replies(replyCount)}`}
+          </>
+        ) : (
+          replyCount > 0 && replies(replyCount)
+        ),
+      ]}
+      at={conversation.lastMessage?.createdAt ?? conversation.createdAt}
+      tags={[
+        offerWaiting && (
+          <li key="offer" className="thread-tag thread-tag-offer">
+            <Icon name="sparkles" className="size-icon-sm" />
+            Offer waiting
+          </li>
+        ),
+        files > 0 && (
+          <li key="files" className="thread-tag tabular-nums">
+            <Icon name="paperclip" className="size-icon-sm" />
+            {files}
+            <span className="sr-only">{files === 1 ? " file" : " files"}</span>
+          </li>
+        ),
+        ...workItems.map((itemId) => (
+          <li key={itemId} className="thread-tag tabular-nums">
+            → #{itemId}
+          </li>
+        )),
+      ]}
+    >
+      {report && <ReportCard report={report} />}
+    </PhoneRow>
+  );
+}
+
 /** A report posted with /report or by the daily digest: the card is the post (#146). */
 function ReportPost({
   slug,
@@ -422,6 +524,11 @@ export function ConversationPanel({
   const data = gone ? undefined : query.data;
   const [deleting, setDeleting] = useState(false);
   const [streaming, setStreaming] = useState<ConversationDeltaDto | null>(null);
+  // What the last delta added, for a phone's status card (#43).
+  const [last, setLast] = useState<"tool" | "text" | null>(null);
+  const latest = useRef<ConversationDeltaDto | null>(null);
+  // The turns this tab's Stop was accepted for.
+  const [stopped, setStopped] = useState<readonly number[]>([]);
   // A Work Item drafted from an answer; nothing is stored until Create.
   const [draft, setDraft] = useState<WorkItemDraft | null>(null);
   // What the Foreman writes comes on the tab's one stream (#167); its
@@ -438,7 +545,11 @@ export function ConversationPanel({
   const endedRef = useRef(ended);
   endedRef.current = ended;
   useConversationDeltas(id, (delta) => {
-    if (!endedRef.current.has(delta.turnId)) setStreaming(delta);
+    if (endedRef.current.has(delta.turnId)) return;
+    const change = lastChange(latest.current, delta);
+    if (change || latest.current?.turnId !== delta.turnId) setLast(change);
+    latest.current = delta;
+    setStreaming(delta);
   });
   useEffect(() => {
     if (streaming && ended.has(streaming.turnId)) setStreaming(null);
@@ -483,6 +594,68 @@ export function ConversationPanel({
     [data?.messages],
   );
   useMarkRead(id, data?.messages, openedRead);
+  // On a phone (#43) the thread is a column of the visible height: its header,
+  // the messages scrolling on their own, and the docked chip, card and reply.
+  const phone = usePhone();
+  const archived = data ? data.conversation.archivedAt !== null : false;
+  const archive = useArchive(id, archived);
+  const rename = useRename(id, data?.conversation.title ?? "");
+  const scroller = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
+  useDocked(foot, phone);
+  const bottom = useStickInElement(
+    scroller,
+    data ? id : undefined,
+    [
+      ...(data?.messages ?? []).map((m) => String(m.id)),
+      ...(streaming ? [`turn:${streaming.turnId}`] : []),
+    ],
+    phone,
+  );
+  // Opened with unread messages, it starts at their "New" line instead.
+  const placedNew = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the read mark it opened with is known.
+  useEffect(() => {
+    if (!phone || readAtOpen === undefined || placedNew.current) return;
+    placedNew.current = true;
+    const line = scroller.current?.querySelector(".conversation-new-line");
+    if (line) bottom.show(line);
+  }, [phone, readAtOpen]);
+  const stopAccepted = stopped.some(
+    (turn) =>
+      streaming?.turnId === turn ||
+      data?.turns.some(
+        (t) =>
+          t.id === turn && (t.status === "queued" || t.status === "running"),
+      ),
+  );
+  const facts = [
+    "Read-only",
+    archived && "Archived",
+    budget &&
+      (budget.capUsd === null
+        ? `${money(budget.spentUsd)} today`
+        : `${money(budget.spentUsd)} of ${money(budget.capUsd)} today`),
+  ].filter(Boolean);
+  const phoneHeader = rename.edit ? (
+    <PhoneRename rename={rename} />
+  ) : (
+    <PhoneThreadHeader
+      slug={slug}
+      title={data?.conversation.title ?? "Conversation"}
+      facts={facts.join(" · ")}
+      entries={
+        data
+          ? threadMenu({ kind: "conversation", archived, closed: false })
+          : []
+      }
+      onSelect={(entry) => {
+        if (entry === "rename") rename.open();
+        else if (entry === "delete") setDeleting(true);
+        else if (!archive.isPending) archive.mutate();
+      }}
+    />
+  );
   return (
     <aside
       className="thread-panel"
@@ -494,89 +667,93 @@ export function ConversationPanel({
         edge="left"
         label="Resize the thread panel"
       />
-      <div className="thread-panel-bar">
-        <FeedLink slug={slug} className="thread-back">
-          <Icon name="arrow-left" className="size-icon" />
-          {slug === null ? "Home" : "Threads"}
-        </FeedLink>
-        <span className="thread-panel-label">
-          {slug === null ? (
-            <>
-              Home{" "}
-              <span className="text-muted">
-                · conversation with the Foremen
-              </span>
-            </>
-          ) : (
-            <>
-              #{slug}{" "}
-              <span className="text-muted">
-                · conversation with the Foreman
-              </span>
-            </>
+      {phone ? (
+        phoneHeader
+      ) : (
+        <div className="thread-panel-bar">
+          <span className="thread-panel-label">
+            {slug === null ? (
+              <>
+                Home{" "}
+                <span className="text-muted">
+                  · conversation with the Foremen
+                </span>
+              </>
+            ) : (
+              <>
+                #{slug}{" "}
+                <span className="text-muted">
+                  · conversation with the Foreman
+                </span>
+              </>
+            )}
+          </span>
+          {data && (
+            <ArchiveButton
+              id={id}
+              archived={data.conversation.archivedAt !== null}
+            />
           )}
-        </span>
-        {data && (
-          <ArchiveButton
-            id={id}
-            archived={data.conversation.archivedAt !== null}
-          />
-        )}
-        {data && data.conversation.archivedAt !== null && (
-          <button
-            type="button"
-            className="channel-icon"
-            aria-label="Delete permanently"
-            title="Delete permanently"
-            onClick={() => setDeleting(true)}
+          {data && data.conversation.archivedAt !== null && (
+            <button
+              type="button"
+              className="channel-icon"
+              aria-label="Delete permanently"
+              title="Delete permanently"
+              onClick={() => setDeleting(true)}
+            >
+              <Icon name="trash" className="size-icon" />
+            </button>
+          )}
+          <FeedLink
+            slug={slug}
+            className="channel-icon thread-close"
+            aria-label="Close thread"
+            title="Close thread"
           >
-            <Icon name="trash" className="size-icon" />
-          </button>
-        )}
-        <FeedLink
-          slug={slug}
-          className="channel-icon thread-close"
-          aria-label="Close thread"
-          title="Close thread"
-        >
-          <Icon name="x" className="size-icon-rail" />
-        </FeedLink>
-      </div>
-      <div className="thread-panel-body conversation-thread">
+            <Icon name="x" className="size-icon-rail" />
+          </FeedLink>
+        </div>
+      )}
+      <div ref={scroller} className="thread-panel-body conversation-thread">
         {!data ? (
           <p className="text-meta text-muted" role="status">
             {gone ? GONE : error ? error.message : "Loading…"}
           </p>
         ) : (
           <>
-            <header className="conversation-head">
-              <ConversationTitle
-                key={id}
-                id={id}
-                title={data.conversation.title}
-              />
-              <ul className="conversation-pills" aria-label="About">
-                <li className="conversation-pill">
-                  <Icon name="eye" className="size-icon-sm" />
-                  Read-only
-                </li>
-                {data.conversation.archivedAt !== null && (
-                  <li className="conversation-pill">
-                    <Icon name="archive" className="size-icon-sm" />
-                    Archived
-                  </li>
-                )}
-                {budget && (
-                  <li className="conversation-pill tabular-nums">
-                    {budget.capUsd === null
-                      ? `${money(budget.spentUsd)} today`
-                      : `${money(budget.spentUsd)} of ${money(budget.capUsd)} today`}
-                  </li>
-                )}
-              </ul>
-              <ThreadWorkButton id={id} answering={answering} />
+            {phone ? (
               <WorkItemCards items={data.workItems} />
-            </header>
+            ) : (
+              <header className="conversation-head">
+                <ConversationTitle
+                  key={id}
+                  id={id}
+                  title={data.conversation.title}
+                />
+                <ul className="conversation-pills" aria-label="About">
+                  <li className="conversation-pill">
+                    <Icon name="eye" className="size-icon-sm" />
+                    Read-only
+                  </li>
+                  {data.conversation.archivedAt !== null && (
+                    <li className="conversation-pill">
+                      <Icon name="archive" className="size-icon-sm" />
+                      Archived
+                    </li>
+                  )}
+                  {budget && (
+                    <li className="conversation-pill tabular-nums">
+                      {budget.capUsd === null
+                        ? `${money(budget.spentUsd)} today`
+                        : `${money(budget.spentUsd)} of ${money(budget.capUsd)} today`}
+                    </li>
+                  )}
+                </ul>
+                <ThreadWorkButton id={id} answering={answering} />
+                <WorkItemCards items={data.workItems} />
+              </header>
+            )}
             <ol className="conversation-messages" aria-label="Messages">
               {data.messages.map((message) => (
                 <li key={message.id}>
@@ -646,7 +823,7 @@ export function ConversationPanel({
                 home={slug === null}
               />
             )}
-            {waiting && !streaming && (
+            {waiting && !streaming && !phone && (
               <p className="conversation-thinking" role="status">
                 <ForemanFace
                   factory={
@@ -669,7 +846,28 @@ export function ConversationPanel({
           </>
         )}
       </div>
-      {data && <ReplyComposer id={id} slug={slug} answering={answering} />}
+      <div ref={foot} className="thread-foot">
+        {phone && <NewBelow shown={bottom.newBelow} onJump={bottom.jump} />}
+        {phone && data && <ThreadWorkButton id={id} answering={answering} />}
+        {phone && data && (
+          <ForemanStatusCard
+            turns={data.turns}
+            delta={streaming}
+            last={last}
+            stopAccepted={stopAccepted}
+            home={slug === null}
+          />
+        )}
+        {data && (
+          <ReplyComposer
+            id={id}
+            slug={slug}
+            answering={answering}
+            onSent={() => phone && bottom.jump(false)}
+            onStopped={setStopped}
+          />
+        )}
+      </div>
       <DeleteConversationsDialog
         open={deleting}
         scope={{ id }}
@@ -698,17 +896,27 @@ function ThreadWorkButton({
     onSettled: () =>
       void client.invalidateQueries({ queryKey: ["conversation", id] }),
   });
+  // A small chip over a phone's composer (#43).
+  const phone = usePhone();
+  const keyboard = useKeyboardOpen();
+  const chip = workChip({
+    answering,
+    pending: work.isPending,
+    keyboardOpen: phone && keyboard,
+  });
+  if (chip === "hidden") return null;
   return (
     <div className="thread-work">
       <button
         type="button"
-        className="ghost offer-button"
-        disabled={answering || work.isPending}
+        className={phone ? "phone-chip" : "ghost offer-button"}
+        disabled={chip === "disabled"}
+        aria-label={phone ? "Make a Work Item from this thread" : undefined}
         title="The Foreman drafts a Work Item from the whole thread, for you to edit and confirm. Or type /work in the reply."
         onClick={() => work.mutate()}
       >
         <Icon name="plus" className="size-icon-sm" />
-        Make a Work Item from this thread
+        {phone ? "Work Item" : "Make a Work Item from this thread"}
       </button>
       {work.error && (
         <p className="form-error" role="alert">
@@ -753,6 +961,7 @@ function MessageRow({
   onDraft: (offer: Offer | undefined) => void;
 }) {
   // Before any return: hooks run in the same order every render.
+  const phone = usePhone();
   const color = useFactoryColor(
     home && message.author === "foreman" ? message.factory : null,
   );
@@ -818,28 +1027,44 @@ function MessageRow({
     );
   }
   const foreman = message.author === "foreman";
+  if (phone && !foreman)
+    return (
+      <OperatorBubble
+        via={viaOf(message.meta)}
+        at={message.createdAt}
+        after={<MessageFiles files={message.files} />}
+      >
+        {message.body && (
+          <p className="whitespace-pre-wrap">
+            <RefText text={message.body} />
+          </p>
+        )}
+      </OperatorBubble>
+    );
   const tools = foreman ? toolsOf(message.meta) : [];
   const unread = foreman ? connectorProblems(message.meta) : [];
   const offer = foreman ? offerOf(message.meta) : undefined;
   const actions = foreman ? actionsOf(message.meta) : [];
   return (
-    <article className="message">
-      <span aria-hidden="true">
-        {foreman ? (
-          <span
-            className={`message-avatar ${color ? "" : AGENT_TILE.FOREMAN}`}
-            style={color ? { backgroundColor: color } : undefined}
-          >
-            F
-          </span>
-        ) : (
-          <span className="message-avatar message-avatar-you">OP</span>
-        )}
-      </span>
+    <article className="message" data-author={message.author}>
+      {!phone && (
+        <span aria-hidden="true">
+          {foreman ? (
+            <span
+              className={`message-avatar ${color ? "" : AGENT_TILE.FOREMAN}`}
+              style={color ? { backgroundColor: color } : undefined}
+            >
+              F
+            </span>
+          ) : (
+            <span className="message-avatar message-avatar-you">OP</span>
+          )}
+        </span>
+      )}
       <div className="message-body">
         <p className="message-meta">
           <span className="message-name">{foreman ? "Foreman" : "You"}</span>
-          {foreman && message.factory && (
+          {foreman && message.factory && (home || !phone) && (
             <span className="message-tag">#{message.factory}</span>
           )}
           {!foreman && viaOf(message.meta) && (
@@ -885,7 +1110,10 @@ function MessageRow({
           )}
         </div>
         <MessageFiles files={message.files} />
-        {tools.length > 0 && (
+        {phone && tools.length > 0 && (
+          <p className="tools-line">Used {toolsLine(tools)}</p>
+        )}
+        {!phone && tools.length > 0 && (
           <ul className="tool-chips" aria-label="Tools used">
             {tools.map((tool) => (
               <li key={tool.label} className="tool-chip">
@@ -1099,12 +1327,6 @@ function DraftCard({
   );
 }
 
-const Time = ({ at }: { at: string }): ReactNode => (
-  <time className="message-time" dateTime={at} title={at}>
-    {timeOfDay(at)}
-  </time>
-);
-
 /** What the Foreman is writing now, growing as it streams, with a cursor. */
 function StreamingRow({
   streaming,
@@ -1116,20 +1338,30 @@ function StreamingRow({
   home?: boolean;
 }) {
   const color = useFactoryColor(home ? factory : null);
+  const phone = usePhone();
+  // A phone's status card names the tools until there is text (#43).
+  if (phone && !streaming.text) return null;
   return (
-    <article className="message" aria-label="Foreman is writing" aria-busy>
-      <span aria-hidden="true">
-        <span
-          className={`message-avatar ${color ? "" : AGENT_TILE.FOREMAN}`}
-          style={color ? { backgroundColor: color } : undefined}
-        >
-          F
+    <article
+      className="message"
+      data-author="foreman"
+      aria-label="Foreman is writing"
+      aria-busy
+    >
+      {!phone && (
+        <span aria-hidden="true">
+          <span
+            className={`message-avatar ${color ? "" : AGENT_TILE.FOREMAN}`}
+            style={color ? { backgroundColor: color } : undefined}
+          >
+            F
+          </span>
         </span>
-      </span>
+      )}
       <div className="message-body">
         <p className="message-meta">
           <span className="message-name">Foreman</span>
-          <span className="message-tag">#{factory}</span>
+          {(home || !phone) && <span className="message-tag">#{factory}</span>}
         </p>
         <div className="message-streaming">
           <div className="message-text">
@@ -1139,7 +1371,7 @@ function StreamingRow({
           </div>
           <span className="stream-cursor" aria-hidden="true" />
         </div>
-        {streaming.tools.length > 0 && (
+        {!phone && streaming.tools.length > 0 && (
           <ul className="tool-chips" aria-label="Tools used">
             {streaming.tools.map((tool) => (
               <li key={tool} className="tool-chip">
@@ -1157,17 +1389,24 @@ function ReplyComposer({
   id,
   slug,
   answering,
+  onSent,
+  onStopped,
 }: {
   id: number;
   slug: string | null;
   /** A turn is answering: the send button stops it. */
   answering: boolean;
+  onSent: () => void;
+  /** Stop was accepted for these turns. */
+  onStopped: (turns: number[]) => void;
 }) {
   const field = useId();
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const mention = useFactoryMention({ text, setText, input });
   const attachments = useAttachments();
+  const phone = usePhone();
+  const tall = useComposerTall(phone, text, input);
   const client = useQueryClient();
   const reply = useMutation({
     mutationFn: (message: string) =>
@@ -1175,11 +1414,13 @@ function ReplyComposer({
     onSuccess: () => {
       setText("");
       attachments.clear();
+      onSent();
       void client.invalidateQueries({ queryKey: ["conversation", id] });
     },
   });
   const stop = useMutation({
     mutationFn: () => stopConversation(id),
+    onSuccess: ({ turns }) => onStopped(turns),
     onSettled: () =>
       void client.invalidateQueries({ queryKey: ["conversation", id] }),
   });
@@ -1191,6 +1432,7 @@ function ReplyComposer({
   return (
     <form
       className="thread-composer conversation-reply"
+      data-tall={tall || undefined}
       {...attachments.dropProps}
       onSubmit={submit}
       onChange={() => reply.error && reply.reset()}
@@ -1204,12 +1446,16 @@ function ReplyComposer({
         onPaste={attachments.onPaste}
         ref={input}
         id={field}
-        rows={2}
+        rows={phone ? 1 : 2}
         className="thread-composer-input"
         placeholder={
           slug === null
-            ? "Reply, @mention a Foreman, or /work…"
-            : "Reply, or /work to make it a Work Item…"
+            ? phone
+              ? "Reply, or @mention a Foreman"
+              : "Reply, @mention a Foreman, or /work…"
+            : phone
+              ? "Reply to the Foreman"
+              : "Reply, or /work to make it a Work Item…"
         }
         value={text}
         {...mention.comboboxProps}
@@ -1258,7 +1504,10 @@ function ReplyComposer({
             title="Send reply"
             disabled={!attachments.canSend(text) || reply.isPending}
           >
-            <Icon name="send" className="size-icon" />
+            <Icon
+              name="send"
+              className={phone ? "size-icon-rail" : "size-icon"}
+            />
           </button>
         )}
       </div>

@@ -756,10 +756,8 @@ export function CancelButton({
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const mutation = useItemMutation(() => cancelItem(item.id));
-  const pr = item.details.pr ?? item.details.specPr;
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <CancelDialog item={item} open={open} onOpenChange={setOpen}>
       <Dialog.Trigger
         className={`ghost flex items-center gap-1 ${label === "Cancel" ? "" : "text-bad"}`}
       >
@@ -769,6 +767,27 @@ export function CancelButton({
         />
         {label}
       </Dialog.Trigger>
+    </CancelDialog>
+  );
+}
+
+/** The confirmation of Cancel, with its trigger, if any, as `children`. */
+export function CancelDialog({
+  item,
+  open,
+  onOpenChange,
+  children,
+}: {
+  item: Item;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children?: ReactNode;
+}) {
+  const mutation = useItemMutation(() => cancelItem(item.id));
+  const pr = item.details.pr ?? item.details.specPr;
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      {children}
       <Dialog.Portal>
         <Dialog.Overlay className="modal-overlay" />
         <Dialog.Content className="modal">
@@ -806,7 +825,9 @@ export function CancelButton({
               className="primary bg-bad"
               disabled={mutation.isPending}
               onClick={() =>
-                mutation.mutate(undefined, { onSuccess: () => setOpen(false) })
+                mutation.mutate(undefined, {
+                  onSuccess: () => onOpenChange(false),
+                })
               }
             >
               Cancel work item
