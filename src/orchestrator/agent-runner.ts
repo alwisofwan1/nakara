@@ -51,6 +51,7 @@ import {
   stageEvidence,
 } from "../runner/evidence.ts";
 import { runVerify, type Verifier } from "../runner/verify.ts";
+import { type CiReader, GH_CI, verifyOnCi } from "./ci-verify.ts";
 import {
   endSnapshots,
   pushedDiff,
@@ -147,6 +148,8 @@ export class AgentRunner {
   private readonly slug: string | undefined;
   /** Runs a repository's verify commands; tests replace it. */
   private readonly verifier: Verifier;
+  /** Reads a pull request's CI for `verifyOnCi`; tests replace it. */
+  private readonly ci: CiReader;
 
   constructor(
     store: Store,
@@ -158,6 +161,7 @@ export class AgentRunner {
     pr: PrIO = GH_PR,
     slug?: string,
     verifier: Verifier = runVerify,
+    ci: CiReader = GH_CI,
   ) {
     this.store = store;
     this.config = config;
@@ -168,6 +172,7 @@ export class AgentRunner {
     this.pr = pr;
     this.slug = slug;
     this.verifier = verifier;
+    this.ci = ci;
   }
 
   /** Items whose verify the Operator re-runs now. */
@@ -1347,33 +1352,43 @@ export class AgentRunner {
     }
     const { config } = plan;
     const started = Date.now();
-    const outcome = await this.verifier({
-      def: plan.def,
-      itemId,
-      runId,
-      owner: config.owner,
-      name: config.name,
-      head: onPr.head.sha,
-      commands: config.commands,
-      runner: config.runner ?? agent.runner,
-      timeoutMs: config.timeoutMs,
-      dirs: this.config,
-      logPath: verifyLogPath(logPath),
-      signal,
-    }).catch(
-      (error: unknown): Awaited<ReturnType<Verifier>> => ({
-        status: "error",
-        commands: [],
-        reason: `Nakara error: ${String(error).slice(0, 1000)}`,
-      }),
-    );
+    const onCi = config.onCi
+      ? await verifyOnCi(this.ci, onPr.prUrl, config.timeoutMs, signal)
+      : null;
+    if (onCi && !onCi.answered && !signal.aborted)
+      log.warn("verify.ci_unanswered", { reason: onCi.reason });
+    const outcome = onCi?.answered
+      ? onCi.outcome
+      : signal.aborted
+        ? null
+        : await this.verifier({
+            def: plan.def,
+            itemId,
+            runId,
+            owner: config.owner,
+            name: config.name,
+            head: onPr.head.sha,
+            commands: config.commands,
+            runner: config.runner ?? agent.runner,
+            timeoutMs: config.timeoutMs,
+            dirs: this.config,
+            logPath: verifyLogPath(logPath),
+            signal,
+          }).catch(
+            (error: unknown): Awaited<ReturnType<Verifier>> => ({
+              status: "error",
+              commands: [],
+              reason: `Nakara error: ${String(error).slice(0, 1000)}`,
+            }),
+          );
     // A stopped run or a shutdown cut the verify short: it decides nothing.
-    if (signal.aborted) {
+    if (signal.aborted || !outcome) {
       log.info("verify.interrupted", {});
       return null;
     }
     log.info("verify.done", {
       status: outcome.status,
+      source: outcome.source,
       failed: outcome.failed,
       reason: outcome.reason,
       duration_ms: Date.now() - started,

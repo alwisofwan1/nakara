@@ -717,6 +717,7 @@ test("the item page shows Nakara's latest verify of an open PR, and whether a re
       status: "failed",
       repo: "acme/widgets",
       head: "3e15a96",
+      ci: false,
       failed: "npm test",
       reason: null,
       runId: 7,

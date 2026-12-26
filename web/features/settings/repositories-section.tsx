@@ -35,6 +35,7 @@ export function RepositoriesSection({
     repositories: string[];
     /** The `verify` commands of each repository that lists any, keyed `owner/name`. */
     verify?: Record<string, string[]>;
+    verifyOnCi?: string[];
     /** The rules of each repository that has any, keyed `owner/name`. */
     rules?: Record<string, RepoRules>;
     revision: string;
@@ -223,9 +224,10 @@ export function RepositoriesSection({
               {row.verify.length > 0 && (
                 <div className="grid gap-1">
                   <p className="text-meta text-muted">
-                    Verify: Nakara runs these on the PR head after each
-                    implementation run, in order, and stops at the first
-                    failure. Edit them in factory.yaml.
+                    {file.verifyOnCi?.includes(row.repo)
+                      ? "Verify: Nakara waits for the pull request's CI after each implementation run. It runs these only when CI gives no answer."
+                      : "Verify: Nakara runs these on the PR head after each implementation run, in order, and stops at the first failure."}{" "}
+                    Edit them in factory.yaml.
                   </p>
                   <ol
                     aria-label={`Verify commands of ${row.repo}`}

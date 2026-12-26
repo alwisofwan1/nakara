@@ -995,6 +995,7 @@ repositories:
       - npm test
     runner: linux-standard      # optional; default: the implement agent's runner; needs a dockerImage
     verifyTimeoutMinutes: 20    # optional; all the commands together, 1-240
+    verifyOnCi: true            # optional; read the PR's CI in place of the commands
 ```
 
 `verify` is a list of at most 20 non-empty strings; anything else is a
@@ -1064,6 +1065,16 @@ Settings page shows each repository's commands read-only; edit them in
   (a paused item resumes); no implementation run starts and no revision is
   spent. It waits while a run of the item is running or queued, since that
   run verifies on its own.
+- **CI as the verify.** With `verifyOnCi: true`, Nakara waits for the pull
+  request's checks after the run and reads them as the verify, so the full
+  suite runs once instead of in the agent, in CI and in Nakara. The
+  implementation agent is told to run only the tests of the code it touched
+  and not to wait for CI. Failed checks reach the foreman with the end of
+  their logs, and count like a failed verify. When the pull request has no
+  checks, they cannot be read, or they do not finish within
+  `verifyTimeoutMinutes`, Nakara runs the `verify` commands instead.
+  **Re-run verify** reads CI again; re-run a flaky job on GitHub first.
+  Best-of-N attempts have no pull request, so they always run the commands.
 - **The live definition.** Every verify reads the repository's `verify`,
   `runner` and `verifyTimeoutMinutes` from the definition live when it
   starts, so a fix reloaded while an implementation run works applies to that

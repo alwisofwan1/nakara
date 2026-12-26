@@ -314,7 +314,9 @@ export interface ItemVerifyDto {
   repo: string;
   /** The short PR head it ran on. */
   head: string;
-  /** The command that failed. */
+  /** Read from the PR's own CI, not run by Nakara. */
+  ci: boolean;
+  /** The command or check that failed. */
   failed: string | null;
   /** Why it could not run. */
   reason: string | null;
@@ -910,6 +912,7 @@ export function readItem(
             status: v.status,
             repo: v.repo,
             head: short(v.head),
+            ci: v.source === "ci",
             failed: v.failed ?? null,
             reason: v.reason ?? null,
             runId: v.runId,

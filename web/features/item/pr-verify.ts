@@ -17,13 +17,13 @@ export function prVerifyLine(
     case "passed":
       return {
         tone: "handoff",
-        text: "Nakara verify passed on",
+        text: verify.ci ? "CI passed on" : "Nakara verify passed on",
         code: verify.head,
       };
     case "failed":
       return {
         tone: "bad",
-        text: "Nakara verify failed:",
+        text: verify.ci ? "CI failed:" : "Nakara verify failed:",
         code: verify.failed ?? "a command",
       };
     case "error":

@@ -702,6 +702,8 @@ export async function readFactoryFile(root: string): Promise<{
   repositories: string[];
   /** The `verify` commands of each `owner/name` that lists any; read-only in Settings. */
   verify: Record<string, string[]>;
+  /** Those of them whose verify is the pull request's own CI. */
+  verifyOnCi: string[];
   /** The Repository Rules of each `owner/name` that has any. */
   rules: Record<string, RepositoryRulesForm>;
   revision: string;
@@ -717,6 +719,7 @@ export async function readFactoryFile(root: string): Promise<{
     owner: string;
     name: string;
     verify?: unknown;
+    verifyOnCi?: unknown;
     baseBranch?: unknown;
     branchName?: unknown;
     meta?: unknown;
@@ -745,6 +748,9 @@ export async function readFactoryFile(root: string): Promise<{
           : [],
       ),
     ),
+    verifyOnCi: repos
+      .filter((r) => r.verifyOnCi === true)
+      .map((r) => `${r.owner}/${r.name}`),
     rules: Object.fromEntries(
       repos
         .filter((r) =>

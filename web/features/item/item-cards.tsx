@@ -502,7 +502,7 @@ export function VerifyCard({ item }: { item: Item }) {
       tone="bad"
       title={
         verify.status === "failed"
-          ? `Verify failed: ${verify.failed ?? "a command"}`
+          ? `${verify.ci ? "CI" : "Verify"} failed: ${verify.failed ?? "a command"}`
           : "Verify could not run"
       }
       subtitle={`${verify.repo} at ${verify.head}`}
@@ -515,11 +515,11 @@ export function VerifyCard({ item }: { item: Item }) {
           params={{ runId: String(verify.runId) }}
           className="text-accent"
         >
-          The output is on run #{verify.runId}.
+          {verify.ci ? "It followed" : "The output is on"} run #{verify.runId}.
         </Link>{" "}
-        If the cause is outside the change (the verify list, a flaky test), fix
-        it and re-run verify: it runs the current definition's commands on the
-        PR head and spends no revision.
+        {verify.ci
+          ? "If the cause is outside the change (a flaky test), re-run the failed job on GitHub, then re-run verify: it reads CI again and spends no revision."
+          : "If the cause is outside the change (the verify list, a flaky test), fix it and re-run verify: it runs the current definition's commands on the PR head and spends no revision."}
       </p>
       <FormError error={rerun.error} />
       <Actions>

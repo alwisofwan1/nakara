@@ -27,6 +27,7 @@ import {
   HARNESS_DEFAULT,
   loadDefinition,
 } from "../definition/load.ts";
+import { CHECKS_NOT_REPORTED, type PrCheck } from "../domain/checks.ts";
 import { type Action, check } from "../domain/policy.ts";
 import type { PrIO } from "../domain/pushed.ts";
 import type { runTurn } from "../harness/claude.ts";
@@ -35,6 +36,7 @@ import type { Verifier, VerifyJob } from "../runner/verify.ts";
 import { readRunDiff } from "../web/run-diff.ts";
 import { AgentRunner } from "./agent-runner.ts";
 import { endAttempt, reportRun } from "./attempts.ts";
+import type { CiReader } from "./ci-verify.ts";
 import { workBranch } from "../domain/repository-plan.ts";
 import { renderEvent } from "./prompts.ts";
 import { policyFor } from "./pull-request-gate.ts";
@@ -110,7 +112,12 @@ async function fixture(t: TestContext, agentName = "implement") {
     status: "queued",
   });
   const worktree = join(config.workDir, `item-${item.id}`, "widgets");
-  const run = (turn: typeof runTurn, pr?: PrIO, verifier?: Verifier) =>
+  const run = (
+    turn: typeof runTurn,
+    pr?: PrIO,
+    verifier?: Verifier,
+    ci?: CiReader,
+  ) =>
     new AgentRunner(
       store,
       config,
@@ -121,6 +128,7 @@ async function fixture(t: TestContext, agentName = "implement") {
       pr,
       undefined,
       verifier,
+      ci,
     ).run(queued);
   const snapshots = (): RepoSnapshot[] =>
     JSON.parse(store.runById(queued.id)?.snapshots ?? "[]");
@@ -575,11 +583,14 @@ async function verifyFixture(
   t: TestContext,
   verify: string[] | undefined,
   outcome: Awaited<ReturnType<Verifier>>,
+  ci?: CiReader,
 ) {
   const f = await fixture(t);
   const PR = "https://github.com/acme/widgets/pull/1";
   f.store.updateItem(f.item.id, { pr_url: PR });
-  f.def.factory.repositories = [{ owner: "acme", name: "widgets", verify }];
+  f.def.factory.repositories = [
+    { owner: "acme", name: "widgets", verify, verifyOnCi: ci !== undefined },
+  ];
   const pr: PrIO = {
     readPrHead: async () => ({
       sha: execFileSync("git", ["rev-parse", "HEAD"], {
@@ -598,6 +609,7 @@ async function verifyFixture(
       jobs.push(job);
       return outcome;
     },
+    ci,
   );
   // biome-ignore lint/style/noNonNullAssertion: The item exists.
   const item = f.store.item(f.item.id)!;
@@ -1498,6 +1510,62 @@ test("Best-of-N (#23): an attempt that pushed no branch, or failed, is out witho
     ["attempts_done"],
   );
 });
+
+const ciReader = (reads: (PrCheck[] | Error)[]): CiReader => ({
+  readPrChecks: async () => {
+    const next = reads.length > 1 ? reads.shift() : reads[0];
+    if (next instanceof Error) throw next;
+    return next ?? [];
+  },
+  readFailedLogs: async () => "AssertionError: 1 !== 2",
+  pollMs: 1,
+  graceMs: 5,
+});
+const RAN: Awaited<ReturnType<Verifier>> = { status: "passed", commands: [] };
+
+test("with verifyOnCi, a passed CI is the verify and Nakara runs no commands", async (t) => {
+  const v = await verifyFixture(
+    t,
+    ["npm test"],
+    RAN,
+    ciReader([
+      new Error("gh is down"),
+      [{ name: "Quality checks", bucket: "pending" }],
+      [{ name: "Quality checks", bucket: "pass" }],
+    ]),
+  );
+  assert.equal(v.jobs.length, 0);
+  assert.match(v.report, /CI passed on acme\/widgets.*:\n- pass `Quality/);
+  assert.ok(v.review().ok);
+});
+
+test("with verifyOnCi, a failed CI holds the review back and hands over its logs", async (t) => {
+  const v = await verifyFixture(
+    t,
+    ["npm test"],
+    RAN,
+    ciReader([[{ name: "Quality checks", bucket: "fail" }]]),
+  );
+  assert.equal(v.jobs.length, 0);
+  assert.match(v.report, /CI FAILED on .*`Quality checks` failed/);
+  assert.match(v.report, /AssertionError: 1 !== 2/);
+  assert.equal(v.review().ok, false);
+  assert.ok(v.followUp().ok);
+});
+
+for (const [why, reads] of [
+  ["no CI", [[]]],
+  ["unreadable checks", [new Error("HTTP 403")]],
+  [
+    "checks that never appear",
+    [[{ name: CHECKS_NOT_REPORTED, bucket: "pending" }]],
+  ],
+] as [string, (PrCheck[] | Error)[]][])
+  test(`with verifyOnCi, ${why} makes Nakara run the commands`, async (t) => {
+    const v = await verifyFixture(t, ["npm test"], RAN, ciReader(reads));
+    assert.deepEqual(v.jobs[0]?.commands, ["npm test"]);
+    assert.match(v.report, /Verify passed on/);
+  });
 
 test("the store knows the last total a session reported", async (t) => {
   const f = await fixture(t);
