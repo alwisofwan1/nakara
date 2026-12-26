@@ -139,7 +139,7 @@ export function EntryRow({
           {entry.kind === "failed" ? entry.label : KIND[entry.kind].tag}
         </span>
       }
-      preview={entry.summary.split("\n", 1)[0] ?? ""}
+      preview={plainLine(entry.summary.split("\n", 1)[0] ?? "")}
     />
   );
 }

@@ -164,9 +164,55 @@
   .ask-chip {
     @apply inline-flex items-center gap-1.5 rounded-chip border border-line bg-bg px-2.5 py-1 text-caption text-text;
   }
-  a.ask-chip:hover,
-  .ask-option:hover:not(:disabled) {
+  a.ask-chip:hover {
     @apply border-attn;
+  }
+  /* The suggested answers: one numbered row each, sent on click. */
+  .ask-options {
+    @apply grid gap-1.5;
+    counter-reset: answer;
+  }
+  .ask-option {
+    @apply flex w-full items-center gap-2.5 rounded-tile border border-line bg-bg px-2.5 py-2 text-left text-control text-text;
+    counter-increment: answer;
+    transition: border-color var(--duration-base) var(--ease-out-quart);
+  }
+  .ask-option::before {
+    content: counter(answer);
+    @apply flex size-tag shrink-0 items-center justify-center rounded-sm bg-attn-soft text-attn text-caption tabular-nums;
+  }
+  .ask-option > span {
+    @apply min-w-0 flex-1;
+    overflow-wrap: anywhere;
+  }
+  .ask-option > svg {
+    @apply shrink-0 text-attn opacity-0;
+    transition: opacity var(--duration-base) var(--ease-out-quart);
+  }
+  .ask-option:is(:hover, :focus-visible):not(:disabled) {
+    @apply border-attn;
+  }
+  .ask-option:is(:hover, :focus-visible):not(:disabled) > svg {
+    @apply opacity-100;
+  }
+  .ask-option:disabled {
+    @apply text-muted;
+  }
+  /* An answer of the Operator's own: one field that grows, its button inside. */
+  .ask-answer {
+    @apply flex items-end gap-2 rounded-tile border border-line2 bg-bg p-1.5;
+  }
+  .ask-answer:focus-within {
+    @apply border-accent;
+    box-shadow: 0 0 0 var(--stroke-halo) var(--color-accent-soft);
+  }
+  .ask-answer textarea {
+    @apply min-w-0 flex-1 resize-none self-center overflow-y-auto bg-bg px-1.5 py-1 text-body outline-none;
+    field-sizing: content;
+    max-height: var(--spacing-composer-max);
+  }
+  .ask-card .markdown :not(pre) > code {
+    @apply bg-bg;
   }
   .ask-chip-ok {
     @apply text-ok;

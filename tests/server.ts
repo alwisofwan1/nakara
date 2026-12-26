@@ -730,7 +730,14 @@ for (const project of ["root", "proxy", "dev"]) {
     source: "manual",
   });
   store.updateItem(question.id, { stage: "planning", status: "waiting_human" });
-  const ask = "Which time should the digest go out, and only on weekdays?";
+  // Written as a Foreman writes: links, code, bold and numbered steps.
+  const ask = [
+    "The digest cannot go out yet: [PR #266](https://github.com/acme/widgets/pull/266) waits for a token with the `workflow` scope.",
+    "To allow it:\n1. Open https://github.com/settings/personal-access-tokens and pick the token in `NAKARA_AGENT_GH_TOKEN`.\n2. Under **Repository permissions**, set **Workflows** to **Read and write**.\n3. Click **Update**, not **Regenerate**, so its value stays the same.",
+    "```sh\ngh auth status --hostname github.com\n```",
+    "See https://github.com/acme/widgets/issues/41 for the history.",
+    "Which time should the digest go out, and only on weekdays?",
+  ].join("\n\n");
   store.addMessage(question.id, "factory", ask);
   store.addApproval(question.id, "question", ask, null, [
     "09:00 UTC on weekdays",
