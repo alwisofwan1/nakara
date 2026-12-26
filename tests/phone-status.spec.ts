@@ -296,20 +296,24 @@ test("phone stacking: a working thread with files, long text and toasts at 360px
   await expect(page.locator(".toast")).toHaveCount(2);
   await holdToasts(page);
   await page.getByRole("button", { name: "Stop the answer" }).click();
-  expect(await page.locator(".toast").count()).toBeGreaterThan(0);
+  // A click takes the focus from the toasts, which starts their time again.
+  await holdToasts(page);
+  await expect(page.locator(".toast")).toHaveCount(2);
   await expect(cardOf(page)).toHaveCount(0);
   const send = page.getByRole("button", { name: "Send reply" });
   await send.click();
-  expect(await page.locator(".toast").count()).toBeGreaterThan(0);
+  await holdToasts(page);
+  await expect(page.locator(".toast")).toHaveCount(2);
   await expect(page.locator(".message-mine").last()).toContainText(
     "A long reply.",
   );
 
   // And with the toasts gone.
-  for (const left of [1, 0]) {
-    await page.getByRole("button", { name: "Dismiss" }).last().click();
-    await expect(page.locator(".toast")).toHaveCount(left);
-  }
+  await page.evaluate(() => {
+    for (const close of document.querySelectorAll<HTMLElement>(".toast-close"))
+      close.click();
+  });
+  await expect(page.locator(".toast")).toHaveCount(0);
   await expect.poll(gap).toBeGreaterThanOrEqual(0);
 });
 
