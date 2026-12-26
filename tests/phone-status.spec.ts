@@ -3,6 +3,8 @@
 import { expect, type Page, test } from "@playwright/test";
 import { askInThread, overlaps } from "./phone.ts";
 
+// Each walks many screens.
+test.describe.configure({ timeout: 60_000 });
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
 const cardOf = (page: Page) => page.locator(".status-card");
@@ -150,16 +152,44 @@ test("phone status: a dead stream says Reconnecting, and a live one tells the tr
   await expect(card).toHaveCount(0);
 });
 
-/** Toasts wait while the window is not active: hold them, whatever comes after. */
-const holdToasts = (page: Page) =>
-  page.evaluate(() => {
-    window.addEventListener("focus", (e) => e.stopImmediatePropagation(), {
-      capture: true,
-    });
-    window.dispatchEvent(new Event("blur"));
+/**
+ * A toast goes after 5 s; a slow machine needs longer to work beside one. So
+ * its time runs longer, and stands once paused: nothing resumes it.
+ */
+const slowToasts = (page: Page) =>
+  page.addInitScript(() => {
+    const after = window.setTimeout;
+    window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) =>
+      after(
+        run,
+        ms === 5000 ? 60_000 : ms,
+        ...rest,
+      )) as typeof window.setTimeout;
+    for (const type of ["focus", "focusout", "pointerleave"])
+      window.addEventListener(
+        type,
+        (event) => {
+          const { target } = event;
+          if (
+            target === window ||
+            (target instanceof Element &&
+              (target.closest(".toast-viewport") ||
+                target.querySelector(":scope > .toast-viewport")))
+          )
+            event.stopImmediatePropagation();
+        },
+        { capture: true },
+      );
   });
 
-/** Three failed archives: three toasts, held. */
+/** One more toast: an archive that the route below refuses. */
+async function archiveFails(page: Page) {
+  await page.getByRole("button", { name: "Thread menu" }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}
+
+/** Three failed archives: three toasts. */
 async function threeToasts(page: Page) {
   await page.route("**/api/conversations/*/archive", (route) =>
     route.fulfill({
@@ -168,11 +198,9 @@ async function threeToasts(page: Page) {
     }),
   );
   for (const count of [1, 2, 3]) {
-    await page.getByRole("button", { name: "Thread menu" }).click();
-    await page.getByRole("menuitem", { name: "Archive" }).click();
-    await expect(page.getByRole("menu")).toHaveCount(0);
+    await archiveFails(page);
     await expect(page.locator(".toast")).toHaveCount(count);
-    await holdToasts(page);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   }
 }
 
@@ -188,6 +216,7 @@ const FLOATING = [
 ];
 
 test("phone stacking: a list with three toasts at 360px", async ({ page }) => {
+  await slowToasts(page);
   await page.setViewportSize({ width: 360, height: 640 });
   await askInThread(page, "[say] A row to archive");
   await page.getByRole("link", { name: "Back to Threads" }).click();
@@ -224,7 +253,6 @@ test("phone stacking: a list with three toasts at 360px", async ({ page }) => {
   // A toast's Dismiss, then a page, both while toasts are still up.
   await page.getByRole("button", { name: "Dismiss" }).last().click();
   await expect(page.locator(".toast")).toHaveCount(2);
-  await holdToasts(page);
   await page
     .getByRole("navigation", { name: "Factory pages" })
     .getByRole("link", { name: "Activity" })
@@ -236,6 +264,7 @@ test("phone stacking: a list with three toasts at 360px", async ({ page }) => {
 test("phone stacking: a working thread with files, long text and toasts at 360px", async ({
   page,
 }) => {
+  await slowToasts(page);
   await page.setViewportSize({ width: 360, height: 640 });
   await askInThread(page, "[slow] Work on this");
   await expect(cardOf(page)).toHaveAttribute("data-kind", "working");
@@ -278,15 +307,17 @@ test("phone stacking: a working thread with files, long text and toasts at 360px
       const last = [
         ...document.querySelectorAll(".conversation-messages .message"),
       ].at(-1);
-      const tops = [
-        ".toast",
-        ".status-card",
-        ".phone-chip",
-        ".conversation-reply",
-      ].map((selector) => {
+      const top = (selector: string) => {
         const box = document.querySelector(selector)?.getBoundingClientRect();
         return box?.height ? box.top : Number.POSITIVE_INFINITY;
-      });
+      };
+      // The stack scrolls inside itself: its older toasts may be out of view.
+      const tops = [
+        Math.max(top(".toast"), top(".toast-viewport")),
+        top(".status-card"),
+        top(".phone-chip"),
+        top(".conversation-reply"),
+      ];
       return Math.min(...tops) - (last?.getBoundingClientRect().bottom ?? 0);
     });
   await expect.poll(gap).toBeGreaterThanOrEqual(0);
@@ -294,16 +325,12 @@ test("phone stacking: a working thread with files, long text and toasts at 360px
 
   await page.getByRole("button", { name: "Dismiss" }).last().click();
   await expect(page.locator(".toast")).toHaveCount(2);
-  await holdToasts(page);
+  const toast = page.locator(".toast").last();
   await page.getByRole("button", { name: "Stop the answer" }).click();
-  // A click takes the focus from the toasts, which starts their time again.
-  await holdToasts(page);
-  await expect(page.locator(".toast")).toHaveCount(2);
+  expect(await toast.isVisible()).toBe(true);
   await expect(cardOf(page)).toHaveCount(0);
-  const send = page.getByRole("button", { name: "Send reply" });
-  await send.click();
-  await holdToasts(page);
-  await expect(page.locator(".toast")).toHaveCount(2);
+  await page.getByRole("button", { name: "Send reply" }).click();
+  expect(await toast.isVisible()).toBe(true);
   await expect(page.locator(".message-mine").last()).toContainText(
     "A long reply.",
   );

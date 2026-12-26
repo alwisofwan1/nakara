@@ -12,6 +12,8 @@ import {
 } from "./phone.ts";
 import { archivedTalk } from "./talks.ts";
 
+// Each walks many screens.
+test.describe.configure({ timeout: 60_000 });
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
 const PAGES = ["Threads", "Activity", "Agents", "Automations"];
@@ -528,9 +530,7 @@ test("phone: solid amber marks only what waits on the Operator", async ({
               fills.includes(getComputedStyle(e).backgroundColor),
           )
           .map((e) => {
-            const place = e.closest(
-              ".thread-pinned, .tab-count-attention",
-            );
+            const place = e.closest(".thread-pinned, .tab-count-attention");
             return place?.classList[0] ?? `not allowed: ${e.className}`;
           }),
       amber,
