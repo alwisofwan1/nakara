@@ -57,6 +57,8 @@ export function readFactorySettings(
       repositories: string[];
       /** The `verify` commands of each repository that lists any, keyed `owner/name`. */
       verify: Record<string, string[]>;
+      /** Those of them whose verify is the pull request's own CI. */
+      verifyOnCi: string[];
       /** The Repository Rules of each repository that has any, keyed `owner/name`; null is Nakara's default. */
       rules: Record<string, RepositoryRulesForm>;
       revision: string;

@@ -137,6 +137,11 @@ const factoryRepo = repoRef.extend({
     .optional(),
   runner: z.string().optional(),
   verifyTimeoutMinutes: z.number().int().min(1).max(240).optional(),
+  /**
+   * Read the PR's own CI as the verify; the `verify` commands run only when
+   * CI gives no answer, so the full suite runs once.
+   */
+  verifyOnCi: z.boolean().optional(),
   /** Where work starts and pull requests go (ADR 0008); GitHub's default branch when absent. */
   baseBranch: z
     .string()

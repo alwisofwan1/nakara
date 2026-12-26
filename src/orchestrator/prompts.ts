@@ -111,13 +111,35 @@ ${ws.setupFailures.map((f) => `- \`${f.slug}\`: \`${f.command}\`: ${JSON.stringi
 `
     : "";
 
+/** What an implementation agent leaves to Nakara, so the full suite runs once and nobody waits twice. */
+const fullSuiteLine = (def: Definition) => {
+  const verified = def.factory.repositories.filter((r) => r.verify?.length);
+  const slugs = (repos: typeof verified) =>
+    repos.map((r) => `\`${r.owner}/${r.name}\``).join(", ");
+  const onCi = verified.filter((r) => r.verifyOnCi);
+  const own = verified.filter((r) => !r.verifyOnCi);
+  const only =
+    "Run only the formatter, the linter, the type check and the tests of the code you touched, never the full suite";
+  return [
+    onCi.length
+      ? `\n- In ${slugs(onCi)}, CI runs the full suite after your push, and Nakara waits for it after your report. ${only}. Do not watch or wait for CI: push, report and end. A CI failure comes back to you as a follow-up with its logs. This goes before any other instruction about CI or the full suite.`
+      : "",
+    own.length
+      ? `\n- In ${slugs(own)}, Nakara runs the full checks on your pushed commit after your report. ${only}.`
+      : "",
+  ].join("");
+};
+
 /** The verify rule, for a factory whose repositories list `verify` commands; empty otherwise. */
 const verifyPolicyLine = (def: Definition) => {
   const repos = def.factory.repositories
     .filter((r) => r.verify?.length)
     .map((r) => `\`${r.owner}/${r.name}\``);
+  const onCi = def.factory.repositories
+    .filter((r) => r.verify?.length && r.verifyOnCi)
+    .map((r) => `\`${r.owner}/${r.name}\``);
   return repos.length
-    ? `- Nakara runs the \`verify\` commands of ${repos.join(", ")} itself on the PR head after an implementation run that reports success with its work on the PR, before you see the report ("Checked by Nakara"). While the latest verify failed, review and handoff are refused: send the implementation agent a follow_up with the failure; it counts toward the revision cap, like a CI failure. A verify that could not run is not a failure: the item waits for the Operator.\n`
+    ? `${onCi.length ? `- For ${onCi.join(", ")}, Nakara waits for the PR's CI and reads its result in place of the \`verify\` commands below. Do not ask the implementation agent to run the full suite or to wait for CI.\n` : ""}- Nakara runs the \`verify\` commands of ${repos.join(", ")} itself on the PR head after an implementation run that reports success with its work on the PR, before you see the report ("Checked by Nakara"). While the latest verify failed, review and handoff are refused: send the implementation agent a follow_up with the failure; it counts toward the revision cap, like a CI failure. A verify that could not run is not a failure: the item waits for the Operator.\n`
     : "";
 };
 
@@ -358,7 +380,7 @@ ${metaBlock(ws, start !== null)}${
 - Add the label \`${def.label}\` to every PR and issue that you create. Create the label first if it is missing: \`gh label create "${def.label}" --force\`.
 - End the body of every issue you create with the line \`<!-- nakara-item: ${item.id} -->\`. It tells the intake the issue belongs to this work item instead of being new work.
 - When a spec PR already exists for this work item, work on its branch and PR. Do not open a second PR.
-- Never merge a PR. Never force-push to the default branch. Do not commit scratch files, logs, or screenshots.`
+- Never merge a PR. Never force-push to the default branch. Do not commit scratch files, logs, or screenshots.${agent.type === "IMPLEMENT" ? fullSuiteLine(def) : ""}`
 }
 ${agentIntegrations(agent)}
 - Report the URLs of every issue and PR that you created or updated.

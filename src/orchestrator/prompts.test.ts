@@ -371,3 +371,29 @@ test("an agent's prompt holds the approved lessons in place of the learnings ski
   // No lessons to show: the prompt stays as it was.
   assert.doesNotMatch(prompt([]), /Lessons this factory learned/);
 });
+
+test("with verifyOnCi, the implementation agent leaves the full suite and the wait to CI", async () => {
+  const loaded = await loadDefinition("factory", HARNESS_DEFAULT);
+  assert.ok(loaded.ok);
+  const def = loaded.definition;
+  const ws = { repos: [] } as unknown as Workspace;
+  const item = { id: 1, title: "T", request: "R" } as unknown as WorkItem;
+  const prompt = (name: string) => {
+    const agent = def.agents.get(name);
+    assert.ok(agent);
+    return agentSystemPrompt(def, agent, ws, item);
+  };
+  const foreman = () => foremanSystemPrompt(def, ws, loadConfig({}).limits);
+  const repo = { owner: "acme", name: "web" };
+  def.factory.repositories = [repo];
+  assert.doesNotMatch(prompt("implement"), /full suite/);
+  def.factory.repositories = [{ ...repo, verify: ["npm test"] }];
+  assert.match(prompt("implement"), /In `acme\/web`, Nakara runs the full/);
+  assert.doesNotMatch(prompt("implement"), /wait for CI/);
+  def.factory.repositories = [
+    { ...repo, verify: ["npm test"], verifyOnCi: true },
+  ];
+  assert.match(prompt("implement"), /Do not watch or wait for CI/);
+  assert.doesNotMatch(prompt("review"), /full suite/);
+  assert.match(foreman(), /For `acme\/web`, Nakara waits for the PR's CI/);
+});

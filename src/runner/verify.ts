@@ -65,6 +65,8 @@ export interface VerifyCommand {
  */
 export interface VerifyOutcome {
   status: "passed" | "failed" | "error";
+  /** `ci`: the PR's own checks, read instead of running the commands. */
+  source?: "ci";
   commands: VerifyCommand[];
   failed?: string;
   /** The last TAIL_LINES lines of the failing command's output, redacted. */

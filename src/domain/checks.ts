@@ -10,6 +10,9 @@ export interface PrCheck {
   link?: string;
 }
 
+/** Stands for the checks of a head whose workflows have reported nothing yet. */
+export const CHECKS_NOT_REPORTED = "Workflow checks not yet reported";
+
 const failedNames = (checks: PrCheck[]): string =>
   checks
     .filter((c) => c.bucket === "fail" || c.bucket === "cancel")
@@ -119,7 +122,7 @@ async function checksNotReported(prUrl: string): Promise<PrCheck[]> {
     (file) =>
       file.type === "blob" && file.path.startsWith(".github/workflows/"),
   )
-    ? [{ name: "Workflow checks not yet reported", bucket: "pending" }]
+    ? [{ name: CHECKS_NOT_REPORTED, bucket: "pending" }]
     : [];
 }
 

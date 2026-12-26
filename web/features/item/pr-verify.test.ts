@@ -8,6 +8,7 @@ const verify = (over: Partial<Verify>): Verify => ({
   status: "passed",
   repo: "acme/widgets",
   head: "1a2b3c4",
+  ci: false,
   failed: null,
   reason: null,
   runId: 1,
@@ -30,6 +31,13 @@ describe("prVerifyLine", () => {
     expect(
       prVerifyLine(verify({ status: "failed", failed: "npm test" })),
     ).toEqual({ tone: "bad", text: "Nakara verify failed:", code: "npm test" });
+  });
+
+  it("names CI when the result is the pull request's own", () => {
+    expect(prVerifyLine(verify({ ci: true }))?.text).toBe("CI passed on");
+    expect(
+      prVerifyLine(verify({ ci: true, status: "failed", failed: "e2e" })),
+    ).toEqual({ tone: "bad", text: "CI failed:", code: "e2e" });
   });
 
   it("falls back to 'a command' when the failed command is unknown", () => {
