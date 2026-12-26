@@ -603,6 +603,7 @@ test("phone: turned with the keyboard open, the composer still meets it", async 
   await expect(page.locator(".status-card")).toBeVisible();
   await page.getByLabel(/^Reply/).focus();
   await page.setViewportSize({ width: 390, height: 544 });
+  await expect(page.locator(":root[data-keyboard]")).toHaveCount(1);
   await page.setViewportSize({ width: 844, height: 200 });
   const stop = page.getByRole("button", { name: "Stop the answer" });
   await expect(stop).toBeInViewport({ ratio: 1 });
