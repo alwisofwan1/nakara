@@ -1,7 +1,7 @@
 // The Foreman's status card on a phone, and what floats over the page (#43):
 // the dock, the navigation and the toasts never cover each other.
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { askInThread, newItem, overlaps } from "./phone.ts";
+import { askInThread, newItem, overlaps, stopAnswer } from "./phone.ts";
 import { archivedTalk } from "./talks.ts";
 
 // Each walks many screens.
@@ -98,6 +98,7 @@ test("phone status: the times are not read out, and motion is opacity and transf
       ),
     )
     .toBe(0);
+  await stopAnswer(page);
 });
 
 test("phone status: Stop ends the card and keeps the words", async ({
@@ -542,6 +543,7 @@ test("phone stacking: toasts leave a Home thread its warning, header and reply a
   await clearWithToasts(page, field, stop);
   await page.setViewportSize({ width: 360, height: 640 });
   await expect(warning).toBeVisible();
+  await stopAnswer(page);
 });
 
 test("phone stacking: the dock follows a bottom inset that comes and goes at 360px", async ({

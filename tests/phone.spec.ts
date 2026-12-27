@@ -9,6 +9,7 @@ import {
   overlaps,
   PHONES,
   pick,
+  stopAnswer,
 } from "./phone.ts";
 import { archivedTalk } from "./talks.ts";
 
@@ -632,6 +633,7 @@ test("phone: the layout starts below 900px", async ({ page }) => {
   await page.setViewportSize({ width: 899, height: 800 });
   await askInThread(page, "[slow] Which layout is this?");
   for (const part of parts) await expect(page.locator(part)).toHaveCount(1);
+  const thread = page.url();
   await page.setViewportSize({ width: 900, height: 800 });
   for (const part of [...parts, ".phone-header"])
     await expect(page.locator(part)).toHaveCount(0);
@@ -642,6 +644,8 @@ test("phone: the layout starts below 900px", async ({ page }) => {
   await expect(page.locator(".bottom-nav, .phone-header")).toHaveCount(0);
   await page.setViewportSize({ width: 899, height: 800 });
   await expect(page.locator(".bottom-nav, .phone-header")).toHaveCount(2);
+  await page.goto(thread);
+  await stopAnswer(page);
 });
 
 /** A token as the browser computes it: backgrounds are compared with this. */
@@ -727,4 +731,5 @@ test("phone: Send alone is violet, only with text, and Stop is ink", async ({
   expect(
     await filled(".thread-foot", await colour(page, "--color-text")),
   ).toEqual(["Stop the answer"]);
+  await stopAnswer(page);
 });
