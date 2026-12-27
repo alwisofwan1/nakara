@@ -177,7 +177,9 @@ test("saving an agent writes agent.md, reloads it and refuses invalid edits", as
     const loadedAt = factory.definition?.loadedAt;
     const unchanged = await put("implement", form);
     assert.equal(unchanged.status, 200);
-    assert.equal(((await unchanged.json()) as { ok: boolean }).ok, true);
+    const same = (await unchanged.json()) as { ok: boolean; revision: string };
+    assert.equal(same.ok, true);
+    assert.equal(same.revision, form.revision);
     assert.equal(factory.definition?.loadedAt, loadedAt);
 
     const changes: string[] = [];
@@ -194,6 +196,8 @@ test("saving an agent writes agent.md, reloads it and refuses invalid edits", as
       ok: true,
       errors: [],
       warnings: [],
+      // The next save continues from this, without reading the agent again.
+      revision: fileRevision(await readFile(path)),
     });
     assert.ok(changes.includes("status"));
     // The next run reads the reloaded definition.

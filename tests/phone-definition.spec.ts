@@ -79,6 +79,39 @@ test("one agent: the tabs, Discard, and two saves in a row", async ({
   await expect(prompt).toHaveValue("The second text.");
 });
 
+test("one agent: a second save, while the reads after the first are interrupted", async ({
+  page,
+  harborDir,
+}) => {
+  const file = join(harborDir, "agents/review/agent.md");
+  await page.goto("./f/harbor/agents/review");
+  const prompt = page.getByRole("textbox", { name: "Prompt" });
+  const save = bar(page).getByRole("button", { name: "Save changes" });
+  const refused: string[] = [];
+  page.on("response", (response) => {
+    if (response.status() === 409) refused.push(response.url());
+  });
+  await prompt.fill("The first text.");
+  const reads = await holdReads(page, "agents/review");
+  await save.click();
+  await prompt.fill("The second text.");
+  await expect.poll(() => readFile(file, "utf8")).toContain("The first text.");
+  // A live event asks again before the save's own read is answered, which
+  // ends that read; no newer one has arrived when the second save goes out.
+  await expect(async () => {
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
+    await expect(save).toBeEnabled({ timeout: 1000 });
+  }).toPass();
+  await save.click();
+  await expect.poll(() => readFile(file, "utf8")).toContain("The second text.");
+  reads.release();
+  await expect(bar(page)).toHaveCount(0);
+  await expect(prompt).toHaveValue("The second text.");
+  expect(refused).toEqual([]);
+});
+
 test("one agent: every setting saved and there after a reload; a conflict reloads", async ({
   page,
   harborDir,

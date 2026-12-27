@@ -115,14 +115,15 @@ function Agent() {
     mutationFn: (json: AgentForm) =>
       saveAgent(slug, name, { ...json, revision: revision ?? "" }),
     onSuccess: async (result, sent) => {
-      await client.invalidateQueries({ queryKey: ["agents"] });
-      // What was typed meanwhile stays, and continues from the file as saved.
-      const now = client.getQueryData(agentQuery(slug, name).queryKey);
-      setDraft((d) =>
-        d && !sameForm(d.form, sent)
-          ? { ...d, revision: now?.revision ?? d.revision }
-          : null,
+      // What was typed meanwhile stays, and continues from the file as saved:
+      // live events can end the read below before it brings the new revision.
+      const { revision } = result;
+      client.setQueryData(agentQuery(slug, name).queryKey, (agent) =>
+        agent ? { ...agent, form: sent, revision } : agent,
       );
+      setDraft((d) => (d ? { ...d, revision } : d));
+      await client.invalidateQueries({ queryKey: ["agents"] });
+      setDraft((d) => (d && !sameForm(d.form, sent) ? d : null));
       toast(
         result.ok
           ? {
