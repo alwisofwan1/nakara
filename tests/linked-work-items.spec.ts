@@ -92,6 +92,8 @@ for (const width of [1440, 390]) {
   test(`a graph of 8 with the longest titles is drafted, made, and goes on without only the part that closed, at ${width}px (#46)`, async ({
     page,
   }, testInfo) => {
+    // Five pages, each with the longest titles.
+    test.slow();
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize({ width, height: 900 });
