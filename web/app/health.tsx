@@ -115,18 +115,8 @@ function ConnectorsLine({
   );
 }
 
-/**
- * The instance's health in the top bar: one pill that names the first
- * problem, and opens to every line (GitHub, live updates, Telegram, slots,
- * backup) and the Setup checks. On a phone (#43) it is a dot, or an alert icon
- * when something is wrong; an open thread shows it only then.
- */
-export function Health({
-  place = "bar",
-}: {
-  /** The top bar, a phone's header, or its thread header. */
-  place?: "bar" | "phone" | "thread";
-}) {
+/** The instance's health: its state in a few words, and what it is made of. */
+export function useHealth() {
   const { data, isError } = useQuery(statusQuery);
   const live = useLiveState();
   // The Setup page's checks run Docker on the server, so the shell asks once
@@ -138,6 +128,108 @@ export function Health({
     refetchOnWindowFocus: false,
   }).data;
   const failing = setup?.counts.fail ?? 0;
+  const summary = data
+    ? healthSummary({
+        githubError: Boolean(data.github?.error),
+        live,
+        backup: { at: data.backup.at, stale: backupStale(data.backup) },
+        failingChecks: failing,
+      })
+    : {
+        tone: (isError ? "bad" : "idle") as Tone,
+        label: isError ? "Status unavailable" : "Loading status…",
+      };
+  return { data, isError, live, failing, summary };
+}
+
+/** Every line of the instance's health. */
+export function HealthLines({
+  health: { data, isError, live },
+  onOpen,
+}: {
+  health: ReturnType<typeof useHealth>;
+  /** A line's link was followed. */
+  onOpen: () => void;
+}) {
+  if (!data)
+    return (
+      <p role="status">
+        {isError ? "Status unavailable. Reconnecting…" : "Loading status…"}
+      </p>
+    );
+  const stale = backupStale(data.backup);
+  return (
+    <ul className="grid gap-2">
+      <GithubLine github={data.github} quota={data.githubQuota} />
+      <StatusLine
+        tone={live === "live" ? "ok" : live === "lost" ? "bad" : "idle"}
+      >
+        Live ·{" "}
+        {live === "live"
+          ? "Connected"
+          : live === "lost"
+            ? "Reconnecting, polling meanwhile"
+            : "Connecting"}
+      </StatusLine>
+      <StatusLine tone={data.telegram.configured ? "ok" : "idle"}>
+        Telegram · {data.telegram.configured ? "Configured" : "Not configured"}
+      </StatusLine>
+      <StatusLine tone="idle">
+        Slots · {data.slots.busy}/{data.slots.total} busy
+      </StatusLine>
+      <StatusLine tone={!data.backup.at || stale ? "bad" : "ok"}>
+        Backup ·{" "}
+        {data.backup.at ? (
+          <>
+            <time dateTime={data.backup.at} title={data.backup.at}>
+              {relativeTime(data.backup.at)}
+            </time>
+            {stale ? " · Stale" : ""}
+          </>
+        ) : (
+          "None yet"
+        )}
+      </StatusLine>
+      {data.connectors && (
+        <ConnectorsLine summary={data.connectors} onOpen={onOpen} />
+      )}
+      {data.mcp && (
+        <StatusLine tone="idle">
+          MCP · {plural(data.mcp.tokens, "token")}
+          {data.mcp.lastCallAt ? (
+            <>
+              , last call{" "}
+              <time dateTime={data.mcp.lastCallAt} title={data.mcp.lastCallAt}>
+                {relativeTime(data.mcp.lastCallAt)}
+              </time>
+            </>
+          ) : (
+            ", no call yet"
+          )}
+        </StatusLine>
+      )}
+    </ul>
+  );
+}
+
+/** What fails of the Setup checks, in words. */
+export const failingChecks = (failing: number) =>
+  `${failing} ${failing === 1 ? "check fails" : "checks fail"}`;
+
+/**
+ * The instance's health in the top bar: one pill that names the first
+ * problem, and opens to every line (GitHub, live updates, Telegram, slots,
+ * backup) and the Setup checks. A phone's thread shows it only while something
+ * is wrong; elsewhere it is behind the avatar on Home.
+ */
+export function Health({
+  place = "bar",
+}: {
+  /** The top bar, or the header of a phone's thread. */
+  place?: "bar" | "thread";
+}) {
+  const health = useHealth();
+  const { failing, summary } = health;
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -159,18 +251,6 @@ export function Health({
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
-  const summary = data
-    ? healthSummary({
-        githubError: Boolean(data.github?.error),
-        live,
-        backup: { at: data.backup.at, stale: backupStale(data.backup) },
-        failingChecks: failing,
-      })
-    : {
-        tone: (isError ? "bad" : "idle") as Tone,
-        label: isError ? "Status unavailable" : "Loading status…",
-      };
-  const stale = data ? backupStale(data.backup) : false;
   // An open panel stays until it is closed, also once the problem has gone.
   if (place === "thread" && !healthInThread(summary.tone) && !open) return null;
   return (
@@ -185,7 +265,7 @@ export function Health({
         data-tone={summary.tone}
         onClick={() => setOpen((v) => !v)}
       >
-        {place !== "bar" && summary.tone === "bad" ? (
+        {place === "thread" ? (
           <span className="phone-alert" aria-hidden="true">
             <Icon name="circle-alert" className="size-icon-rail" />
           </span>
@@ -203,69 +283,7 @@ export function Health({
         aria-label="System status"
         hidden={!open}
       >
-        {data ? (
-          <ul className="grid gap-2">
-            <GithubLine github={data.github} quota={data.githubQuota} />
-            <StatusLine
-              tone={live === "live" ? "ok" : live === "lost" ? "bad" : "idle"}
-            >
-              Live ·{" "}
-              {live === "live"
-                ? "Connected"
-                : live === "lost"
-                  ? "Reconnecting, polling meanwhile"
-                  : "Connecting"}
-            </StatusLine>
-            <StatusLine tone={data.telegram.configured ? "ok" : "idle"}>
-              Telegram ·{" "}
-              {data.telegram.configured ? "Configured" : "Not configured"}
-            </StatusLine>
-            <StatusLine tone="idle">
-              Slots · {data.slots.busy}/{data.slots.total} busy
-            </StatusLine>
-            <StatusLine tone={!data.backup.at || stale ? "bad" : "ok"}>
-              Backup ·{" "}
-              {data.backup.at ? (
-                <>
-                  <time dateTime={data.backup.at} title={data.backup.at}>
-                    {relativeTime(data.backup.at)}
-                  </time>
-                  {stale ? " · Stale" : ""}
-                </>
-              ) : (
-                "None yet"
-              )}
-            </StatusLine>
-            {data.connectors && (
-              <ConnectorsLine
-                summary={data.connectors}
-                onOpen={() => setOpen(false)}
-              />
-            )}
-            {data.mcp && (
-              <StatusLine tone="idle">
-                MCP · {plural(data.mcp.tokens, "token")}
-                {data.mcp.lastCallAt ? (
-                  <>
-                    , last call{" "}
-                    <time
-                      dateTime={data.mcp.lastCallAt}
-                      title={data.mcp.lastCallAt}
-                    >
-                      {relativeTime(data.mcp.lastCallAt)}
-                    </time>
-                  </>
-                ) : (
-                  ", no call yet"
-                )}
-              </StatusLine>
-            )}
-          </ul>
-        ) : (
-          <p role="status">
-            {isError ? "Status unavailable. Reconnecting…" : "Loading status…"}
-          </p>
-        )}
+        <HealthLines health={health} onOpen={() => setOpen(false)} />
         <Link
           className="health-setup"
           to="/setup"
@@ -274,9 +292,7 @@ export function Health({
           <Icon name="wrench" className="size-icon-sm shrink-0" />
           <span className="flex-1">Setup</span>
           {failing > 0 && (
-            <span className="text-bad">
-              {failing} {failing === 1 ? "check fails" : "checks fail"}
-            </span>
+            <span className="text-bad">{failingChecks(failing)}</span>
           )}
         </Link>
       </section>

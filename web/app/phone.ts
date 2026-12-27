@@ -14,17 +14,12 @@ const onResize = (changed: () => void) => {
 };
 
 /** Whether the phone layout applies. The breakpoint is the CSS's (shell.css). */
-export const usePhone = (): boolean =>
-  useSyncExternalStore(
-    onResize,
-    () =>
-      getComputedStyle(document.documentElement)
-        .getPropertyValue("--is-phone")
-        .trim() === "1",
-  );
+export const isPhone = (): boolean =>
+  getComputedStyle(document.documentElement)
+    .getPropertyValue("--is-phone")
+    .trim() === "1";
 
-export const useViewportWidth = (): number =>
-  useSyncExternalStore(onResize, () => innerWidth);
+export const usePhone = (): boolean => useSyncExternalStore(onResize, isPhone);
 
 const FIELD =
   "textarea, select, [contenteditable=true], input:not([type=radio], [type=checkbox], [type=button], [type=submit], [type=file], [type=range])";

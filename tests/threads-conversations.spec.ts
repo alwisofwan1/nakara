@@ -205,9 +205,8 @@ test("Threads: Ask the Foreman by default, a Conversation post, its panel and a 
     fullPage: true,
   });
   await page.evaluate((key) => localStorage.removeItem(key), THEME_KEY);
-  await panel.getByRole("link", { name: "Threads" }).click();
+  await panel.getByRole("link", { name: "Back", exact: true }).click();
   await expect(post).toBeVisible();
-  await expect(page.getByRole("radiogroup", { name: "Show" })).toBeVisible();
   // One line at rest: the choice of mode comes with the focus (#43).
   await composer.click();
   await expect(

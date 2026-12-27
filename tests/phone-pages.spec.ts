@@ -15,12 +15,14 @@ import {
   longAutomations,
 } from "./phone-fixtures.ts";
 import {
+  backOf,
   asksAgain,
   noSidewaysScroll,
   overlaps,
   PHONES,
   pick,
   slowToasts,
+  within,
 } from "./phone.ts";
 
 // Each walks many screens; a failed request is asked again for 7 s first.
@@ -39,10 +41,6 @@ const refuse = (page: Page, path: string) =>
 /** Another test's change asks again, and a failure then takes longer to show. */
 const quiet = (page: Page) => page.route("**/api/events", () => {});
 const head = (page: Page) => page.locator(".phone-head");
-const nav = (page: Page, name: string) =>
-  page
-    .getByRole("navigation", { name: "Factory pages" })
-    .getByRole("link", { name });
 const row = (page: Page, title: string) =>
   page.locator(".phone-item").filter({ hasText: title });
 const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
@@ -76,10 +74,7 @@ async function fits(page: Page, name: string) {
     .evaluateAll((rows) => rows.map((r) => r.scrollWidth - r.clientWidth));
   expect(Math.max(0, ...choices), `${name}: choices`).toBe(0);
   expect(
-    await overlaps(page, [
-      ".phone-head-label > *",
-      ".phone-head-row > .phone-head-pill",
-    ]),
+    await overlaps(page, [".phone-head-body", ".phone-head > :is(a, button)"]),
     name,
   ).toEqual([]);
 }
@@ -281,18 +276,21 @@ test("Agents: the Foreman from the head, an agent from its row, New agent and Ca
   const title = (name: string) =>
     page.getByRole("heading", { level: 1, name, exact: true });
   await expect(title("Agents")).toBeVisible();
-  // The whole head is the Foreman's link, its chevron too.
-  await page.locator(".phone-head-chevron").click();
+  // The Foreman leads, from the head.
+  await page.locator(".phone-head-lead").click();
   await expect(title("foreman")).toBeVisible();
   await expect(page).toHaveURL(/\/agents\/foreman$/);
-  const back = head(page).getByRole("link", { name: "Agents" });
+  const back = backOf(page);
   await back.click();
   await expect(title("Agents")).toBeVisible();
   // The row opens where its text is not, too.
   const chevron = row(page, "implement").locator(".phone-item-chevron");
-  const at = await chevron.boundingBox();
-  await page.touchscreen.tap((at?.x ?? 0) + 8, (at?.y ?? 0) + 8);
-  await expect(title("implement")).toBeVisible();
+  // Again until it opens: the list may still slide in.
+  await expect(async () => {
+    const at = await chevron.boundingBox({ timeout: 500 });
+    await page.touchscreen.tap((at?.x ?? 0) + 8, (at?.y ?? 0) + 8);
+    await expect(title("implement")).toBeVisible({ timeout: 1000 });
+  }).toPass();
   await back.click();
   await page.getByRole("link", { name: "New agent" }).click();
   await expect(title("New agent")).toBeVisible();
@@ -326,13 +324,23 @@ test("thread and back: Activity as it was, from the arrow, Back, and a reload", 
   await stage.click();
   const target = row(page, "Closed item 20");
   await target.scrollIntoViewIfNeeded();
-  const was = await scrollY(page);
-  expect(was).toBeGreaterThan(100);
-
-  const arrow = page.getByRole("link", { name: "Back to Activity" });
+  // Where the list stood at the tap: a click may scroll its row first.
+  await page.evaluate(() =>
+    addEventListener(
+      "click",
+      () => Object.assign(window, { left: window.scrollY }),
+      true,
+    ),
+  );
+  let was = 0;
+  const arrow = backOf(page);
   const open = async () => {
     await target.getByRole("link").first().click();
     await expect(page).toHaveURL(/\/threads\?item=\d+/);
+    was = await page.evaluate(
+      () => (window as unknown as { left: number }).left,
+    );
+    expect(was).toBeGreaterThan(100);
     await expect(arrow).toBeVisible();
   };
   const asItWas = async () => {
@@ -361,10 +369,9 @@ test("thread and back: Activity as it was, from the arrow, Back, and a reload", 
   await expect(page).toHaveURL(/\/activity\?source=manual$/);
 
   await page.goto("./f/default/threads");
-  await page.locator(".phone-row a").first().click();
-  await expect(
-    page.getByRole("link", { name: "Back to Threads" }),
-  ).toBeVisible();
+  await page.locator(".thread-post a").first().click();
+  await backOf(page).click();
+  await expect(page).toHaveURL(/\/threads$/);
 });
 
 test("thread and back: from an automation's recent items", async ({ page }) => {
@@ -377,9 +384,16 @@ test("thread and back: from an automation's recent items", async ({ page }) => {
     .getByRole("link", { name: /Smoke test work item/ })
     .click();
   await expect(page).toHaveURL(/\/threads\?item=\d+/);
-  await page.getByRole("link", { name: "Back to Automations" }).click();
+  await expect(page.locator(".phone-thread-title")).toBeVisible();
+  // Back to the details it was opened from, and then to the list.
+  await backOf(page).click();
   await expect(page).toHaveURL(/\/automations$/);
-  await expect(row(page, "issue-labeled")).toBeVisible();
+  await expect(page.locator(".automation-pane")).toBeVisible();
+  await backOf(page).click();
+  await expect(page.locator(".automation-pane")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "issue-labeled", exact: true }),
+  ).toBeFocused();
 });
 
 test("details open where the Operator looks, and close to the same row", async ({
@@ -389,7 +403,7 @@ test("details open where the Operator looks, and close to the same row", async (
   await page.goto("./f/default/automations");
   const pane = page.locator(".automation-pane");
   const list = page.locator(".phone-item");
-  const back = head(page).getByRole("link", { name: "Automations" });
+  const back = backOf(page);
   const name = list.last().locator(".phone-item-open");
   await expect(name).toBeVisible();
   const title = (await name.textContent()) ?? "";
@@ -397,7 +411,6 @@ test("details open where the Operator looks, and close to the same row", async (
     ["the back link", () => back.click()],
     ["Escape", () => page.keyboard.press("Escape")],
     ["Back", () => page.goBack()],
-    ["the navigation", () => nav(page, "Automations").click()],
   ];
   for (const [how, close] of closers) {
     await name.scrollIntoViewIfNeeded();
@@ -435,21 +448,6 @@ test("details open where the Operator looks, and close to the same row", async (
     await expect(page).toHaveURL(/\/f\/default\/automations$/);
     await expect(add, how).toBeFocused();
   }
-
-  // New work over the details keeps them and what is typed in them.
-  await name.click();
-  const text = pane.getByLabel(/^Instructions/);
-  await text.fill("Not saved yet.");
-  await page.getByRole("button", { name: "New work" }).click();
-  const work = page.getByRole("dialog", { name: "New work" });
-  await expect(work).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(work).toHaveCount(0);
-  await expect(text).toHaveValue("Not saved yet.");
-  await back.click();
-  await expect(pane).toHaveCount(0);
-  await expect(name).toBeFocused();
-  await expect(page).toHaveURL(/\/f\/default\/automations$/);
 });
 
 test("details survive a turn past the breakpoint, and still close", async ({
@@ -466,7 +464,7 @@ test("details survive a turn past the breakpoint, and still close", async ({
   await expect(pane).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("table")).toHaveCount(0);
-  await head(page).getByRole("link", { name: "Automations" }).click();
+  await backOf(page).click();
   await expect(pane).toHaveCount(0);
   // A reload with details open shows the list, and Back leaves the page.
   await page
@@ -725,11 +723,7 @@ test("phone stacking: the last row and the last button clear the dock, toasts an
       .poll(async () => {
         await page.evaluate(() => window.scrollTo(0, 1e6));
         return last.evaluate((element) => {
-          const tops = [
-            ".toast-viewport .toast",
-            ".phone-save-bar",
-            ".bottom-nav",
-          ]
+          const tops = [".toast-viewport .toast", ".phone-save-bar"]
             .flatMap((s) => [...document.querySelectorAll(s)])
             .map((e) => e.getBoundingClientRect())
             .filter(({ height }) => height > 0)
@@ -745,20 +739,20 @@ test("phone stacking: the last row and the last button clear the dock, toasts an
       ["Automations", ".phone-item"],
     ];
     for (const [name, last] of lists) {
-      await nav(page, name).click();
+      await within(page, `/f/default/${name.toLowerCase()}`);
       await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
       await clear(page.locator(last).last());
     }
     // The forms.
     await page.locator(".phone-item-open").last().click();
     await clear(page.getByRole("button", { name: "Delete", exact: true }));
-    await nav(page, "Automations").click();
+    await within(page, "/f/default/automations");
     await page.getByRole("button", { name: "New automation" }).click();
     await clear(page.getByRole("button", { name: "Create automation" }));
-    await nav(page, "Agents").click();
+    await within(page, "/f/default/agents");
     await page.getByRole("link", { name: "New agent" }).click();
     await clear(page.getByRole("button", { name: "Create agent" }));
-    await nav(page, "Agents").click();
+    await within(page, "/f/default/agents");
     await row(page, "implement").getByRole("link").click();
     await page.getByRole("tab", { name: "Settings" }).click();
     await clear(page.getByRole("button", { name: "Delete agent" }));
@@ -884,7 +878,7 @@ for (const colorScheme of ["light", "dark"] as const)
     await page.emulateMedia({ colorScheme });
     await answer(page, "items", await longActivity(page));
     const edges: Record<string, string[]> = {
-      Activity: [".phone-head-pill"],
+      Activity: [".phone-head button"],
       "an agent, unsaved": [".phone-page .input", ".phone-save-bar .ghost"],
       Automations: [
         ".automation-switch:checked",
@@ -903,17 +897,6 @@ for (const colorScheme of ["light", "dark"] as const)
     await page.goto("./f/default/automations");
     await expect(page.locator(".phone-state")).toBeVisible({ timeout: 25_000 });
     expect(await lowContrastTexts(page)).toEqual([]);
-    // The ring is violet on the sheet and white on the field.
-    const ring = (selector: string) =>
-      page.locator(selector).evaluate((element) => {
-        (element as HTMLElement).focus();
-        return getComputedStyle(element).outlineColor;
-      });
-    await page.goto("./f/default/agents/new");
-    await page.keyboard.press("Tab");
-    expect(await ring(".phone-head-label a")).toBe(
-      await head(page).evaluate((e) => getComputedStyle(e).color),
-    );
   });
 
 test("a desktop keeps its page: no head, no history entry, rows open the item", async ({

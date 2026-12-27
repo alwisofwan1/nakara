@@ -77,13 +77,16 @@ function byDay(
  * The feed in chat order (#230): every post where it began, as in Slack, by
  * day, oldest first, so the newest sits by the composer. Done Work Items stay
  * in their day, apart; open ones waiting on the Operator leave the timeline
- * for the Needs you strip. A Conversation is never in Needs you (#183 Q2).
+ * for the Needs you strip, unless there is none (`pinned` false). A
+ * Conversation is never in Needs you (#183 Q2).
  */
 export function feedTimeline(
   items: readonly ThreadItemDto[],
   conversations: readonly ConversationSummaryDto[],
   filter: Filter,
   now: number,
+  /** False on a phone: a waiting post stays where it began. */
+  pinned = true,
 ): FeedTimeline {
   const shownItems =
     filter === "conversations" || filter === "archived" ? [] : items;
@@ -92,7 +95,7 @@ export function feedTimeline(
   const needsYou: Entry[] = [];
   const timeline: Entry[] = shownTalks.map(conversationEntry);
   for (const item of shownItems) {
-    if (item.group !== "complete" && item.needsYou.kind !== "none")
+    if (pinned && item.group !== "complete" && item.needsYou.kind !== "none")
       needsYou.push(itemEntry(item));
     else timeline.push(itemEntry(item));
   }

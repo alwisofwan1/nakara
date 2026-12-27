@@ -23,6 +23,7 @@ import { AGENT_TILE } from "../../app/sidebar";
 import { useToast } from "../../app/toast";
 import { useConversationDeltas } from "../../app/live-events";
 import { useDocked, useKeyboardOpen, usePhone } from "../../app/phone";
+import { useBack } from "../../app/phone-bar";
 import { useStickInElement } from "../../lib/stick-in-element";
 import {
   ApiError,
@@ -64,7 +65,6 @@ import { lastChange } from "./foreman-status";
 import { ForemanStatusCard } from "./foreman-status-card";
 import { NewBelow } from "./new-below";
 import { OperatorBubble, Time } from "./operator-bubble";
-import { PhoneRow } from "./phone-row";
 import { PhoneThreadHeader } from "./phone-thread-header";
 import { threadMenu } from "./thread-menu";
 import { connectorProblems, toolLabel, toolsLine, toolsOf } from "./tools";
@@ -106,8 +106,9 @@ function FeedLink({
   title?: string;
 }) {
   const search = conversation === undefined ? {} : { conversation };
+  const all = usePhone() ? "/all" : "/home";
   return slug === null ? (
-    <Link to="/home" search={search} resetScroll={false} {...rest}>
+    <Link to={all} search={search} resetScroll={false} {...rest}>
       {children}
     </Link>
   ) : (
@@ -251,16 +252,6 @@ export function ConversationPost({
   // Unread while the Foreman or Nakara wrote past the read mark (#183); the
   // open one is being read.
   const unread = conversation.unread > 0 && !selected;
-  const phone = usePhone();
-  if (phone)
-    return (
-      <PhoneConversationPost
-        slug={slug}
-        conversation={conversation}
-        selected={selected}
-        unread={unread}
-      />
-    );
   if (conversation.report)
     return (
       <ReportPost
@@ -374,79 +365,6 @@ export function ConversationPost({
   );
 }
 
-/**
- * A Conversation as a phone's row (#43): the number of new messages on its
- * disc, its title, its replies and time, then the tags a post has.
- */
-function PhoneConversationPost({
-  slug,
-  conversation,
-  selected,
-  unread,
-}: {
-  slug: string | null;
-  conversation: ConversationSummaryDto;
-  selected: boolean;
-  unread: boolean;
-}) {
-  const { report, workItems, files, offerWaiting, replyCount } = conversation;
-  return (
-    <PhoneRow
-      id={conversationPostId(conversation.id)}
-      className="thread-post-conversation"
-      selected={selected}
-      icon={report ? "chart" : "message-square"}
-      unread={unread ? conversation.unread : 0}
-      title={
-        <FeedLink
-          slug={slug}
-          conversation={conversation.id}
-          aria-current={selected ? "page" : undefined}
-        >
-          {conversation.title}
-        </FeedLink>
-      }
-      facts={[
-        report && "Report",
-        // At Home, whose Foremen answered.
-        slug === null &&
-          conversation.foremen.map((factory) => `#${factory}`).join(" "),
-        unread ? (
-          <>
-            <b>{conversation.unread} new</b>
-            {replyCount > 0 && ` of ${replies(replyCount)}`}
-          </>
-        ) : (
-          replyCount > 0 && replies(replyCount)
-        ),
-      ]}
-      at={conversation.lastMessage?.createdAt ?? conversation.createdAt}
-      tags={[
-        offerWaiting && (
-          <li key="offer" className="thread-tag thread-tag-offer">
-            <Icon name="sparkles" className="size-icon-sm" />
-            Offer waiting
-          </li>
-        ),
-        files > 0 && (
-          <li key="files" className="thread-tag tabular-nums">
-            <Icon name="paperclip" className="size-icon-sm" />
-            {files}
-            <span className="sr-only">{files === 1 ? " file" : " files"}</span>
-          </li>
-        ),
-        ...workItems.map((itemId) => (
-          <li key={itemId} className="thread-tag tabular-nums">
-            → #{itemId}
-          </li>
-        )),
-      ]}
-    >
-      {report && <ReportCard report={report} />}
-    </PhoneRow>
-  );
-}
-
 /** A report posted with /report or by the daily digest: the card is the post (#146). */
 function ReportPost({
   slug,
@@ -556,15 +474,18 @@ export function ConversationPanel({
     if (streaming && ended.has(streaming.turnId)) setStreaming(null);
   }, [ended, streaming]);
   const navigate = useNavigate();
+  const { back } = useBack();
   const close = () =>
-    void (slug === null
-      ? navigate({ to: "/home", search: {}, resetScroll: false })
-      : navigate({
-          to: "/f/$slug/threads",
-          params: { slug },
-          search: {},
-          resetScroll: false,
-        }));
+    phone
+      ? back()
+      : void (slug === null
+          ? navigate({ to: "/home", search: {}, resetScroll: false })
+          : navigate({
+              to: "/f/$slug/threads",
+              params: { slug },
+              search: {},
+              resetScroll: false,
+            }));
   // Escape closes the panel, unless a field wants it.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
@@ -642,7 +563,6 @@ export function ConversationPanel({
     <PhoneRename rename={rename} />
   ) : (
     <PhoneThreadHeader
-      slug={slug}
       title={data?.conversation.title ?? "Conversation"}
       facts={facts.join(" · ")}
       entries={

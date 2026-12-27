@@ -13,7 +13,6 @@ import { useState } from "react";
 import { Pending, RouteError } from "../app/fallbacks";
 import { usePhone } from "../app/phone";
 import {
-  BackLabel,
   PhoneHead,
   PhonePending,
   PhoneRouteError,
@@ -44,19 +43,8 @@ export const Route = createFileRoute("/f/$slug/agents/$name")({
   staticData: { title: "Agents" },
 });
 
-const backToAgents = (slug: string) => (
-  <Link to="/f/$slug/agents" params={{ slug }}>
-    <BackLabel>Agents</BackLabel>
-  </Link>
-);
-
 function AgentPending() {
-  const { slug } = Route.useParams();
-  return usePhone() ? (
-    <PhonePending label="Agents" back={backToAgents(slug)} />
-  ) : (
-    <Pending />
-  );
+  return usePhone() ? <PhonePending label="Agents" deeper /> : <Pending />;
 }
 
 function AgentError(props: ErrorComponentProps) {
@@ -64,7 +52,7 @@ function AgentError(props: ErrorComponentProps) {
   return usePhone() ? (
     <PhoneRouteError
       label="Agents"
-      back={backToAgents(slug)}
+      deeper
       title="Agent unavailable"
       error={props.error}
       load={(client) =>
@@ -244,12 +232,7 @@ function Agent() {
   return (
     <section className={phone ? "phone-page" : undefined}>
       {phone ? (
-        <PhoneHead
-          label="Agents"
-          back={backToAgents(slug)}
-          main={name}
-          note={data.description}
-        />
+        <PhoneHead label="Agents" deeper main={name} note={data.description} />
       ) : (
         <>
           {desktopHead()}

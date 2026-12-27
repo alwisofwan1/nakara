@@ -169,7 +169,8 @@ for (const theme of ["light", "dark"] as const) {
 
     // 390px: the list or the thread, one at a time, with a way back.
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(list).toBeVisible();
+    const phoneList = page.locator(".inbox-list");
+    await expect(phoneList).toBeVisible();
     await expect(
       page.getByRole("region", { name: "Pick a Work Item" }),
     ).toBeHidden();
@@ -178,22 +179,20 @@ for (const theme of ["light", "dark"] as const) {
       path: testInfo.outputPath(`inbox-mobile-${theme}.png`),
       fullPage: true,
     });
-    await row(page, "Smoke test work item").click();
-    const mobileThread = page.getByRole("complementary", {
-      name: /^Work item #/,
-    });
-    await expect(
-      mobileThread.getByRole("heading", { name: "Smoke test work item" }),
-    ).toBeVisible();
-    await expect(list).toBeHidden();
+    await phoneList.getByRole("link", { name: /Smoke test work item/ }).click();
+    // The thread in its channel; Back is the list.
+    await expect(page).toHaveURL(/\/f\/default\/threads\?item=\d+$/);
+    await expect(page.locator(".phone-thread-title")).toHaveText(
+      "Smoke test work item",
+    );
+    await expect(phoneList).toBeHidden();
     expect(await noHorizontalScroll(page)).toBe(true);
     await page.screenshot({
       path: testInfo.outputPath(`inbox-thread-mobile-${theme}.png`),
     });
-    await mobileThread.getByRole("link", { name: "Inbox" }).click();
-    await expect(page).not.toHaveURL(/item=/);
-    await expect(list).toBeVisible();
-    await expect(mobileThread).toHaveCount(0);
+    await page.getByRole("link", { name: "Back", exact: true }).click();
+    await expect(page).toHaveURL(/\/inbox$/);
+    await expect(phoneList).toBeVisible();
     expect(errors).toEqual([]);
   });
 }

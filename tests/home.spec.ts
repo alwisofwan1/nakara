@@ -20,10 +20,13 @@ for (const width of [1440, 390]) {
         .getByRole("navigation", { name: "Main" })
         .getByRole("link", { name: "Home" })
         .click();
-    else await page.goto("./home");
-    await expect(page).toHaveURL(/\/home$/);
+    else await page.goto("./all");
+    await expect(page).toHaveURL(width > 390 ? /\/home$/ : /\/all$/);
+    // On a phone it is the channel # all.
     await expect(
-      page.getByRole("heading", { name: "Home", exact: true }),
+      width > 390
+        ? page.getByRole("heading", { name: "Home", exact: true })
+        : page.getByRole("button", { name: /# all/ }),
     ).toBeVisible();
 
     // The daily digest is a post of its own, with a row per factory.
@@ -115,6 +118,7 @@ test.describe("Home's archive", () => {
           archivedAt: string | null;
         };
       await page.goto(`./home?conversation=${id}`);
+      await expect(page).toHaveURL(new RegExp(`/all\\?conversation=${id}$`));
       const title = page.locator(".phone-thread-title");
       const field = page.getByRole("textbox", { name: "Conversation title" });
       await expect(title).toHaveText("Home notes");
@@ -143,9 +147,9 @@ test.describe("Home's archive", () => {
       await page.getByRole("menuitem", { name: "Archive" }).click();
       const archived = async () => (await stored()).archivedAt !== null;
       await expect.poll(archived).toBe(true);
-      await expect(page.locator(".phone-header-facts")).toContainText(
-        "Archived",
-      );
+      await expect(
+        page.locator(".phone-thread-header .phone-header-facts"),
+      ).toContainText("Archived");
       await page.reload();
       await pick(page, "Thread menu", "Unarchive");
       await expect.poll(archived).toBe(false);
@@ -155,7 +159,7 @@ test.describe("Home's archive", () => {
       await pick(page, "Thread menu", "Delete permanently");
       const dialog = page.getByRole("dialog");
       await dialog.getByRole("button", { name: /^Delete/ }).click();
-      await expect(page).toHaveURL(/\/home$/);
+      await expect(page).toHaveURL(/\/all$/);
       await expect(homeComposer(page)).toBeVisible();
       await expect(page.locator(".thread-panel")).toHaveCount(0);
       expect((await page.request.get(url)).status()).toBe(404);

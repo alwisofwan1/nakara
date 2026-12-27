@@ -55,10 +55,10 @@ import {
 import { useFactoryMention } from "./factory-mention";
 import { loadedPosts, Older } from "./older";
 import { useFactories } from "../../app/factory";
-import { useDocked, usePhone, useViewportWidth } from "../../app/phone";
-import { showFilterCounts } from "../../app/phone-layout";
+import { useDocked, usePhone } from "../../app/phone";
+import { useBack } from "../../app/phone-bar";
 import { composerExpanded } from "./composer-layout";
-import { PhoneRow } from "./phone-row";
+import { FactoryBar } from "./channel-bar";
 import { PhoneThreadHeader } from "./phone-thread-header";
 import { threadMenu } from "./thread-menu";
 import { useComposerTall } from "./use-composer-tall";
@@ -154,15 +154,14 @@ export function Threads({
   const now = useNow(60_000);
   const [filter, setFilter] = useState<Filter>("all");
   const phone = usePhone();
-  const width = useViewportWidth();
   // The confirmation of Delete all archived (#237).
   const [deleting, setDeleting] = useState(false);
   const navigate = useNavigate();
   const { items: allItems, conversations: allTalks } = loadedPosts(data);
   const totals = data?.pages[0]?.totals ?? { items: 0, conversations: 0 };
-  const timeline = feedTimeline(allItems, allTalks, filter, now);
+  const timeline = feedTimeline(allItems, allTalks, filter, now, !phone);
   const needsYou = feedTimeline(
-    activity?.items ?? [],
+    phone ? [] : (activity?.items ?? []),
     [],
     filter,
     now,
@@ -263,14 +262,6 @@ export function Threads({
     ["conversations", "Conversations", totals.conversations],
     ["archived", "Archived", archived.length],
   ];
-  // On a narrow phone only the selected filter has room for its count (#43).
-  const everyCount =
-    !phone ||
-    showFilterCounts({
-      width,
-      digits: filters.map(([, , count]) => count).join("").length,
-    });
-
   const renderEntry = (entry: Entry) =>
     entry.kind === "item" ? (
       <Post
@@ -316,7 +307,20 @@ export function Threads({
         <h1 id={`${slug}-threads`} className="sr-only">
           Threads
         </h1>
+        {phone && (
+          <FactoryBar
+            slug={slug}
+            filter={filter}
+            filters={filters.map(([value, label, count]) => ({
+              value,
+              label,
+              count,
+            }))}
+            onFilter={setFilter}
+          />
+        )}
         {loaded &&
+          !phone &&
           (totals.items > 0 ||
             totals.conversations > 0 ||
             archived.length > 0) && (
@@ -331,17 +335,13 @@ export function Threads({
                   label: (
                     <>
                       {label}
-                      {(everyCount || value === filter) && (
-                        <span className="segmented-count">{count}</span>
-                      )}
+                      <span className="segmented-count">{count}</span>
                     </>
                   ),
                 }))}
               />
               {filter !== "archived" && needsYou.length > 0 && (
-                <div className="thread-pinned-area">
-                  <NeedsYou slug={slug} entries={needsYou} />
-                </div>
+                <NeedsYou slug={slug} entries={needsYou} />
               )}
             </div>
           )}
@@ -448,7 +448,6 @@ function NeedsYou({
 }) {
   const id = useId();
   const [open, setOpen] = useState(entries.length <= 3);
-  const phone = usePhone();
   return (
     <nav className="thread-pinned" aria-labelledby={`${id}-label`}>
       <button
@@ -459,10 +458,7 @@ function NeedsYou({
         aria-controls={id}
         onClick={() => setOpen(!open)}
       >
-        <Icon
-          name="circle-alert"
-          className={phone ? "size-icon-rail" : "size-icon-sm"}
-        />
+        <Icon name="circle-alert" className="size-icon-sm" />
         Needs you
         <span className="segmented-count">{entries.length}</span>
         <Icon
@@ -487,11 +483,7 @@ function NeedsYou({
                     {entry.item.title}
                   </span>
                   <span
-                    className={
-                      phone
-                        ? "thread-pinned-state"
-                        : `chip ${TONE[NEEDS_YOU_TONE[entry.item.needsYou.kind]]}`
-                    }
+                    className={`chip ${TONE[NEEDS_YOU_TONE[entry.item.needsYou.kind]]}`}
                   >
                     {entry.item.needsYou.label}
                   </span>
@@ -591,52 +583,6 @@ function Post({
   const pr =
     thread.pr &&
     `PR ${thread.pr.label}${thread.pr.merged ? " merged" : closed ? "" : " open"}`;
-  if (usePhone())
-    return (
-      <PhoneRow
-        id={postId(item.id)}
-        selected={selected}
-        attention={waiting}
-        icon={
-          item.source === "schedule"
-            ? "clock"
-            : thread.pr?.merged
-              ? "git-merge"
-              : "git-pull-request"
-        }
-        running={item.agent.running}
-        title={link}
-        facts={[
-          `#${item.id}`,
-          !you && `${thread.poster} via ${INTAKE[item.source]}`,
-          stage.label,
-          item.agent.running && `${item.agent.name} running`,
-          pr,
-          thread.replies > 0 && replies,
-        ]}
-        at={thread.lastReplyAt ?? thread.createdAt}
-        tags={[
-          waiting && (
-            <li key="needs" className="thread-tag thread-tag-offer">
-              <Icon name="circle-alert" className="size-icon-sm" />
-              <span className="sr-only">Needs you: </span>
-              {item.needsYou.label}
-            </li>
-          ),
-          thread.repo && (
-            <li key="repo" className="thread-tag font-mono">
-              {thread.repo}
-            </li>
-          ),
-          waitsFor && (
-            <li key="waits" className="thread-tag">
-              <Icon name="link" className="size-icon-sm" />
-              {waitsFor}
-            </li>
-          ),
-        ]}
-      />
-    );
   return (
     <article
       id={postId(item.id)}
@@ -741,13 +687,17 @@ function Post({
 function ThreadPanel({ slug, id }: { slug: string; id: number }) {
   const { data, error } = useQuery(itemQuery(id));
   const navigate = useNavigate();
+  const phone = usePhone();
+  const { back } = useBack();
   const close = () =>
-    void navigate({
-      to: "/f/$slug/threads",
-      params: { slug },
-      search: {},
-      resetScroll: false,
-    });
+    phone
+      ? back()
+      : void navigate({
+          to: "/f/$slug/threads",
+          params: { slug },
+          search: {},
+          resetScroll: false,
+        });
   // Escape closes the panel, unless a field or an open menu wants it.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
@@ -758,7 +708,6 @@ function ThreadPanel({ slug, id }: { slug: string; id: number }) {
     )
       close();
   };
-  const phone = usePhone();
   const [dialog, setDialog] = useState<"details" | "cancel" | null>(null);
   const closeDialog = (open: boolean) => !open && setDialog(null);
   return (
@@ -775,7 +724,6 @@ function ThreadPanel({ slug, id }: { slug: string; id: number }) {
       {phone ? (
         <>
           <PhoneThreadHeader
-            slug={slug}
             title={data?.title ?? `Work Item #${id}`}
             facts={
               data &&

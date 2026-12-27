@@ -13,11 +13,14 @@ export function usePane({
   phone,
   pane,
   onClose,
+  from,
 }: {
   phone: boolean;
   /** What is open; null for nothing. */
   pane: string | null;
   onClose: () => void;
+  /** The list behind a pane that is open from the start. */
+  from?: { scrollY: number; focus: string } | "" | undefined;
 }) {
   const navigate = useNavigate();
   const router = useRouter();
@@ -27,7 +30,7 @@ export function usePane({
   // On its way to another page this one is still here, and changes nothing.
   const here = /\/automations\/?$/.test(at.pathname);
   const opening = useRef<{ pushed: boolean; at: number | undefined }>(null);
-  const list = useRef({ scrollY: 0, focus: "" });
+  const list = useRef(from || { scrollY: 0, focus: "" });
 
   useEffect(() => {
     if (!here) return;

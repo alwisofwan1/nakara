@@ -69,7 +69,7 @@ export async function noSidewaysScroll(page: Page) {
       left = Math.max(left, window.scrollX);
     }
     for (const row of document.querySelectorAll(
-      ".phone-row, .conversation-messages > *, .conversation > *",
+      ".phone-row, .thread-post, .conversation-messages > *, .conversation > *",
     )) {
       row.scrollIntoView({ block: "center" });
       root.scrollLeft = 1000;
@@ -107,6 +107,28 @@ export async function overlaps(page: Page, selectors: string[]) {
     );
   }, selectors);
 }
+
+/** A phone's Back, from any page that is not over the bar. */
+export const backOf = (page: Page) =>
+  page
+    .getByRole("link", { name: "Back", exact: true })
+    .filter({ visible: true });
+
+/** Open a page of the factory from its channel's details. */
+export async function channelPage(page: Page, name: string) {
+  await page.locator(".phone-channel").click();
+  await page
+    .getByRole("navigation", { name: "Factory pages" })
+    .getByRole("link", { name })
+    .click();
+}
+
+/** Go to a path of the app without a reload, so its toasts come along. */
+export const within = (page: Page, path: string) =>
+  page.evaluate((to) => {
+    history.pushState({}, "", to);
+    dispatchEvent(new PopStateEvent("popstate"));
+  }, path);
 
 /** Pick an entry of a menu that a button opens. */
 export async function pick(page: Page, button: string, entry: string | RegExp) {

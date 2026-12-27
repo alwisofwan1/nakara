@@ -15,51 +15,39 @@ import {
 } from "./phone-page-state";
 
 /**
- * The top of a phone's page, on the violet field under the header (#44): a
- * small label with at most one action, a main line and a note. An absent or
- * empty part takes no room (phone-pages.css).
+ * The top of a phone's page (#44), under the shell's bar: a main line, a note
+ * and at most one action. The bar shows the page's name; it is said here for
+ * screen readers. An empty part takes no room (phone-pages.css).
  */
 export function PhoneHead({
   label,
-  back,
+  deeper = false,
   main,
   note,
   action,
 }: {
   label: string;
-  /** Set on a page one tap deeper: the label is then this link, and `main` the h1. */
-  back?: ReactNode;
+  /** A page one tap deeper: `main` is then the h1, not the label. */
+  deeper?: boolean;
   main?: ReactNode;
   note?: ReactNode;
   action?: ReactNode;
 }): ReactNode {
-  const tags = headTags({ deeper: back !== undefined });
+  const tags = headTags({ deeper });
   return (
     <header className="phone-head">
-      <div className="phone-head-row">
-        <tags.top className="phone-head-label">{back ?? label}</tags.top>
-        {action}
-      </div>
+      <tags.top className="sr-only">{label}</tags.top>
       <div className="phone-head-body">
         <tags.main className="phone-head-main">{main}</tags.main>
         <div className="phone-head-note">{note}</div>
       </div>
+      {action}
     </header>
   );
 }
 
-/** The back link's content: an arrow and the page's name. */
-export function BackLabel({ children }: { children: string }) {
-  return (
-    <>
-      <Icon name="arrow-left" className="size-4" />
-      {children}
-    </>
-  );
-}
-
 /**
- * An empty, failed or unmatched page (#44): a still drum, a title, one
+ * An empty, failed or unmatched page (#44): an icon, a title, one
  * sentence and at most one button.
  */
 export function PhoneState({
@@ -82,7 +70,7 @@ export function PhoneState({
       role={failed ? "alert" : undefined}
       data-failed={failed || undefined}
     >
-      <span className="phone-state-drum" aria-hidden="true">
+      <span className="phone-state-icon" aria-hidden="true">
         <Icon name={icon} className="size-avatar" />
       </span>
       <h2 className="phone-state-title">{title}</h2>
@@ -168,16 +156,16 @@ export function PhoneSkeleton() {
 /** The head and placeholder rows of a page whose loader still waits. */
 export function PhonePending({
   label,
-  back,
+  deeper,
 }: {
   label: string;
-  back?: ReactNode;
+  deeper?: boolean;
 }) {
   return (
     <section className="phone-page">
       <PhoneHead
         label={label}
-        back={back}
+        deeper={deeper}
         main={<span role="status">Loading…</span>}
       />
       <div className="phone-body">
@@ -193,13 +181,13 @@ export function PhonePending({
  */
 export function PhoneRouteError({
   label,
-  back,
+  deeper,
   title,
   error,
   load,
 }: {
   label: string;
-  back?: ReactNode;
+  deeper?: boolean;
   title: string;
   error: ErrorComponentProps["error"];
   /** Asks for the page's data again, into the cache its loader reads. */
@@ -220,7 +208,7 @@ export function PhoneRouteError({
   };
   return (
     <section className="phone-page">
-      <PhoneHead label={label} back={back} />
+      <PhoneHead label={label} deeper={deeper} />
       <div className="phone-body">
         <PhoneFailure
           title={title}

@@ -11,7 +11,6 @@ import {
 } from "../lib/api";
 import { Icon, type IconName } from "../ui/icons";
 import { FactoryAvatar, PausedChip } from "./factory";
-import { configureMark } from "./phone-layout";
 
 type TabRoute =
   | "/f/$slug/threads"
@@ -54,7 +53,7 @@ type ConfigRoute =
   | "/f/$slug/settings";
 
 /** The factory's setup pages, behind one Configure menu. */
-const CONFIG: { to: ConfigRoute; icon: IconName; label: string }[] = [
+export const CONFIG: { to: ConfigRoute; icon: IconName; label: string }[] = [
   { to: "/f/$slug/blueprint", icon: "workflow", label: "Blueprint" },
   { to: "/f/$slug/connectors", icon: "plug", label: "Connectors" },
   { to: "/f/$slug/definition", icon: "code-xml", label: "Definition" },
@@ -71,48 +70,37 @@ export function ConfigureMenu({
   slug,
   connectors,
   problems,
-  phone = false,
 }: {
   slug: string;
   connectors: number | undefined;
   problems: number;
-  /** An icon button in the phone's header (#43). */
-  phone?: boolean;
 }) {
   const current = useMatchRoute();
   const active = CONFIG.some(({ to }) =>
     Boolean(current({ to, params: { slug }, fuzzy: true })),
   );
-  const mark = configureMark({ configPage: active, problems });
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
-        className={phone ? "phone-button phone-configure" : "channel-tab"}
-        data-active={mark.current || undefined}
-        aria-label={phone ? "Configure" : undefined}
-        aria-current={phone && mark.current ? "page" : undefined}
-        aria-describedby={mark.count ? `${slug}-config-problems` : undefined}
+        className="channel-tab"
+        data-active={active || undefined}
+        aria-describedby={problems > 0 ? `${slug}-config-problems` : undefined}
       >
-        {phone ? <Icon name="sliders" className="size-avatar" /> : "Configure"}
-        {mark.count && (
+        Configure
+        {problems > 0 && (
           <span className="tab-count tab-count-attention" aria-hidden="true">
-            {mark.count}
+            {problems}
           </span>
         )}
-        {!phone && <Icon name="chevron-down" className="channel-tab-icon" />}
-        {mark.count && (
+        <Icon name="chevron-down" className="channel-tab-icon" />
+        {problems > 0 && (
           <span id={`${slug}-config-problems`} hidden>
             {problems} definition {problems === 1 ? "problem" : "problems"}
           </span>
         )}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          align={phone ? "end" : "start"}
-          sideOffset={4}
-          collisionPadding={phone ? 8 : 0}
-          className={phone ? "menu phone-menu" : "menu"}
-        >
+        <DropdownMenu.Content align="start" sideOffset={4} className="menu">
           {CONFIG.map(({ to, icon, label }) => (
             <DropdownMenu.Item key={to} asChild className="menu-item menu-link">
               <Link to={to} params={{ slug }}>
@@ -140,7 +128,7 @@ export function ConfigureMenu({
   );
 }
 
-/** What the header's tabs, or a phone's navigation (#43), count. */
+/** What the header's tabs, or a phone's channel details, count. */
 export function useChannelCounts(slug: string) {
   const definition = useQuery(definitionQuery(slug)).data;
   return {

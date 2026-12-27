@@ -6,9 +6,6 @@ import type { StageGroup } from "../../src/web/api.ts";
 interface PhoneEntryState {
   /** The entry that opening an automation, or New automation, pushed. */
   pane?: true;
-  /** The page that opened this thread, and the search it had. */
-  from?: "activity" | "automations";
-  search?: Record<string, unknown>;
 }
 declare module "@tanstack/react-router" {
   interface HistoryState extends PhoneEntryState {}
@@ -32,6 +29,8 @@ export interface PageView {
   scrollY: number;
   /** Activity's folded stages. */
   folded?: ReadonlySet<StageGroup>;
+  /** The automation whose details were open; `scrollY` is then the list's. */
+  open?: string;
 }
 
 const left = new Map<string, PageView>();

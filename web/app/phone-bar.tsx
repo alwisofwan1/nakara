@@ -1,0 +1,82 @@
+import {
+  useCanGoBack,
+  useNavigate,
+  useRouter,
+  useRouterState,
+} from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { Icon } from "../ui/icons";
+import { backTarget } from "./phone-nav";
+
+/**
+ * Open the New work dialog from anywhere under a phone's shell. It takes no
+ * history entry: Back leaves the page, and never opens the dialog again.
+ */
+export function useOpenNewWork() {
+  const navigate = useNavigate();
+  return () =>
+    void navigate({
+      to: ".",
+      search: (prev) => ({ ...prev, new: 1 }),
+      // What the entry holds stays (phone-page-state.ts): an open pane.
+      state: true,
+      replace: true,
+    });
+}
+
+/** Leave a page: back in the history, or up from a page opened by a link. */
+export function useBack(): { href: string; back: () => void } {
+  const canGoBack = useCanGoBack();
+  const router = useRouter();
+  const target = useRouterState({
+    select: ({ location }) => backTarget(location),
+  });
+  const href = router.buildLocation({ to: target }).publicHref;
+  return {
+    href,
+    back: () =>
+      canGoBack
+        ? router.history.back()
+        : void router.navigate({ to: target, replace: true }),
+  };
+}
+
+export function BackButton() {
+  const { href, back } = useBack();
+  return (
+    <a
+      href={href}
+      className="phone-button"
+      aria-label="Back"
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+        event.preventDefault();
+        back();
+      }}
+    >
+      <Icon name="arrow-left" className="size-avatar" />
+    </a>
+  );
+}
+
+/** The header of a page that is not over the bar: Back, and where it is. */
+export function PhoneBar({
+  title,
+  note,
+  children,
+}: {
+  title: ReactNode;
+  note?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <header className="phone-header">
+      <BackButton />
+      <div className="phone-header-text">
+        <p className="phone-title">{title}</p>
+        {note && <p className="phone-header-facts">{note}</p>}
+      </div>
+      {children}
+    </header>
+  );
+}

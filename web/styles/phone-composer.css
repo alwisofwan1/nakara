@@ -4,16 +4,15 @@
 @layer components {
   @variant max-drawer {
     .thread-composer,
-    .shell[data-phone] .composer {
-      @apply m-0 grid items-center gap-0 rounded-phone-sheet border-0 bg-phone-soft p-0;
+    .shell[data-phone="thread"] .composer {
+      @apply m-0 grid items-center gap-0 rounded-phone-sheet border-0 bg-soft p-0;
       grid-template-columns: auto minmax(0, 1fr) auto;
       grid-template-rows:
         minmax(0, auto) minmax(var(--spacing-phone-composer), auto)
         auto;
       --buttons: 2;
       --errors: 3;
-      box-shadow: inset 0 0 0 var(--stroke-composer)
-        var(--color-phone-composer-line);
+      box-shadow: inset 0 0 0 var(--stroke-composer) var(--color-faint);
     }
     /* In a dock short of room, the text and the files give way and scroll; a
        line of the text and the buttons stay. */
@@ -29,11 +28,11 @@
       min-height: calc(var(--spacing-phone-composer) + --spacing(10));
     }
     .thread-composer:focus-within,
-    .shell[data-phone] .composer:focus-within {
-      box-shadow: inset 0 0 0 var(--stroke-indicator) var(--color-phone-accent);
+    .shell[data-phone="thread"] .composer:focus-within {
+      box-shadow: inset 0 0 0 var(--stroke-indicator) var(--color-accent);
     }
     .thread-composer[data-tall],
-    .shell[data-phone] .composer[data-tall] {
+    .shell[data-phone="thread"] .composer[data-tall] {
       grid-template-rows:
         minmax(0, auto) minmax(--spacing(9), auto)
         auto var(--spacing-phone-composer) auto;
@@ -45,15 +44,15 @@
       @apply bg-accent-soft;
     }
     .thread-composer-bar,
-    .shell[data-phone] .composer-bar {
+    .shell[data-phone="thread"] .composer-bar {
       display: contents;
     }
     .thread-composer-hint,
-    .shell[data-phone] .composer-hint {
+    .shell[data-phone="thread"] .composer-hint {
       display: none;
     }
     .thread-composer-input,
-    .shell[data-phone] .composer-input {
+    .shell[data-phone="thread"] .composer-input {
       @apply w-full self-center overflow-y-auto bg-transparent px-1 py-3 text-phone-message;
       grid-area: 2 / 2;
       --field-max: min(
@@ -71,35 +70,35 @@
       overflow-wrap: anywhere;
     }
     .thread-composer-input:placeholder-shown,
-    .shell[data-phone] .composer-input:placeholder-shown {
+    .shell[data-phone="thread"] .composer-input:placeholder-shown {
       @apply overflow-hidden whitespace-nowrap;
       text-overflow: ellipsis;
     }
     .thread-composer-input::placeholder,
-    .shell[data-phone] .composer-input::placeholder {
+    .shell[data-phone="thread"] .composer-input::placeholder {
       @apply text-muted opacity-100;
     }
     [data-tall] > .thread-composer-input,
-    .shell[data-phone] [data-tall] > .composer-input {
+    .shell[data-phone="thread"] [data-tall] > .composer-input {
       @apply self-stretch px-4 pb-0;
       grid-column: 1 / -1;
     }
     .thread-attach,
-    .shell[data-phone] .composer-at {
+    .shell[data-phone="thread"] .composer-at {
       @apply ml-1.5 size-touch rounded-full text-body text-muted;
       grid-area: var(--buttons) / 1;
     }
     .thread-send,
-    .shell[data-phone] .composer-send {
-      @apply mr-1.5 size-touch rounded-full bg-phone-action text-on-accent;
+    .shell[data-phone="thread"] .composer-send {
+      @apply mr-1.5 size-touch rounded-full bg-accent-btn text-on-accent;
       grid-area: var(--buttons) / 3;
     }
     .thread-send:disabled,
-    .shell[data-phone] .composer-send:disabled {
+    .shell[data-phone="thread"] .composer-send:disabled {
       @apply bg-transparent text-muted opacity-100;
     }
     .thread-send.thread-stop {
-      @apply bg-text text-phone-sheet;
+      @apply bg-text text-bg;
     }
     .thread-stop > svg {
       fill: currentColor;
@@ -118,7 +117,7 @@
       display: none;
     }
     .composer-mode > .segmented-option:has(:checked) {
-      @apply bg-phone-sheet text-phone-accent shadow-none;
+      @apply bg-bg text-accent shadow-none;
     }
     /* New work has no paperclip: the switch starts the row. */
     .thread-composer[data-mode="work"] > .composer-mode {
@@ -126,7 +125,7 @@
       grid-column: 1 / 3;
     }
     .thread-composer-more {
-      @apply mx-3 mt-2 min-h-touch justify-self-start rounded-full bg-phone-sheet px-3;
+      @apply mx-3 mt-2 min-h-touch justify-self-start rounded-full bg-bg px-3;
       grid-area: 3 / 1 / auto / -1;
     }
     .thread-composer > .composer-files {
@@ -135,10 +134,10 @@
       max-height: calc((100dvh - var(--keyboard-inset, 0px)) * 0.16);
     }
     .composer-file {
-      @apply max-w-full bg-phone-sheet;
+      @apply max-w-full bg-bg;
     }
     .thread-composer > .form-error,
-    .shell[data-phone] .composer > .form-error {
+    .shell[data-phone="thread"] .composer > .form-error {
       @apply mx-3 mb-3;
       grid-area: var(--errors) / 1 / auto / -1;
     }

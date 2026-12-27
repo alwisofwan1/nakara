@@ -15,7 +15,6 @@ function RailLink({
   label,
   note,
   mark,
-  onNavigate,
 }: {
   to: "/home" | "/inbox" | "/runs";
   icon: IconName;
@@ -23,7 +22,6 @@ function RailLink({
   /** What the mark says, read after the name ("3 waiting"). */
   note?: string | undefined;
   mark?: ReactNode;
-  onNavigate?: (() => void) | undefined;
 }) {
   const noteId = useId();
   return (
@@ -34,7 +32,6 @@ function RailLink({
       activeProps={{ "aria-current": "page" }}
       aria-describedby={note ? noteId : undefined}
       title={label}
-      onClick={onNavigate}
     >
       <span className="rail-tile">
         <Icon name={icon} className="size-icon-rail" />
@@ -73,13 +70,7 @@ function ThemeToggle() {
  * The workspace's three places (Home, Inbox, Runs), New work, the theme
  * switch and the Operator. Setup lives in the top bar's health panel.
  */
-export function Rail({
-  onNewWork,
-  onNavigate,
-}: {
-  onNewWork: () => void;
-  onNavigate?: () => void;
-}) {
+export function Rail({ onNewWork }: { onNewWork: () => void }) {
   const status = useQuery(statusQuery).data;
   // As the Runs page's Running filter counts them, foreman runs included.
   const live = useQuery(runsQuery({ status: "running" })).data;
@@ -88,13 +79,7 @@ export function Rail({
   const running = live?.runs.length ?? 0;
   return (
     <nav className="rail" aria-label="Main">
-      <Link
-        className="rail-logo"
-        to="/"
-        aria-label="Nakara"
-        title="Nakara"
-        onClick={onNavigate}
-      >
+      <Link className="rail-logo" to="/" aria-label="Nakara" title="Nakara">
         <Icon name="logo" className="size-icon-rail" />
       </Link>
       <RailLink
@@ -107,7 +92,6 @@ export function Rail({
             : undefined
         }
         mark={<span className="rail-dot rail-dot-unread" aria-hidden="true" />}
-        onNavigate={onNavigate}
       />
       <RailLink
         to="/inbox"
@@ -119,7 +103,6 @@ export function Rail({
             {waiting}
           </span>
         }
-        onNavigate={onNavigate}
       />
       <RailLink
         to="/runs"
@@ -131,7 +114,6 @@ export function Rail({
             {running}
           </span>
         }
-        onNavigate={onNavigate}
       />
       <span className="flex-1" />
       <button

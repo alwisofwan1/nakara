@@ -1,24 +1,36 @@
-/* A factory's pages at the foot of a phone (#43), instead of header tabs. */
+/* A phone's way around: Home, Needs you and Activity in a pill, Search beside
+   it. The page scrolls under them and fades into its own ground. */
 @layer components {
   .bottom-nav-dock {
-    @apply fixed inset-x-0 bg-phone-sheet;
-    bottom: var(--keyboard-inset, 0px);
+    @apply pointer-events-none fixed inset-x-0 flex gap-2 pt-6;
+    bottom: 0;
     z-index: var(--z-bottom-nav);
-    padding-inline: max(var(--spacing-phone-inset), var(--safe-left))
-      max(var(--spacing-phone-inset), var(--safe-right));
-    padding-bottom: calc(var(--spacing-phone-inset) + var(--safe-bottom));
+    padding-inline: max(--spacing(3), var(--safe-left))
+      max(--spacing(3), var(--safe-right));
+    padding-bottom: calc(--spacing(3) + var(--safe-bottom));
+    background: linear-gradient(transparent, var(--color-bg) 45%);
+  }
+  .bottom-nav,
+  .bottom-nav-search {
+    @apply pointer-events-auto h-bottom-nav rounded-full border border-line2 bg-bg shadow-float;
   }
   .bottom-nav {
-    @apply relative grid h-bottom-nav grid-cols-4 rounded-full bg-bottom-nav text-on-bottom-nav;
+    @apply relative grid min-w-0 flex-1 grid-cols-3;
     padding: var(--bottom-nav-pad);
-    --bottom-nav-pad: 5px;
+    --bottom-nav-pad: 4px;
   }
-  /* Slides to the current page; a Configure page has none. */
+  .bottom-nav-search {
+    @apply grid w-bottom-nav shrink-0 place-items-center text-text;
+  }
+  .bottom-nav-search:active {
+    @apply bg-hover;
+  }
+  /* Slides to the current page. */
   .bottom-nav-pill {
-    @apply absolute rounded-full bg-bottom-nav-current opacity-0;
+    @apply absolute rounded-full bg-hover opacity-0;
     inset-block: var(--bottom-nav-pad);
     left: var(--bottom-nav-pad);
-    width: calc((100% - 2 * var(--bottom-nav-pad)) / 4);
+    width: calc((100% - 2 * var(--bottom-nav-pad)) / 3);
     transition: translate var(--duration-panel) var(--ease-out-quart);
   }
   .bottom-nav-pill[data-at] {
@@ -30,30 +42,21 @@
   .bottom-nav-pill[data-at="2"] {
     translate: 200% 0;
   }
-  .bottom-nav-pill[data-at="3"] {
-    translate: 300% 0;
-  }
   .bottom-nav-item {
-    @apply relative grid min-w-0 content-center justify-items-center gap-px rounded-full text-phone-nav;
+    @apply relative grid min-w-0 content-center justify-items-center gap-px rounded-full text-muted text-phone-nav;
   }
-  /* Its own ground once the pill has arrived: the word never needs the pill. */
   .bottom-nav-item[aria-current] {
-    @apply bg-bottom-nav-current text-on-bottom-nav-current;
-    transition: background-color 0s var(--duration-panel);
+    @apply text-text;
   }
   .bottom-nav-item:focus-visible {
-    outline-color: var(--color-bottom-nav-current);
     outline-offset: calc(-1 * var(--stroke-halo));
-  }
-  .bottom-nav-item[aria-current]:focus-visible {
-    outline-color: var(--color-on-bottom-nav-current);
   }
   .bottom-nav-label {
     @apply max-w-full whitespace-nowrap;
   }
   .bottom-nav-count {
-    @apply absolute top-1 font-bold tabular-nums;
-    left: calc(50% + --spacing(3.5));
+    @apply absolute top-1 flex h-badge min-w-badge items-center justify-center rounded-full bg-attn-dot px-1 font-bold text-on-attn tabular-nums;
+    left: calc(50% + --spacing(1.5));
     font-size: var(--text-label);
   }
 }

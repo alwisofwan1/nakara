@@ -1,0 +1,192 @@
+/* The pages over a phone's bar (Home, Needs you, Activity), their rows, and
+   the sheets that a channel's name and the avatar open. */
+@layer components {
+  @variant max-drawer {
+    main:has(> .phone-tab-page) {
+      @apply max-w-none p-0;
+    }
+    .phone-tab-page {
+      padding-inline: var(--safe-left) var(--safe-right);
+    }
+    .phone-large {
+      @apply flex items-center gap-1 pt-4 pr-3 pb-2 pl-5;
+    }
+    .phone-large-title,
+    .shell[data-phone="tab"] .inbox-title {
+      @apply min-w-0 flex-1 text-phone-large;
+    }
+    .phone-me {
+      @apply relative grid size-avatar-row place-items-center rounded-tile bg-me-bg font-bold text-caption text-me-fg;
+    }
+    .phone-me-alert {
+      @apply absolute -top-1.5 -right-1.5 grid size-avatar place-items-center rounded-full bg-bg text-bad;
+    }
+
+    /* What waits, in one line. */
+    .phone-wait {
+      @apply mx-4 mt-1 flex items-center gap-3 rounded-card border border-line bg-soft p-3.5 pl-4;
+    }
+    .phone-wait[data-waiting] {
+      @apply border-attn-line bg-attn-soft;
+    }
+    .phone-wait-title {
+      @apply text-phone-heading;
+    }
+    .phone-wait-action {
+      @apply flex h-touch shrink-0 items-center rounded-full bg-text px-4 font-semibold text-bg text-body;
+    }
+
+    .phone-list-heading {
+      @apply px-5 pt-5 pb-1 font-semibold text-body text-muted;
+    }
+    .phone-list-row {
+      @apply flex w-full items-center gap-3 px-5 py-2 text-left;
+      min-height: calc(var(--spacing-touch) + --spacing(4));
+    }
+    .phone-list-row:active {
+      @apply bg-hover;
+    }
+    .phone-list-row:focus-visible {
+      outline-offset: calc(-1 * var(--stroke-indicator));
+    }
+    .phone-hash {
+      @apply mx-2 size-avatar shrink-0 text-muted;
+    }
+    .phone-list-text {
+      @apply grid min-w-0 flex-1;
+    }
+    .phone-list-title {
+      @apply truncate text-phone-message;
+      font-weight: var(--text-tab--font-weight);
+    }
+    .phone-list-row[data-strong] .phone-list-title {
+      @apply font-bold;
+    }
+    .phone-list-row[data-strong] .phone-hash {
+      @apply text-text;
+    }
+    .phone-list-note {
+      @apply truncate font-normal text-body text-muted;
+    }
+    .phone-wait .phone-list-note {
+      @apply whitespace-normal;
+    }
+    .phone-list-note[data-tone="bad"] {
+      @apply text-bad;
+    }
+    .phone-list-value {
+      @apply shrink-0 text-body text-muted tabular-nums;
+    }
+    .phone-count {
+      @apply flex h-tag min-w-tag shrink-0 items-center justify-center rounded-full bg-attn-dot px-inset-badge font-bold text-caption text-on-attn tabular-nums;
+    }
+    .phone-agent {
+      @apply relative grid size-tile shrink-0 place-items-center rounded-tile font-bold text-on-accent text-title;
+    }
+    .phone-agent[data-live]::after {
+      content: "";
+      @apply absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-bg bg-live;
+    }
+    .phone-list-empty {
+      @apply px-5 py-6 text-body text-muted;
+    }
+    .phone-list-more {
+      @apply mx-5 my-2 inline-flex min-h-touch items-center font-semibold text-accent text-body;
+    }
+
+    /* One row of choices that scrolls by itself. */
+    .phone-chips {
+      @apply flex gap-2 overflow-x-auto px-5 py-1;
+      scrollbar-width: none;
+    }
+    .phone-filter-chip {
+      @apply inline-flex h-touch shrink-0 items-center rounded-full border border-line2 px-3.5 font-semibold text-body text-muted;
+    }
+    .phone-filter-chip[data-selected] {
+      @apply border-text bg-text text-bg;
+    }
+    .phone-filter-chip:focus-visible {
+      outline-offset: calc(-1 * var(--stroke-halo));
+    }
+
+    /* Needs you: the Inbox's list in this frame. */
+    .shell[data-phone="tab"] .inbox-head {
+      @apply static pt-4 pr-4 pl-5;
+    }
+    .shell[data-phone="tab"] .inbox-pills > .filter-pill {
+      @apply h-touch px-3.5 text-body;
+    }
+    /* The bar has Back; the thread needs no second one. */
+    .shell[data-phone="page"] .inbox :is(.thread-back, .thread-close) {
+      display: none;
+    }
+  }
+
+  .sheet-overlay {
+    @apply fixed inset-0 bg-scrim;
+    z-index: var(--z-nav-scrim);
+    animation: fade-in var(--duration-panel) var(--ease-out-quart);
+  }
+  .sheet {
+    @apply fixed inset-x-0 bottom-0 mx-auto w-full max-w-modal overflow-y-auto bg-bg pt-2 shadow-overlay;
+    z-index: var(--z-nav);
+    max-height: 88dvh;
+    border-radius: var(--radius-phone-sheet) var(--radius-phone-sheet) 0 0;
+    padding-inline: var(--safe-left) var(--safe-right);
+    padding-bottom: calc(--spacing(4) + var(--safe-bottom));
+    overscroll-behavior: contain;
+    animation: sheet-in var(--duration-panel) var(--ease-out-quart);
+  }
+  .sheet-head {
+    @apply flex items-start gap-2 pt-2 pr-3 pb-2 pl-5;
+  }
+  .sheet-heading {
+    @apply min-w-0 flex-1;
+  }
+  .sheet-title {
+    @apply text-page-title;
+    overflow-wrap: anywhere;
+  }
+  .sheet-text {
+    @apply mt-0.5 text-body text-muted;
+    overflow-wrap: anywhere;
+  }
+  .sheet-group {
+    @apply border-line border-t py-1.5;
+  }
+  .sheet-label {
+    @apply float-left w-full px-5 pt-1.5 pb-1 font-semibold text-control text-muted;
+  }
+  .sheet-row {
+    @apply flex w-full cursor-pointer items-center gap-3.5 px-5 text-left text-phone-message;
+    min-height: calc(var(--spacing-touch) + --spacing(2));
+    clear: both;
+  }
+  .sheet-row:active {
+    @apply bg-hover;
+  }
+  .sheet-row:is(:focus-visible, :has(:focus-visible)) {
+    outline: var(--stroke-indicator) solid var(--color-accent);
+    outline-offset: calc(-1 * var(--stroke-indicator));
+  }
+  .sheet-value {
+    @apply shrink-0 text-body text-muted tabular-nums;
+  }
+  .sheet-value[data-bad] {
+    @apply font-semibold text-bad;
+  }
+  .sheet-check {
+    @apply shrink-0 text-accent opacity-0;
+  }
+  .sheet-row:has(:checked) > .sheet-check {
+    @apply opacity-100;
+  }
+  .sheet-health {
+    @apply border-line border-t px-5 pt-3.5 text-body text-muted;
+  }
+}
+@keyframes sheet-in {
+  from {
+    translate: 0 100%;
+  }
+}

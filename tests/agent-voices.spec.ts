@@ -76,24 +76,21 @@ for (const theme of ["light", "dark"] as const)
       );
       await expect(verify.locator(".message-tag")).toHaveText("codex");
 
-      const sidebar =
-        width === 390
-          ? page.getByRole("dialog", { name: "Navigation" })
-          : page.locator(".desktop-sidebar");
-      if (width === 390)
-        await page
-          .getByRole("button", { name: "Open navigation menu" })
-          .click();
-      const atWork = sidebar
-        .locator("section")
-        .filter({ has: page.getByRole("heading", { name: "Agents at work" }) })
-        .getByRole("link")
-        .filter({ hasText: `verify · #${liveItem}` });
-      await expect(atWork).toContainText("working");
-      await sidebar.screenshot({
-        path: testInfo.outputPath(`sidebar-${theme}-${width}.png`),
-      });
-      if (width === 390) await page.keyboard.press("Escape");
+      // The sidebar; on a phone, Home lists who works.
+      if (width !== 390) {
+        const sidebar = page.locator(".desktop-sidebar");
+        const atWork = sidebar
+          .locator("section")
+          .filter({
+            has: page.getByRole("heading", { name: "Agents at work" }),
+          })
+          .getByRole("link")
+          .filter({ hasText: `verify · #${liveItem}` });
+        await expect(atWork).toContainText("working");
+        await sidebar.screenshot({
+          path: testInfo.outputPath(`sidebar-${theme}-${width}.png`),
+        });
+      }
 
       // The mention list: working on this item, or wakes on mention.
       await page.getByRole("button", { name: "Mention an agent" }).click();

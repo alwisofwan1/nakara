@@ -149,10 +149,12 @@ test("work item header: meta, status, facts and stage steps in each state", asyn
     )
     .toBe(true);
   await page.screenshot({ path: testInfo.outputPath("header-390-dark.png") });
-  // The theme switch lives in the drawer on a phone.
-  await page.getByRole("button", { name: "Open navigation menu" }).click();
+  // The theme switch is with the Operator, on a phone's Home.
+  const item = page.url();
+  await page.goto("./home");
+  await page.getByRole("button", { name: /^You and settings/ }).click();
   await page.getByRole("button", { name: "Switch to light theme" }).click();
-  await page.keyboard.press("Escape");
+  await page.goto(item);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.screenshot({ path: testInfo.outputPath("header-390.png") });
   expect(errors).toEqual([]);

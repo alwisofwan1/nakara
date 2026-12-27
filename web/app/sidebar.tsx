@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import type { AgentType } from "../../src/web/api.ts";
-import { inboxQuery, runsQuery, statusQuery, unreadQuery } from "../lib/api";
+import { runsQuery, statusQuery, unreadQuery } from "../lib/api";
 import { Icon } from "../ui/icons";
+import { useWaiting } from "./waiting";
 import { useFactories } from "./factory";
 import { useOpenPalette } from "./palette";
 
@@ -21,24 +22,6 @@ export const AGENT_TILE: Record<AgentType, string> = {
   PICK: "bg-agent-review",
 };
 
-/** What waits for the Operator in each factory, as the Inbox counts it. */
-function useWaiting(): Map<string, number> {
-  const { data } = useQuery(inboxQuery());
-  const waiting = new Map<string, number>();
-  if (!data) return waiting;
-  for (const { factory } of [
-    ...data.entries,
-    ...data.reach,
-    ...data.budget,
-    ...data.lessons,
-    ...data.logins,
-    ...data.connectors,
-    ...data.rules,
-  ])
-    waiting.set(factory, (waiting.get(factory) ?? 0) + 1);
-  return waiting;
-}
-
 function FactoryRow({
   slug,
   name,
@@ -47,7 +30,6 @@ function FactoryRow({
   waiting,
   unread,
   current,
-  onNavigate,
 }: {
   slug: string;
   name: string;
@@ -57,7 +39,6 @@ function FactoryRow({
   /** Its unread Conversations (#183): the name turns bold, as in Slack. */
   unread: number;
   current: boolean;
-  onNavigate?: (() => void) | undefined;
 }) {
   const noteId = useId();
   const notes = [
@@ -78,7 +59,6 @@ function FactoryRow({
         data-unread={unread > 0 || undefined}
         aria-current={current ? "true" : undefined}
         aria-describedby={notes.length ? noteId : undefined}
-        onClick={onNavigate}
       >
         <Icon name="hash" className="size-icon-sm shrink-0 opacity-70" />
         <span className="min-w-0 flex-1 truncate">{slug}</span>
@@ -101,7 +81,7 @@ function FactoryRow({
   );
 }
 
-function AgentsAtWork({ onNavigate }: { onNavigate?: () => void }) {
+function AgentsAtWork() {
   const { data } = useQuery(runsQuery({ status: "running" }));
   const runs = data?.runs ?? [];
   return (
@@ -127,7 +107,6 @@ function AgentsAtWork({ onNavigate }: { onNavigate?: () => void }) {
                   ? `${run.agent} on #${run.itemId} ${run.itemTitle}`
                   : `${run.agent} in the Conversation ${run.conversation?.title ?? ""}`
               }
-              onClick={onNavigate}
             >
               <span
                 className={`agent-avatar ${AGENT_TILE[run.agentType]}`}
@@ -163,17 +142,11 @@ function AgentsAtWork({ onNavigate }: { onNavigate?: () => void }) {
  * workspace pages. The instance's status is the top bar's health pill.
  * `current` is the open factory, if any.
  */
-export function Sidebar({
-  current,
-  onNavigate,
-}: {
-  current: string | undefined;
-  onNavigate?: () => void;
-}) {
+export function Sidebar({ current }: { current: string | undefined }) {
   const { data } = useQuery(statusQuery);
   const unread = useQuery(unreadQuery).data;
   const factories = useFactories();
-  const waiting = useWaiting();
+  const waiting = useWaiting().byFactory;
   const headingId = useId();
   const openPalette = useOpenPalette();
   return (
@@ -199,7 +172,6 @@ export function Sidebar({
             to="/factories/new"
             aria-label="New factory"
             title="New factory"
-            onClick={onNavigate}
           >
             <Icon name="plus" className="size-icon-sm" />
           </Link>
@@ -217,29 +189,23 @@ export function Sidebar({
                 waiting={waiting.get(slug) ?? 0}
                 unread={unread?.factories[slug] ?? 0}
                 current={slug === current}
-                onNavigate={onNavigate}
               />
             );
           })}
           <li>
-            <Link
-              className="sidebar-row sidebar-add"
-              to="/factories/new"
-              onClick={onNavigate}
-            >
+            <Link className="sidebar-row sidebar-add" to="/factories/new">
               <Icon name="plus" className="size-icon-sm shrink-0" />
               Add a factory
             </Link>
           </li>
         </ul>
       </nav>
-      <AgentsAtWork onNavigate={onNavigate} />
+      <AgentsAtWork />
       <nav aria-label="Workspace" className="mt-auto">
         <Link
           className="sidebar-row"
           to="/home/connectors"
           activeProps={{ "aria-current": "page" }}
-          onClick={onNavigate}
         >
           Connectors
         </Link>
@@ -247,7 +213,6 @@ export function Sidebar({
           className="sidebar-row"
           to="/settings"
           activeProps={{ "aria-current": "page" }}
-          onClick={onNavigate}
         >
           Settings
         </Link>

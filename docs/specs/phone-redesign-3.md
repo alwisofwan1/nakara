@@ -1,7 +1,7 @@
 # Phone redesign, part 3: channels, Needs you and Catch up
 
-> **Status: approved by the Operator on 2026-12-27.** The Operator also approved the
-> direction and the mockup on 2026-12-27. This replaces the visual direction and the
+> **Status: approved by the Operator on 2026-12-27,** with the direction and the mockup.
+> This replaces the visual direction and the
 > navigation of [part 1](phone-redesign.md) and [part 2](phone-redesign-2.md).
 
 ## Ringkasan untuk Operator

@@ -77,7 +77,7 @@
     @apply ml-auto shrink-0 font-normal text-on-phone-field-muted text-tab tabular-nums;
   }
   .status-card-main {
-    @apply mt-0.5 font-display text-phone-status;
+    @apply mt-0.5 text-phone-status;
     overflow-wrap: anywhere;
   }
   .status-card[data-compact] .status-card-main {

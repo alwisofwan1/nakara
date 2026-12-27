@@ -64,6 +64,21 @@ describe("the Threads feed in chat order (#230)", () => {
     expect(posts(days)).toEqual([["Today", ["thread-3"]]]);
   });
 
+  it("keeps a waiting post where it began on a phone, which has no strip", () => {
+    const { needsYou, days } = feedTimeline(
+      [
+        item(1, { needsYou: "spec", createdAt: today(9) }),
+        item(3, { createdAt: today(5) }),
+      ],
+      [],
+      "all",
+      NOW,
+      false,
+    );
+    expect(needsYou).toEqual([]);
+    expect(posts(days)).toEqual([["Today", ["thread-3", "thread-1"]]]);
+  });
+
   it("places every post where it began, oldest day and post first; a reply never moves it", () => {
     const { days } = feedTimeline(
       [

@@ -8,7 +8,7 @@ import { DetailRow } from "../ui/detail-row";
 import { problemKey, problemLocation } from "../lib/format";
 import { Icon } from "../ui/icons";
 import { usePhone } from "../app/phone";
-import { BackLabel, PhoneHead } from "../app/phone-page";
+import { PhoneHead } from "../app/phone-page";
 import { useToast } from "../app/toast";
 
 export const Route = createFileRoute("/f/$slug/agents/new")({
@@ -88,16 +88,7 @@ function NewAgentPage() {
   return (
     <section className={phone ? "phone-page" : undefined}>
       {phone ? (
-        <PhoneHead
-          label="Agents"
-          back={
-            <Link to="/f/$slug/agents" params={{ slug }}>
-              <BackLabel>Agents</BackLabel>
-            </Link>
-          }
-          main="New agent"
-          note={DEFAULTS}
-        />
+        <PhoneHead label="Agents" deeper main="New agent" note={DEFAULTS} />
       ) : (
         <Link
           to="/f/$slug/agents"
