@@ -296,6 +296,9 @@ spacing:
   ring-3: "74px"
   ring-4: "91px"
   touch: "40px"
+  switch: "46px"
+  phone-field: "48px"
+  phone-action: "44px"
 components:
   button-primary:
     backgroundColor: "{colors.accent-btn}"
@@ -510,7 +513,7 @@ this file is the one to fix. General design-skill rules never override this file
 | D10 | The mockup's factory avatar palette | the existing `AVATAR_COLORS` | the colour is stored data on each factory; changing the picker is not part of a look-only epic | none |
 | D11 | `ok-soft` (light) at 4.499:1 under `ok` text | a touch lighter | 4.5:1 | #102 |
 | D12 | Current factory row in `accent-btn`; rail captions; Setup on the rail; a three-row channel header with eight tabs; a sidebar search and status footer | `accent-soft` row; tiles only; Setup and status in the top bar's health pill; one-row header with four tabs and Configure; one search in the top bar | the shell said each thing two or three times; the revamp keeps one way to each place (`docs/design/revamp-shell-activity.html`) | revamp |
-| D13 | Activity opened on rows of outcome, scorer and lesson tiles | one outcome strip, then the Work Items, then Quality and Learning cards and a lessons list | the tiles were the SaaS hero-metric row `PRODUCT.md` rules out | revamp |
+| D13 | Activity opened on rows of outcome, scorer and lesson tiles | one outcome strip, then the Work Items, then Quality and Learning cards and a lessons list. On a phone the Work Items come first, and the outcomes are rows below them | the tiles were the SaaS hero-metric row `PRODUCT.md` rules out | revamp |
 | D14 | The mockup's narrow layout is the desktop, stacked | the phone layout below `--breakpoint-drawer`: violet field, content sheet, bottom navigation, bubbles, status card; its source is `docs/design/phone/c-gema.html` | direction C · Gema, chosen by the Operator | #43 |
 
 Radii, type sizes and component dimensions keep the mockup's values exactly; D9 touches insets and
@@ -616,8 +619,9 @@ labels for stage and outcome. Strategy: **Restrained**.
 - **Foreman Violet** (`accent`): links, the current tab's underline and icon, the current rail
   tile's icon, focus rings, the planning stage, selection text. Never a fill for large areas.
   On a phone, violet is also a surface: `phone-field` fills the header, the filter row and the
-  Foreman status card, and `bubble` fills the Operator's messages. Everything on the field uses
-  `on-phone-field`, `on-phone-field-muted` or `on-phone-field-live`; its focus ring is
+  Foreman status card, and `bubble` fills the Operator's messages. `phone-field` also fills the
+  page head of Activity, Agents and Automations and of the pages one tap below them. Everything on
+  the field uses `on-phone-field`, `on-phone-field-muted` or `on-phone-field-live`; its focus ring is
   `on-phone-field`.
 - **Violet Button** (`accent-btn`, hover `accent-btn-hover`, text `on-accent`): the one filled
   action per view (Send, Approve Spec, Start), switches that are on.
@@ -644,6 +648,8 @@ labels for stage and outcome. Strategy: **Restrained**.
   and stage tags only.
 - **Agent types** (`agent-foreman` to `agent-custom`): the avatar tile of each agent and its
   messages, with `on-accent` initials. Keyed by Agent Type, so an agent's colour is never stored.
+  On a phone an agent is a letter disc in its `agent-*` colour, on Agents and Activity as in a
+  thread.
 - **Factory avatars**: stored data from `AVATAR_COLORS` (see Token architecture), with `on-accent`
   initials. Every entry, like every `agent-*` token, holds 4.5:1 against `on-accent`; a new entry
   must too.
@@ -727,7 +733,10 @@ sidebar row. A screen with three violet buttons has two that should be secondary
 On a phone, count actions, not surfaces. The field, the status card, bubbles and unread discs are
 not actions and never hold an icon alone. On the sheet, `phone-action` fills one action: Send, only
 while it can send. On the field, the one filled action is New work, in `phone-field-action`. No
-action on the field is violet.
+action on the field is violet. Other actions on the field are outlined pills with a word: a
+hairline in `on-phone-field-muted`, filled with `phone-field-selected` only while pressed. A switch
+that is on fills with `phone-accent`: it is a state, not an action. An agent's letter disc is not an
+action.
 
 **The Word-and-Colour Rule.** No state is carried by colour alone. Every amber, red or green mark
 travels with a word or an icon ("Needs you", "Paused", a check, a cross).
@@ -740,7 +749,8 @@ secondary text is `muted`, never `faint`, so it keeps 4.5:1 in both themes.
 **Display Font:** none. Product UI; the sans carries every level.
 On a phone, `--font-display` (Bricolage Grotesque) carries the factory name, the thread name, the
 status card's main line, "Foreman", "Needs you" and day names. Never messages, buttons, fields or
-navigation. Desktop has no display font.
+navigation. It also carries a page head's main line and a state's title (`phone-status`), section
+names and their values (`phone-heading`), and stage names (`phone-day`). Desktop has no display font.
 **Body Font:** Geist (`--font-sans`, with Inter, ui-sans-serif, system-ui), defined once on
 `typography.body` and inherited by every sans role.
 **Label/Mono Font:** Geist Mono (`--font-mono`), defined once on `typography.mono` and used by
@@ -873,6 +883,8 @@ Compact and familiar; they look like buttons in Linear or GitHub, nothing more.
 - **Style** (`input`): `line2` border. Read-only fields fill `soft` with `muted` text. Every field
   has a visible label above it (`tab` role at 600); the border is never the only thing that
   identifies the field.
+- **On a phone** a field is at least `phone-field` high, in `phone-message`, with a
+  `phone-composer-line` edge.
 - **Focus:** the field ring from Elevation, over `--duration-base`.
 - **Error / Disabled:** `bad` border and a `meta` message in `bad` below; disabled at 45% opacity.
 - **Switch:** `switch-w` by `switch-h`, `line2` off and `accent-btn` on, a `switch-knob` that slides
@@ -992,6 +1004,8 @@ high, and one line of `status-card-compact` while the keyboard is open.
 
 - **Rings:** one for each new tool the Foreman started, at most 4. Waiting, stopping and
   reconnecting use `status-idle` and `status-core-idle`, and nothing moves.
+- **On a page:** a still drum of two rings also marks an empty, failed or unmatched page. It is
+  decoration, hidden from screen readers, and it never moves. Its rings count nothing.
 - **Words:** a tool is a noun ("Code search"), never a file name or its input. It never says that a
   tool is running now or has ended, because the server does not send that. No percentage, remaining
   time, cost or share of a total.
