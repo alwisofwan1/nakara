@@ -376,6 +376,122 @@ test("a factory at its Daily Budget starts no Run until 00:00 UTC or a raised ca
   assert.equal(second.dailyBudgetHold, null);
 });
 
+test("linked parts share the slot, and stop at the Daily Budget with those in progress finishing above it, while another factory's part runs (#46)", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nakara-registry-"));
+  const secondDir = join(dir, "second");
+  await copyDefinition(secondDir, "Second", ["acme/second"]);
+  const { store, registry, first, second } = twoFactories(
+    secondDir,
+    join(dir, "backups"),
+    { NAKARA_CONCURRENCY: "1" },
+  );
+  t.after(async () => {
+    await registry.drain(0);
+    store.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const clock = new Date("2026-12-08T12:00:00Z");
+  const started: string[] = [];
+  const running = new Map<number, () => void>();
+  for (const factory of registry.factories) {
+    factory.now = () => clock;
+    factory.agentRun = async (run: ScheduledRun) => {
+      started.push(`run ${run.id}`);
+      store.markRunStarted(run.id, "");
+      await new Promise<void>((resolve) => running.set(run.id, resolve));
+    };
+    factory.foremanTurn = async (itemId) => {
+      started.push(`turn ${itemId}`);
+      store.markEventsProcessed(store.pendingEvents(itemId).map((e) => e.id));
+    };
+  }
+  const end = async (id: number, costUsd: number) => {
+    store.finishRun(id, {
+      status: "succeeded",
+      result: "done",
+      error: null,
+      cost_usd: costUsd,
+      num_turns: 1,
+      duration_ms: 1,
+      session_id: null,
+      log_path: null,
+    });
+    store.db
+      .prepare("UPDATE runs SET ended_at = ? WHERE id = ?")
+      .run("2026-12-08T11:00:00.000Z", id);
+    running.get(id)?.();
+    // The slot frees; pumps settle.
+    for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
+    await registry.pump();
+  };
+  await registry.start();
+  const base = store.createItem({
+    title: "Base",
+    request: "r",
+    source: "manual",
+  });
+  const part = (factory: Factory) => {
+    const item = store.createItem({
+      title: "Part",
+      request: "r",
+      source: "manual",
+      factoryId: factory.record?.id,
+      waitsFor: [base.id],
+    });
+    return { id: item.id, run: queueRun(store, item.id).id };
+  };
+  const secondId = second.record?.id as number;
+  const cap = (dailyBudgetUsd: number) =>
+    store.repos.factorySettings.saveLimits(secondId, { dailyBudgetUsd });
+  const has = (what: string) => started.includes(what);
+  cap(5);
+  const [a, b, c] = [part(second), part(second), part(second)];
+  const elsewhere = part(first);
+  await registry.pump();
+  assert.deepEqual(started, []);
+  store.updateItem(base.id, { pr_merged: 1 });
+  await registry.pump();
+  await until(() => has(`run ${a.run}`));
+  // Told that they may start, before the cap is reached.
+  await until(() => [a, b, c].every((p) => has(`turn ${p.id}`)));
+  assert.ok(!has(`run ${b.run}`));
+
+  // The first run ends at the cap: only the other factory's part goes on.
+  await end(a.run, 5);
+  await until(() => has(`run ${elsewhere.run}`));
+  store.addEvent(b.id, "human_message", { message: "Go on" });
+  const turnsOfB = () => started.filter((s) => s === `turn ${b.id}`).length;
+  await end(elsewhere.run, 1);
+  assert.deepEqual(
+    [b, c].map((p) => store.runById(p.run)?.status),
+    ["queued", "queued"],
+  );
+  assert.equal(turnsOfB(), 1);
+
+  // A raised cap starts the rest, here two at a time.
+  saveConcurrency(store, 2);
+  cap(12);
+  const d = part(second);
+  await registry.pump();
+  await until(() => has(`run ${b.run}`) && has(`run ${c.run}`));
+  await until(() => turnsOfB() === 2);
+
+  // One reaches the cap while the other is in progress: that one finishes,
+  // the day ends above the cap, and nothing new starts.
+  await end(b.run, 8);
+  assert.equal(store.runById(c.run)?.status, "running");
+  assert.equal(store.runById(d.run)?.status, "queued");
+  await end(c.run, 4);
+  assert.equal(store.runById(c.run)?.status, "succeeded");
+  assert.equal(second.dailyBudgetHold?.spentUsd, 17);
+  assert.equal(second.dailyBudgetHold?.capUsd, 12);
+  assert.equal(store.runById(d.run)?.status, "queued");
+  cap(20);
+  await registry.pump();
+  await until(() => has(`run ${d.run}`));
+  await end(d.run, 0);
+});
+
 test("a saved concurrency applies on the next pass: raising it starts a queued run, lowering it stops none and starts nothing until the running count is under it", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "nakara-registry-"));
   const secondDir = join(dir, "second");

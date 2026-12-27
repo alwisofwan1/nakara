@@ -1,6 +1,6 @@
 # Branching Linked Work Items (#46)
 
-> **Status: waiting for the Operator's approval.** The Operator chose the recommended answer to all five interview questions (2026-12-27). See [Decisions](#decisions).
+> **Status: approved by the Operator (2026-12-27).** Part 1 is implemented in [PR #273](https://github.com/alwisofwan1/nakara/pull/273). Parts 2 and 3 are not built. See [Decisions](#decisions).
 
 ## Summary
 

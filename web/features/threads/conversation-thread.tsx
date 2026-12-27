@@ -723,7 +723,7 @@ function ThreadWorkButton({
 
 /**
  * The Work Item a Foreman's answer offers (#145), if it offers one; with
- * the Linked Work Items that wait for it, in order (#148).
+ * the Linked Work Items it is offered with, each with what it waits for (#148, #46).
  */
 type OfferEntry = {
   title: string;

@@ -37,8 +37,8 @@ A **Conversation** is a new thing beside the **Work Item**, not a kind of one. I
    - The Tracking Issue on GitHub keeps one voice, the factory's, as before.
 8. **Reports are data.** A **Report**, including the daily digest posted to **Home**, is built from read models with no **Run** and no model call, so asking for numbers is free.
 9. **Linked Work Items wait in Policy.**
-   - A **Work Item** that waits for another starts no **Run** until the other's **Pull Request** merges. The merge wakes it with an Event.
-   - If the other closes unmerged, the waiting item's **Foreman** asks the Operator.
+   - A **Work Item** may wait for several others (#46). It starts no **Run** until the **Pull Request** of every one of them merges. The last merge wakes it with one Event; an earlier one wakes nobody.
+   - If one of them closes unmerged, the waiting item's **Foreman** asks the Operator at once, once for that one. It starts no **Agent Run**. The Operator may go on without that one; the item still waits for the others.
    - A wait that would close a cycle is refused.
 
 ## Considered options

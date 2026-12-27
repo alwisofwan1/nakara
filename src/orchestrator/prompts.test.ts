@@ -397,3 +397,45 @@ test("with verifyOnCi, the implementation agent leaves the full suite and the wa
   assert.doesNotMatch(prompt("review"), /full suite/);
   assert.match(foreman(), /For `acme\/web`, Nakara waits for the PR's CI/);
 });
+
+test("dependency_merged lists each Pull Request that merged, and an event from before several links still reads (#46)", async () => {
+  const loaded = await loadDefinition("factory", HARNESS_DEFAULT);
+  assert.ok(loaded.ok);
+  const item = {
+    id: 3,
+    title: "UI",
+    request: "",
+    source: "manual",
+  } as WorkItem;
+  const render = (payload: object) =>
+    renderEvent(
+      {
+        kind: "dependency_merged",
+        payload: JSON.stringify(payload),
+      } as ItemEvent,
+      item,
+      loaded.definition,
+    );
+  const pr = (n: number) => `https://github.com/o/r/pull/${n}`;
+  const one = `## The Work Item this one waits for merged\nledger #7 merged its pull request ${pr(1)}. This Work Item no longer waits: start the work.`;
+  assert.equal(render({ waitsFor: 7, label: "ledger #7", prUrl: pr(1) }), one);
+  assert.equal(
+    render({
+      waitsFor: 7,
+      label: "ledger #7",
+      merged: [{ id: 7, label: "ledger #7", prUrl: pr(1) }],
+    }),
+    one,
+  );
+  assert.equal(
+    render({
+      waitsFor: 9,
+      label: "ledger #7, web #9",
+      merged: [
+        { id: 7, label: "ledger #7", prUrl: pr(1) },
+        { id: 9, label: "web #9" },
+      ],
+    }),
+    `## The Work Items this one waits for all merged\n- ledger #7 merged its pull request ${pr(1)}.\n- web #9 merged its pull request.\n\nThis Work Item no longer waits: start the work.`,
+  );
+});

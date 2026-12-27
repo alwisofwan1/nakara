@@ -10,6 +10,7 @@ import {
   decideSpec,
   GATE_CHECKS,
   gateEvidence,
+  mentionRefused,
   parseGateChecks,
   raiseBudget,
   raiseReviewLimit,
@@ -947,7 +948,7 @@ test("a Linked Work Item starts no agent run until the other's Pull Request merg
   ];
   const open: PolicyState = {
     ...fresh,
-    waitsFor: { label: "ledger #7", merged: false, closed: false },
+    waitsFor: [{ label: "ledger #7", merged: false, closed: false }],
   };
   for (const action of work) {
     const verdict = check(open, action, repos);
@@ -966,7 +967,7 @@ test("a Linked Work Item starts no agent run until the other's Pull Request merg
   // Closed without a merge: only the Operator lets it go on.
   const closed: PolicyState = {
     ...fresh,
-    waitsFor: { label: "ledger #7", merged: false, closed: true },
+    waitsFor: [{ label: "ledger #7", merged: false, closed: true }],
   };
   const refused = check(closed, work[0] as Action, repos);
   assert.match(
@@ -982,9 +983,59 @@ test("a Linked Work Item starts no agent run until the other's Pull Request merg
   // Merged: it goes on.
   const merged: PolicyState = {
     ...fresh,
-    waitsFor: { label: "ledger #7", merged: true, closed: true },
+    waitsFor: [{ label: "ledger #7", merged: true, closed: true }],
   };
   assert.equal(check(merged, work[0] as Action, repos).ok, true);
+});
+
+test("with several links, dispatch, follow-up and mention are refused until every one merged, naming each that holds (#46)", () => {
+  const merged = { label: "ledger #7", merged: true, closed: true };
+  const open = { label: "web #8", merged: false, closed: false };
+  const open2 = { label: "web #9", merged: false, closed: false };
+  const closed = { label: "docs #10", merged: false, closed: true };
+  const closed2 = { label: "docs #11", merged: false, closed: true };
+  const reasons = (waitsFor: PolicyState["waitsFor"]) => {
+    const state = { ...fresh, waitsFor };
+    const work: Action[] = [
+      {
+        type: "dispatch_agent",
+        agent: "triage",
+        agentType: "TRIAGE",
+        brief: "b",
+      },
+      { type: "follow_up", agent: "triage", agentType: "TRIAGE", message: "m" },
+    ];
+    return [
+      ...work.map((action) => {
+        const verdict = check(state, action, repos);
+        return verdict.ok ? null : verdict.reason;
+      }),
+      mentionRefused(state, "TRIAGE"),
+    ];
+  };
+  const each = (
+    waitsFor: PolicyState["waitsFor"],
+    named: RegExp,
+    others: RegExp,
+  ) => {
+    for (const reason of reasons(waitsFor)) {
+      assert.match(reason ?? "allowed", named);
+      assert.doesNotMatch(reason ?? "", others);
+    }
+  };
+  each([merged, open], /waits for web #8 and starts no run/, /ledger|closed/);
+  each([open, merged, open2], /web #8 and web #9 .*each merges/, /ledger/);
+  each([merged, closed], /docs #10.*closed without merging/, /ledger/);
+  each([closed, closed2], /docs #10 and docs #11/, /web/);
+  each([closed, open], /docs #10.*closed without merging.*web #8/, /ledger/);
+  for (const reason of reasons([closed, open]).slice(0, 2))
+    assert.match(reason ?? "", /ask_human/);
+  assert.deepEqual(reasons([merged, { ...merged, label: "web #8" }]), [
+    null,
+    null,
+    null,
+  ]);
+  assert.deepEqual(reasons([]), [null, null, null]);
 });
 
 test("Best-of-N (#23): the first implement dispatch queues the item's attempts, counted at once", () => {

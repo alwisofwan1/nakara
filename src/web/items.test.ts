@@ -47,6 +47,8 @@ type Case = {
     /** The one-line state notifications use. */
     state: string;
     agent: [name: string, icon: string, tone: string, running: boolean];
+    /** Its run waits for a free slot; absent: no. */
+    queued?: boolean;
     needsYou: [kind: string, label: string | null];
     actionCard: string;
     chips: string[];
@@ -125,6 +127,38 @@ const cases: Case[] = [
       agentRun(store, item, "implement", "IMPLEMENT", "running");
       // The foreman's own turn does not hide the building agent.
       agentRun(store, item, "foreman", "FOREMAN", "running");
+    },
+    expected: {
+      group: "building",
+      state: "Building",
+      agent: ["implement", "code-xml", "building", true],
+      needsYou: ["none", null],
+      actionCard: "live",
+      chips: ["app#5"],
+    },
+  },
+  {
+    name: "building, its run waiting for a slot",
+    setup: (store, item) => {
+      store.updateItem(item.id, { stage: "building" });
+      agentRun(store, item, "implement", "IMPLEMENT", "queued");
+    },
+    expected: {
+      group: "building",
+      state: "Building",
+      agent: ["implement", "code-xml", "building", true],
+      queued: true,
+      needsYou: ["none", null],
+      actionCard: "live",
+      chips: ["app#5"],
+    },
+  },
+  {
+    name: "building with one attempt running and one queued",
+    setup: (store, item) => {
+      store.updateItem(item.id, { stage: "building" });
+      agentRun(store, item, "implement", "IMPLEMENT", "running");
+      agentRun(store, item, "implement", "IMPLEMENT", "queued");
     },
     expected: {
       group: "building",
@@ -290,6 +324,7 @@ for (const { name, setup, expected } of cases) {
       [view.needsYou.kind, view.needsYou.label],
       expected.needsYou,
     );
+    assert.equal(view.agent.queued, expected.queued ?? false);
     assert.equal(view.actionCard, expected.actionCard);
     // A closed item says when it closed (#183); an open one has no such time.
     assert.equal(

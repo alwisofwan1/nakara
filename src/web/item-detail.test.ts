@@ -138,6 +138,45 @@ const cases: Case[] = [
     status: "Working",
   },
   {
+    name: "building with a run that waits for a free slot",
+    setup: (store, item) => {
+      store.updateItem(item.id, { stage: "building" });
+      addRun(store, item, "implement", "IMPLEMENT", "queued");
+    },
+    card: { kind: "live" },
+    current: "building",
+    status: "Queued",
+  },
+  {
+    name: "waiting for one other Work Item",
+    setup: (store, item) => {
+      const other = store.createItem({
+        title: "API",
+        request: "r",
+        source: "manual",
+      });
+      store.repos.items.link(item.id, [other.id]);
+      addRun(store, item, "implement", "IMPLEMENT", "queued");
+    },
+    card: { kind: "live" },
+    current: "intake",
+    status: "Waits for default #2",
+  },
+  {
+    name: "waiting for three, one of them merged",
+    setup: (store, item) => {
+      const others = ["A", "B", "C", "D"].map(
+        (title) =>
+          store.createItem({ title, request: "r", source: "manual" }).id,
+      );
+      store.repos.items.link(item.id, others);
+      store.updateItem(others[0] as number, { pr_merged: 1 });
+    },
+    card: { kind: "none" },
+    current: "intake",
+    status: "Waits for default #3 and 2 more",
+  },
+  {
     name: "PR handoff",
     setup: (store, item) => {
       store.updateItem(item.id, {

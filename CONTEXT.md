@@ -237,7 +237,7 @@ A summary of what **Factories** did and what waits on the **Operator**, built fr
 _Avoid_: Digest (that is the scheduled **Report** posted to **Home**), summary
 
 **Linked Work Item**:
-A **Work Item** that waits for another **Work Item**, possibly in another **Factory**, and starts no **Run** until all of that one's **Pull Requests** merge.
+A **Work Item** that waits for one or more other **Work Items**, possibly in other **Factories**, and starts no **Run** until all **Pull Requests** of every one of them merge.
 _Avoid_: Dependency, sub-task, blocked item
 
 ## Relationships
@@ -253,8 +253,8 @@ _Avoid_: Dependency, sub-task, blocked item
 - A **Conversation** may become zero or more **Work Items**; each such **Work Item** links back to it, carries the **Conversation**'s transcript to its first **Foreman Turn**, and shows live in the **Conversation**
 - The **Operator** can permanently delete an archived **Conversation**; its **Messages**, attachments and **Conversation Turns** go with it, and its **Work Items** stay without the link back
 - A **Conversation Turn** belongs to exactly one **Foreman**; a **Conversation** with **Mentions** of two **Factories** gets one turn from each **Foreman**, each billed to its own **Factory**
-- A **Work Item** waits for at most one other **Work Item**; the waits never form a cycle
-- A **Linked Work Item** starts when all of the other's **Pull Requests** merge; if the other closes without merging, it waits for the **Operator** to go on without it or cancel it
+- A **Work Item** waits for any number of other **Work Items**; the waits never form a cycle. **Work Items** that do not wait for each other run at the same time, within the concurrency limit and the **Daily Budget**
+- A **Linked Work Item** starts when all **Pull Requests** of every **Work Item** it waits for merge; for each one that closes without merging, it asks the **Operator** to go on without that one or cancel it, and starts no **Agent Run** until then
 - An **Event** is handled by exactly one **Foreman Turn**; a **Foreman Turn** may dispatch **Agent Runs**
 - An **Agent Run**'s report is an **Event** that wakes the next **Foreman Turn**
 - A **Scorer** samples each succeeded **Agent Run** of its **Agents** at most once; a sampled one gets one **Score Run**
