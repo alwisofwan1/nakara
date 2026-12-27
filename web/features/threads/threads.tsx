@@ -628,10 +628,10 @@ function Post({
               {thread.repo}
             </li>
           ),
-          item.waitsFor && !item.waitsFor.closed && (
+          waitsFor && (
             <li key="waits" className="thread-tag">
               <Icon name="link" className="size-icon-sm" />
-              Waits for {item.waitsFor.factory} #{item.waitsFor.id}
+              {waitsFor}
             </li>
           ),
         ]}
