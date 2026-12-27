@@ -64,10 +64,15 @@ test("Spec before code: the Settings choice decides the New work switch", async 
   // Never: no switch.
   await option("Never").click();
   await expect(option("Never")).toHaveAttribute("aria-pressed", "true");
+  // Enabled again once saved. A toast that comes after the dialog opened lies
+  // over it, and would take the Escape below.
+  await expect(option("Never")).toBeEnabled();
   dialog = await openNewWork(page);
   await expect(spec(dialog)).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("spec-never.png") });
   await page.keyboard.press("Escape");
+  // Closed, or the reload below would open it again over the page.
+  await expect(dialog).toBeHidden();
 
   // The choice survives a reload; put Harbor back as it was.
   await page.reload();
