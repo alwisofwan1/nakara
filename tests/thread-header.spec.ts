@@ -5,7 +5,8 @@ type Item = {
   title: string;
   stage: string;
   needsYou: { kind: string; label: string | null };
-  agent: { running: boolean };
+  // running: a run is running or queued; queued: none of them is running yet.
+  agent: { running: boolean; queued: boolean };
 };
 
 test("work item header: meta, status, facts and stage steps in each state", async ({
@@ -34,6 +35,7 @@ test("work item header: meta, status, facts and stage steps in each state", asyn
         (i) =>
           i.needsYou.kind === "none" &&
           i.agent.running &&
+          !i.agent.queued &&
           i.stage === "building",
         "a building item with a live run",
       ),
@@ -63,6 +65,19 @@ test("work item header: meta, status, facts and stage steps in each state", asyn
       item: find((i) => i.stage === "cancelled", "a cancelled item"),
       pill: "Cancelled",
       step: "Cancelled",
+    },
+    {
+      // Its run waits for a slot: the same stage as "active", without the dot.
+      name: "queued",
+      item: find(
+        (i) =>
+          i.needsYou.kind === "none" &&
+          i.agent.queued &&
+          i.stage === "building",
+        "a building item with only a queued run",
+      ),
+      pill: "Building",
+      step: "Building",
     },
   ];
 
