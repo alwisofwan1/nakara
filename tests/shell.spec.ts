@@ -696,9 +696,30 @@ test("app shell: rail badges, current page, New work and the theme switch", asyn
 test("sidebar: factories as channels, agents at work; status in the top bar", async ({
   page,
 }, testInfo) => {
-  const live = await (
+  // Other specs' turns start and end meanwhile, so the page gets a fixed list:
+  // the running runs of Work Items, and two of a Conversation, which has none.
+  type Live = {
+    id: number;
+    agent: string;
+    itemId: number | null;
+    role: string;
+  };
+  const all = await (await page.request.get("./api/runs")).json();
+  const running = await (
     await page.request.get("./api/runs?status=running")
   ).json();
+  const ofItems = (running.runs as Live[]).filter((r) => r.itemId !== null);
+  const turn = (all.runs as Live[]).find((r) => r.itemId === null);
+  if (!turn) throw new Error("No Conversation turn");
+  expect(ofItems.length).toBeGreaterThan(0);
+  const live: Live[] = [
+    ...ofItems,
+    { ...turn, id: 9001, role: "foreman" },
+    { ...turn, id: 9002, role: "title" },
+  ];
+  await page.route("**/api/runs?status=running", (route) =>
+    route.fulfill({ json: { ...running, runs: live } }),
+  );
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("./f/harbor/blueprint");
   const sidebar = page.locator(".desktop-sidebar");
@@ -715,16 +736,30 @@ test("sidebar: factories as channels, agents at work; status in the top bar", as
     factories.getByRole("link", { name: "Add a factory" }),
   ).toHaveAttribute("href", /\/factories\/new$/);
 
-  // Agents at work: exactly the running runs, each linking to its item.
+  // Agents at work: exactly the running runs, each linking to its item, or to
+  // its own page when it has none.
   const agents = sidebar
     .locator("section")
     .filter({ has: page.getByRole("heading", { name: "Agents at work" }) });
   const rows = agents.getByRole("link");
-  await expect(rows).toHaveCount(live.runs.length);
-  for (const run of live.runs as { agent: string; itemId: number }[])
-    await expect(
-      rows.filter({ hasText: `${run.agent} · #${run.itemId}` }).first(),
-    ).toHaveAttribute("href", new RegExp(`/items/${run.itemId}$`));
+  await expect(rows).toHaveCount(live.length);
+  for (const [index, run] of live.entries()) {
+    const about =
+      run.itemId !== null
+        ? `#${run.itemId}`
+        : run.role === "title"
+          ? "Conversation title"
+          : "Conversation";
+    await expect(rows.nth(index)).toHaveText(
+      new RegExp(`${run.agent} · ${about}\\s*working$`),
+    );
+    await expect(rows.nth(index)).toHaveAttribute(
+      "href",
+      run.itemId !== null
+        ? new RegExp(`/items/${run.itemId}$`)
+        : new RegExp(`/runs/${run.id}$`),
+    );
+  }
   await expect(agents).not.toContainText("No agent is running");
 
   // The health panel keeps the old footer's facts.
