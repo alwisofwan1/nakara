@@ -284,6 +284,10 @@
   --spacing-ring-3: 74px;
   --spacing-ring-4: 91px;
   --spacing-touch: 40px;
+  /* Controls on the pages' sheet (#44): a switch, a field, a button. */
+  --spacing-switch: 46px;
+  --spacing-phone-field: 48px;
+  --spacing-phone-action: 44px;
   --radius-avatar: 5px;
   --radius-control: 8px;
   --radius-chip: 12px;

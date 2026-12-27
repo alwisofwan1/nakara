@@ -1,14 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type {
+  ActivityDto,
   ItemViewDto,
   LessonDto,
   OutcomeSide,
   OutcomesDto,
   ScorerDto,
   StageGroup,
-  Tone,
 } from "../../src/web/api.ts";
 import { activityQuery, statusQuery } from "../lib/api";
 import { EmptyState } from "../ui/empty-state";
@@ -19,6 +19,29 @@ import {
   lessonView,
   sortLessons,
 } from "../features/activity/lessons";
+import {
+  activityHead,
+  activitySections,
+  activityState,
+  age,
+  itemDisc,
+  itemFacts,
+  itemTags,
+  NEEDS_YOU_TONE,
+  NOTES,
+  numberNotes,
+} from "../features/activity/phone-activity";
+import { usePhone } from "../app/phone";
+import {
+  PhoneFailure,
+  PhoneHead,
+  PhoneSkeleton,
+  PhoneState,
+  useFailure,
+  usePageReturn,
+} from "../app/phone-page";
+import { leavePage, leftPage } from "../app/phone-page-state";
+import { AGENT_TILE } from "../app/sidebar";
 import { TONE } from "../ui/tone";
 
 const SOURCES = ["github", "telegram", "schedule", "manual"] as const;
@@ -41,14 +64,6 @@ const GROUPS: { group: StageGroup; label: string }[] = [
   { group: "handoff", label: "Handoff" },
   { group: "complete", label: "Complete" },
 ];
-const NEEDS_YOU_TONE: Record<ItemViewDto["needsYou"]["kind"], Tone> = {
-  spec: "attention",
-  question: "attention",
-  pr: "handoff",
-  failed: "bad",
-  none: "muted",
-};
-
 type Search = { source?: Source; hideComplete?: true };
 
 export const Route = createFileRoute("/f/$slug/activity")({
@@ -65,17 +80,10 @@ export const Route = createFileRoute("/f/$slug/activity")({
   component: Activity,
 });
 
-function age(iso: string): string {
-  const minutes = Math.max(0, (Date.now() - Date.parse(iso)) / 60_000);
-  if (minutes < 1) return "now";
-  if (minutes < 60) return `${Math.floor(minutes)}m`;
-  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
-  return `${Math.floor(minutes / 1440)}d`;
-}
-
 function Activity() {
   const { slug } = Route.useParams();
-  const { data, isError } = useQuery(activityQuery(slug));
+  const phone = usePhone();
+  const { data, isError, error, refetch } = useQuery(activityQuery(slug));
   const { data: status } = useQuery(statusQuery);
   const repositories = status?.factories.find(
     (factory) => factory.slug === slug,
@@ -83,7 +91,9 @@ function Activity() {
   const { source, hideComplete } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const [collapsed, setCollapsed] = useState<Set<StageGroup>>(
-    () => new Set(["complete"]),
+    () =>
+      // On a phone, as it was when a row opened its thread.
+      new Set((phone && leftPage(slug, "activity")?.folded) || ["complete"]),
   );
   const toggle = (group: StageGroup) =>
     setCollapsed((current) => {
@@ -105,6 +115,79 @@ function Activity() {
         source: value === "all" ? undefined : value,
       }),
     });
+
+  const setHideComplete = () =>
+    navigate({
+      search: (prev) => ({
+        ...prev,
+        hideComplete: hideComplete ? undefined : true,
+      }),
+    });
+  const stages = (row: (item: ItemViewDto) => ReactNode) =>
+    GROUPS.map(({ group, label }) => {
+      const rows = items.filter((item) => item.group === group);
+      if (rows.length === 0) return null;
+      const expanded = !collapsed.has(group);
+      return (
+        <section key={group} aria-label={label} className="grid gap-1">
+          <h3>
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-controls={`group-${group}`}
+              onClick={() => toggle(group)}
+              className="stage-toggle"
+            >
+              <Icon name="chevron-down" className="stage-chevron" />
+              {label} <span className="tabular-nums">{rows.length}</span>
+            </button>
+          </h3>
+          <ul id={`group-${group}`} hidden={!expanded} className="grid">
+            {rows.map(row)}
+          </ul>
+        </section>
+      );
+    });
+
+  if (phone)
+    return (
+      <PhoneActivity
+        slug={slug}
+        data={data}
+        error={error}
+        refetch={refetch}
+        shown={items.length}
+        repositories={repositories}
+        source={source ?? "all"}
+        onSource={setSource}
+        hideComplete={Boolean(hideComplete)}
+        onHideComplete={setHideComplete}
+        onShowAll={() =>
+          navigate({
+            search: (prev) => ({
+              ...prev,
+              source: undefined,
+              hideComplete: undefined,
+            }),
+          })
+        }
+      >
+        {stages((item) => (
+          <PhoneItem
+            key={item.id}
+            slug={slug}
+            item={item}
+            search={{ source, hideComplete }}
+            onOpen={() =>
+              leavePage(slug, "activity", {
+                scrollY: window.scrollY,
+                folded: collapsed,
+              })
+            }
+          />
+        ))}
+      </PhoneActivity>
+    );
 
   return (
     <section className="activity">
@@ -131,14 +214,7 @@ function Activity() {
           type="button"
           className="filter-button"
           aria-pressed={Boolean(hideComplete)}
-          onClick={() =>
-            navigate({
-              search: (prev) => ({
-                ...prev,
-                hideComplete: hideComplete ? undefined : true,
-              }),
-            })
-          }
+          onClick={setHideComplete}
         >
           <Icon name="eye-off" className="size-icon-sm text-muted" />
           Hide complete
@@ -194,32 +270,9 @@ function Activity() {
       ) : (
         <div className="grid gap-3">
           <h2 className="text-title">Work Items</h2>
-          {GROUPS.map(({ group, label }) => {
-            const rows = items.filter((item) => item.group === group);
-            if (rows.length === 0) return null;
-            const expanded = !collapsed.has(group);
-            return (
-              <section key={group} aria-label={label} className="grid gap-1">
-                <h3>
-                  <button
-                    type="button"
-                    aria-expanded={expanded}
-                    aria-controls={`group-${group}`}
-                    onClick={() => toggle(group)}
-                    className="stage-toggle"
-                  >
-                    <Icon name="chevron-down" className="stage-chevron" />
-                    {label} <span className="tabular-nums">{rows.length}</span>
-                  </button>
-                </h3>
-                <ul id={`group-${group}`} hidden={!expanded} className="grid">
-                  {rows.map((item) => (
-                    <Row key={item.id} item={item} />
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
+          {stages((item) => (
+            <Row key={item.id} item={item} />
+          ))}
         </div>
       )}
       {data && (data.scores.length > 0 || data.lessons.length > 0) && (
@@ -237,6 +290,270 @@ function Activity() {
         <Lessons slug={slug} lessons={data.lessons} />
       )}
     </section>
+  );
+}
+
+/**
+ * Activity on a phone (#44): what waits for the Operator on the violet field,
+ * then the Work Items by stage, and what closed work came to below them.
+ */
+function PhoneActivity({
+  slug,
+  data,
+  error,
+  refetch,
+  shown,
+  repositories,
+  source,
+  onSource,
+  hideComplete,
+  onHideComplete,
+  onShowAll,
+  children,
+}: {
+  slug: string;
+  data: ActivityDto | undefined;
+  error: Error | null;
+  refetch: () => Promise<unknown>;
+  /** How many items the choices leave. */
+  shown: number;
+  repositories: number | undefined;
+  source: Source | "all";
+  onSource: (source: Source | "all") => void;
+  hideComplete: boolean;
+  onHideComplete: () => void;
+  onShowAll: () => void;
+  /** The stages with their items. */
+  children: ReactNode;
+}) {
+  const failure = useFailure({ data, error, refetch });
+  usePageReturn(slug, "activity", { phone: true, ready: data !== undefined });
+  const { view, hint } = activityState({
+    loaded: data !== undefined,
+    failed: failure.error !== null,
+    items: data?.items.length ?? 0,
+    shown,
+    repositories,
+  });
+  const sections = activitySections(data);
+  const head = data && activityHead(data.summary);
+  const addRepository = (
+    <PhoneState
+      icon="folder-git-2"
+      title="Add a repository to start"
+      action={
+        <Link to="/f/$slug/definition" params={{ slug }} className="primary">
+          <Icon name="plus" className="size-icon-sm" />
+          Add repository
+        </Link>
+      }
+    >
+      Nakara needs at least one repository in factory.yaml before agents can
+      work.
+    </PhoneState>
+  );
+  return (
+    <section className="phone-page">
+      <PhoneHead
+        label="Activity"
+        main={
+          view === "loading" ? (
+            <span role="status">Loading activity…</span>
+          ) : (
+            head?.main
+          )
+        }
+        note={head?.note}
+        action={
+          <button
+            type="button"
+            className="phone-head-pill"
+            aria-pressed={hideComplete}
+            onClick={onHideComplete}
+          >
+            <Icon name="eye-off" className="size-icon-sm" />
+            Hide complete
+          </button>
+        }
+      />
+      <div className="phone-choices">
+        <Segmented
+          label="Source"
+          options={SOURCE_OPTIONS}
+          value={source}
+          onChange={onSource}
+        />
+      </div>
+      <div className="phone-body">
+        {hint && addRepository}
+        {
+          {
+            loading: <PhoneSkeleton />,
+            failed: (
+              <PhoneFailure
+                title="Activity unavailable"
+                error={failure.error}
+                trying={failure.trying}
+                onRetry={failure.retry}
+              />
+            ),
+            "no-repository": addRepository,
+            "no-work": (
+              <PhoneState
+                icon="inbox"
+                title="No work yet"
+                action={
+                  <Link
+                    to="."
+                    search={(prev) => ({ ...prev, new: 1 })}
+                    className="primary"
+                  >
+                    <Icon name="plus" className="size-icon-sm" />
+                    New work
+                  </Link>
+                }
+              >
+                Create work, label an issue factory:Nakara, or message the
+                Telegram bot.
+              </PhoneState>
+            ),
+            "no-match": (
+              <PhoneState
+                icon="list-filter"
+                title="No match"
+                action={
+                  <button type="button" className="primary" onClick={onShowAll}>
+                    Show all
+                  </button>
+                }
+              >
+                No work items match these filters.
+              </PhoneState>
+            ),
+            list: (
+              <>
+                <h2 className="sr-only">Work Items</h2>
+                {children}
+              </>
+            ),
+          }[view]
+        }
+        {data && sections.outcomes && (
+          <div className="phone-section">
+            <h2>Outcomes</h2>
+            <Outcomes outcomes={data.outcomes} />
+            <AboutNumbers notes={numberNotes({ section: "outcomes" })} />
+          </div>
+        )}
+        {data && sections.quality && (
+          <div className="phone-section">
+            <Scores
+              scores={data.scores}
+              about={(score) => (
+                <AboutNumbers
+                  notes={numberNotes({
+                    section: "quality",
+                    split: score.split !== null,
+                  })}
+                />
+              )}
+            />
+          </div>
+        )}
+        {data && sections.lessons && (
+          <>
+            <div className="phone-section">
+              <Learning
+                lessons={data.lessons}
+                unchecked={data.uncheckedCorrections}
+              />
+              <AboutNumbers notes={numberNotes({ section: "learning" })} />
+            </div>
+            <div className="phone-section">
+              <Lessons slug={slug} lessons={data.lessons} />
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** What a desktop's tooltips say about the figures, to unfold and read. */
+function AboutNumbers({ notes }: { notes: ReturnType<typeof numberNotes> }) {
+  return (
+    <details className="phone-about">
+      <summary>About these numbers</summary>
+      <dl>
+        {notes.map(({ about, text }) => (
+          <div key={about}>
+            <dt>{about}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
+/** A Work Item's row on a phone: it opens the thread; a chip opens its own link. */
+function PhoneItem({
+  slug,
+  item,
+  search,
+  onOpen,
+}: {
+  slug: string;
+  item: ItemViewDto;
+  /** Activity's own, for the way back. */
+  search: Search;
+  onOpen: () => void;
+}) {
+  const disc = itemDisc(item);
+  const facts = itemFacts(item);
+  return (
+    <li
+      className="phone-row phone-item"
+      data-complete={disc.quiet || undefined}
+    >
+      <span
+        className={`phone-disc ${disc.quiet ? "" : `${AGENT_TILE[item.agent.type]} text-on-accent`}`}
+        data-running={disc.running || undefined}
+        aria-hidden="true"
+      >
+        {disc.letter}
+      </span>
+      <div className="phone-row-body">
+        <h4 className="thread-title">
+          <Link
+            to="/f/$slug/threads"
+            params={{ slug }}
+            search={{ item: item.id }}
+            state={{ from: "activity", search }}
+            onClick={onOpen}
+          >
+            {item.title}
+          </Link>
+        </h4>
+        <p className="phone-row-facts">
+          {facts.agent}, <span className="font-mono">{facts.id}</span>,{" "}
+          {facts.cost},{" "}
+          <time dateTime={item.updatedAt} title={item.updatedAt}>
+            {facts.age}
+          </time>
+        </p>
+        <ul className="thread-tags" aria-label="Status">
+          {itemTags(item).map(({ key, as: Tag, href, icon, label, tone }) => (
+            <li key={key} className="contents">
+              <Tag className="thread-tag" href={href} data-tone={tone}>
+                <Icon name={icon} className="size-icon-sm shrink-0" />
+                {label}
+              </Tag>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </li>
   );
 }
 
@@ -277,8 +594,7 @@ function Outcomes({ outcomes: o }: { outcomes: OutcomesDto }) {
           ? "—"
           : `$${o.costPerMergedPrUsd.toFixed(2)}`,
       note: "all closed work ÷ merged",
-      title:
-        "Runs on codex, qwen, or pi with openai-codex record $0, so this counts the other Claude and Pi runs only.",
+      title: NOTES.cost,
     },
     {
       label: "Median cycle time",
@@ -399,7 +715,14 @@ function Stat({
 }
 
 /** Each scorer's judgments of sampled agent reports: does the work prove itself? */
-function Scores({ scores }: { scores: ScorerDto[] }) {
+function Scores({
+  scores,
+  about,
+}: {
+  scores: ScorerDto[];
+  /** What a phone unfolds under each scorer's figures. */
+  about?: (score: ScorerDto) => ReactNode;
+}) {
   return (
     <section aria-label="Scores" className="grid gap-4">
       {scores.map((s) => (
@@ -427,7 +750,7 @@ function Scores({ scores }: { scores: ScorerDto[] }) {
               label="Not judged"
               value={String(s.failed)}
               note="score runs without a label"
-              title="The score run failed, was stopped, or its report named no label of the scorer."
+              title={NOTES.notJudged}
             />
           </dl>
           <p className="stat-note">
@@ -436,13 +759,14 @@ function Scores({ scores }: { scores: ScorerDto[] }) {
               ? `, ${s.sampled - s.scored - s.failed} judging`
               : ""}
             {s.split && (
-              <span title="Items that ran one implement, and those that ran Best-of-N attempts; only a picked attempt is judged.">
+              <span title={NOTES.split}>
                 {" "}
                 · single {rate(s.split.single.passRate)} · best of N{" "}
                 {rate(s.split.bestOfN.passRate)}
               </span>
             )}
           </p>
+          {about?.(s)}
         </div>
       ))}
     </section>
@@ -476,7 +800,7 @@ function Learning({
           label="Not checked"
           value={String(unchecked)}
           note="corrections no reflect run saw"
-          title="A proposal still waited, the budget was spent, the reflect run failed, or the factory had no reflect agent. Check these corrections yourself before trusting 0 recurrences."
+          title={NOTES.notChecked}
         />
       </dl>
     </section>

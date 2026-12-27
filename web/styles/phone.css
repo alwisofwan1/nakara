@@ -43,7 +43,9 @@
         max(--spacing(1.5), var(--safe-left));
     }
     /* The sheet's round corners, cut out of the field above it. */
-    .phone-header::after {
+    .phone-header::after,
+    .phone-head::after,
+    .phone-choices::after {
       content: "";
       @apply pointer-events-none absolute inset-x-0 top-full h-phone-sheet-corner;
       border-radius: var(--radius-phone-sheet) var(--radius-phone-sheet) 0 0;
@@ -51,7 +53,8 @@
       clip-path: inset(0);
     }
     .thread-panel .phone-header::after,
-    .shell:has(.thread-filter) .phone-header::after {
+    .shell:has(.thread-filter, .phone-head) .phone-header::after,
+    .phone-head:has(~ .phone-choices, ~ * > .phone-choices)::after {
       display: none;
     }
     .phone-header > :focus-visible,
@@ -130,29 +133,40 @@
       @apply items-stretch gap-0 bg-phone-field p-0;
     }
     /* Over the keyboard there is no room for it beside the messages. */
-    :root[data-keyboard] .thread-filter {
+    :root[data-keyboard] :is(.thread-filter, .phone-choices) {
       position: static;
     }
-    .thread-filter > .segmented {
+    .thread-filter > .segmented,
+    .phone-choices > :is(.segmented, .phone-tabs) {
       @apply flex h-phone-filter justify-between gap-0 rounded-none border-0 bg-transparent p-0;
       padding-inline: max(var(--spacing-phone-inset), var(--safe-left))
         max(var(--spacing-phone-inset), var(--safe-right));
     }
-    .thread-filter .segmented-option {
+    .thread-filter .segmented-option,
+    .phone-choices .segmented-option,
+    .phone-tabs > button {
       @apply isolate h-touch gap-1 self-start rounded-full border-0 px-2 pb-2 text-control text-on-phone-field-muted;
       @apply font-semibold;
     }
-    .thread-filter .segmented-option::before {
+    .thread-filter .segmented-option::before,
+    .phone-choices .segmented-option::before,
+    .phone-tabs > button::before {
       content: "";
       @apply absolute inset-x-0 top-0 bottom-2 -z-1 rounded-full;
     }
-    .thread-filter .segmented-option:has(:checked) {
+    .thread-filter .segmented-option:has(:checked),
+    .phone-choices .segmented-option:has(:checked),
+    .phone-tabs > button[data-state="active"] {
       @apply bg-transparent text-on-phone-field shadow-none;
     }
-    .thread-filter .segmented-option:has(:checked)::before {
+    .thread-filter .segmented-option:has(:checked)::before,
+    .phone-choices .segmented-option:has(:checked)::before,
+    .phone-tabs > button[data-state="active"]::before {
       @apply bg-phone-field-selected;
     }
-    .thread-filter .segmented-option:has(:focus-visible) {
+    .thread-filter .segmented-option:has(:focus-visible),
+    .phone-choices .segmented-option:has(:focus-visible),
+    .phone-tabs > button:focus-visible {
       outline-color: var(--color-on-phone-field);
       outline-offset: calc(-1 * var(--stroke-indicator));
     }
@@ -289,7 +303,8 @@
         var(--safe-bottom)
       );
     }
-    .thread-composer-dock {
+    .thread-composer-dock,
+    .phone-save-bar {
       @apply fixed inset-x-0 flex flex-col bg-bg pt-2;
       max-height: var(--dock-max);
       bottom: calc(var(--nav-dock, 0px) + var(--keyboard-inset, 0px));
@@ -298,7 +313,7 @@
         max(var(--spacing-phone-inset), var(--safe-right));
       padding-bottom: calc(var(--spacing-phone-inset) + var(--safe-bottom));
     }
-    .shell:has(.bottom-nav-dock) .thread-composer-dock {
+    .shell:has(.bottom-nav-dock) :is(.thread-composer-dock, .phone-save-bar) {
       @apply pb-2;
     }
     .thread-new-below {

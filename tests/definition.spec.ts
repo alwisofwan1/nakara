@@ -397,10 +397,10 @@ test("agents are created from + New agent and deleted from the danger zone", asy
       page.locator(".toast").getByText("Agent deleted", { exact: true }),
     ).toBeVisible();
     await expect(page).toHaveURL(/\/agents$/);
-    await expect(page.locator(".agent-card").first()).toBeVisible();
-    await expect(
-      page.locator(".agent-card", { hasText: "docs-writer" }),
-    ).toHaveCount(0);
+    // Still 390px wide: a phone lists the agents as rows (#44).
+    const agents = page.getByRole("main").getByRole("listitem");
+    await expect(agents.filter({ hasText: "implement" })).toBeVisible();
+    await expect(agents.filter({ hasText: "docs-writer" })).toHaveCount(0);
     await expect(readFile(join(folder, "agent.md"))).rejects.toThrow();
 
     await page.goto("./agents/new");

@@ -28,6 +28,8 @@
 @import "./styles/offered-actions.css";
 @import "./styles/pages.css";
 @import "./styles/phone.css";
+@import "./styles/phone-pages.css";
+@import "./styles/phone-forms.css";
 @import "./styles/phone-thread.css";
 @import "./styles/phone-composer.css";
 @import "./styles/bottom-nav.css";

@@ -1,6 +1,9 @@
 /* Inbox (#114): the list beside the selected work item's thread; kind pills. */
 @layer components {
   /* The automation form's choices still use the earlier pill. */
+  .kind-pills {
+    @apply flex flex-wrap gap-1;
+  }
   .kind-pill {
     @apply rounded-chip border border-line px-3 py-1 text-meta text-text;
   }

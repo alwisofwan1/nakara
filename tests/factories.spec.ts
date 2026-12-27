@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { smokeHarborDir } from "./smoke.ts";
+import { test as harborTest } from "./harbor.ts";
 
 // See tests/server.ts: the fixture registers two factories, Default and Harbor.
 
@@ -168,45 +168,42 @@ test("a factory without a valid definition is flagged while the others keep runn
   });
 });
 
-test("a broken definition shows its errors on its own factory only", async ({
-  page,
-}, testInfo) => {
-  const baseURL = testInfo.project.use.baseURL ?? "";
-  const yaml = join(
-    smokeHarborDir(Number(new URL(baseURL).port)),
-    "factory.yaml",
-  );
-  const original = await readFile(yaml, "utf8");
-  await writeFile(yaml, "kind: [unclosed\n");
-  try {
+harborTest(
+  "a broken definition shows its errors on its own factory only",
+  async ({ page, harborDir }, testInfo) => {
+    const yaml = join(harborDir, "factory.yaml");
+    const original = await readFile(yaml, "utf8");
+    await writeFile(yaml, "kind: [unclosed\n");
+    try {
+      await page.goto("./f/harbor/definition");
+      await page.getByRole("button", { name: "Reload definition" }).click();
+      const banner = page
+        .getByRole("alert")
+        .filter({ hasText: /is still running/ });
+      await expect(banner).toContainText("Reload failed");
+      await expect(banner).toContainText("factory.yaml");
+      await page.screenshot({
+        path: testInfo.outputPath("harbor-definition-errors.png"),
+        fullPage: true,
+      });
+      // The default factory's definition is untouched and runs on.
+      await page.goto("./f/default/definition");
+      await expect(
+        page.getByRole("heading", { name: "Factory definition", exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("alert").filter({ hasText: /Reload failed/ }),
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole("list", { name: "Definition files" }),
+      ).toContainText("factory.yaml");
+    } finally {
+      await writeFile(yaml, original);
+    }
     await page.goto("./f/harbor/definition");
     await page.getByRole("button", { name: "Reload definition" }).click();
-    const banner = page
-      .getByRole("alert")
-      .filter({ hasText: /is still running/ });
-    await expect(banner).toContainText("Reload failed");
-    await expect(banner).toContainText("factory.yaml");
-    await page.screenshot({
-      path: testInfo.outputPath("harbor-definition-errors.png"),
-      fullPage: true,
-    });
-    // The default factory's definition is untouched and runs on.
-    await page.goto("./f/default/definition");
     await expect(
-      page.getByRole("heading", { name: "Factory definition", exact: true }),
+      page.locator(".toast").getByText("Definition reloaded", { exact: true }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("alert").filter({ hasText: /Reload failed/ }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("list", { name: "Definition files" }),
-    ).toContainText("factory.yaml");
-  } finally {
-    await writeFile(yaml, original);
-  }
-  await page.goto("./f/harbor/definition");
-  await page.getByRole("button", { name: "Reload definition" }).click();
-  await expect(
-    page.locator(".toast").getByText("Definition reloaded", { exact: true }),
-  ).toBeVisible();
-});
+  },
+);

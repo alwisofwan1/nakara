@@ -7,6 +7,8 @@ import { ApiError, createAgent, type NewAgent } from "../lib/api";
 import { DetailRow } from "../ui/detail-row";
 import { problemKey, problemLocation } from "../lib/format";
 import { Icon } from "../ui/icons";
+import { usePhone } from "../app/phone";
+import { BackLabel, PhoneHead } from "../app/phone-page";
 import { useToast } from "../app/toast";
 
 export const Route = createFileRoute("/f/$slug/agents/new")({
@@ -25,8 +27,12 @@ const TYPES = {
   REFLECT: "Reflect",
 } satisfies Record<Exclude<AgentType, "FOREMAN" | "SCORE" | "PICK">, string>;
 
+const DEFAULTS =
+  "Harness, model, runner and the other settings use the factory's defaults; change them on the agent's Settings tab after it is created.";
+
 function NewAgentPage() {
   const { slug } = Route.useParams();
+  const phone = usePhone();
   const client = useQueryClient();
   const navigate = useNavigate();
   const toast = useToast();
@@ -65,36 +71,55 @@ function NewAgentPage() {
   const problems =
     create.error instanceof ApiError ? create.error.problems : [];
 
-  return (
-    <section>
-      <Link
-        to="/f/$slug/agents"
-        params={{ slug }}
-        className="text-meta text-muted"
-      >
-        ← Agents
+  const actions = (
+    <>
+      <Link to="/f/$slug/agents" params={{ slug }} className="ghost">
+        Cancel
       </Link>
+      <button
+        type="submit"
+        className="primary"
+        disabled={!validName || create.isPending}
+      >
+        {create.isPending ? "Creating…" : "Create agent"}
+      </button>
+    </>
+  );
+  return (
+    <section className={phone ? "phone-page" : undefined}>
+      {phone ? (
+        <PhoneHead
+          label="Agents"
+          back={
+            <Link to="/f/$slug/agents" params={{ slug }}>
+              <BackLabel>Agents</BackLabel>
+            </Link>
+          }
+          main="New agent"
+          note={DEFAULTS}
+        />
+      ) : (
+        <Link
+          to="/f/$slug/agents"
+          params={{ slug }}
+          className="text-meta text-muted"
+        >
+          ← Agents
+        </Link>
+      )}
       <form
+        className={phone ? "phone-body" : undefined}
         onSubmit={(e) => {
           e.preventDefault();
           if (validName) create.mutate();
         }}
       >
-        <div className="my-4 flex flex-wrap items-center gap-3">
-          <h1 className="text-page-title font-semibold">New agent</h1>
-          <div className="ml-auto flex gap-2">
-            <Link to="/f/$slug/agents" params={{ slug }} className="ghost">
-              Cancel
-            </Link>
-            <button
-              type="submit"
-              className="primary"
-              disabled={!validName || create.isPending}
-            >
-              {create.isPending ? "Creating…" : "Create agent"}
-            </button>
+        {!phone && (
+          <div className="my-4 flex flex-wrap items-center gap-3">
+            <h1 className="text-page-title font-semibold">New agent</h1>
+            <div className="ml-auto flex gap-2">{actions}</div>
           </div>
-        </div>
+        )}
         {create.error && (
           <div role="alert" className="banner bad mb-4">
             <p className="flex items-start gap-2 font-semibold">
@@ -186,10 +211,11 @@ function NewAgentPage() {
             onChange={(e) => edit({ prompt: e.target.value })}
           />
         </label>
-        <p className="text-meta text-muted">
-          Harness, model, runner and the other settings use the factory's
-          defaults; change them on the agent's Settings tab after it is created.
-        </p>
+        {phone ? (
+          <div className="form-actions flex gap-2 px-4">{actions}</div>
+        ) : (
+          <p className="text-meta text-muted">{DEFAULTS}</p>
+        )}
       </form>
     </section>
   );

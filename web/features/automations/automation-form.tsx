@@ -9,19 +9,15 @@ import {
   ApiError,
   type AutomationSave,
   agentsQuery,
-  type automationsQuery,
   cronPreviewQuery,
+  rememberAutomation,
   saveAutomation,
 } from "../../lib/api";
-import { plural, problemKey, problemLocation } from "../../lib/format";
+import { plural, problemKey, problemLocation, utc } from "../../lib/format";
 import { Icon } from "../../ui/icons";
 import { useToast } from "../../app/toast";
+import type { Automation } from "./phone-automations";
 
-type Automation = NonNullable<
-  Awaited<
-    ReturnType<NonNullable<ReturnType<typeof automationsQuery>["queryFn"]>>
-  >[number]
->;
 type Trigger = Automation["triggers"][number];
 type Kind = NonNullable<AutomationSave["trigger"]>["kind"];
 
@@ -31,9 +27,6 @@ const KINDS: { kind: Kind; label: string }[] = [
   { kind: "slack", label: "Slack" },
   { kind: "telegram", label: "Telegram" },
 ];
-
-export const utc = (value: string) =>
-  `${value.slice(0, 16).replace("T", " ")} UTC`;
 
 const list = (value: unknown): string[] =>
   value === undefined || value === null
@@ -185,15 +178,17 @@ export function AutomationForm({
   const dirty = Object.keys(pending).length > 0;
   const { incomplete } = check;
   const save = useMutation({
-    mutationFn: () =>
+    // Given the draft it sends: what is typed meanwhile stays.
+    mutationFn: (_sent: Form | null) =>
       saveAutomation(slug, automation.name, {
         ...pending,
         revision: automation.revision ?? "",
       }),
-    onSuccess: async (result) => {
+    onSuccess: async (result, sent) => {
       onSaved(result.revision);
+      rememberAutomation(client, slug, automation.name, result.revision);
       await client.invalidateQueries({ queryKey: ["automations"] });
-      setDraft(null);
+      setDraft((now) => (now === sent ? null : now));
       toast(
         result.ok
           ? { title: "Automation saved", tone: "ok" }
@@ -216,7 +211,7 @@ export function AutomationForm({
       aria-label="Automation settings"
       onSubmit={(event) => {
         event.preventDefault();
-        if (dirty && !incomplete) save.mutate();
+        if (dirty && !incomplete) save.mutate(draft);
       }}
     >
       <label className="field">
@@ -310,7 +305,7 @@ export function AutomationForm({
         </div>
       )}
       {dirty && (
-        <div className="flex justify-end gap-2">
+        <div className="form-actions flex justify-end gap-2">
           <button
             type="button"
             className="ghost"
@@ -349,11 +344,7 @@ export function TriggerFields({
 }) {
   return (
     <>
-      <fieldset
-        className="flex flex-wrap gap-1"
-        aria-label="Trigger"
-        disabled={disabled}
-      >
+      <fieldset className="kind-pills" aria-label="Trigger" disabled={disabled}>
         {KINDS.map(({ kind, label }) => (
           <button
             key={kind}

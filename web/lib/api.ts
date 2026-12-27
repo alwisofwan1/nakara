@@ -822,6 +822,20 @@ export const saveAutomation = (
     "Unable to save the automation",
   );
 
+/**
+ * Keep the revision a save returned, so the next save continues from it even
+ * before the list has been asked for again.
+ */
+export const rememberAutomation = (
+  client: QueryClient,
+  slug: string,
+  name: string,
+  revision: string,
+) =>
+  client.setQueryData(automationsQuery(slug).queryKey, (list) =>
+    list?.map((a) => (a.name === name ? { ...a, revision } : a)),
+  );
+
 export type NewAutomation = InferRequestType<
   typeof factoryApi.automations.$post
 >["json"];

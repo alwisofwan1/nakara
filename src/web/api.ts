@@ -755,17 +755,15 @@ function createFactoryApi(
             422,
           );
         // Nothing changed: the running definition stands as it is.
-        if (!result.reload)
-          return c.json(
-            {
+        const check: CheckResultDto = result.reload
+          ? checkResultDto(result.reload)
+          : {
               ok: true,
               errors: [],
               warnings:
                 c.var.factory.definitionProblems.warnings.map(problemDto),
-            } satisfies CheckResultDto,
-            200,
-          );
-        return c.json(checkResultDto(result.reload), 200);
+            };
+        return c.json({ ...check, revision: result.revision ?? revision }, 200);
       })
       .get("/definition", async (c) =>
         c.json(

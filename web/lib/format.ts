@@ -26,6 +26,10 @@ export function backupStale(
   return now - Date.parse(backup.at) > backup.intervalHours * 2 * 3_600_000;
 }
 
+/** A time to the minute in UTC, such as 2026-12-28 06:00 UTC. */
+export const utc = (value: string) =>
+  `${value.slice(0, 16).replace("T", " ")} UTC`;
+
 export const timeOfDay = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 

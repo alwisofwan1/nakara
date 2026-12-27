@@ -1,20 +1,46 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   ApiError,
   automationsQuery,
   reloadDefinition,
+  rememberAutomation,
   runAutomation,
   saveAutomation,
 } from "../lib/api";
-import { plural, problemKey, problemLocation } from "../lib/format";
+import { plural, problemKey, problemLocation, utc } from "../lib/format";
 import { Icon } from "../ui/icons";
 import { NewWorkDialog } from "../features/new-work/newWork";
 import { automationPrefill } from "../features/new-work/prefill";
 import { useToast } from "../app/toast";
-import { AutomationForm, utc } from "../features/automations/automation-form";
+import { usePhone } from "../app/phone";
+import {
+  BackLabel,
+  PhoneFailure,
+  PhoneHead,
+  PhoneSkeleton,
+  PhoneState,
+  useFailure,
+  usePageReturn,
+} from "../app/phone-page";
+import { headAction, leavePage } from "../app/phone-page-state";
+import { AutomationForm } from "../features/automations/automation-form";
+import {
+  AutomationFacts,
+  AutomationRows,
+} from "../features/automations/automation-rows";
+import {
+  type Automation,
+  automationsHead,
+  automationsView,
+  nextRun,
+  showDisabledHint,
+  showList,
+  triggerText,
+} from "../features/automations/phone-automations";
+import { usePane } from "../features/automations/use-pane";
 import { DeleteAutomation } from "../features/automations/delete-automation";
 import { NewAutomationForm } from "../features/automations/new-automation";
 import {
@@ -31,17 +57,16 @@ export const Route = createFileRoute("/f/$slug/automations")({
   staticData: { title: "Automations" },
 });
 
-type Automation = NonNullable<
-  Awaited<
-    ReturnType<NonNullable<ReturnType<typeof automationsQuery>["queryFn"]>>
-  >[number]
->;
+const PURPOSE =
+  "When something happens, create a work item with these instructions. Defined in factory/automations/*.";
 
 function Automations() {
   const { slug } = Route.useParams();
   const client = useQueryClient();
   const toast = useToast();
-  const { data, isError, refetch } = useQuery(automationsQuery(slug));
+  const phone = usePhone();
+  const { data, isError, error, refetch } = useQuery(automationsQuery(slug));
+  const failure = useFailure({ data, error, refetch });
   const [selected, setSelected] = useState<string | null>(null);
   const current = data?.find((automation) => automation.name === selected);
   // New automation opens the drawer empty instead of on a row.
@@ -92,9 +117,13 @@ function Automations() {
       text: string;
       revision: string;
     }) => saveAutomation(slug, name, { instructions: text, revision }),
-    onSuccess: async (result) => {
+    onSuccess: async (result, { name, text }) => {
+      // What was typed meanwhile stays, and continues from the file as saved.
+      const { revision } = result;
+      rememberAutomation(client, slug, name, revision);
+      setDraft((d) => (d?.name === name ? { ...d, revision } : d));
       await client.invalidateQueries({ queryKey: ["automations"] });
-      setDraft(null);
+      setDraft((d) => (d?.name === name && d.instructions === text ? null : d));
       saved(result.ok, result.errors.length, "Instructions saved");
     },
   });
@@ -128,6 +157,27 @@ function Automations() {
         tone: "bad",
       }),
   });
+  const paneOpen = Boolean(current) || creating;
+  const resetSave = save.reset;
+  const closePane = useCallback(() => {
+    setCreating(false);
+    setSelected(null);
+    setDraft(null);
+    resetSave();
+  }, [resetSave]);
+  const pane = usePane({
+    phone,
+    pane: creating ? "new" : current ? `automation-${current.name}` : null,
+    onClose: closePane,
+  });
+  usePageReturn(slug, "automations", { phone, ready: Boolean(data) });
+  const create = () => {
+    pane.leave("new-automation");
+    setSelected(null);
+    setDraft(null);
+    save.reset();
+    setCreating(true);
+  };
   const select = (name: string) => {
     setCreating(false);
     if (name === selected) return;
@@ -138,44 +188,157 @@ function Automations() {
   const enabledSwitch = (automation: Automation, label?: string) => (
     <AutomationSwitch automation={automation} toggle={toggle} label={label} />
   );
-  return (
-    <section>
+  const alert = (
+    <p role="alert" className="stale-alert">
+      Unable to load automations.{" "}
+      <button type="button" className="ghost" onClick={() => void refetch()}>
+        Retry
+      </button>
+    </p>
+  );
+  const desktopPage = () => (
+    <>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <h1 className="text-page-title font-semibold">Automations</h1>
         <button
           type="button"
           className="primary ml-auto"
           aria-expanded={creating}
-          onClick={() => {
-            setSelected(null);
-            setDraft(null);
-            save.reset();
-            setCreating(true);
-          }}
+          onClick={create}
         >
           New automation
         </button>
       </div>
-      <p className="mb-6 text-muted">
-        When something happens, create a work item with these instructions.
-        Defined in factory/automations/*.
-      </p>
-      {isError && (
-        <p role="alert">
-          Unable to load automations.{" "}
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => void refetch()}
-          >
-            Retry
-          </button>
-        </p>
-      )}
+      <p className="mb-6 text-muted">{PURPOSE}</p>
+      {isError && alert}
       {!data && !isError && <p role="status">Loading automations…</p>}
       {data?.length === 0 && <p>No automations defined.</p>}
+    </>
+  );
+  /** On a phone the list, or what stands for it; the details replace it. */
+  const phonePage = () => {
+    const view = automationsView({
+      loaded: data !== undefined,
+      failed: failure.error !== null,
+      count: data?.length ?? 0,
+    });
+    const rows = (
+      <AutomationRows
+        automations={data ?? []}
+        toggle={toggle}
+        onOpen={(name) => {
+          pane.leave(`automation-${name}`);
+          select(name);
+        }}
+      />
+    );
+    return (
+      <>
+        <PhoneHead
+          label="Automations"
+          main={
+            view === "loading" ? (
+              <span role="status">Loading automations…</span>
+            ) : (
+              automationsHead(data ?? [])
+            )
+          }
+          note={PURPOSE}
+          action={
+            headAction({ empty: view === "empty" }) && (
+              <button
+                type="button"
+                id="new-automation"
+                className="phone-head-pill"
+                onClick={create}
+              >
+                <Icon name="plus" className="size-icon-sm" />
+                New automation
+              </button>
+            )
+          }
+        />
+        <div className="phone-body">
+          {
+            {
+              loading: <PhoneSkeleton />,
+              failed: (
+                <PhoneFailure
+                  title="Automations unavailable"
+                  error={failure.error}
+                  label="Retry"
+                  trying={failure.trying}
+                  onRetry={failure.retry}
+                />
+              ),
+              empty: (
+                <PhoneState
+                  icon="zap"
+                  title="No automations defined"
+                  action={
+                    <button
+                      type="button"
+                      id="new-automation"
+                      className="primary"
+                      onClick={create}
+                    >
+                      <Icon name="plus" className="size-icon-sm" />
+                      New automation
+                    </button>
+                  }
+                >
+                  A schedule, a GitHub label or a message can create a work item
+                  here.
+                </PhoneState>
+              ),
+              stale: (
+                <>
+                  {alert}
+                  {rows}
+                </>
+              ),
+              list: rows,
+            }[view]
+          }
+        </div>
+      </>
+    );
+  };
+  /** A phone's back link out of the pane; it needs no new page. */
+  const back = (
+    <Link
+      to="/f/$slug/automations"
+      params={{ slug }}
+      onClick={(event) => {
+        event.preventDefault();
+        pane.close();
+      }}
+    >
+      <BackLabel>Automations</BackLabel>
+    </Link>
+  );
+  const runNow = (automation: Automation, className: string) => (
+    <button
+      type="button"
+      className={className}
+      disabled={!automation.enabled || run.isPending}
+      aria-describedby={automation.enabled ? undefined : "run-now-disabled"}
+      onClick={() =>
+        automation.triggers.some((trigger) => trigger.cron)
+          ? run.mutate(automation.name)
+          : setNewWork(automation.name)
+      }
+    >
+      {phone && <Icon name="play" className="size-icon-sm" />}
+      {run.isPending ? "Starting…" : "Run now"}
+    </button>
+  );
+  return (
+    <section className={phone ? "phone-page" : undefined}>
+      {!phone && desktopPage()}
+      {phone && showList({ phone, paneOpen }) && phonePage()}
       <div className="automations-layout">
-        {Boolean(data?.length) && (
+        {!phone && Boolean(data?.length) && (
           <div className="automation-table-wrap">
             <table className="automation-table">
               <caption className="sr-only">Factory automations</caption>
@@ -193,10 +356,7 @@ function Automations() {
                   const schedules = automation.triggers.filter(
                     (trigger) => trigger.cron,
                   );
-                  const next = schedules
-                    .map((trigger) => trigger.nextFire)
-                    .filter((value): value is string => value !== null)
-                    .sort()[0];
+                  const next = nextRun(automation.triggers);
                   const last = automation.recentItems[0];
                   return (
                     <tr
@@ -225,9 +385,7 @@ function Automations() {
                               className="trigger-chip"
                               key={JSON.stringify(trigger)}
                             >
-                              {trigger.cron
-                                ? `cron · ${trigger.cron}`
-                                : `${trigger.provider} · ${trigger.event.replaceAll("_", " ")}`}
+                              {triggerText(trigger)}
                             </span>
                           ))}
                         </div>
@@ -267,15 +425,10 @@ function Automations() {
           </div>
         )}
         <Dialog.Root
-          open={Boolean(current) || creating}
+          open={paneOpen}
           modal={false}
           onOpenChange={(open) => {
-            if (!open) {
-              setCreating(false);
-              setSelected(null);
-              setDraft(null);
-              save.reset();
-            }
+            if (!open) pane.close();
           }}
         >
           {creating && (
@@ -283,22 +436,40 @@ function Automations() {
               className="automation-pane"
               aria-describedby={undefined}
               onInteractOutside={(event) => event.preventDefault()}
+              // On a phone the pane itself gives the focus back.
+              onCloseAutoFocus={(event) => phone && event.preventDefault()}
             >
-              <div className="flex items-center justify-between gap-3">
-                <Dialog.Title className="font-semibold">
-                  New automation
-                </Dialog.Title>
-                <Dialog.Close
-                  className="ghost"
-                  aria-label="Close new automation"
-                >
-                  Close
-                </Dialog.Close>
-              </div>
+              {phone ? (
+                <PhoneHead
+                  label="Automations"
+                  back={back}
+                  main={
+                    <Dialog.Title asChild>
+                      <span>New automation</span>
+                    </Dialog.Title>
+                  }
+                  note="Writes a new file in automations/."
+                />
+              ) : (
+                <div className="flex items-center justify-between gap-3">
+                  <Dialog.Title className="font-semibold">
+                    New automation
+                  </Dialog.Title>
+                  <Dialog.Close
+                    className="ghost"
+                    aria-label="Close new automation"
+                  >
+                    Close
+                  </Dialog.Close>
+                </div>
+              )}
               <NewAutomationForm
                 slug={slug}
-                onCreated={(name) => select(name)}
-                onCancel={() => setCreating(false)}
+                onCreated={(name) => {
+                  pane.returnTo(`automation-${name}`);
+                  select(name);
+                }}
+                onCancel={() => (phone ? pane.close() : setCreating(false))}
               />
             </Dialog.Content>
           )}
@@ -309,47 +480,56 @@ function Automations() {
               onInteractOutside={(event) => event.preventDefault()}
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
-                document.getElementById(`automation-${current.name}`)?.focus();
+                if (!phone)
+                  document
+                    .getElementById(`automation-${current.name}`)
+                    ?.focus();
               }}
             >
-              <div className="flex items-center justify-between gap-3">
-                <Dialog.Title className="font-semibold">
-                  {current.displayName}
-                </Dialog.Title>
-                <div className="flex gap-2">
-                  {/* A disabled button shows no tooltip of its own. */}
-                  <span
-                    title={
-                      current.enabled
-                        ? undefined
-                        : "Disabled automations do not run. Turn it on to run it now."
-                    }
-                  >
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={!current.enabled || run.isPending}
-                      aria-describedby={
-                        current.enabled ? undefined : "run-now-disabled"
-                      }
-                      onClick={() =>
-                        current.triggers.some((trigger) => trigger.cron)
-                          ? run.mutate(current.name)
-                          : setNewWork(current.name)
+              {phone ? (
+                <PhoneHead
+                  label="Automations"
+                  back={back}
+                  main={
+                    <Dialog.Title asChild>
+                      <span>{current.displayName}</span>
+                    </Dialog.Title>
+                  }
+                  note={<AutomationFacts automation={current} />}
+                  action={runNow(current, "phone-head-pill")}
+                />
+              ) : (
+                <div className="flex items-center justify-between gap-3">
+                  <Dialog.Title className="font-semibold">
+                    {current.displayName}
+                  </Dialog.Title>
+                  <div className="flex gap-2">
+                    {/* A disabled button shows no tooltip of its own. */}
+                    <span
+                      title={
+                        current.enabled
+                          ? undefined
+                          : "Disabled automations do not run. Turn it on to run it now."
                       }
                     >
-                      {run.isPending ? "Starting…" : "Run now"}
-                    </button>
-                  </span>
-                  <Dialog.Close
-                    className="ghost"
-                    aria-label="Close automation details"
-                  >
-                    Close
-                  </Dialog.Close>
+                      {runNow(current, "primary")}
+                    </span>
+                    <Dialog.Close
+                      className="ghost"
+                      aria-label="Close automation details"
+                    >
+                      Close
+                    </Dialog.Close>
+                  </div>
                 </div>
-              </div>
-              {!current.enabled && (
+              )}
+              {phone && (
+                <div className="phone-enabled">
+                  Enabled
+                  {enabledSwitch(current, "Enabled")}
+                </div>
+              )}
+              {showDisabledHint(current) && (
                 <p id="run-now-disabled" className="text-meta text-muted">
                   Disabled automations do not run. Turn it on to run it now.
                 </p>
@@ -427,7 +607,7 @@ function Automations() {
                   </div>
                 )}
                 {dirty && (
-                  <div className="mt-2 flex justify-end gap-2">
+                  <div className="form-actions mt-2 flex justify-end gap-2">
                     <button
                       type="button"
                       className="ghost"
@@ -472,8 +652,13 @@ function Automations() {
                       ? `${current.idleTimeoutMinutes} minutes`
                       : "Agent default"}
                   </dd>
-                  <dt>Enabled</dt>
-                  <dd>{enabledSwitch(current, "Enabled")}</dd>
+                  {/* On a phone it is the first row. */}
+                  {!phone && (
+                    <>
+                      <dt>Enabled</dt>
+                      <dd>{enabledSwitch(current, "Enabled")}</dd>
+                    </>
+                  )}
                 </dl>
               </section>
               <section>
@@ -483,9 +668,24 @@ function Automations() {
                     {current.recentItems.map((item) => (
                       <li key={item.id}>
                         <Link
-                          className="text-accent hover:underline"
-                          to="/items/$itemId"
-                          params={{ itemId: String(item.id) }}
+                          {...(phone
+                            ? {
+                                className: "recent-item",
+                                to: "/f/$slug/threads",
+                                params: { slug },
+                                search: { item: item.id },
+                                state: { from: "automations" },
+                                // The way back leads to the list.
+                                onClick: () =>
+                                  leavePage(slug, "automations", {
+                                    scrollY: pane.listScrollY(),
+                                  }),
+                              }
+                            : {
+                                className: "text-accent hover:underline",
+                                to: "/items/$itemId",
+                                params: { itemId: String(item.id) },
+                              })}
                         >
                           #{item.id} {item.title}
                         </Link>
@@ -504,10 +704,7 @@ function Automations() {
                 slug={slug}
                 name={current.name}
                 revision={current.revision}
-                onDeleted={() => {
-                  setSelected(null);
-                  setDraft(null);
-                }}
+                onDeleted={pane.close}
                 onConflict={() => reload.mutate()}
               />
             </Dialog.Content>

@@ -3,17 +3,20 @@ export function DetailRow({
   label,
   hint,
   inherited,
+  plain,
   children,
 }: {
   label: string;
   hint?: string;
   inherited?: boolean;
+  /** Only shown, never edited: a phone keeps it on one line. */
+  plain?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <div className="detail-row">
-      <dt className="grid gap-1">
-        <span className="flex items-center gap-2 text-muted">
+    <div className="detail-row" data-plain={plain || undefined}>
+      <dt>
+        <span className="detail-label">
           {label}
           {inherited && <span className="agent-chip">Default</span>}
         </span>

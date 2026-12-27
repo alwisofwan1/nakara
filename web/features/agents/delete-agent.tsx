@@ -62,7 +62,7 @@ export function DeleteAgent({
           </Dialog.Trigger>
           <Dialog.Portal>
             <Dialog.Overlay className="modal-overlay" />
-            <Dialog.Content className="modal">
+            <Dialog.Content className="modal phone-confirm">
               <div className="modal-head">
                 <Dialog.Title className="text-heading font-bold">
                   Delete {name}?

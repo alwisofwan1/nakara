@@ -1,10 +1,11 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useRef } from "react";
 import { Health } from "../../app/health";
 import { useOpenPalette } from "../../app/palette";
 import { useOpenNewWork } from "../../app/phone-header";
 import { Icon, type IconName } from "../../ui/icons";
+import { threadBack } from "./thread-back";
 import type { ThreadMenuEntry } from "./thread-menu";
 
 const ENTRY: Record<ThreadMenuEntry, { icon: IconName; label: string }> = {
@@ -39,31 +40,29 @@ export function PhoneThreadHeader({
   /** The thread's own actions; Search and New work are done here. */
   onSelect: (entry: ThreadMenuEntry) => void;
 }) {
-  const search = useOpenPalette();
+  const openPalette = useOpenPalette();
   const newWork = useOpenNewWork();
   // Rename, a dialog or the palette takes the focus: the menu keeps off it.
   const chosen = useRef(false);
   const select = (entry: ThreadMenuEntry) => {
     chosen.current = true;
-    if (entry === "search") search();
+    if (entry === "search") openPalette();
     else if (entry === "new-work") newWork();
     else onSelect(entry);
   };
-  const back = {
-    className: "phone-button",
-    "aria-label": slug === null ? "Back to Home" : "Back to Threads",
-    resetScroll: false,
-    search: {},
-  };
+  const from = useRouterState({ select: (s) => s.location.state.from });
+  const search = useRouterState({ select: (s) => s.location.state.search });
+  const { label, ...page } = threadBack({ from, search });
+  const back = { className: "phone-button", resetScroll: false };
   const arrow = <Icon name="arrow-left" className="size-avatar" />;
   return (
     <header className="phone-header phone-thread-header">
       {slug === null ? (
-        <Link to="/home" {...back}>
+        <Link to="/home" search={{}} aria-label="Back to Home" {...back}>
           {arrow}
         </Link>
       ) : (
-        <Link to="/f/$slug/threads" params={{ slug }} {...back}>
+        <Link {...page} params={{ slug }} aria-label={label} {...back}>
           {arrow}
         </Link>
       )}

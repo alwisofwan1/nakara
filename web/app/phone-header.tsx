@@ -10,7 +10,12 @@ import { useOpenPalette } from "./palette";
 export function useOpenNewWork() {
   const navigate = useNavigate();
   return () =>
-    void navigate({ to: ".", search: (prev) => ({ ...prev, new: 1 }) });
+    void navigate({
+      to: ".",
+      search: (prev) => ({ ...prev, new: 1 }),
+      // What the entry holds stays (phone-page-state.ts): an open pane, a way back.
+      state: true,
+    });
 }
 
 /**

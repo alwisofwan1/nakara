@@ -1,5 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ApiError, reloadDefinition, saveAutomation } from "../../lib/api";
+import {
+  ApiError,
+  reloadDefinition,
+  rememberAutomation,
+  saveAutomation,
+} from "../../lib/api";
 import { plural } from "../../lib/format";
 import { useToast } from "../../app/toast";
 
@@ -54,6 +59,7 @@ export function useAutomationToggle(
       }),
     onSuccess: async (result, { automation, enabled }) => {
       onSaved?.(automation, result.revision);
+      rememberAutomation(client, slug, automation.name, result.revision);
       await refetch();
       toast(
         result.ok
