@@ -274,7 +274,7 @@ function Agent() {
         </div>
         <div className={phone ? "phone-body" : "contents"}>
           {phone && <div className="phone-notices">{notices}</div>}
-          <Tabs.Content value="Prompt" className="py-6">
+          <Tabs.Content value="Prompt" className={phone ? undefined : "py-6"}>
             <label className="field">
               <span className="sr-only">Prompt</span>
               <textarea

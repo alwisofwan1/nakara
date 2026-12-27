@@ -58,7 +58,9 @@ export function AutomationRows({
                 className="phone-item-open"
                 onClick={() => onOpen(automation.name)}
               >
-                {automation.displayName}
+                <span className="phone-item-clamp">
+                  {automation.displayName}
+                </span>
               </button>
             </h2>
             <p className="phone-row-facts phone-item-clamp">

@@ -185,7 +185,7 @@
       @apply font-normal text-faint;
     }
     .phone-item-open {
-      @apply text-left;
+      @apply block text-left;
     }
     .phone-item-open::after {
       content: "";

@@ -128,11 +128,23 @@ for (const size of PHONES)
     await page.goto("./f/default/automations");
     await expect(row(page, LONG_TITLE.slice(0, 60))).toBeVisible();
     await fits(page, "Automations");
+    // A name takes at most two lines, on the page's head too.
+    const lines = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate(
+          (name) =>
+            name.getBoundingClientRect().height /
+            Number.parseFloat(getComputedStyle(name).lineHeight),
+        );
+    expect(await lines(".phone-item .thread-title")).toBeLessThan(2.1);
     await row(page, LONG_TITLE.slice(0, 60))
       .getByRole("button")
       .first()
       .click();
     await expect(page.locator(".automation-pane")).toBeVisible();
+    expect(await lines(".phone-head-main")).toBeLessThan(2.1);
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await fits(page, "an automation");
     await page.goBack();

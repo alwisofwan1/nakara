@@ -64,7 +64,7 @@
       @apply w-full;
     }
     .phone-page .detail-row .filter-button > svg {
-      @apply ml-auto size-icon-rail;
+      @apply ml-auto min-h-icon-rail min-w-icon-rail text-text;
     }
     /* iOS zooms the page for a smaller field; the picker opens over the page. */
     body:has(.phone-page) .model-picker input {
@@ -129,8 +129,8 @@
       @apply border-phone-accent bg-phone-soft font-semibold text-phone-accent;
       box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-phone-accent);
     }
-    .phone-page fieldset:has(.kind-pill) {
-      @apply gap-2;
+    .phone-page .kind-pills {
+      @apply gap-2 pb-1;
     }
 
     /* Over the row's own link, with a finger's height around it. */

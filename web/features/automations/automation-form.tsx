@@ -344,11 +344,7 @@ export function TriggerFields({
 }) {
   return (
     <>
-      <fieldset
-        className="flex flex-wrap gap-1"
-        aria-label="Trigger"
-        disabled={disabled}
-      >
+      <fieldset className="kind-pills" aria-label="Trigger" disabled={disabled}>
         {KINDS.map(({ kind, label }) => (
           <button
             key={kind}
