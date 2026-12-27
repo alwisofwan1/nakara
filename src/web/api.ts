@@ -137,6 +137,7 @@ import {
 } from "../definition/scaffold.ts";
 import { slugify } from "../definition/seed.ts";
 import { FactoryCreation } from "../orchestrator/creation.ts";
+import { goOnWithout } from "../orchestrator/links.ts";
 import { mergePullRequest } from "../orchestrator/operator-merge.ts";
 import { verifyLogPath } from "../orchestrator/verify.ts";
 import { agentTokenOf } from "../runner/agent-token.ts";
@@ -276,6 +277,15 @@ const idParam = (name: string) =>
   });
 const runParam = idParam("Run");
 const itemParam = idParam("Item");
+/** An item and one it waits for; 0 names one lost in a rollback (#46). */
+const linkParam = validator("param", (value, c) => {
+  const [id, other] = [value.id, value.other].map((text) =>
+    /^\d{1,16}$/.test(text ?? "") ? Number(text) : Number.NaN,
+  );
+  if (!Number.isSafeInteger(id) || !id || !Number.isSafeInteger(other))
+    return c.json(apiError("invalid_input", "Invalid Item id"), 400);
+  return { id, other: other as number };
+});
 const approvalParam = idParam("Approval");
 const lessonParam = idParam("Lesson");
 
@@ -1583,28 +1593,23 @@ export function createApi(
           : c.json(apiError("policy", result.reason), 409);
       return c.json({ run: { id: result.run.id } }, 202);
     })
-    // Go on without it (#148): the Work Item stops waiting for the other,
-    // and its Foreman hears so.
-    .delete("/items/:id/waits-for", itemParam, (c) => {
-      const { id } = c.req.valid("param");
+    // Go on without it (#148, #46): the Work Item stops waiting for that one,
+    // and its Foreman hears so. It starts when nothing is left to wait for.
+    .delete("/items/:id/waits-for/:other", linkParam, (c) => {
+      const { id, other: otherId } = c.req.valid("param");
       const item = store.item(id);
       if (!item)
         return c.json(apiError("not_found", "Work item not found"), 404);
-      const other = store.repos.items.links(id).waitsFor;
-      if (!other)
+      if (item.stage === "complete" || item.stage === "cancelled")
+        return c.json(apiError("policy", "The work item is closed."), 409);
+      const went = goOnWithout(store, id, otherId);
+      if (!went)
         return c.json(
-          apiError("policy", "This Work Item waits for no other."),
+          apiError("policy", "This Work Item does not wait for that one."),
           409,
         );
-      store.transaction(() => {
-        store.repos.items.link(id, null);
-        store.updateItem(id, { status: "active" });
-        store.addEvent(id, "human_message", {
-          message: `The Operator chose to go on without ${other.factory} #${other.id} (${other.title}): this Work Item no longer waits for it.`,
-        });
-      });
       void registry.pump();
-      return c.json({ item: { id, waitsFor: null } }, 200);
+      return c.json({ item: { id }, released: went.released }, 200);
     })
     // The Operator picks one of the item's Best-of-N attempts (#23, Q3),
     // instead of the pick run, until the picked attempt's agent continues.

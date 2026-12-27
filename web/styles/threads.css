@@ -592,7 +592,9 @@
     @apply grid gap-1 border-line border-l-2 pl-3;
   }
   .draft-linked-item {
-    @apply grid gap-0.5;
+    @apply grid min-w-0 gap-0.5;
+    /* A title may be one long word. */
+    overflow-wrap: anywhere;
   }
   .draft-linked-title {
     @apply font-semibold text-meta text-text;

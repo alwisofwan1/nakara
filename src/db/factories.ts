@@ -174,7 +174,10 @@ export class FactoryRepository extends Repository {
           prefix,
           prefix,
         );
+      // Its items' links go. Links of other factories' items to them stay:
+      // they now count as closed, so those items ask, not start (#46).
       for (const table of [
+        "work_item_links",
         "approvals",
         "messages",
         "events",

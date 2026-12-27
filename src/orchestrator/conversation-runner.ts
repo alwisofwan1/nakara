@@ -7,6 +7,7 @@
 // the factory's Daily Budget and toward no Work Item.
 import { refreshIfDue } from "./connector-oauth.ts";
 import { conversationRefs } from "../domain/conversation-refs.ts";
+import { offerWaits } from "../domain/offer-links.ts";
 import { readLearnings } from "../definition/write.ts";
 import type { IndexedConversation } from "../mcp/conversation-search.ts";
 import { CONVERSATIONS_INDEX } from "./conversation-delete.ts";
@@ -146,7 +147,7 @@ export function conversationPrompt(
         `${who(m)}:\n${[cut(m.body), ...attached(files.get(m.id)), ...referenced(m.body, refs)].filter(Boolean).join("\n")}`,
     ),
     work
-      ? `The Operator asks to make this whole thread a Work Item (/work)${work[1] ? `, and adds: ${work[1]}` : ""}. Read the whole thread, not only the last answer, and offer it now with offer_work_item: a short title, the repository if it is clear, and as its request every point that was decided or agreed, with who decided it, plus what is still open. Set \`spec: true\` when the scope is large (several parts, a design choice, or a change others depend on); work across repositories is Linked Work Items. Then say in two or three lines what you offered.`
+      ? `The Operator asks to make this whole thread a Work Item (/work)${work[1] ? `, and adds: ${work[1]}` : ""}. Read the whole thread, not only the last answer, and offer it now with offer_work_item: a short title, the repository if it is clear, and as its request every point that was decided or agreed, with who decided it, plus what is still open. Set \`spec: true\` when the scope is large (several parts, a design choice, or a change others depend on); work across repositories, or in several parts, is Linked Work Items: say in \`waitsFor\` which earlier entries each part waits for, and leave a dependency out only when neither part needs the other's result and they do not change the same files. Then say in two or three lines what you offered and, for linked ones, which parts start together and why they can.`
       : automated
         ? "An Automation started this Conversation. Post first: do what its instructions ask, read-only, and say what you found. If work is needed, offer it with offer_work_item."
         : "Answer the Operator's last message.",
@@ -250,7 +251,7 @@ ${learnings.map((l) => `- ${l}`).join("\n")}
 - When the Operator asks for something \`offer_actions\` can do (archive or delete Conversations, message, retry, stop or cancel a Work Item, raise its budget), read what it touches, then offer it. Never answer such a request with "I can't" or with steps to click. Say in a line or two what the buttons do; the card lists what each touches, so do not repeat it. When only part of it is clear, offer that part and ask about the rest.
 - To clean up Conversations: list the archived ones and the feed's with \`search_conversations\` (\`archived\`, \`limit\`), and read any whose title does not settle it. Offer to delete archived ones and to archive finished ones, as two actions. Leave out one with an open question, an offer nobody took up, or a failure you cannot tell is fixed, and say so.
 - A line from Nakara says when an offered action was done. Without one, it was not.
-- When the Operator wants work done, offer it with \`offer_work_item\` (a short title, the repository if it is clear, a summary of what was agreed, as its request, and \`spec: true\` when the scope is large). The Operator sees a Make it a Work Item button on your answer and decides; nothing is created or started from this chat. Work across two repositories is Linked Work Items: offer the one that goes first, with the ones that wait for it in \`waiting\`, in order; an entry may name another factory.
+- When the Operator wants work done, offer it with \`offer_work_item\` (a short title, the repository if it is clear, a summary of what was agreed, as its request, and \`spec: true\` when the scope is large). The Operator sees a Make it a Work Item button on your answer and decides; nothing is created or started from this chat. Work across repositories, or too large for one Pull Request, is Linked Work Items, up to 8 in one offer: offer the one that goes first, with the others in \`waiting\`; an entry may name another factory. Each says in \`waitsFor\` which earlier entries it waits for (1 is the first; [] starts at once), and starts only when all of those have merged. Leave a dependency out only when neither part needs the other's result and they do not change the same files, and say so in your answer.
 
 ## How to lead
 - Start from the goal behind the message, not only its words. If the request would miss that goal, say so and offer what would reach it.
@@ -458,7 +459,7 @@ export class ConversationRunner {
           ...(i.stage !== "complete" &&
             i.stage !== "cancelled" && {
               ...this.standing(i.id),
-              ...(i.waits_for !== null && { waitsFor: i.waits_for }),
+              ...this.waitsFor(i.id),
             }),
         })),
       agents: [...def.agents.values()]
@@ -470,6 +471,15 @@ export class ConversationRunner {
         })),
       ...(github && { github }),
     };
+  }
+
+  /** The Work Items an open one waits for that have not merged (#148, #46). */
+  private waitsFor(itemId: number): { waitsFor?: number[] } {
+    const ids = this.store.repos.items
+      .links(itemId)
+      .waitsFor.filter((l) => !l.merged)
+      .map((l) => l.id);
+    return ids.length ? { waitsFor: ids } : {};
   }
 
   /** What an open Work Item stands at: the decision it waits for, a run that failed. */
@@ -1340,10 +1350,15 @@ function readOffer(path: string): WorkItemOffer | undefined {
   // Linked Work Items (#148): every one well-formed, or none offered.
   const waiting = (raw as { waiting?: unknown }).waiting;
   if (waiting === undefined) return first;
-  const linked = Array.isArray(waiting) ? waiting.map(entry) : [undefined];
-  return linked.every((e) => e !== undefined)
-    ? { ...first, waiting: linked as Omit<WorkItemOffer, "waiting">[] }
-    : undefined;
+  if (!Array.isArray(waiting)) return undefined;
+  const linked: NonNullable<WorkItemOffer["waiting"]> = [];
+  for (const raw of waiting) {
+    const e = entry(raw);
+    if (!e) return undefined;
+    const { waitsFor } = raw as { waitsFor?: number[] };
+    linked.push({ ...e, ...(waitsFor !== undefined && { waitsFor }) });
+  }
+  return offerWaits(linked).ok ? { ...first, waiting: linked } : undefined;
 }
 
 /**

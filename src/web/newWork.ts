@@ -156,9 +156,15 @@ export async function createNewWork(
   fetchIssue: FetchIssue,
   /**
    * Made from a Conversation (#145): its intake, and the link kept on the
-   * item; and the Work Item it waits for, when linked (#148).
+   * item; and, when linked (#148, #46), the Work Items it waits for and the
+   * first one of its offer.
    */
-  from?: { conversationId: number; waitsFor?: number; transcript?: string },
+  from?: {
+    conversationId: number;
+    waitsFor?: number[];
+    linkGroup?: number;
+    transcript?: string;
+  },
   /** Made through /mcp (#242): the intake `mcp`, with the token's name. */
   via?: { token: string },
 ): Promise<NewWorkResult> {
@@ -209,7 +215,8 @@ export async function createNewWork(
               sourceRef: `mcp:${via.token}:${randomUUID().slice(0, 8)}`,
             }),
           conversationId: from?.conversationId ?? null,
-          waitsFor: from?.waitsFor ?? null,
+          waitsFor: from?.waitsFor,
+          linkGroup: from?.linkGroup,
           repo: input.repo,
         },
         { conversation: from?.transcript },

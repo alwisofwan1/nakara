@@ -2,6 +2,7 @@
 // thread's Create and a chat's Make it a Work Item button (#179) both take,
 // through the same checks as New work.
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
+import { type OfferLinks, offerWaits } from "../domain/offer-links.ts";
 import { transcript } from "./conversations.ts";
 import { copyFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -32,6 +33,9 @@ export interface WorkDraft {
   factory?: string;
 }
 
+/** Linked Work Items as drafted: each with the earlier entries it waits for (#46). */
+export type LinkedDraft = WorkDraft & OfferLinks;
+
 export type MadeWorkItems =
   | {
       ok: true;
@@ -44,6 +48,12 @@ export type MadeWorkItems =
       error: { code: string; message: string };
     };
 
+/** "a", "a and b", "a, b and c". */
+const listed = (parts: readonly string[]) =>
+  parts.length < 2
+    ? parts.join("")
+    : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+
 const refuse = (
   status: 400 | 404 | 409,
   code: string,
@@ -51,14 +61,15 @@ const refuse = (
 ): MadeWorkItems => ({ ok: false, status, error: { code, message } });
 
 /**
- * Make the draft's Work Item, and its Linked Work Items in order, from
- * Conversation `id`: all checked before any is made, each linking back,
- * each carrying the transcript (#180); the Conversation says what was made.
+ * Make the draft's Work Item, and its Linked Work Items in order, each
+ * waiting for the entries it names (#46), from Conversation `id`: all checked
+ * before any is made, each linking back, each carrying the transcript (#180);
+ * the Conversation says what was made.
  */
 export async function makeConversationWorkItems(
   registry: WorkRegistry,
   id: number,
-  draft: WorkDraft & { linked: WorkDraft[] },
+  draft: WorkDraft & { linked: LinkedDraft[] },
 ): Promise<MadeWorkItems> {
   // It reads and writes the Conversation across awaits: a delete waits (#237).
   const release = registry.conversationHolds.hold(id);
@@ -72,8 +83,12 @@ export async function makeConversationWorkItems(
 async function makeWorkItems(
   registry: WorkRegistry,
   id: number,
-  draft: WorkDraft & { linked: WorkDraft[] },
+  draft: WorkDraft & { linked: LinkedDraft[] },
 ): Promise<MadeWorkItems> {
+  const links = offerWaits(draft.linked);
+  if (!links.ok) return refuse(400, "invalid", links.reason);
+  /** What each entry waits for, by position; the first for nothing. */
+  const waits = [[], ...links.waits];
   const store = registry.store;
   const conversation = store.repos.conversations.conversation(id);
   if (!conversation) return refuse(404, "not_found", "Conversation not found");
@@ -141,13 +156,19 @@ async function makeWorkItems(
     ? `\n\n${files.length === 1 ? "1 file" : `${files.length} files`} attached from the Conversation, read-only in every agent's workspace at \`${ATTACHMENTS_DIR}/\`: ${files.map((f) => `\`${fileName(f.id, f.name)}\``).join(", ")}.`
     : "";
   const made: { id: number; title: string }[] = [];
-  for (const plan of planned) {
+  /** The Work Item made of the entry at a position. */
+  const at = (position: number) => {
+    const item = made[position - 1];
+    if (!item) throw new Error(`Entry ${position} of the offer was not made.`);
+    return item.id;
+  };
+  for (const [index, plan] of planned.entries()) {
     const options = readNewWorkOptions(
       store,
       plan.factory.definition,
       plan.factory.record?.id ?? factoryId,
     );
-    const waitsFor = made.at(-1)?.id;
+    const group = made[0]?.id;
     const result = await createNewWork(
       plan.factory,
       {
@@ -165,13 +186,17 @@ async function makeWorkItems(
       },
       {
         conversationId: id,
-        ...(waitsFor !== undefined && { waitsFor }),
+        waitsFor: (waits[index] ?? []).map(at),
+        ...(group !== undefined && { linkGroup: group }),
         transcript: thread,
       },
     );
     if (!result.ok)
       return { ok: false, status: result.status, error: result.error };
     made.push({ id: result.item.id, title: result.item.title });
+    // The parts of one offer carry its first Work Item's id (#46).
+    if (index === 0 && planned.length > 1)
+      store.updateItem(result.item.id, { link_group: result.item.id });
     await copyFiles(
       registry,
       result.item.id,
@@ -185,10 +210,14 @@ async function makeWorkItems(
     author: "nakara",
     body: [
       `Created #${first.id} ${first.title}`,
-      ...rest.map(
-        (m, i) =>
-          `#${m.id} ${m.title}, which waits for ${i === 0 ? "it" : `#${made[i]?.id}`}`,
-      ),
+      ...rest.map((m, i) => {
+        const on = (waits[i + 1] ?? []).map((p) => `#${at(p)}`);
+        return `#${m.id} ${m.title}, which ${
+          on.length === 0
+            ? "starts at once"
+            : `waits for ${i === 0 ? "it" : listed(on)}`
+        }`;
+      }),
     ].join(", and "),
     meta: rest.length
       ? { workItem: first.id, workItems: made.map((m) => m.id) }

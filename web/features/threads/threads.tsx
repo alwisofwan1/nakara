@@ -39,6 +39,7 @@ import { Segmented } from "../../ui/segmented";
 import { TONE, TONE_FILL } from "../../ui/tone";
 import { type Item, useNow } from "../item/item-cards";
 import { ItemView, Properties } from "../item/item-view";
+import { isLive, isQueued, waitsForTag } from "../item/links";
 import { Popover } from "../../ui/popover";
 import { NewWorkDialog } from "../new-work/newWork";
 import {
@@ -541,6 +542,7 @@ function Post({
   const { thread } = item;
   const you = item.source !== "schedule" && isYou(thread.poster);
   const waiting = item.needsYou.kind !== "none";
+  const waitsFor = waitsForTag(item.waitsFor);
   const stage = STAGE[item.stage];
   const closed = item.group === "complete";
   const replies = `${thread.replies} ${thread.replies === 1 ? "reply" : "replies"}`;
@@ -589,14 +591,15 @@ function Post({
           <li className="thread-tag">
             <span
               className={`thread-stage-dot ${TONE_FILL[stage.tone]}`}
-              data-live={item.agent.running || undefined}
+              data-live={isLive(item.agent) || undefined}
               aria-hidden="true"
             />
             {stage.label}
-            {item.agent.running && (
+            {isLive(item.agent) && (
               <span className="sr-only">, {item.agent.name} running</span>
             )}
           </li>
+          {isQueued(item) && <li className="thread-tag">Queued</li>}
           {thread.pr && (
             <li className="thread-tag">
               <Icon
@@ -610,10 +613,10 @@ function Post({
           {thread.repo && (
             <li className="thread-tag font-mono">{thread.repo}</li>
           )}
-          {item.waitsFor && !item.waitsFor.closed && (
+          {waitsFor && (
             <li className="thread-tag">
               <Icon name="link" className="size-icon-sm" />
-              Waits for {item.waitsFor.factory} #{item.waitsFor.id}
+              {waitsFor}
             </li>
           )}
         </ul>

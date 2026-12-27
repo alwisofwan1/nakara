@@ -4,7 +4,7 @@
 import { openPrsModel } from "../intake/pull-request-sweep.ts";
 import type { FactoryRegistry } from "../orchestrator/registry.ts";
 import { inboxEntry, readInbox } from "./inbox.ts";
-import { itemView, linkOf, stateLabel } from "./items.ts";
+import { itemView, linksOf, stateLabel } from "./items.ts";
 import { readReport } from "./report.ts";
 
 export type CommandName =
@@ -221,15 +221,15 @@ function status(
   if (!item) return `No Work Item #${id}.`;
   const runs = store.runs(item.id);
   const approvals = store.approvals(item.id);
-  const link = linkOf(store, item);
-  const state = stateLabel(item, itemView(item, runs, approvals, link));
+  const links = linksOf(store, item);
+  const state = stateLabel(item, itemView(item, runs, approvals, links));
   const waiting = inboxEntry(
     item,
     runs,
     approvals,
     store.messages(item.id),
     "",
-    link,
+    links,
   );
   return [
     `**${itemRef(item.id, item.title)}**`,

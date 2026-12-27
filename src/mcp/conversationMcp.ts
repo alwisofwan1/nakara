@@ -9,6 +9,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
+import { MAX_OFFERED, offerWaits } from "../domain/offer-links.ts";
 import {
   type IndexedConversation,
   searchConversations,
@@ -268,12 +269,22 @@ const entry = {
       "true when the scope is large (several parts, a design choice, or a change others depend on): the Work Item starts with a Spec.",
     ),
 };
+const linkedEntry = z.object({
+  ...entry,
+  waitsFor: z
+    .array(z.number())
+    .optional()
+    .describe(
+      "The entries this one waits for, by position in the offer: 1 is the first entry, 2 the first in `waiting`. Only earlier ones, each once. [] starts at once, together with the others that do. Left out: the entry just above it.",
+    ),
+});
 type Entry = {
   title: string;
   factory?: string;
   repository?: string;
   summary: string;
   spec?: boolean;
+  waitsFor?: number[];
 };
 
 /** Why an entry cannot be offered: an unknown factory, or a repository not its own. */
@@ -297,16 +308,20 @@ const offered = (e: Entry) => ({
   repository: e.repository ?? null,
   summary: e.summary,
   ...(e.spec !== undefined && { spec: e.spec }),
+  ...(e.waitsFor !== undefined && { waitsFor: e.waitsFor }),
 });
 
 server.registerTool(
   "offer_work_item",
   {
     description:
-      "Offer to make the Conversation a Work Item: the Operator sees a Make it a Work Item button on your answer and decides. It creates nothing. Give a short title, optionally one of the factory's repositories, and a summary of what was agreed, as the Work Item's request. Work across repositories is Linked Work Items: list the ones that must wait in `waiting`, in order; each waits for the one before it and starts no run until that one's Pull Request merges. Any entry may name another factory by slug, with one of its repositories. A later offer in the same turn replaces this one.",
+      "Offer to make the Conversation a Work Item: the Operator sees a Make it a Work Item button on your answer and decides. It creates nothing. Give a short title, optionally one of the factory's repositories, and a summary of what was agreed, as the Work Item's request. Work across repositories, or work too large for one Pull Request, is Linked Work Items: this one is entry 1 and the others go in `waiting`, up to 8 in all. Each says in `waitsFor` which earlier entries it waits for; it starts no run until the Pull Request of every one of those merges, and entries that wait for none start together. Leave a dependency out only when neither part needs the other's result and they do not change the same files, and say so in your answer. Any entry may name another factory by slug, with one of its repositories. A later offer in the same turn replaces this one.",
     inputSchema: {
       ...entry,
-      waiting: z.array(z.object(entry)).max(3).optional(),
+      waiting: z
+        .array(linkedEntry)
+        .max(MAX_OFFERED - 1)
+        .optional(),
     },
   },
   async (input) => {
@@ -320,6 +335,14 @@ server.registerTool(
           isError: true,
         };
     }
+    const links = offerWaits(waiting ?? []);
+    if (!links.ok)
+      return {
+        content: [
+          { type: "text" as const, text: `Nothing offered. ${links.reason}` },
+        ],
+        isError: true,
+      };
     const linked = Boolean(waiting?.length);
     // Linked items each name their factory, so the draft can say where.
     const own = (e: Entry): Entry =>

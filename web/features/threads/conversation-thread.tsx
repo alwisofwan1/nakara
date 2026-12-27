@@ -55,6 +55,7 @@ import {
 } from "./composer-files";
 import { connectorProblems, toolLabel, toolsOf } from "./tools";
 import { actionsOf, doneActions } from "./action-text";
+import { draftNote, waitsOf, waitsText } from "./offer-links";
 import { OfferedActions } from "./offered-actions";
 
 export { conversationPostId };
@@ -618,6 +619,7 @@ export function ConversationPanel({
                             repo: e.repository,
                             spec: e.spec ?? false,
                             ...(e.factory && { factory: e.factory }),
+                            ...(e.waitsFor && { waitsFor: e.waitsFor }),
                           })),
                         }),
                       })
@@ -730,7 +732,9 @@ type OfferEntry = {
   summary: string;
   spec?: boolean;
 };
-type Offer = OfferEntry & { waiting?: OfferEntry[] };
+type Offer = OfferEntry & {
+  waiting?: (OfferEntry & { waitsFor?: number[] })[];
+};
 const offerOf = (meta: unknown): Offer | undefined => {
   const offer = (meta as { offer?: Offer } | null)?.offer;
   return offer && typeof offer.title === "string" ? offer : undefined;
@@ -953,6 +957,7 @@ function DraftCard({
   }, []);
   const [value, setValue] = useState(draft);
   const linked = value.linked ?? [];
+  const titles = [value.title, ...linked.map((next) => next.title)];
   const { data: options } = useQuery(newWorkQuery(slug));
   const client = useQueryClient();
   const create = useMutation({
@@ -990,7 +995,7 @@ function DraftCard({
       </h2>
       {linked.length > 0 && (
         <p className="draft-order">
-          <span className="draft-chip">Goes first</span>
+          <span className="draft-chip">1 · Starts at once</span>
           {value.factory && <span>in #{value.factory}</span>}
         </p>
       )}
@@ -1048,30 +1053,25 @@ function DraftCard({
         />
       </label>
       {linked.length > 0 && (
-        <ol
-          className="draft-linked"
-          aria-label="Then, each waiting for the one before"
-        >
+        <ol className="draft-linked" aria-label="The other Work Items">
           {linked.map((next, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: The list is the offer's fixed order; titles may repeat.
             <li key={index} className="draft-linked-item">
-              <span className="draft-linked-title">{next.title}</span>
+              <span className="draft-linked-title">
+                {index + 2} · {next.title}
+              </span>
               <span className="draft-linked-meta">
                 {next.factory && <>#{next.factory} · </>}
-                {next.repo ?? "triage picks the repository"} · waits for{" "}
-                {index === 0
-                  ? value.title || "the first"
-                  : linked[index - 1]?.title}
+                {next.repo ?? "triage picks the repository"}
+              </span>
+              <span className="draft-linked-meta">
+                {waitsText(waitsOf(index + 2, next), titles)}
               </span>
             </li>
           ))}
         </ol>
       )}
-      <p className="text-caption text-muted">
-        {linked.length
-          ? "Each request links back to this Conversation. A waiting Work Item starts no run until the one before it merges its pull request."
-          : "The request links back to this Conversation."}
-      </p>
+      <p className="text-caption text-muted">{draftNote(linked)}</p>
       {create.error && (
         <p className="form-error" role="alert">
           {create.error.message}

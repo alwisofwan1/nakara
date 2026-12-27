@@ -1,4 +1,5 @@
 import type { Action, AgentType, PolicyState } from "../domain/policy.ts";
+import type { OfferLinks } from "../domain/offer-links.ts";
 import type { OpenPullRequest } from "../orchestrator/open-pull-requests.ts";
 
 export interface TurnSnapshot {
@@ -42,10 +43,11 @@ export interface WorkItemOffer {
   /** Whether it should start with a Spec (#180): large scope. Absent: no. */
   spec?: boolean;
   /**
-   * Linked Work Items (#148), in order: each waits for the one before it,
-   * the first for this one.
+   * Linked Work Items (#148, #46): entry 2 and later, each with the earlier
+   * entries it waits for. Without `waitsFor`: the entry just above it, as in
+   * offers from before #46.
    */
-  waiting?: Omit<WorkItemOffer, "waiting">[];
+  waiting?: (Omit<WorkItemOffer, "waiting"> & OfferLinks)[];
 }
 
 export interface ConversationSnapshot {
@@ -79,8 +81,8 @@ export interface ConversationSnapshot {
     };
     /** Its latest Agent Run, when that failed and nothing has run since. */
     failedRun?: { agent: string; error: string };
-    /** The Work Item it waits for (#148). */
-    waitsFor?: number;
+    /** The Work Items it waits for that have not merged (#148, #46). */
+    waitsFor?: number[];
   }[];
   agents: { name: string; type: AgentType; description: string }[];
   /**

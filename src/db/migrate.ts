@@ -49,6 +49,7 @@ import { repositoryPlan } from "./migrations/041-repository-plan.ts";
 import { adminMerge } from "./migrations/042-admin-merge.ts";
 import { rulesChecks } from "./migrations/043-rules-checks.ts";
 import { sessionCost } from "./migrations/044-session-cost.ts";
+import { workItemLinks } from "./migrations/045-work-item-links.ts";
 
 export interface MigrationContext {
   /** The budget of items that predate per-item budgets. */
@@ -121,6 +122,7 @@ export const MIGRATIONS: readonly Migration[] = [
   adminMerge,
   rulesChecks,
   sessionCost,
+  workItemLinks,
 ];
 
 export const schemaVersion = (db: DatabaseSync): number =>

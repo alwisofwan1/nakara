@@ -10,7 +10,7 @@ import { Attempts } from "./attempts";
 import { Composer } from "./composer";
 import { Conversation } from "./conversation";
 import { ConversationLink, ThreadHeader } from "./thread-header";
-import { LinkedItemLink, WaitingNote } from "./item-links";
+import { LinkedItemLink, WaitingNote, WaitsForList } from "./item-links";
 import {
   ActionCard,
   VerifyCard,
@@ -188,10 +188,9 @@ export function Properties({ item, now: page }: { item: Item; now: number }) {
               <ConversationLink from={item.fromConversation} />
             </Prop>
           )}
-          {item.links.waitsFor && (
+          {item.links.waitsFor.length > 0 && (
             <Prop label="Waits for">
-              <LinkedItemLink link={item.links.waitsFor} />
-              {item.links.waitsFor.merged && " (merged)"}
+              <WaitsForList links={item.links.waitsFor} />
             </Prop>
           )}
           {item.links.waitedBy.length > 0 && (

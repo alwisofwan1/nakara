@@ -8,6 +8,7 @@ import type {
 import { useFactories } from "../../app/factory";
 import { Icon } from "../../ui/icons";
 import { TONE_FILL } from "../../ui/tone";
+import { isLive } from "../item/links";
 import { plainLine, STAGE } from "../threads/threads";
 
 /** What each kind of entry is called on its tag and its filter pill. */
@@ -170,11 +171,11 @@ export function ItemRow({
           <span className="inbox-tag">
             <span
               className={`thread-stage-dot ${TONE_FILL[stage.tone]}`}
-              data-live={item.agent.running || undefined}
+              data-live={isLive(item.agent) || undefined}
               aria-hidden="true"
             />
             {stage.label}
-            {item.agent.running && (
+            {isLive(item.agent) && (
               <span className="sr-only">, {item.agent.name} running</span>
             )}
           </span>
