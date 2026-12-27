@@ -1,6 +1,7 @@
 # Phone redesign, part 2: Activity, Agents and Automations
 
-> **Status: waiting for the Operator's approval.** Work Item 44. Part 1 is
+> **Status: approved by the Operator on 2026-12-27**, with Q1 approved, Q2 = a and
+> Q3 = a. Work Item 44. Part 1 is
 > [`phone-redesign.md`](phone-redesign.md) (Work Item 43, PR 271).
 
 ## Ringkasan untuk Operator
@@ -17,8 +18,7 @@
 - Keadaan kosong, memuat dan gagal ikut digambar ulang.
 - Tidak ada aksi yang hilang. Beberapa pindah tempat; daftarnya ada di "Where
   everything goes".
-- Yang perlu Anda putuskan ada di "Questions for the Operator". Desktop tidak
-  berubah.
+- Keputusan Anda dicatat di "Questions for the Operator". Desktop tidak berubah.
 
 ![Papan mockup](../design/phone/c-gema-2-board.png)
 
@@ -34,15 +34,18 @@ wider. The smallest supported viewport is 360 by 640px.
 
 ## Questions for the Operator
 
-| # | Question | Options | Recommended | Drawn and specified |
-|---|---|---|---|---|
-| Q1 | Is the look approved, with Work Items first on Activity? | approve, change | approve | Work Items first |
-| Q2 | What does a tap on a Work Item open? | **a** its thread, in the new look; **b** its own page, in the old look, as today | a | a |
-| Q3 | Do the agent's page and New agent join this work? | **a** yes; **b** later | a | a |
+The Operator answered on 2026-12-27, with the recommended answers. They are the ones
+drawn and specified here.
 
-- If Q2 is **b**: drop behavior 12, `threadBack` and V9.
-- If Q3 is **b**: drop behaviors 19 to 22, and the agent's page and New agent
-  from every criterion.
+| # | Question | Options | Answer |
+|---|---|---|---|
+| Q1 | Is the look approved, with Work Items first on Activity? | approve, change | **approved**, Work Items first |
+| Q2 | What does a tap on a Work Item open? | **a** its thread, in the new look; **b** its own page, in the old look, as today | **a** (behavior 12, `threadBack`, V9) |
+| Q3 | Do the agent's page and New agent join this work? | **a** yes; **b** later | **a** (behaviors 19 to 22) |
+
+- The approval includes the new tokens and every wording in "Tokens and
+  `DESIGN.md`".
+- O1 to O3 and every page marked "out" stay out.
 - The automation's details and New automation are part of the Automations page
   itself, so they are always in.
 
