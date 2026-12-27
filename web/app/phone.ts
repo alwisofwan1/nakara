@@ -146,7 +146,9 @@ export function useDocked(
     });
     docked.set(element, element.offsetHeight);
     place();
-    sizes.observe(element);
+    // With its padding: a phone's bottom inset (--safe-bottom) is only there,
+    // and changes as the browser folds its bar away.
+    sizes.observe(element, { box: "border-box" });
     return () => {
       sizes?.unobserve(element);
       docked.delete(element);

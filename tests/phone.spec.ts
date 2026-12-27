@@ -523,6 +523,14 @@ for (const viewport of PHONES)
         await expect(
           page.getByRole("status").filter({ hasText: /^Loading/ }),
         ).toHaveCount(0);
+        // What is long has arrived: a page still empty scrolls nowhere.
+        const feed = path === "home" || path.endsWith("/threads");
+        if (feed)
+          await expect(page.locator(".phone-row").first()).toBeVisible();
+        if (path.includes("item="))
+          await expect(
+            page.locator(".message-mine").filter({ hasText: word }),
+          ).toBeVisible();
         await noSidewaysScroll(page);
         expect(
           await overlaps(page, [".phone-header-text", ".phone-new-work"]),

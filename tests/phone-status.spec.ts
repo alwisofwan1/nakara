@@ -544,28 +544,83 @@ test("phone stacking: toasts leave a Home thread its warning, header and reply a
   await expect(warning).toBeVisible();
 });
 
-test("phone stacking: the navigation stays out of the phone's bottom inset", async ({
+test("phone stacking: the dock follows a bottom inset that comes and goes at 360px", async ({
   page,
 }) => {
+  await slowToasts(page);
+  await page.setViewportSize({ width: 360, height: 640 });
+  // Enough rows to scroll, whatever other tests started in harbor.
+  let id = 0;
+  for (const title of ["Tide one", "Tide two", "Tide three", "Tide four"])
+    id = await archivedTalk(page, "harbor", title, false);
   await page.goto("./f/harbor/threads");
+  await expect(page.locator(`#conversation-${id}`)).toBeVisible();
+
+  /** What the docked parts take, as the page was told and as they are. */
+  const dock = () =>
+    page.evaluate(() => {
+      const height = (selector: string) =>
+        document.querySelector<HTMLElement>(selector)?.offsetHeight ?? 0;
+      return {
+        told: Number.parseFloat(
+          document.documentElement.style.getPropertyValue("--dock-height"),
+        ),
+        real:
+          height(".thread-panel .thread-foot") ||
+          height(".thread-composer-dock") + height(".bottom-nav-dock"),
+      };
+    });
+  /** The feed's last row, against the composer; and the page, against its foot. */
+  const foot = () =>
+    page.evaluate(() => {
+      const box = (element: Element | null | undefined) =>
+        element?.getBoundingClientRect() ?? new DOMRect();
+      const rows = document.querySelectorAll(".phone-row");
+      const root = document.documentElement;
+      return {
+        covered:
+          box([...rows].at(-1)).bottom >
+          box(document.querySelector(".thread-composer")).top,
+        scrolls: root.scrollHeight > innerHeight,
+        // scrollHeight is a whole number; the page is not.
+        atFoot: root.scrollHeight - innerHeight - scrollY <= 1,
+      };
+    });
+  const atFoot = { covered: false, scrolls: true, atFoot: true };
+  // The page holds its foot by itself; the inset comes only once the dock is
+  // measured, as when a phone's browser folds its bar away.
+  await expect.poll(foot).toEqual(atFoot);
+  const before = await dock();
+  expect(before.told).toBe(before.real);
+  const inset = await page.addStyleTag({
+    content: ":root { --safe-bottom: 34px !important }",
+  });
+  await expect
+    .poll(dock)
+    .toEqual({ told: before.told + 34, real: before.real + 34 });
+  await expect.poll(foot).toEqual(atFoot);
+  const nav = await page
+    .locator(".bottom-nav-item")
+    .evaluateAll((items) =>
+      Math.max(...items.map((i) => i.getBoundingClientRect().bottom)),
+    );
+  expect(nav).toBeLessThanOrEqual(640 - 34);
+  await inset.evaluate((style) => (style as Element).remove());
+  await expect.poll(dock).toEqual(before);
+  await expect.poll(foot).toEqual(atFoot);
+
+  // In a thread too: a toast stands over the reply, not on it.
+  await page.locator(`#conversation-${id}`).getByRole("link").first().click();
+  await expect(page.getByLabel(/^Reply/)).toBeVisible();
+  await threeToasts(page);
+  await expect.poll(async () => (await dock()).told).toBeGreaterThan(0);
+  const reply = await dock();
   await page.addStyleTag({
     content: ":root { --safe-bottom: 34px !important }",
   });
-  const foot = () =>
-    page
-      .locator(".bottom-nav-item")
-      .evaluateAll((items) =>
-        Math.max(...items.map((i) => i.getBoundingClientRect().bottom)),
-      );
-  await expect.poll(foot).toBeLessThanOrEqual(844 - 34);
-  await page.evaluate(() => window.scrollTo(0, 1e6));
   await expect
-    .poll(() =>
-      overlaps(page, [
-        ".phone-row:last-child",
-        ".thread-composer",
-        ".bottom-nav",
-      ]),
-    )
-    .toEqual([]);
+    .poll(dock)
+    .toEqual({ told: reply.told + 34, real: reply.real + 34 });
+  await expect.poll(() => overlaps(page, FLOATING)).toEqual([]);
+  await expect(page.locator(".toast")).toHaveCount(3);
 });
