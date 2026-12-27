@@ -181,6 +181,7 @@
   }
   .sidebar-section ul {
     @apply grid gap-px;
+    grid-template-columns: minmax(0, 1fr);
   }
   /* Section names as small uppercase labels, so the rows lead. */
   .sidebar-heading {

@@ -26,6 +26,15 @@ export async function askInThread(page: Page, message: string) {
 }
 
 /**
+ * End the open thread's answer. The fixture's [slow] and [long] turns outlive
+ * the test that asked, and other specs would see them running.
+ */
+export async function stopAnswer(page: Page) {
+  await page.getByRole("button", { name: "Stop the answer" }).click();
+  await expect(page.locator(".status-card")).toHaveCount(0);
+}
+
+/**
  * A Work Item of the default factory that no other test uses. It names no
  * automation: an automation's pane lists its 5 newest items, and tests/shell.spec.ts
  * looks for the fixture's own there.

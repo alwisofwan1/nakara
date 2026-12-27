@@ -164,7 +164,7 @@
         @apply font-display text-phone-accent text-phone-heading;
       }
       .thread-panel .message-more {
-        @apply -my-1.5 -mr-2 size-touch;
+        @apply -my-1.5 size-touch;
       }
       .tools-line {
         @apply mt-1.5 font-normal text-control text-muted;
