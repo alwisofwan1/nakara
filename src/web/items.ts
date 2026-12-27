@@ -1,5 +1,12 @@
 import { LIMIT_HIT } from "../harness/limits.ts";
-import type { Approval, LinkedItem, Run, Store, WorkItem } from "../db.ts";
+import {
+  type Approval,
+  linkClosed,
+  type LinkedItem,
+  type Run,
+  type Store,
+  type WorkItem,
+} from "../db.ts";
 import { type Learning, uncheckedKey } from "../db/learnings.ts";
 import {
   LEARNINGS_CAP,
@@ -71,11 +78,14 @@ export interface ItemViewDto {
     type: AgentType;
     icon: Icon;
     tone: Tone;
+    /** A run of it is running or queued. */
     running: boolean;
+    /** Its run waits for a free run slot: none of the item's is running (#46). */
+    queued: boolean;
   };
   needsYou: { kind: NeedsYouKind; label: string | null };
-  /** The Work Item it waits for (#148), while it waits: "ledger #7". */
-  waitsFor: { id: number; factory: string; closed: boolean } | null;
+  /** The Work Items it waits for that have not merged (#148, #46), by id. */
+  waitsFor: { id: number; factory: string | null; closed: boolean }[];
   actionCard: ActionCardKind;
   chips: ChipDto[];
   /** Someone without write access changed the request after the label was applied. */
@@ -177,18 +187,18 @@ export const LIMIT_WAITING = "Waiting for a usage limit";
 /** The needs-you label of an item that used its runs. */
 export const RUN_LIMIT_REACHED = "Run limit reached";
 
-/** The needs-you label of a Linked Work Item whose other closed without merging. */
+/** The needs-you label of a Linked Work Item when one it waits for closed without merging. */
 export const LINK_CLOSED = "Linked Work Item closed";
 
 /**
  * Pure view of one work item: no clock, no I/O. Runs and approvals in id
- * order; `link` is the Work Item it waits for (#148), if any.
+ * order; `links` are the Work Items it waits for (#148, #46).
  */
 export function itemView(
   item: WorkItem,
   runs: Run[],
   approvals: Approval[],
-  link?: LinkedItem | null,
+  links: readonly LinkedItem[] = [],
 ): ItemViewDto {
   const closed = item.stage === "complete" || item.stage === "cancelled";
   const pending = approvals.filter((a) => a.status === "pending");
@@ -210,16 +220,14 @@ export function itemView(
     item.status === "paused" &&
     Boolean(runs.at(-1)?.error?.includes(` ${LIMIT_HIT}: `));
 
-  // Still waiting: the other has not merged (#148).
-  const waits = !closed && link && !link.merged ? link : null;
-  const linkClosed =
-    waits !== null &&
-    (waits.stage === "complete" || waits.stage === "cancelled");
+  // Still waiting: these have not merged (#148, #46).
+  const waits = closed ? [] : links.filter((l) => !l.merged);
+  const stuck = waits.some(linkClosed);
   let needsYou: NeedsYouKind = "none";
   let failure: string | null = null;
   if (!closed) {
     if (pending.some((a) => a.kind === "spec")) needsYou = "spec";
-    else if (linkClosed) {
+    else if (stuck) {
       // Only the Operator lets it go on without, or cancels it.
       needsYou = "failed";
       failure = LINK_CLOSED;
@@ -275,18 +283,21 @@ export function itemView(
       type: agentType,
       ...AGENT_LOOK[agentType],
       running: Boolean(active),
+      queued: Boolean(active) && !runs.some((r) => r.status === "running"),
     },
     needsYou: {
       kind: needsYou,
       label:
         needsYou === "none" ? null : (failure ?? NEEDS_YOU_LABEL[needsYou]),
     },
-    waitsFor: waits
-      ? { id: waits.id, factory: waits.factory, closed: linkClosed }
-      : null,
+    waitsFor: waits.map((l) => ({
+      id: l.id,
+      factory: l.factory,
+      closed: linkClosed(l),
+    })),
     actionCard: closed
       ? (item.stage as "complete" | "cancelled")
-      : linkClosed
+      : stuck
         ? // The waiting note on the item page asks the Operator (#148).
           "none"
         : needsYou !== "none"
@@ -471,7 +482,7 @@ export function viewOf<T extends object>(
   const runs = store.runs(item.id);
   const approvals = store.approvals(item.id);
   return {
-    ...itemView(item, runs, approvals, linkOf(store, item)),
+    ...itemView(item, runs, approvals, linksOf(store, item)),
     ...extend(item, runs, approvals),
   };
 }
@@ -542,9 +553,11 @@ export function readLessons(
   };
 }
 
-/** The Work Item `item` waits for (#148), read only when it waits for one. */
-export const linkOf = (
+/** The Work Items an open `item` waits for (#148, #46); a closed one shows none. */
+export const linksOf = (
   store: Pick<Store, "repos">,
-  item: WorkItem,
-): LinkedItem | null =>
-  item.waits_for === null ? null : store.repos.items.links(item.id).waitsFor;
+  item: Pick<WorkItem, "id" | "stage">,
+): LinkedItem[] =>
+  item.stage === "complete" || item.stage === "cancelled"
+    ? []
+    : store.repos.items.waitsFor(item.id);

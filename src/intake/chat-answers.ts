@@ -229,7 +229,10 @@ export async function makeOfferedWorkItems(
       : answeredIn
         ? { factory: answeredIn }
         : {}),
-    linked: (offer.waiting ?? []).map(draft),
+    linked: (offer.waiting ?? []).map((e) => ({
+      ...draft(e),
+      ...(e.waitsFor && { waitsFor: e.waitsFor }),
+    })),
   });
 }
 

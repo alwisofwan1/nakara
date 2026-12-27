@@ -9,12 +9,13 @@ import {
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after, type TestContext, test } from "node:test";
 import type { HttpBindings } from "@hono/node-server";
 
 import { loadConfig } from "../config.ts";
 import { Store, stubFactorySeed } from "../db.ts";
 import { GithubPoller } from "../intake/github.ts";
+import { deliverLinks } from "../orchestrator/links.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
 import { type ReportDto, readReport } from "./report.ts";
 import { conversationDirs } from "../runner/workspace.ts";
@@ -979,7 +980,8 @@ test("a Work Item made from a Home answer goes to the answering Foreman's factor
   });
 });
 
-test("Create both makes linked Work Items in order, each in its own factory, the second waiting for the first; each page shows the other (#148)", async (t) => {
+/** Two factories with loaded definitions: the default one and "docs". */
+async function withDocsFactory(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), "nakara-linked-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   cpSync("factory", join(dir, "docs-factory"), { recursive: true });
@@ -1003,6 +1005,11 @@ test("Create both makes linked Work Items in order, each in its own factory, the
   f.registry.holdReason = () => null;
   for (const factory of f.registry.factories)
     assert.ok((await factory.reloadDefinition()).ok);
+  return f;
+}
+
+test("Create both makes linked Work Items in order, each in its own factory, the second waiting for the first; each page shows the other (#148)", async (t) => {
+  const f = await withDocsFactory(t);
   const docs = f.store.repos.factories.factory("docs");
   const started = await f.post(`/f/${f.slug}/conversations`, "Balances");
   const id = started.body.conversation.id;
@@ -1039,22 +1046,26 @@ test("Create both makes linked Work Items in order, each in its own factory, the
   assert.deepEqual(made.body.item, first);
   const api = f.store.repos.items.item(first?.id ?? 0);
   const doc = f.store.repos.items.item(second?.id ?? 0);
-  assert.equal(api?.waits_for, null);
+  const waitsFor = (itemId: number | undefined) =>
+    f.store.repos.items.links(itemId ?? 0).waitsFor.map((l) => l.id);
+  assert.deepEqual(waitsFor(api?.id), []);
   assert.equal(doc?.factory_id, docs?.id);
-  assert.equal(doc?.waits_for, api?.id);
+  assert.deepEqual(waitsFor(doc?.id), [api?.id]);
   assert.equal(doc?.status, "waiting_human");
   assert.equal(doc?.conversation_id, id);
 
   // Each page shows the other.
   const apiPage = (await f.call(`/items/${api?.id}`)).body;
   const docPage = (await f.call(`/items/${doc?.id}`)).body;
-  assert.deepEqual(docPage.links.waitsFor, {
-    id: api?.id,
-    title: "Balances API",
-    factory: f.slug,
-    stage: "intake",
-    merged: false,
-  });
+  assert.deepEqual(docPage.links.waitsFor, [
+    {
+      id: api?.id,
+      title: "Balances API",
+      factory: f.slug,
+      stage: "intake",
+      merged: false,
+    },
+  ]);
   assert.deepEqual(
     apiPage.links.waitedBy.map((l: { id: number; factory: string }) => [
       l.id,
@@ -1081,7 +1092,7 @@ test("Create both makes linked Work Items in order, each in its own factory, the
   assert.equal(other.status, 201);
   const [schema, use] = other.body.items as { id: number }[];
   assert.equal(f.store.repos.items.item(schema?.id ?? 0)?.factory_id, docs?.id);
-  assert.equal(f.store.repos.items.item(use?.id ?? 0)?.waits_for, schema?.id);
+  assert.deepEqual(waitsFor(use?.id), [schema?.id]);
 
   // The feed shows what it waits for; it needs no one yet.
   const feed = (await f.call("/f/docs/items")).body.items as {
@@ -1090,11 +1101,9 @@ test("Create both makes linked Work Items in order, each in its own factory, the
     needsYou: { kind: string };
   }[];
   const posted = feed.find((i) => i.id === doc?.id);
-  assert.deepEqual(posted?.waitsFor, {
-    id: api?.id,
-    factory: f.slug,
-    closed: false,
-  });
+  assert.deepEqual(posted?.waitsFor, [
+    { id: api?.id, factory: f.slug, closed: false },
+  ]);
   assert.equal(posted?.needsYou.kind, "none");
   // Closed without a merge: the Inbox asks the Operator.
   f.store.updateItem(api?.id ?? 0, { stage: "cancelled", status: "done" });
@@ -1111,13 +1120,299 @@ test("Create both makes linked Work Items in order, each in its own factory, the
   );
 
   // Going on without it unlinks, and tells its Foreman.
-  const without = await f.call(`/items/${doc?.id}/waits-for`, {
+  const without = await f.call(`/items/${doc?.id}/waits-for/${api?.id}`, {
     method: "DELETE",
   });
   assert.equal(without.status, 200);
-  assert.equal(f.store.repos.items.item(doc?.id ?? 0)?.waits_for, null);
+  assert.deepEqual(waitsFor(doc?.id), []);
   assert.ok(
     f.store.pendingEvents(doc?.id ?? 0).some((e) => e.kind === "human_message"),
+  );
+});
+
+test("a diamond across two factories gets its links and one link group; another offer gets its own, and an invalid one makes nothing (#46)", async (t) => {
+  const f = await withDocsFactory(t);
+  const id = (await f.post(`/f/${f.slug}/conversations`, "Ledger")).body
+    .conversation.id;
+  const entry = (title: string, more: object = {}) => ({
+    title,
+    request: `Do ${title}.`,
+    repo: null,
+    spec: false,
+    ...more,
+  });
+  const make = (linked: unknown[]) =>
+    f.call(`/conversations/${id}/work-items`, {
+      method: "POST",
+      body: JSON.stringify({ ...entry("Schema"), linked }),
+    });
+  const items = f.store.repos.items;
+  const links = (itemId: number) =>
+    items.links(itemId).waitsFor.map((l) => l.id);
+
+  const before = items.items().length;
+  for (const waitsFor of [[2], [3], [0], [1.5], ["1"], [1, 1], 1, null])
+    assert.equal(
+      (await make([entry("API", { waitsFor })])).status,
+      400,
+      JSON.stringify(waitsFor),
+    );
+  assert.equal(
+    (await make(Array.from({ length: 8 }, () => entry("Part")))).status,
+    400,
+  );
+  assert.equal(items.items().length, before);
+
+  const made = await make([
+    entry("API", { waitsFor: [1] }),
+    entry("Docs", { waitsFor: [1], factory: "docs" }),
+    entry("Page", { waitsFor: [2, 3] }),
+    entry("Notes", { waitsFor: [] }),
+  ]);
+  assert.equal(made.status, 201);
+  const [a = 0, b = 0, c = 0, d = 0, e = 0] = (
+    made.body.items as { id: number }[]
+  ).map((m) => m.id);
+  assert.deepEqual([a, b, c, d, e].map(links), [[], [a], [a], [b, c], []]);
+  assert.deepEqual(
+    [a, b, c, d, e].map((n) => items.item(n)?.link_group),
+    [a, a, a, a, a],
+  );
+  assert.deepEqual(
+    [a, b, c, d, e].map((n) => items.item(n)?.status),
+    ["active", "waiting_human", "waiting_human", "waiting_human", "active"],
+  );
+  assert.equal(
+    items.item(c)?.factory_id,
+    f.store.repos.factories.factory("docs")?.id,
+  );
+  assert.equal(
+    f.store.repos.conversations.messages(id).at(-1)?.body,
+    `Created #${a} Schema, and #${b} API, which waits for it, and #${c} Docs, which waits for #${a}, and #${d} Page, which waits for #${b} and #${c}, and #${e} Notes, which starts at once`,
+  );
+
+  const again = (await make([entry("API")])).body.items as { id: number }[];
+  assert.deepEqual(
+    again.map((m) => items.item(m.id)?.link_group),
+    [again[0]?.id, again[0]?.id],
+  );
+  // A Work Item made alone is in no group.
+  const alone = (await make([])).body.item as { id: number };
+  assert.equal(items.item(alone.id)?.link_group, null);
+});
+
+test("Go on without it removes only the one named; the item stays held until nothing is left, and the question is answered when no closed one is (#46)", async () => {
+  const f = fixture();
+  const items = f.store.repos.items;
+  const make = (title: string, waitsFor: number[] = []) =>
+    f.store.createItem({ title, request: title, source: "manual", waitsFor })
+      .id;
+  const [a, b, c] = [make("A"), make("B"), make("C")];
+  const d = make("D", [a, b, c]);
+  for (const id of [a, b])
+    f.store.updateItem(id, { stage: "cancelled", status: "done" });
+  f.store.addApproval(d, "question", "Go on without A and B?", null);
+  const question = () => f.store.approvals(d)[0];
+  const drop = (other: number | string, id: number | string = d) =>
+    f.call(`/items/${id}/waits-for/${other}`, { method: "DELETE" });
+  const left = () => items.links(d).waitsFor.map((l) => l.id);
+  const events = () => f.store.events(d).map((e) => JSON.parse(e.payload));
+
+  for (const bad of ["7x", "-1", "1.5", "99999999999999999999", "x", "%20"])
+    assert.equal((await drop(bad)).status, 400, bad);
+  assert.equal((await drop(a, "1.5")).status, 400);
+  assert.equal((await drop(a, 0)).status, 400);
+  assert.equal((await drop(a, 9_999)).status, 404);
+  // None of them, nor one it does not wait for, changes anything.
+  assert.equal((await drop(0)).status, 409);
+  assert.equal((await drop(9_999)).status, 409);
+  assert.equal((await drop(d)).status, 409);
+  assert.deepEqual(left(), [a, b, c]);
+  assert.deepEqual(events(), []);
+
+  assert.deepEqual((await drop(a)).body, { item: { id: d }, released: false });
+  assert.deepEqual(left(), [b, c]);
+  assert.equal((await drop(a)).status, 409);
+  assert.equal(question()?.status, "pending");
+  assert.match(
+    events()[0].message,
+    new RegExp(`without ${f.slug} #${a} \\(A\\)`),
+  );
+  assert.match(
+    events()[0].message,
+    new RegExp(`waits for ${f.slug} #${b} \\(closed.*\\), ${f.slug} #${c}, `),
+  );
+  assert.deepEqual([...items.heldItems().runs], [d]);
+  assert.deepEqual([...items.heldItems().turns], []);
+
+  assert.equal((await drop(b)).status, 200);
+  assert.deepEqual(left(), [c]);
+  assert.equal(question()?.status, "answered");
+  assert.equal(
+    question()?.answer,
+    `Go on without ${f.slug} #${a}, ${f.slug} #${b}`,
+  );
+  // Only an open one is left: not even its Foreman starts.
+  assert.deepEqual([...items.heldItems().turns], [d]);
+  assert.equal(items.item(d)?.status, "waiting_human");
+
+  assert.deepEqual((await drop(c)).body, { item: { id: d }, released: true });
+  assert.deepEqual([...items.heldItems().runs], []);
+  assert.equal(items.item(d)?.status, "active");
+  assert.equal((await drop(c)).status, 409);
+  assert.equal(events().length, 3);
+
+  // A closed Work Item goes on without nothing.
+  const e = make("E", [c]);
+  f.store.updateItem(e, { stage: "cancelled", status: "done" });
+  assert.equal((await drop(c, e)).status, 409);
+  assert.deepEqual(
+    items.links(e).waitsFor.map((l) => l.id),
+    [c],
+  );
+});
+
+/** D waits for A, B and C; each step is a moment later, as Foreman Turns are. */
+function waitingForThree(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const f = fixture();
+  const make = (title: string, waitsFor: number[] = []) =>
+    f.store.createItem({ title, request: title, source: "manual", waitsFor })
+      .id;
+  const [a, b, c] = [make("A"), make("B"), make("C")];
+  const d = make("D", [a, b, c]);
+  const label = (id: number) => `${f.slug} #${id}`;
+  const close = (id: number) => {
+    t.mock.timers.tick(1000);
+    f.store.updateItem(id, { stage: "cancelled", status: "done" });
+    deliverLinks(f.store);
+  };
+  /** A Foreman Turn: it handles the pending Events and asks. */
+  const turn = (...questions: string[]) => {
+    const handled = f.store.pendingEvents(d).map((e) => e.id);
+    assert.ok(handled.length);
+    t.mock.timers.tick(1000);
+    const ids = questions.map((q) =>
+      f.store.addApproval(d, "question", q, null),
+    );
+    t.mock.timers.tick(1000);
+    f.store.markEventsProcessed(handled);
+    return ids;
+  };
+  const say = (message: string) => {
+    t.mock.timers.tick(1000);
+    f.store.addEvent(d, "human_message", { message });
+  };
+  const drop = async (other: number) => {
+    t.mock.timers.tick(1000);
+    const path = `/items/${d}/waits-for/${other}`;
+    assert.equal((await f.call(path, { method: "DELETE" })).status, 200);
+  };
+  const answers = () => f.store.approvals(d).map((q) => q.answer);
+  const needsYou = async () =>
+    (
+      (await f.call(`/f/${f.slug}/items`)).body.items as {
+        id: number;
+        needsYou: { kind: string };
+      }[]
+    ).find((i) => i.id === d)?.needsYou.kind;
+  return { f, a, b, c, d, label, close, turn, say, drop, answers, needsYou };
+}
+
+test("two dependencies that close at different times give two questions; both are answered with the last closed one, and nothing needs the Operator (#46)", async (t) => {
+  const w = waitingForThree(t);
+  w.f.store.updateItem(w.c, { stage: "complete", pr_merged: 1 });
+  w.close(w.a);
+  w.turn("Go on without it?");
+  w.close(w.b);
+  w.turn("This one closed too. Go on?");
+
+  await w.drop(w.a);
+  assert.deepEqual(w.answers(), [null, null]);
+  // "Linked Work Item closed": one is left to decide on.
+  assert.equal(await w.needsYou(), "failed");
+  // The Operator's choice woke the Foreman, which asks about the one left.
+  w.turn("And the other one?");
+
+  await w.drop(w.b);
+  const both = `Go on without ${w.label(w.a)}, ${w.label(w.b)}`;
+  // The last was asked after A was dropped, so its answer covers B only.
+  assert.deepEqual(w.answers(), [both, both, `Go on without ${w.label(w.b)}`]);
+  assert.ok(w.f.store.approvals(w.d).every((q) => q.status === "answered"));
+  assert.equal(await w.needsYou(), "none");
+  assert.equal(w.f.store.item(w.d)?.status, "active");
+});
+
+test("with a third dependency open, both questions are answered and the item stays held; one that closes later is asked about anew (#46)", async (t) => {
+  const w = waitingForThree(t);
+  const held = () => [...w.f.store.repos.items.heldItems().turns];
+  w.close(w.a);
+  w.turn("Go on without the first?");
+  w.close(w.b);
+  w.turn("Go on without the second?");
+  await w.drop(w.b);
+  assert.deepEqual(w.answers(), [null, null]);
+  await w.drop(w.a);
+  const both = `Go on without ${w.label(w.b)}, ${w.label(w.a)}`;
+  assert.deepEqual(w.answers(), [both, both]);
+  assert.equal(await w.needsYou(), "none");
+  assert.deepEqual(held(), [w.d]);
+  assert.equal(w.f.store.item(w.d)?.status, "waiting_human");
+
+  w.close(w.c);
+  w.turn("Go on without the third?");
+  assert.equal(await w.needsYou(), "failed");
+  await w.drop(w.c);
+  assert.deepEqual(w.answers(), [both, both, `Go on without ${w.label(w.c)}`]);
+  assert.equal(await w.needsYou(), "none");
+  assert.deepEqual(held(), []);
+});
+
+test("Go on without it leaves a question about something else pending, and answers one that names the closed dependency (#46)", async (t) => {
+  const w = waitingForThree(t);
+  w.close(w.a);
+  w.turn("Go on without it?");
+  // Messages wake the Foreman while the closed one holds the item.
+  w.say("Store it in a database.");
+  w.turn(
+    "Postgres or SQLite?",
+    `Like ${w.label(w.a)}0, or my-${w.label(w.a)}?`,
+  );
+  w.say("Just go on.");
+  w.turn(`Press Go on without it for ${w.label(w.a)}.`);
+
+  await w.drop(w.a);
+  const answer = `Go on without ${w.label(w.a)}`;
+  assert.deepEqual(w.answers(), [answer, null, null, answer]);
+  assert.deepEqual(
+    w.f.store.approvals(w.d).map((q) => q.status),
+    ["answered", "pending", "pending", "answered"],
+  );
+  assert.equal(await w.needsYou(), "question");
+});
+
+test("the Inbox and the feed name each Work Item that closed, and count only those not merged (#46)", async () => {
+  const f = fixture();
+  const make = (title: string, waitsFor: number[] = []) =>
+    f.store.createItem({ title, request: title, source: "manual", waitsFor })
+      .id;
+  const [a, b, c] = [make("A"), make("B"), make("C")];
+  const d = make("D", [a, b, c]);
+  f.store.updateItem(a, { pr_merged: 1 });
+  const status = async () => (await f.call(`/items/${d}`)).body.status.label;
+  assert.equal(await status(), `Waits for ${f.slug} #${b} and 1 more`);
+  for (const id of [b, c])
+    f.store.updateItem(id, { stage: "cancelled", status: "done" });
+  assert.equal(await status(), "Linked Work Item closed");
+  const { summary } = (
+    (await f.call("/inbox")).body.entries as {
+      itemId: number;
+      summary: string;
+    }[]
+  ).find((e) => e.itemId === d) ?? { summary: "" };
+  assert.match(
+    summary,
+    new RegExp(`waits for ${f.slug} #${b} \\(B\\) and ${f.slug} #${c} \\(C\\)`),
   );
 });
 

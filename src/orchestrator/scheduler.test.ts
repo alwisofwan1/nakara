@@ -411,7 +411,7 @@ test("a Linked Work Item starts nothing until the other's PR merges; then depend
     title: "UI",
     request: "r",
     source: "manual",
-    waitsFor: api.id,
+    waitsFor: [api.id],
   });
   store.addEvent(ui.id, "work_received", {});
   const queued = store.createRun({
@@ -442,7 +442,13 @@ test("a Linked Work Item starts nothing until the other's PR merges; then depend
   assert.deepEqual(JSON.parse(event?.payload ?? "{}"), {
     waitsFor: api.id,
     label: "default #1",
-    prUrl: "https://github.com/o/r/pull/1",
+    merged: [
+      {
+        id: api.id,
+        label: "default #1",
+        prUrl: "https://github.com/o/r/pull/1",
+      },
+    ],
   });
   assert.equal(store.item(ui.id)?.status, "active");
   // Told once.
@@ -471,7 +477,7 @@ test("when the Work Item it waits for closes without merging, dependency_closed 
     title: "UI",
     request: "r",
     source: "manual",
-    waitsFor: api.id,
+    waitsFor: [api.id],
   });
   store.addEvent(ui.id, "work_received", {});
   store.updateItem(api.id, { stage: "cancelled", status: "done" });
@@ -482,4 +488,237 @@ test("when the Work Item it waits for closes without merging, dependency_closed 
     store.events(ui.id).map((e) => e.kind),
     ["work_received", "dependency_closed"],
   );
+});
+
+/** Work Items in a graph (#46): each foreman turn and agent run started, in order; runs stay running until ended. */
+function graph(t: TestContext, control?: RunControl) {
+  const turns: number[] = [];
+  const runs: number[] = [];
+  const hooks: Partial<SchedulerHooks> = {
+    foremanTurn: async (itemId) => {
+      turns.push(itemId);
+      f.store.markEventsProcessed(
+        f.store.pendingEvents(itemId).map((e) => e.id),
+      );
+    },
+    agentRun: async (run) => {
+      runs.push(run.id);
+      f.store.markRunStarted(run.id, "");
+    },
+  };
+  const f = fixture(t, hooks, control);
+  const make = (title: string, waitsFor: number[] = []) =>
+    f.store.createItem({ title, request: "r", source: "manual", waitsFor }).id;
+  const queue = (itemId: number) =>
+    f.store.createRun({
+      item_id: itemId,
+      role: "agent",
+      agent: "implement",
+      agent_type: "IMPLEMENT",
+      harness: "claude",
+      model: null,
+      input: "build",
+      session_id: null,
+      status: "queued",
+    }).id;
+  const end = (runId: number) =>
+    f.store.finishRun(runId, {
+      status: "succeeded",
+      result: "ok",
+      error: null,
+      cost_usd: 0,
+      num_turns: 1,
+      duration_ms: 1,
+      session_id: null,
+      log_path: null,
+    });
+  const merge = (id: number) =>
+    f.store.updateItem(id, {
+      pr_url: `https://github.com/o/r/pull/${id}`,
+      pr_merged: 1,
+    });
+  const cancel = (id: number) => {
+    f.store.cancelQueuedRuns(id);
+    f.store.updateItem(id, { stage: "cancelled", status: "done" });
+  };
+  const kinds = (id: number) => f.store.events(id).map((e) => e.kind);
+  const pump = async (scheduler = f.scheduler) => {
+    await scheduler.pump();
+    await f.settle();
+  };
+  /** Another Scheduler on the same database, as after a restart. */
+  const restarted = () =>
+    new Scheduler(
+      f.store,
+      loadConfig({ NAKARA_DATA_DIR: "/tmp/nakara-scheduler-test" }),
+      new RunControl(),
+      {
+        ready: () => true,
+        pump: async () => {},
+        foremanTurn: async () => {},
+        agentRun: async () => {},
+        ...hooks,
+      },
+      quietTelemetry().log,
+    );
+  return {
+    ...f,
+    turns,
+    runs,
+    make,
+    queue,
+    end,
+    merge,
+    cancel,
+    kinds,
+    pump,
+    restarted,
+  };
+}
+
+test("in a diamond both middle parts start in one pump, and the last starts once, after both merged, restarts included (#46)", async (t) => {
+  const g = graph(t);
+  const a = g.make("A");
+  const b = g.make("B", [a]);
+  const c = g.make("C", [a]);
+  const d = g.make("D", [b, c]);
+  for (const id of [b, c, d]) g.store.addEvent(id, "work_received", {});
+  const [runB, runC, runD] = [g.queue(b), g.queue(c), g.queue(d)];
+  await g.pump();
+  assert.deepEqual([g.turns, g.runs], [[], []]);
+
+  g.merge(a);
+  await g.pump();
+  assert.deepEqual(g.turns, [b, c]);
+  assert.deepEqual(g.runs, [runB, runC]);
+  for (const run of [runB, runC]) g.end(run);
+
+  // A partial merge starts nothing, and tells nobody.
+  g.merge(b);
+  await g.pump();
+  await g.pump(g.restarted());
+  assert.deepEqual(g.turns, [b, c]);
+  assert.deepEqual(g.runs, [runB, runC]);
+  assert.deepEqual(g.kinds(d), ["work_received"]);
+  assert.equal(g.store.item(d)?.status, "waiting_human");
+
+  g.merge(c);
+  await g.pump();
+  assert.deepEqual(g.turns, [b, c, d]);
+  assert.deepEqual(g.runs, [runB, runC, runD]);
+  assert.equal(g.store.item(d)?.status, "active");
+  await g.pump();
+  // The merges reported again, and a restart.
+  g.merge(b);
+  g.merge(c);
+  await g.pump(g.restarted());
+  assert.deepEqual(g.turns, [b, c, d]);
+  assert.deepEqual(g.runs, [runB, runC, runD]);
+  assert.deepEqual(g.kinds(d), ["work_received", "dependency_merged"]);
+  const payload = JSON.parse(g.store.events(d).at(-1)?.payload ?? "{}");
+  assert.equal(payload.waitsFor, c);
+  assert.equal(payload.label, `default #${b}, default #${c}`);
+  assert.deepEqual(
+    payload.merged.map((m: { id: number }) => m.id),
+    [b, c],
+  );
+});
+
+test("one merged and one cancelled dependency start no agent run, a queued one neither, and ask once over pumps and a restart (#46)", async (t) => {
+  const g = graph(t);
+  const [a, b] = [g.make("A"), g.make("B")];
+  const c = g.make("C", [a, b]);
+  // Waits for the one that merges only: a sibling the failure does not touch.
+  const sibling = g.make("Sibling", [a]);
+  const indirect = g.make("Indirect", [c]);
+  g.queue(c);
+  g.queue(indirect);
+  const siblingRun = g.queue(sibling);
+  g.merge(a);
+  g.cancel(b);
+  await g.pump();
+  await g.pump();
+  await g.pump(g.restarted());
+  assert.deepEqual(g.runs, [siblingRun]);
+  assert.deepEqual(g.kinds(c), ["dependency_closed"]);
+  assert.deepEqual(g.turns, [c, sibling]);
+  assert.deepEqual(g.kinds(indirect), []);
+  assert.equal(g.store.item(c)?.status, "waiting_human");
+
+  // A message may wake its Foreman, but no agent run starts.
+  g.store.addEvent(c, "human_message", { message: "And now?" });
+  await g.pump();
+  assert.deepEqual(g.turns, [c, sibling, c]);
+  assert.deepEqual(g.runs, [siblingRun]);
+
+  // The Operator cancels it: the rule now applies to the one behind it.
+  g.cancel(c);
+  await g.pump();
+  await g.pump();
+  assert.deepEqual(g.kinds(indirect), ["dependency_closed"]);
+  assert.deepEqual(g.runs, [siblingRun]);
+});
+
+test("one cancelled dependency wakes the Foreman at once while another is still open, and each closed one is told once (#46)", async (t) => {
+  const g = graph(t);
+  const [a, b] = [g.make("A"), g.make("B")];
+  const c = g.make("C", [a, b]);
+  g.queue(c);
+  g.cancel(a);
+  await g.pump();
+  assert.deepEqual(g.turns, [c]);
+  g.cancel(b);
+  await g.pump();
+  await g.pump();
+  assert.deepEqual(g.turns, [c, c]);
+  assert.deepEqual(
+    g.store.events(c).map((e) => JSON.parse(e.payload)),
+    [
+      { waitsFor: a, label: `default #${a}` },
+      { waitsFor: b, label: `default #${b}` },
+    ],
+  );
+  assert.deepEqual(g.runs, []);
+});
+
+test("a dependency that is paused, over its Budget, or has its PR closed while open keeps its dependents waiting (#46)", async (t) => {
+  const g = graph(t);
+  const paused = g.make("Paused");
+  const spent = g.make("Over its Budget");
+  const closedPr = g.make("PR closed");
+  g.store.updateItem(paused, { status: "paused" });
+  g.store.updateItem(spent, { cost_usd: 99, budget_usd: 5 });
+  g.store.updateItem(closedPr, { pr_url: "https://github.com/o/r/pull/9" });
+  g.store.addEvent(closedPr, "pr_closed", {
+    prUrl: "https://github.com/o/r/pull/9",
+  });
+  const held = [paused, spent, closedPr].map((id) => g.make("Held", [id]));
+  for (const id of held) {
+    g.queue(id);
+    g.store.addEvent(id, "human_message", { message: "Start?" });
+  }
+  await g.pump();
+  await g.pump();
+  assert.deepEqual(g.runs, []);
+  assert.deepEqual(g.turns, [closedPr]);
+  for (const id of held) assert.deepEqual(g.kinds(id), ["human_message"]);
+});
+
+test("with 2 slots and 5 ready parts, at most 2 agent runs are active, and they start in run-id order (#46)", async (t) => {
+  const g = graph(t);
+  g.store.setKv(CONCURRENCY_KEY, "2");
+  const a = g.make("A");
+  // Queued against the order the items were made in: the run's id decides.
+  const parts = [1, 2, 3, 4, 5].map((n) => g.make(`Part ${n}`, [a])).reverse();
+  const queued = parts.map(g.queue);
+  g.merge(a);
+  for (let ended = 0; ended < queued.length; ended++) {
+    await g.pump();
+    await g.pump();
+    const active = g.store.runningRuns().map((r) => r.id);
+    assert.deepEqual(active, queued.slice(ended, ended + 2));
+    assert.deepEqual(g.runs, queued.slice(0, ended + 2));
+    g.end(queued[ended] as number);
+  }
+  assert.deepEqual(g.runs, queued);
 });

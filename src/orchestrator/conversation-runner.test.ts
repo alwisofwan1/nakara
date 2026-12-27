@@ -677,6 +677,32 @@ test("a turn's snapshot holds the open pull requests the GitHub poll last read, 
   });
 });
 
+test("an answer keeps what each entry of an offer waits for, and drops an offer with a wrong link (#46)", async (t) => {
+  const offer = (waitsFor: unknown) => ({
+    title: "Schema",
+    repository: null,
+    summary: "s",
+    waiting: [
+      { title: "API", repository: null, summary: "s" },
+      { title: "Docs", repository: null, summary: "s", waitsFor },
+    ],
+  });
+  for (const [waitsFor, kept] of [
+    [[1], true],
+    [[], true],
+    [[3], false],
+    [["1"], false],
+    [null, false],
+  ] as const) {
+    const f = await fixture(t, answered, { offer: offer(waitsFor) });
+    await f.factory.conversationTurn(f.turn());
+    assert.deepEqual(
+      JSON.parse(f.thread().at(-1)?.meta ?? "{}").offer,
+      kept ? offer(waitsFor) : undefined,
+    );
+  }
+});
+
 test("an offer may ask for a Spec; the answer keeps it (#180)", async (t) => {
   const offer = {
     title: "Rework the importer",

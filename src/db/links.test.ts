@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Store, stubFactorySeed } from "../db.ts";
+import { linkLabel, Store, stubFactorySeed } from "../db.ts";
+import { deliverLinks } from "../orchestrator/links.ts";
 import { LinkRefused } from "./items.ts";
 
-// Linked Work Items (#148): a Work Item waits for at most one other, possibly
-// in another factory, and the waits never form a cycle.
+// Linked Work Items (#148, #46): a Work Item waits for any number of others,
+// possibly in other factories, and the waits never form a cycle.
 
 function setup() {
   const store = new Store(":memory:", { defaultBudgetUsd: 5 });
@@ -17,78 +18,178 @@ function setup() {
     definition_dir: "/tmp/ledger",
   });
   const items = store.repos.items;
-  const make = (title: string, factoryId = main.id, waitsFor?: number) =>
+  const make = (title: string, waitsFor: number[] = [], factoryId = main.id) =>
     items.createItem({
       title,
       request: title,
       source: "manual",
       factoryId,
-      ...(waitsFor !== undefined && { waitsFor }),
+      waitsFor,
     });
-  return { store, items, main, ledger, make };
+  const held = () => {
+    const { runs, turns } = items.heldItems();
+    return { runs: [...runs], turns: [...turns] };
+  };
+  const waits = (id: number) => items.links(id).waitsFor.map((l) => l.id);
+  const count = (table: string) =>
+    store.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n;
+  return { store, items, main, ledger, make, held, waits, count };
 }
 
-test("a Work Item made to wait for another, in another factory, waits in Intake and is held", () => {
-  const { items, ledger, make } = setup();
-  const api = make("Ledger API", ledger.id);
-  const ui = make("Show the ledger", undefined, api.id);
-  assert.equal(ui.waits_for, api.id);
+test("a Work Item made to wait for several, in two factories, waits in Intake and is held; each shows the other", () => {
+  const { items, ledger, make, held } = setup();
+  const api = make("Ledger API", [], ledger.id);
+  const docs = make("Docs");
+  const ui = make("Show the ledger", [docs.id, api.id]);
   assert.equal(ui.stage, "intake");
   assert.equal(ui.status, "waiting_human");
-  assert.deepEqual([...items.heldItems()], [ui.id]);
-  // Each shows the other.
+  assert.equal(docs.status, "active");
+  assert.deepEqual(held(), { runs: [ui.id], turns: [ui.id] });
   assert.deepEqual(items.links(ui.id), {
-    waitsFor: {
-      id: api.id,
-      title: "Ledger API",
-      factory: "ledger",
-      stage: "intake",
-      merged: false,
-    },
+    waitsFor: [
+      {
+        id: api.id,
+        title: "Ledger API",
+        factory: "ledger",
+        stage: "intake",
+        merged: false,
+      },
+      {
+        id: docs.id,
+        title: "Docs",
+        factory: "default",
+        stage: "intake",
+        merged: false,
+      },
+    ],
     waitedBy: [],
   });
-  assert.deepEqual(
-    items.links(api.id).waitedBy.map((l) => [l.id, l.factory]),
-    [[ui.id, "default"]],
-  );
+  for (const other of [api, docs])
+    assert.deepEqual(
+      items.links(other.id).waitedBy.map((l) => [l.id, l.factory]),
+      [[ui.id, "default"]],
+    );
 });
 
-test("the hold lifts when the other's Pull Request merges, or it is closed: each is due once", () => {
-  const { store, items, make } = setup();
-  const api = make("API");
-  const ui = make("UI", undefined, api.id);
-  const docs = make("Docs");
-  const page = make("Page", undefined, docs.id);
-  assert.deepEqual(items.linksDue(), []);
-
-  items.updateItem(api.id, {
-    pr_url: "https://github.com/a/b/pull/1",
-    pr_merged: 1,
-  });
-  items.updateItem(docs.id, { stage: "cancelled", status: "done" });
-  assert.deepEqual([...items.heldItems()], []);
-  assert.deepEqual(items.linksDue(), [
-    { itemId: ui.id, otherId: api.id, kind: "dependency_merged" },
-    { itemId: page.id, otherId: docs.id, kind: "dependency_closed" },
-  ]);
-  // Once its Event is recorded, it is no longer due.
-  for (const due of items.linksDue())
-    store.addEvent(due.itemId, due.kind, { waitsFor: due.otherId });
-  assert.deepEqual(items.linksDue(), []);
-});
-
-test("a cycle, a wait on itself, or on a Work Item that does not exist is refused", () => {
-  const { items, make } = setup();
+test("it stays held until it is released; a closed one lets its Foreman take a turn, not start a run", () => {
+  const { items, make, held } = setup();
   const a = make("A");
-  const b = make("B", undefined, a.id);
-  const c = make("C", undefined, b.id);
-  assert.throws(() => items.link(a.id, c.id), LinkRefused);
-  assert.throws(() => items.link(a.id, a.id), LinkRefused);
-  assert.throws(() => make("D", undefined, 999), LinkRefused);
-  assert.throws(() => items.link(a.id, b.id), /cycle/);
-  // Going on without it unlinks.
-  items.link(c.id, null);
-  assert.equal(items.item(c.id)?.waits_for, null);
-  items.link(a.id, c.id);
-  assert.equal(items.item(a.id)?.waits_for, c.id);
+  const b = make("B");
+  const c = make("C", [a.id, b.id]);
+  assert.deepEqual(items.linksDue(), []);
+  items.updateItem(a.id, { pr_merged: 1 });
+  assert.deepEqual(items.linksDue(), []);
+  assert.deepEqual(held(), { runs: [c.id], turns: [c.id] });
+  items.updateItem(b.id, { stage: "cancelled", status: "done" });
+  assert.deepEqual(held(), { runs: [c.id], turns: [] });
+  assert.deepEqual(
+    items.linksDue().map((d) => [d.itemId, d.closed.map((l) => l.id)]),
+    [[c.id, [b.id]]],
+  );
+  items.closedTold(c.id, b.id);
+  assert.deepEqual(items.linksDue(), []);
+  assert.deepEqual(held(), { runs: [c.id], turns: [] });
+});
+
+test("release is final: a dependency's later PR holds a released item no more, but one that waits still", () => {
+  const { items, make, held } = setup();
+  const a = make("A");
+  const b = make("B");
+  const released = make("Released", [a.id]);
+  const waiting = make("Waiting", [a.id, b.id]);
+  items.updateItem(a.id, { pr_merged: 1 });
+  items.releaseLinks(released.id);
+  // Another PR of A was recorded.
+  items.updateItem(a.id, { pr_merged: 0 });
+  assert.equal(items.links(released.id).waitsFor[0]?.merged, true);
+  assert.equal(items.links(waiting.id).waitsFor[0]?.merged, false);
+  assert.deepEqual(held().runs, [waiting.id]);
+  assert.throws(() => items.link(released.id, [b.id]), /no longer waits/);
+});
+
+test("a missing Work Item, one named twice, itself, and a cycle through a second link are refused, and leave nothing", () => {
+  const { items, make, waits, count } = setup();
+  const a = make("A");
+  const x = make("X");
+  const b = make("B", [x.id, a.id]);
+  const c = make("C", [x.id, b.id]);
+  const before = [count("work_items"), count("work_item_links")];
+  assert.throws(() => make("D", [a.id, 999]), LinkRefused);
+  assert.throws(() => make("D", [a.id, a.id]), /named twice/);
+  assert.deepEqual([count("work_items"), count("work_item_links")], before);
+
+  assert.throws(() => items.link(a.id, [x.id, a.id]), /cannot wait for itself/);
+  assert.throws(() => items.link(b.id, [x.id, x.id]), /named twice/);
+  // A is reached only over the second link of C, then the second of B.
+  assert.throws(() => items.link(a.id, [c.id]), /cycle/);
+  assert.throws(() => items.link(a.id, [x.id, c.id]), /cycle/);
+  assert.deepEqual(waits(a.id), []);
+  assert.deepEqual(waits(b.id), [a.id, x.id].sort());
+
+  items.link(b.id, []);
+  items.link(a.id, [c.id]);
+  assert.deepEqual(waits(a.id), [c.id]);
+});
+
+test("going on without one removes only that link, and releases when all that is left has merged", () => {
+  const { items, make, held, waits } = setup();
+  const a = make("A");
+  const b = make("B");
+  const c = make("C");
+  const d = make("D", [a.id, b.id, c.id]);
+  items.updateItem(a.id, { pr_merged: 1 });
+  assert.deepEqual(items.goOnWithout(d.id, b.id), { released: false });
+  assert.deepEqual(waits(d.id), [a.id, c.id]);
+  assert.equal(items.goOnWithout(d.id, b.id), undefined);
+  assert.deepEqual(held().runs, [d.id]);
+  assert.deepEqual(items.goOnWithout(d.id, c.id), { released: true });
+  assert.deepEqual(held().runs, []);
+  assert.equal(items.goOnWithout(d.id, a.id), undefined);
+});
+
+test("when a closed, unmerged dependency is deleted with its factory, the waiting item stays held and asks once", () => {
+  const { store, items, ledger, make, held, count } = setup();
+  const lost = make("Lost", [], ledger.id);
+  const inside = make("Inside", [lost.id], ledger.id);
+  const merged = make("Merged", [], ledger.id);
+  const ui = make("UI", [lost.id]);
+  const done = make("Done", [merged.id]);
+  items.updateItem(merged.id, {
+    pr_merged: 1,
+    stage: "complete",
+    status: "done",
+  });
+  deliverLinks(store);
+  for (const { id } of [lost, inside])
+    items.updateItem(id, { stage: "cancelled", status: "done" });
+
+  store.repos.factories.deleteFactory(ledger.id);
+  assert.equal(count("work_item_links"), 2);
+  assert.deepEqual(held(), { runs: [ui.id], turns: [] });
+  const [link] = items.links(ui.id).waitsFor;
+  assert.deepEqual(link, {
+    id: lost.id,
+    title: "",
+    factory: null,
+    stage: "cancelled",
+    merged: false,
+  });
+  deliverLinks(store);
+  deliverLinks(store);
+  assert.deepEqual(
+    store.events(ui.id).map((e) => [e.kind, JSON.parse(e.payload)] as const),
+    [
+      [
+        "dependency_closed",
+        { waitsFor: lost.id, label: `deleted Work Item #${lost.id}` },
+      ],
+    ],
+  );
+  assert.deepEqual(held(), { runs: [ui.id], turns: [] });
+  // One released before the delete stays released.
+  assert.equal(items.links(done.id).waitsFor[0]?.merged, true);
+  assert.equal(
+    linkLabel({ id: 0, factory: null }),
+    "a Work Item lost in a rollback",
+  );
 });

@@ -147,6 +147,23 @@
   .waiting-note {
     @apply flex items-start gap-2 rounded-card border border-line bg-panel p-3 text-meta text-muted;
   }
+  .waiting-note-body {
+    @apply grid min-w-0 flex-1 gap-2;
+    /* A title may be one long word. */
+    overflow-wrap: anywhere;
+  }
+  .waiting-note-links {
+    @apply grid gap-2;
+  }
+  .waiting-note-links > li {
+    @apply flex flex-wrap items-center justify-between gap-2;
+  }
+  .waiting-note-title {
+    @apply line-clamp-2 text-caption;
+  }
+  .link-list {
+    @apply grid gap-1;
+  }
   .waiting-note a {
     @apply font-semibold text-accent hover:underline;
   }

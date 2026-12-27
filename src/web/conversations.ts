@@ -45,9 +45,10 @@ import {
   storePending,
 } from "../runner/attachments.ts";
 import { type InboxEntryDto, inboxEntry } from "./inbox.ts";
-import { linkOf } from "./items.ts";
+import { linksOf } from "./items.ts";
 import { decode, readTimeline } from "./timeline.ts";
 import { parseMentions } from "../domain/mentions.ts";
+import { MAX_OFFERED, offerWaits } from "../domain/offer-links.ts";
 import {
   isNumberQuestion,
   isReportCommand,
@@ -187,10 +188,19 @@ const draftBody = validator("json", (value, c) => {
   const parsed = draft
     .extend({
       /**
-       * Linked Work Items (#148), in order: each waits for the one before,
-       * the first for this one. Each in its named factory, or this one's.
+       * Linked Work Items (#148, #46): entry 2 and later, each with the
+       * earlier entries it waits for (offerWaits). Each in its named
+       * factory, or this one's.
        */
-      linked: z.array(draft).max(3).default([]),
+      linked: z
+        .array(draft.extend({ waitsFor: z.array(z.number()).optional() }))
+        .max(MAX_OFFERED - 1)
+        .default([])
+        .superRefine((linked, ctx) => {
+          const links = offerWaits(linked);
+          if (!links.ok)
+            ctx.addIssue({ code: "custom", message: links.reason });
+        }),
     })
     .safeParse(value);
   if (!parsed.success)
@@ -369,7 +379,7 @@ export function readConversation(
         store.approvals(id),
         store.messages(id),
         slugs.get(item.factory_id),
-        linkOf(store, item),
+        linksOf(store, item),
       );
       return [
         {

@@ -50,7 +50,7 @@ A brief from the foreman. The brief may contain:
 - Make each part a change that can be reviewed, merged and used without the parts after it.
 - Write a dependency map: for each part, the parts it must wait for and why, and the parts that can run at the same time. Two parts can run at the same time only when neither needs the other's result and they do not change the same files.
 - This work item delivers one part, the first. Specify that part in full, and write validation criteria only for it. For each other part, write its scope and its place in the map, in enough detail to start a new work item from it.
-- Do not create the other parts, and do not promise that they start by themselves. Each one is a new work item that the user creates. The map is a plan for the user, not a schedule that the factory runs.
+- Do not create the other parts, and do not promise that they start by themselves. Each one is a new work item that the user creates: one by one, or all at once when the user asks the Foreman in a Conversation to offer the remaining parts as one linked offer (at most 8 parts, each with the parts it waits for). A work item cannot create or link others. The map is a plan for the user, not a schedule that this work item runs.
 - When you think that such work must stay in one PR, do not decide it yourself. Ask the user in the interview, and give the reason and the cost. Record the answer under Decisions. Then list the parts in the order to build them: the implementer pushes after each one.
 
 ### Spec content

@@ -62,6 +62,8 @@ export type {
 } from "./db/factories.ts";
 export {
   type LinkedItem,
+  linkClosed,
+  linkLabel,
   LinkRefused,
   policyState,
   type WorkItem,

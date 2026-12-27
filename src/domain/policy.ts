@@ -216,12 +216,12 @@ export interface PolicyState {
    */
   prFeedback?: boolean;
   /**
-   * The Work Item it waits for (#148), as the Foreman names it ("ledger
-   * #7"): whether its Pull Request merged, and whether it closed (complete
-   * or cancelled). Null or absent when it waits for none, or the Operator
-   * let it go on without.
+   * The Work Items it waits for (#148, #46), each as the Foreman names it
+   * ("ledger #7"): whether its Pull Request merged, and whether it closed
+   * (complete, cancelled or deleted). Empty or absent when it waits for
+   * none. One the Operator let it go on without is not among them.
    */
-  waitsFor?: { label: string; merged: boolean; closed: boolean } | null;
+  waitsFor?: readonly { label: string; merged: boolean; closed: boolean }[];
   /**
    * What the Foreman must settle before an agent writes code: the repository
    * and the values its branch name format asks for. Null or absent when
@@ -775,26 +775,46 @@ export function mentionRefused(
     return `its Budget is used up ($${state.costUsd.toFixed(2)} of $${state.budgetUsd.toFixed(2)}). Press Raise budget, then mention it again.`;
   if (runsUsed(state))
     return `${runLimitReached(state)} Press Raise run limit, then mention it again.`;
-  const link = linkHolds(state);
-  if (link)
-    return state.waitsFor?.closed
-      ? `this Work Item waits for ${state.waitsFor.label}, which closed without merging. Go on without it first.`
-      : `this Work Item waits for ${state.waitsFor?.label} and starts no run until its Pull Request merges.`;
+  const { open, closed } = unmerged(state);
+  if (closed.length)
+    return `this Work Item waits for ${names(closed)}, which closed without merging. Go on without ${closed.length === 1 ? "it" : "each of them"} first.${open.length ? ` It also waits for ${names(open)} to merge.` : ""}`;
+  if (open.length)
+    return `this Work Item waits for ${names(open)} and starts no run until ${prsMerge(open)}.`;
   if (BUILDS_CODE.has(agentType) && specMissing(state))
     return "this Work Item needs an approved Spec before code is built.";
   return null;
 }
 
+/** The labels of the Work Items it waits for that have not merged. */
+const unmerged = (state: PolicyState) => {
+  const left = (state.waitsFor ?? []).filter((l) => !l.merged);
+  return {
+    open: left.filter((l) => !l.closed).map((l) => l.label),
+    closed: left.filter((l) => l.closed).map((l) => l.label),
+  };
+};
+
+const names = (labels: string[]) =>
+  labels.length < 2
+    ? labels.join("")
+    : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+
+const prsMerge = (labels: string[]) =>
+  labels.length === 1
+    ? "its Pull Request merges"
+    : "the Pull Request of each merges";
+
 /**
- * Why a Linked Work Item may start no run yet (#148); null when it may: it
- * waits for none, or the other's Pull Request merged.
+ * Why a Linked Work Item may start no run yet (#148, #46); null when it may:
+ * it waits for none, or the Pull Request of every one it waits for merged.
  */
 const linkHolds = (state: PolicyState): string | null => {
-  const other = state.waitsFor;
-  if (!other || other.merged) return null;
-  return other.closed
-    ? `${other.label}, which this Work Item waits for, closed without merging. Do not dispatch: ask_human whether to go on without it (they press Go on without it on this Work Item) or to cancel this one.`
-    : `This Work Item waits for ${other.label} and starts no run until its Pull Request merges. End your turn; a dependency_merged event wakes you then.`;
+  const { open, closed } = unmerged(state);
+  if (closed.length)
+    return `${names(closed)}, which this Work Item waits for, closed without merging. Do not dispatch: ask_human whether to go on without ${closed.length === 1 ? "it" : "them"} (they press Go on without it on this Work Item${closed.length === 1 ? "" : ", once for each"}) or to cancel this one.${open.length ? ` It also still waits for ${names(open)}: it starts no run until ${prsMerge(open)}.` : ""}`;
+  if (open.length)
+    return `This Work Item waits for ${names(open)} and starts no run until ${prsMerge(open)}. End your turn; a dependency_merged event wakes you then.`;
+  return null;
 };
 
 const budgetSpent = (state: PolicyState) => state.costUsd >= state.budgetUsd;

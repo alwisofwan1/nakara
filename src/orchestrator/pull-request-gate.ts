@@ -6,7 +6,13 @@
 // "used" until the next handoff gets the work there) and
 // `pr-closed:<item>:<url>` (a closed PR is reported once).
 import { attemptsState } from "../db/attempts.ts";
-import { policyState, type Store, type WorkItem } from "../db.ts";
+import {
+  linkClosed,
+  linkLabel,
+  policyState,
+  type Store,
+  type WorkItem,
+} from "../db.ts";
 import {
   type Definition,
   hasSpecAgent,
@@ -143,17 +149,13 @@ export const definitionPolicy = (
   }),
 });
 
-/** What a Linked Work Item waits for (#148), as Policy reads it. */
-function linkState(store: Store, item: WorkItem): PolicyState["waitsFor"] {
-  if (item.waits_for === null) return null;
-  const other = store.repos.items.links(item.id).waitsFor;
-  if (!other) return null;
-  return {
-    label: `${other.factory} #${other.id}`,
+/** What a Linked Work Item waits for (#148, #46), as Policy reads it. */
+const linkState = (store: Store, item: WorkItem): PolicyState["waitsFor"] =>
+  store.repos.items.waitsFor(item.id).map((other) => ({
+    label: linkLabel(other),
     merged: other.merged,
-    closed: other.stage === "complete" || other.stage === "cancelled",
-  };
-}
+    closed: linkClosed(other),
+  }));
 
 /** Where a handoff looks for work that never reached the PR; a gate without them (the poller's) never hands off. */
 export interface Workspaces {

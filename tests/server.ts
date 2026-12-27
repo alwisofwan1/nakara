@@ -172,7 +172,15 @@ const factory = registry.default;
 // biome-ignore lint/style/noNonNullAssertion: Registered above.
 const harbor = registry.get("harbor")!;
 // Work items and follow-ups are created, but no foreman turn or agent ever starts.
-for (const f of registry.factories) f.pump = async () => {};
+// Of the graph of 8 (#46), the "Merged part" merges as it is made, and the
+// "Last part" sorts last in the Inbox, which other specs read meanwhile.
+for (const f of registry.factories)
+  f.pump = async () => {
+    store.db.exec(`
+UPDATE work_items SET pr_merged = 1, pr_url = 'https://github.com/acme/widgets/pull/46', stage = 'complete', status = 'done'
+  WHERE title LIKE 'Merged part%' AND pr_merged = 0;
+UPDATE work_items SET updated_at = '2020-01-01T00:00:00.000Z' WHERE title LIKE 'Last part%';`);
+  };
 // The scheduler starts nothing either; instead the default factory's and
 // harbor's fake Foremen answer each queued turn after a pause, long enough
 // to see it think: one turn per Conversation at a time, in order (#147).
@@ -1152,6 +1160,64 @@ store.repos.conversations.addMessage(linkedTalk.id, {
           repository: null,
           summary: "Read GET /balances and show it.",
         },
+      ],
+    },
+  },
+});
+// One whose answer offers a graph of 8 (#46), with the longest titles there are.
+const graphTalk = store.repos.conversations.start(
+  factory.record?.id ?? null,
+  "Split the ledger into parts",
+).conversation;
+const graphTurn = store.repos.runs.createConversationTurn({
+  conversation_id: graphTalk.id,
+  factory_id: factory.record?.id ?? 0,
+  agent: "foreman",
+  harness: "claude",
+  model: null,
+  input: "Split the ledger into parts",
+  session_id: null,
+});
+store.repos.runs.finishRun(graphTurn.id, {
+  status: "succeeded",
+  result: "Eight parts.",
+  error: null,
+  cost_usd: 0.02,
+  num_turns: 1,
+  duration_ms: 1_000,
+  session_id: null,
+  log_path: null,
+});
+const longTitle = (start: string) =>
+  `${start} of the ledger ${"with every balance it must show ".repeat(8)}`
+    .slice(0, 199)
+    .trimEnd()
+    .padEnd(200, ".");
+const graphPart = (title: string, waitsFor: number[], slug = "default") => ({
+  title,
+  factory: slug,
+  repository: slug === "default" ? "acme/widgets" : null,
+  summary: "One part of the ledger.",
+  waitsFor,
+});
+const { waitsFor: _none, ...graphFirst } = graphPart(longTitle("Schema"), []);
+store.repos.conversations.addMessage(graphTalk.id, {
+  author: "foreman",
+  factoryId: factory.record?.id ?? 0,
+  runId: graphTurn.id,
+  body: "Eight parts. The schema and the notes touch different files, so they start together.",
+  meta: {
+    offer: {
+      ...graphFirst,
+      waiting: [
+        graphPart(longTitle("Merged part"), [1]),
+        graphPart(longTitle("Open part"), [1]),
+        // One long word.
+        graphPart("Unbroken".repeat(25), [1], "harbor"),
+        graphPart(longTitle("Release notes"), []),
+        graphPart(longTitle("Notes index"), [5]),
+        graphPart(longTitle("Import"), [2, 3], "harbor"),
+        graphPart(longTitle("Last part"), [2, 3, 4]),
       ],
     },
   },

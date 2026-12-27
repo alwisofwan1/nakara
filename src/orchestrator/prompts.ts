@@ -533,8 +533,18 @@ export function renderEvent(
       return `## Checked by Nakara\nNakara verified the head of the pull request you recorded: the run that opened it ended before the PR was recorded, so nothing had verified it.\n\n${p.summary}`;
     case "run_limit_raised":
       return `## Run limit raised\nThe operator raised the run limit to ${p.maxRuns} runs (${p.runCount} used). Continue the work.`;
-    case "dependency_merged":
-      return `## The Work Item this one waits for merged\n${p.label} merged its pull request${p.prUrl ? ` ${p.prUrl}` : ""}. This Work Item no longer waits: start the work.`;
+    case "dependency_merged": {
+      const { merged = [] } = JSON.parse(e.payload) as {
+        merged?: { label: string; prUrl?: string }[];
+      };
+      // An event from before #46 names one Work Item, without the list.
+      const [one = { label: p.label, prUrl: p.prUrl }, ...more] = merged;
+      const line = (l: { label?: string; prUrl?: string }) =>
+        `${l.label} merged its pull request${l.prUrl ? ` ${l.prUrl}` : ""}.`;
+      return more.length
+        ? `## The Work Items this one waits for all merged\n${merged.map((l) => `- ${line(l)}`).join("\n")}\n\nThis Work Item no longer waits: start the work.`
+        : `## The Work Item this one waits for merged\n${line(one)} This Work Item no longer waits: start the work.`;
+    }
     case "operator_mention": {
       const ran = p.runId;
       return `## The Operator mentioned @${p.agent}\n> ${(p.message ?? "").replace(/\n/g, "\n> ")}\n\nRoute it to \`${p.agent}\`; do not answer for it. ${ran ? `It ran on this Work Item before (run #${ran}): a follow_up to that session continues it with the Operator's words.` : "It has not run on this Work Item: dispatch_agent it with a brief that carries the Operator's words."} If it is a read-only agent that only answers, ask it the Operator's question. Policy checks your action as usual; if it refuses, say why with post_update.`;

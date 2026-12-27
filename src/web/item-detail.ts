@@ -1,13 +1,14 @@
 import type { ConversationFileDto } from "./conversations.ts";
 import { pickOpen } from "../orchestrator/attempts.ts";
-import type {
-  Approval,
-  ItemEvent,
-  LinkedItem,
-  Message,
-  Run,
-  Store,
-  WorkItem,
+import {
+  type Approval,
+  type ItemEvent,
+  type LinkedItem,
+  linkLabel,
+  type Message,
+  type Run,
+  type Store,
+  type WorkItem,
 } from "../db.ts";
 import { short } from "../domain/pushed.ts";
 import { latestVerify } from "../orchestrator/verify.ts";
@@ -26,7 +27,7 @@ import {
   type Icon,
   type ItemViewDto,
   itemView,
-  linkOf,
+  linksOf,
   refLabel,
   type Tone,
 } from "./items.ts";
@@ -250,7 +251,7 @@ export interface ItemDetailDto extends ItemViewDto {
   /** The files it got from its Conversation (#182), at /api/items/:id/files/:file. */
   files: ConversationFileDto[];
   /** Linked Work Items (#148): what it waits for, and what waits for it. */
-  links: { waitsFor: LinkedItem | null; waitedBy: LinkedItem[] };
+  links: { waitsFor: LinkedItem[]; waitedBy: LinkedItem[] };
   request: string;
   status: { label: string; tone: Tone };
   progress: ProgressStepDto[];
@@ -453,14 +454,17 @@ function statusOf(
       label: view.needsYou.label,
       tone: NEEDS_YOU_TONE[view.needsYou.kind],
     };
-  // A Linked Work Item waits on the other, not on you (#148).
-  if (view.waitsFor)
+  // A Linked Work Item waits for the others, not for you (#148, #46).
+  const [waits, ...more] = view.waitsFor;
+  if (waits)
     return {
-      label: `Waiting on ${view.waitsFor.factory} #${view.waitsFor.id}`,
+      label: `Waits for ${linkLabel(waits)}${more.length ? ` and ${more.length} more` : ""}`,
       tone: "muted",
     };
   if (item.status === "waiting_human")
     return { label: "Waiting for you", tone: "attention" };
+  // Its run waits for a free run slot (#46).
+  if (view.agent.queued) return { label: "Queued", tone: "muted" };
   if (view.agent.running) return { label: "Working", tone: "building" };
   return { label: "Active", tone: "accent" };
 }
@@ -786,10 +790,10 @@ export function itemDetail(
   events: ItemEvent[] = [],
   /** The factory's agents; any agent running on the item joins them. */
   agents: PresenceAgent[] = [],
-  /** The Work Item it waits for (#148). */
-  link: LinkedItem | null = null,
+  /** The Work Items it waits for (#148, #46). */
+  waitsFor: LinkedItem[] = [],
 ): ItemDetailDto {
-  const view = itemView(item, runs, approvals, link);
+  const view = itemView(item, runs, approvals, waitsFor);
   const card = actionCard(item, view, runs, approvals);
   const conversation = itemConversation(
     item,
@@ -812,7 +816,7 @@ export function itemDetail(
     ...view,
     // readItem names the Conversation; itemDetail sees only the item's rows.
     fromConversation: null,
-    links: { waitsFor: null, waitedBy: [] },
+    links: { waitsFor, waitedBy: [] },
     files: [],
     request: item.request,
     status: statusOf(item, view),
@@ -878,7 +882,7 @@ export function readItem(
     store.repos.factories.factoryById(item.factory_id)?.slug,
     store.events(id),
     agents,
-    linkOf(store, item),
+    linksOf(store, item),
   );
   const v = latestVerify(store, id);
   const from =

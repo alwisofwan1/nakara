@@ -1,11 +1,13 @@
-import type {
-  Approval,
-  Learning,
-  LinkedItem,
-  Message,
-  Run,
-  Store,
-  WorkItem,
+import {
+  type Approval,
+  type Learning,
+  linkClosed,
+  type LinkedItem,
+  linkLabel,
+  type Message,
+  type Run,
+  type Store,
+  type WorkItem,
 } from "../db.ts";
 import { LEARNING_MAX_LINES, LEARNING_MAX_CHARS } from "../definition/write.ts";
 import { z } from "zod";
@@ -16,7 +18,7 @@ import {
   type Icon,
   itemView,
   LINK_CLOSED,
-  linkOf,
+  linksOf,
   type NeedsYouKind,
   RUN_LIMIT_REACHED,
   refLabel,
@@ -261,6 +263,16 @@ function failureSummary(
   return said ? firstLine(said.body) : "Paused until you reply.";
 }
 
+/** What the Operator decides when Work Items it waits for closed unmerged (#148, #46). */
+function closedLinks(closed: LinkedItem[]): string {
+  const names = closed.map(
+    (l) => `${linkLabel(l)}${l.title ? ` (${l.title})` : ""}`,
+  );
+  return names.length === 1
+    ? `It waits for ${names[0]}, which closed without merging. Go on without it, or cancel this one.`
+    : `It waits for ${names.slice(0, -1).join(", ")} and ${names.at(-1)}, which closed without merging. Go on without each of them, or cancel this one.`;
+}
+
 /** Pure view of one item in the Inbox, or null when it does not need you. */
 export function inboxEntry(
   item: WorkItem,
@@ -268,10 +280,10 @@ export function inboxEntry(
   approvals: Approval[],
   messages: Message[],
   factory = "",
-  /** The Work Item it waits for (#148). */
-  link: LinkedItem | null = null,
+  /** The Work Items it waits for (#148, #46). */
+  links: readonly LinkedItem[] = [],
 ): InboxEntryDto | null {
-  const view = itemView(item, runs, approvals, link);
+  const view = itemView(item, runs, approvals, links);
   const kind = view.needsYou.kind;
   if (kind === "none") return null;
   const approval =
@@ -283,8 +295,8 @@ export function inboxEntry(
     ? approval.prompt
     : kind === "pr"
       ? `${item.pr_url ? `PR ${refLabel(item.pr_url, false)}` : "The PR"} is ready for review and merge.`
-      : label === LINK_CLOSED && link
-        ? `It waits for ${link.factory} #${link.id} (${link.title}), which closed without merging. Go on without it, or cancel this one.`
+      : label === LINK_CLOSED
+        ? closedLinks(links.filter(linkClosed))
         : failureSummary(item, label, runs, messages);
   return {
     kind,
@@ -443,7 +455,7 @@ export function readInbox(
         store.approvals(item.id),
         store.messages(item.id),
         slugs.get(item.factory_id),
-        linkOf(store, item),
+        linksOf(store, item),
       ),
     )
     .filter((entry) => entry !== null)
@@ -498,7 +510,7 @@ export function inboxCount(store: Store, now: Date = new Date()): number {
             item,
             store.runs(item.id),
             store.approvals(item.id),
-            linkOf(store, item),
+            linksOf(store, item),
           ).needsYou.kind !== "none",
       ).length
   );

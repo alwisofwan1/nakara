@@ -349,7 +349,7 @@ const contents = (db: DatabaseSync) =>
             instance_id,
             factory_id,
             conversation_id,
-            waits_for,
+            link_group,
             repository_plan,
             meta,
             snapshots,
@@ -378,8 +378,8 @@ const contents = (db: DatabaseSync) =>
             assert.equal(session_cost_usd ?? null, null);
             // Migration 027: every run before it belongs to a Work Item.
             assert.equal(conversation_id ?? null, null);
-            // Migration 029: no older item waits for another.
-            assert.equal(waits_for ?? null, null);
+            // Migration 045: no older item was made in a group.
+            assert.equal(link_group ?? null, null);
             // Migration 041: older items keep no plan.
             assert.equal(repository_plan ?? null, null);
             // Migration 030: no older message carries meta.
@@ -582,12 +582,12 @@ test("migration 005 assigns every item to the first factory, once, and leaves or
         .prepare("SELECT * FROM work_items ORDER BY id")
         .all()
         // Migration 010, 012, 015, 019, 020 and 021's columns are checked by
-        // contents(); 028's conversation_id and 029's waits_for are null
+        // contents(); 028's conversation_id and 045's link_group are null
         // for every older item.
         .map(
           ({
             conversation_id,
-            waits_for,
+            link_group,
             repository_plan,
             max_runs,
             run_count,
@@ -603,7 +603,7 @@ test("migration 005 assigns every item to the first factory, once, and leaves or
             ...row
           }) => {
             assert.equal(conversation_id, null);
-            assert.equal(waits_for, null);
+            assert.equal(link_group, null);
             assert.equal(repository_plan, null);
             // Migration 034: one implement run, as before.
             assert.equal(attempts, 1);
@@ -2088,4 +2088,192 @@ test("migration 044 makes each run's cost its own, and its down gives the sessio
   assert.equal(migrateDown(db, 43), 43);
   assert.deepEqual(schema(db), version43);
   assert.deepEqual(rows(db), before);
+});
+
+/** A database at `version` for migration 045's tests, and what fills it. */
+function linkedAt(version: 44 | 45) {
+  const db = new DatabaseSync(":memory:");
+  const upTo = (n: number) =>
+    migrate(db, {
+      defaultBudgetUsd: 15,
+      factory: stubFactorySeed,
+      migrations: MIGRATIONS.slice(0, n),
+    });
+  upTo(version);
+  const item = (state: { merged?: boolean; stage?: string } = {}) =>
+    Number(
+      db
+        .prepare(
+          `INSERT INTO work_items (title, request, source, budget_usd, created_at, updated_at, factory_id, stage, pr_merged, attempts, repository_plan)
+           VALUES ('t', 'r', 'manual', 5, 't', 't', 1, ?, ?, 3, '{"p":1}')`,
+        )
+        .run(state.stage ?? "intake", state.merged ? 1 : 0).lastInsertRowid,
+    );
+  const event = (id: number, kind: string, payload: string, at: string) =>
+    db
+      .prepare(
+        "INSERT INTO events (item_id, kind, payload, created_at) VALUES (?, ?, ?, ?)",
+      )
+      .run(id, kind, payload, at);
+  const link = (id: number, other: number, released: string | null = null) =>
+    db
+      .prepare(
+        "INSERT INTO work_item_links (item_id, waits_for_id, released_at) VALUES (?, ?, ?)",
+      )
+      .run(id, other, released);
+  const links = () =>
+    db
+      .prepare(
+        "SELECT item_id, waits_for_id, closed_told_at, released_at FROM work_item_links ORDER BY item_id, waits_for_id",
+      )
+      .all()
+      .map((r) => Object.values(r));
+  const waitsFor = (id: number) =>
+    db.prepare("SELECT waits_for FROM work_items WHERE id = ?").get(id)
+      ?.waits_for;
+  return { db, upTo, item, event, link, links, waitsFor };
+}
+
+/** Migration 029's hold, as the release before migration 045 reads it. */
+const OLD_HELD = `SELECT w.id FROM work_items w JOIN work_items o ON o.id = w.waits_for
+  WHERE w.stage NOT IN ('complete','cancelled')
+    AND o.pr_merged = 0 AND o.stage NOT IN ('complete','cancelled')
+  ORDER BY w.id`;
+/** The links that release acts on: it starts these when \`merged\`, and asks about the rest. */
+const OLD_DUE = `SELECT w.id, o.pr_merged AS merged
+  FROM work_items w JOIN work_items o ON o.id = w.waits_for
+  WHERE w.stage NOT IN ('complete','cancelled')
+    AND (o.pr_merged = 1 OR o.stage IN ('complete','cancelled'))
+    AND NOT EXISTS (SELECT 1 FROM events e WHERE e.item_id = w.id
+      AND e.kind IN ('dependency_merged','dependency_closed')
+      AND json_extract(e.payload, '$.waitsFor') = o.id)
+  ORDER BY w.id`;
+
+test("migration 045 up copies waiting, released and told links, and reads malformed events as not told", () => {
+  const { db, upTo, item, event, links } = linkedAt(44);
+  const merged = item({ merged: true });
+  const open = item();
+  const cancelled = item({ stage: "cancelled" });
+  const waits = (other: number) => {
+    const id = item();
+    db.prepare("UPDATE work_items SET waits_for = ? WHERE id = ?").run(
+      other,
+      id,
+    );
+    return id;
+  };
+  const waiting = waits(open);
+  const released = waits(merged);
+  event(released, "dependency_merged", `{"waitsFor":${merged}}`, "t1");
+  const told = waits(cancelled);
+  event(told, "dependency_closed", `{"waitsFor":${cancelled}}`, "t2");
+  const garbled = waits(merged);
+  for (const payload of [
+    "{",
+    "{}",
+    `{"waitsFor":"${merged}"}`,
+    `{"waitsFor":"${merged}x"}`,
+    `{"waitsFor":${merged}.5}`,
+    `{"waitsFor":99999999999999999999}`,
+  ])
+    event(garbled, "dependency_merged", payload, "t3");
+  const itself = waits(0);
+  db.prepare("UPDATE work_items SET waits_for = id WHERE id = ?").run(itself);
+  // Asked about in an earlier rollback: it is asked about again.
+  event(itself, "dependency_closed", '{"waitsFor":0}', "t4");
+
+  upTo(45);
+  assert.deepEqual(links(), [
+    [waiting, open, null, null],
+    [released, merged, null, "t1"],
+    [told, cancelled, "t2", null],
+    [garbled, merged, null, null],
+    [itself, 0, null, null],
+  ]);
+});
+
+test("migration 045 down keeps one link, and gives an item it cannot express a link to itself, which the older release never starts", () => {
+  const { db, upTo, item, event, link, links, waitsFor } = linkedAt(45);
+  const merged = item({ merged: true });
+  const merged2 = item({ merged: true });
+  const open = item();
+  const open2 = item();
+  const cancelled = item({ stage: "cancelled" });
+  const waits = (released: string | null, ...others: number[]) => {
+    const id = item();
+    for (const other of others) link(id, other, released);
+    return id;
+  };
+  const one = waits("t", merged);
+  event(one, "dependency_merged", `{"waitsFor":${merged}}`, "t");
+  const wentOn = waits("t", merged);
+  const several = waits("t", merged, merged2);
+  event(several, "dependency_merged", `{"waitsFor":${merged2}}`, "t");
+  const allMerged = waits(null, merged, merged2);
+  // Told of one that closed and merged later: the older release would not
+  // hear of that one again, so it gets the other.
+  const toldOnce = waits(null, merged, merged2);
+  event(toldOnce, "dependency_closed", `{"waitsFor":${merged}}`, "t");
+  db.prepare(
+    "UPDATE work_item_links SET closed_told_at = 't' WHERE item_id = ? AND waits_for_id = ?",
+  ).run(toldOnce, merged);
+  const oneOpen = waits(null, merged, open);
+  const oneClosed = waits(null, merged, cancelled);
+  const twoOpen = waits(null, open, open2);
+  const openAndClosed = waits(null, open, cancelled);
+  const gone = waits(null, merged, 9_999);
+  const none = item();
+  const items = db.prepare("SELECT COUNT(*) AS n FROM work_items").get()?.n;
+
+  assert.equal(migrateDown(db, 44), 44);
+  assert.deepEqual(schema(db), schemaAt(44));
+  assert.deepEqual(
+    db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM work_items WHERE attempts = 3 AND repository_plan = '{\"p\":1}'",
+      )
+      .get()?.n,
+    items,
+  );
+  assert.equal(waitsFor(one), merged);
+  assert.equal(waitsFor(wentOn), null);
+  assert.equal(waitsFor(several), null);
+  assert.equal(waitsFor(allMerged), merged);
+  assert.equal(waitsFor(toldOnce), merged2);
+  assert.equal(waitsFor(oneOpen), open);
+  assert.equal(waitsFor(oneClosed), cancelled);
+  assert.equal(waitsFor(twoOpen), twoOpen);
+  assert.equal(waitsFor(openAndClosed), openAndClosed);
+  assert.equal(waitsFor(gone), gone);
+  assert.equal(waitsFor(none), null);
+
+  // The older release holds these, starts only those whose links all merged,
+  // and asks about the one whose only unmerged dependency closed.
+  const ids = (sql: string) =>
+    db
+      .prepare(sql)
+      .all()
+      .map((r) => Object.values(r));
+  assert.deepEqual(ids(OLD_HELD), [
+    [oneOpen],
+    [twoOpen],
+    [openAndClosed],
+    [gone],
+  ]);
+  assert.deepEqual(ids(OLD_DUE), [
+    [allMerged, 1],
+    [toldOnce, 1],
+    [oneClosed, 0],
+  ]);
+  // Even once one of its two dependencies merges there.
+  db.prepare("UPDATE work_items SET pr_merged = 1 WHERE id = ?").run(open);
+  assert.ok(ids(OLD_HELD).some(([id]) => id === twoOpen));
+
+  // Upgraded again, the lost links are one that closed: the Operator is asked.
+  upTo(45);
+  for (const id of [twoOpen, openAndClosed, gone])
+    assert.deepEqual(
+      links().filter(([item]) => item === id),
+      [[id, 0, null, null]],
+    );
 });

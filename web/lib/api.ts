@@ -549,10 +549,11 @@ export interface WorkItemDraft {
   /** At Home: the factory of the Foreman whose answer it is made from. */
   factory?: string;
   /**
-   * Linked Work Items (#148), in order: each waits for the one before, the
-   * first for this one; each in its named factory.
+   * Linked Work Items (#148, #46): entry 2 and later, each with the earlier
+   * entries it waits for (absent: the one just above it), in its named
+   * factory.
    */
-  linked?: Omit<WorkItemDraft, "linked">[];
+  linked?: (Omit<WorkItemDraft, "linked"> & { waitsFor?: number[] })[];
 }
 
 /** Make a Work Item from a Conversation (#145), or linked ones (#148); each request links back. */
@@ -1008,10 +1009,12 @@ export const raiseBudget = (
     "Unable to raise the budget",
   );
 
-/** Go on without it (#148): the Work Item stops waiting for the other. */
-export const goOnWithout = (id: number) =>
+/** Go on without it (#148, #46): the Work Item stops waiting for that one. */
+export const goOnWithout = (id: number, other: number) =>
   body(
-    client.items[":id"]["waits-for"].$delete({ param: { id: String(id) } }),
+    client.items[":id"]["waits-for"][":other"].$delete({
+      param: { id: String(id), other: String(other) },
+    }),
     "Unable to stop waiting",
   );
 

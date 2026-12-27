@@ -3,6 +3,7 @@ import { FactoryAvatar, useFactories } from "../../app/factory";
 import { Icon } from "../../ui/icons";
 import { type Item, money } from "./item-cards";
 import { LinkFacts } from "./item-links";
+import { isLive } from "./links";
 
 /** The seven stages a work item moves through; a spec is part of planning. */
 const STEPS = [
@@ -44,7 +45,7 @@ function StatusPill({ item }: { item: Item }) {
           : [current?.label ?? item.stage, "status-stage"];
   return (
     <span className={`status-pill ${look}`}>
-      {item.agent.running && !item.closed && (
+      {isLive(item.agent) && !item.closed && (
         <>
           <span className="live-dot" aria-hidden="true" />
           <span className="sr-only">Running: </span>

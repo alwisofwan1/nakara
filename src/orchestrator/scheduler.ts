@@ -262,8 +262,9 @@ export class Scheduler {
    * Start whatever can start: Conversation Turns, then foreman turns for items
    * with pending events, then queued agent runs. An item that waits for a rate
    * or usage limit to reset starts neither, until its wait is over (see
-   * limit-wait.ts); nor does a Linked Work Item until the other's Pull
-   * Request merges or it closes (links.ts).
+   * limit-wait.ts). A Linked Work Item starts no agent run until every one it
+   * waits for has merged, and no foreman turn either unless one of them
+   * closed without merging (links.ts).
    */
   async pump(): Promise<void> {
     if (this.pumping || this.draining) return;
@@ -272,14 +273,15 @@ export class Scheduler {
       this.startTurns();
       resumeDue(this.store, this.log);
       deliverLinks(this.store, this.log);
-      // Held for a rate limit, or by a link whose other has not merged (#148).
+      // Held for a rate limit, or by links that are not released (#148, #46).
       const waiting = waitingItems(this.store);
-      for (const held of this.store.repos.items.heldItems()) waiting.add(held);
+      const held = this.store.repos.items.heldItems();
       for (const itemId of this.store.itemsWithPendingEvents()) {
         if (this.foremanInFlight.size >= MAX_FOREMAN_TURNS_IN_FLIGHT) break;
         if (
           this.foremanInFlight.has(itemId) ||
           waiting.has(itemId) ||
+          held.turns.has(itemId) ||
           !this.hooks.ready(itemId)
         )
           continue;
@@ -303,7 +305,11 @@ export class Scheduler {
         running.length;
       for (const queued of this.store.queuedRuns()) {
         if (capacity <= 0) break;
-        if (waiting.has(queued.item_id) || !this.hooks.ready(queued.item_id))
+        if (
+          waiting.has(queued.item_id) ||
+          held.runs.has(queued.item_id) ||
+          !this.hooks.ready(queued.item_id)
+        )
           continue;
         // A follow-up continues a conversation, so it waits for that agent's current run to end.
         if (queued.session_id && busy.has(conversation(queued))) continue;

@@ -202,6 +202,36 @@ test("offer_work_item offers linked Work Items in order: each in `waiting` waits
   assert.equal(offer().waiting.length, 1);
 });
 
+test("offer_work_item keeps what each entry waits for, up to 8 in all, and refuses a whole offer with one wrong link (#46)", async (t) => {
+  const { call, offer } = await connect(t);
+  const make = (links: unknown[]) =>
+    call("offer_work_item", {
+      title: "Entry 1",
+      summary: "s",
+      waiting: links.map((waitsFor, i) => ({
+        title: `Entry ${i + 2}`,
+        summary: "s",
+        ...(waitsFor !== undefined && { waitsFor }),
+      })),
+    });
+  const seven = [undefined, [], [1], [2, 3], [1, 4], [], [6, 7]];
+  const made = await make(seven);
+  assert.equal(made.error, false, made.text);
+  assert.match(made.text, /Offered 8 linked Work Items/);
+  const kept = () =>
+    offer().waiting.map((e: { waitsFor?: number[] }) => e.waitsFor);
+  assert.deepEqual(kept(), seven);
+
+  assert.equal((await make([...seven, []])).error, true);
+  for (const bad of [[3], [4], [0], [1.5], ["1"], [1, 1]]) {
+    const refused = await make([[1], bad]);
+    assert.equal(refused.error, true, JSON.stringify(bad));
+  }
+  assert.match((await make([[1], [4]])).text, /Entry 3 cannot wait for 4/);
+  // What was offered before stays.
+  assert.deepEqual(kept(), seven);
+});
+
 const pr = (
   repo: string,
   number: number,
