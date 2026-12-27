@@ -476,8 +476,8 @@ export class ConversationRunner {
   /** The Work Items an open one waits for that have not merged (#148, #46). */
   private waitsFor(itemId: number): { waitsFor?: number[] } {
     const ids = this.store.repos.items
-      .links(itemId)
-      .waitsFor.filter((l) => !l.merged)
+      .waitsFor(itemId)
+      .filter((l) => !l.merged)
       .map((l) => l.id);
     return ids.length ? { waitsFor: ids } : {};
   }

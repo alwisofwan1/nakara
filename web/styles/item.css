@@ -158,8 +158,8 @@
   .waiting-note-links > li {
     @apply flex flex-wrap items-center justify-between gap-2;
   }
-  .waiting-note-link {
-    @apply line-clamp-3 min-w-0;
+  .waiting-note-title {
+    @apply line-clamp-2 text-caption;
   }
   .link-list {
     @apply grid gap-1;

@@ -59,10 +59,14 @@ export function WaitingNote({ item }: { item: Item }) {
         <ul className="waiting-note-links" aria-label="Waits for">
           {waitsFor.map((link) => (
             <li key={link.id}>
-              <span className="waiting-note-link">
-                <LinkedItemLink link={link} /> {link.title} ·{" "}
-                <span className="font-semibold">{linkState(link)}</span>
-              </span>
+              <div className="min-w-0">
+                <p>
+                  <LinkedItemLink link={link} /> · {linkState(link)}
+                </p>
+                {link.title && (
+                  <p className="waiting-note-title">{link.title}</p>
+                )}
+              </div>
               {canGoOnWithout(link) && (
                 <button
                   type="button"

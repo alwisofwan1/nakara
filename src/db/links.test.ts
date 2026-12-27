@@ -177,9 +177,7 @@ test("when a closed, unmerged dependency is deleted with its factory, the waitin
   deliverLinks(store);
   deliverLinks(store);
   assert.deepEqual(
-    store
-      .events(ui.id)
-      .map((e) => [e.kind, JSON.parse(e.payload)] as const),
+    store.events(ui.id).map((e) => [e.kind, JSON.parse(e.payload)] as const),
     [
       [
         "dependency_closed",

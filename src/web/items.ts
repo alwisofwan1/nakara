@@ -553,8 +553,11 @@ export function readLessons(
   };
 }
 
-/** The Work Items `item` waits for (#148, #46). */
+/** The Work Items an open `item` waits for (#148, #46); a closed one shows none. */
 export const linksOf = (
   store: Pick<Store, "repos">,
-  item: Pick<WorkItem, "id">,
-): LinkedItem[] => store.repos.items.links(item.id).waitsFor;
+  item: Pick<WorkItem, "id" | "stage">,
+): LinkedItem[] =>
+  item.stage === "complete" || item.stage === "cancelled"
+    ? []
+    : store.repos.items.waitsFor(item.id);

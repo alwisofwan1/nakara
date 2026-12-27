@@ -151,7 +151,7 @@ export const definitionPolicy = (
 
 /** What a Linked Work Item waits for (#148, #46), as Policy reads it. */
 const linkState = (store: Store, item: WorkItem): PolicyState["waitsFor"] =>
-  store.repos.items.links(item.id).waitsFor.map((other) => ({
+  store.repos.items.waitsFor(item.id).map((other) => ({
     label: linkLabel(other),
     merged: other.merged,
     closed: linkClosed(other),

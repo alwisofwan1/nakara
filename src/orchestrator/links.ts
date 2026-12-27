@@ -57,13 +57,13 @@ export function goOnWithout(
 ): { released: boolean } | undefined {
   return store.transaction(() => {
     const items = store.repos.items;
-    const dropped = items.links(itemId).waitsFor.find((l) => l.id === otherId);
+    const dropped = items.waitsFor(itemId).find((l) => l.id === otherId);
     const went = items.goOnWithout(itemId, otherId);
     if (!dropped || !went) return undefined;
     const name = `${linkLabel(dropped)}${dropped.title ? ` (${dropped.title})` : ""}`;
     const left = went.released
       ? []
-      : items.links(itemId).waitsFor.filter((l) => !l.merged);
+      : items.waitsFor(itemId).filter((l) => !l.merged);
     const said = left.length
       ? `it still waits for ${left.map((l) => `${linkLabel(l)}${linkClosed(l) ? " (closed without merging)" : ""}`).join(", ")}, and starts no run until none of them is left.`
       : "this Work Item no longer waits: start the work.";

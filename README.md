@@ -647,7 +647,10 @@ systemctl --user start nakara
 ```
 
 A downgrade loses only what the undone migrations stored (for 009, the
-recorded stage moves). A migration without a `down` refuses the downgrade;
+recorded stage moves). Undoing 045 keeps one link per Linked Work Item: one that
+still waits for several others waits for itself in the older release, so it never
+starts there by mistake, and after the next upgrade the Operator is asked whether
+to go on. A migration without a `down` refuses the downgrade;
 then restore its `pre-migration-<version>` snapshot (see
 [Backup and restore](#backup-and-restore)), which loses everything written since.
 

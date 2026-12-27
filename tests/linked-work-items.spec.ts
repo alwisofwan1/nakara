@@ -62,7 +62,7 @@ for (const width of [1440, 390]) {
     const note = page.getByRole("note");
     await expect(note).toContainText("I start when its PR merges.");
     await expect(note.getByRole("listitem")).toHaveText(
-      `default #${apiId} ${first} · not merged yet`,
+      `default #${apiId} · not merged yet${first}`,
     );
     await expect(
       note.getByRole("button", { name: /^Go on without it/ }),
@@ -137,8 +137,12 @@ for (const width of [1440, 390]) {
       "The 2 that start at once share the run slots and the Daily Budget",
     );
     await fits(draft);
-    await rows.first().scrollIntoViewIfNeeded();
-    await shot("graph-draft");
+    await draft.getByText("1 · Starts at once").scrollIntoViewIfNeeded();
+    await shot("graph-draft-top");
+    await draft
+      .getByRole("button", { name: "Create all 8" })
+      .scrollIntoViewIfNeeded();
+    await shot("graph-draft-end");
 
     const answer = page.waitForResponse(
       (r) => r.url().endsWith("/work-items") && r.request().method() === "POST",
@@ -175,7 +179,7 @@ for (const width of [1440, 390]) {
     await page.goto(`./items/${last}`);
     const note = page.getByRole("note");
     const link = (n: number | undefined) =>
-      note.getByRole("listitem").filter({ hasText: `#${n} ` });
+      note.getByRole("listitem").filter({ hasText: `#${n} ·` });
     await expect(link(merged)).toContainText("· merged");
     await expect(link(open)).toContainText("· not merged yet");
     await expect(link(closing)).toContainText("· closed without merging");
@@ -185,6 +189,7 @@ for (const width of [1440, 390]) {
       page.getByRole("complementary", { name: "Properties" }),
     ).toContainText("Linked Work Item closed");
     await fits(note);
+    await expect(goOn).toBeInViewport();
     await shot("graph-closed");
 
     // Going on without it removes only that one, also after a reload.

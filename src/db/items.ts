@@ -309,7 +309,7 @@ export class ItemRepository extends Repository {
             );
           if (seen.has(at)) continue;
           seen.add(at);
-          next.push(...this.links(at).waitsFor.map((l) => l.id));
+          next.push(...this.waitsFor(at).map((l) => l.id));
         }
       }
       this.run("DELETE FROM work_item_links WHERE item_id = ?", id);
@@ -321,15 +321,7 @@ export class ItemRepository extends Repository {
   /** What a Work Item waits for, and what waits for it (#148), by id. */
   links(id: number): { waitsFor: LinkedItem[]; waitedBy: LinkedItem[] } {
     return {
-      waitsFor: this.all<LinkedRow>(
-        `SELECT l.waits_for_id AS id, o.title, f.slug AS factory, o.stage,
-                (l.released_at IS NOT NULL OR COALESCE(o.pr_merged, 0) = 1) AS merged
-         FROM work_item_links l
-         LEFT JOIN work_items o ON o.id = l.waits_for_id
-         LEFT JOIN factories f ON f.id = o.factory_id
-         WHERE l.item_id = ? ORDER BY l.waits_for_id`,
-        id,
-      ).map(linked),
+      waitsFor: this.waitsFor(id),
       waitedBy: this.all<LinkedRow>(
         `SELECT w.id, w.title, f.slug AS factory, w.stage, w.pr_merged AS merged
          FROM work_item_links l
@@ -341,6 +333,22 @@ export class ItemRepository extends Repository {
     };
   }
 
+  /** What a Work Item waits for, by id: links()'s half that lists read for each item. */
+  waitsFor(id: number): LinkedItem[] {
+    // Most items have no link: lists ask for each, so the join waits for one.
+    if (!this.get("SELECT 1 FROM work_item_links WHERE item_id = ?", id))
+      return [];
+    return this.all<LinkedRow>(
+      `SELECT l.waits_for_id AS id, o.title, f.slug AS factory, o.stage,
+              (l.released_at IS NOT NULL OR COALESCE(o.pr_merged, 0) = 1) AS merged
+       FROM work_item_links l
+       LEFT JOIN work_items o ON o.id = l.waits_for_id
+       LEFT JOIN factories f ON f.id = o.factory_id
+       WHERE l.item_id = ? ORDER BY l.waits_for_id`,
+      id,
+    ).map(linked);
+  }
+
   /** The open Work Items whose links are not released. */
   private waitingItems(): { id: number; waitsFor: LinkedItem[] }[] {
     return this.all<{ id: number }>(
@@ -348,7 +356,7 @@ export class ItemRepository extends Repository {
        JOIN work_items w ON w.id = l.item_id
        WHERE l.released_at IS NULL AND w.stage NOT IN ('complete','cancelled')
        ORDER BY w.id`,
-    ).map(({ id }) => ({ id, waitsFor: this.links(id).waitsFor }));
+    ).map(({ id }) => ({ id, waitsFor: this.waitsFor(id) }));
   }
 
   /**
@@ -419,7 +427,7 @@ export class ItemRepository extends Repository {
         )
         .run(id, otherId);
       if (!changes) return undefined;
-      const released = this.links(id).waitsFor.every((l) => l.merged);
+      const released = this.waitsFor(id).every((l) => l.merged);
       if (released) this.releaseLinks(id);
       this.changed(id);
       return { released };
