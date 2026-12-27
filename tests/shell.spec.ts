@@ -761,6 +761,15 @@ test("sidebar: factories as channels, agents at work; status in the top bar", as
     );
   }
   await expect(agents).not.toContainText("No agent is running");
+  // Each row's "working" shows in full, beside the longest text too.
+  expect(
+    await sidebar.evaluate((bar) => {
+      const { right } = bar.getBoundingClientRect();
+      return [...bar.querySelectorAll(".sidebar-presence")].map(
+        (e) => e.getBoundingClientRect().right <= right,
+      );
+    }),
+  ).toEqual(live.map(() => true));
 
   // The health panel keeps the old footer's facts.
   await expect(sidebar.locator("footer")).toHaveCount(0);
