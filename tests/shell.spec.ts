@@ -459,7 +459,11 @@ test("agents tree and detail tabs", async ({ page }, testInfo) => {
       fullPage: true,
     });
   }
-  await cards.first().click();
+  // On a phone the Foreman is the page head (#44).
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: /Foreman/i })
+    .click();
   await expect(page.getByRole("textbox", { name: "Prompt" })).toHaveValue(
     /^# Foreman/,
   );
