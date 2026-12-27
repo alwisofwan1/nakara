@@ -4,8 +4,22 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  type ErrorComponentProps,
+  Link,
+} from "@tanstack/react-router";
 import { useState } from "react";
+import { Pending, RouteError } from "../app/fallbacks";
+import { usePhone } from "../app/phone";
+import {
+  BackLabel,
+  PhoneHead,
+  PhonePending,
+  PhoneRouteError,
+  SaveBar,
+} from "../app/phone-page";
+import { showSaveBar } from "../app/phone-page-state";
 import {
   type AgentForm,
   ApiError,
@@ -25,8 +39,50 @@ export const Route = createFileRoute("/f/$slug/agents/$name")({
   loader: ({ context, params }) =>
     loadPage(context.queryClient, agentQuery(params.slug, params.name)),
   component: Agent,
+  pendingComponent: AgentPending,
+  errorComponent: AgentError,
   staticData: { title: "Agents" },
 });
+
+const backToAgents = (slug: string) => (
+  <Link to="/f/$slug/agents" params={{ slug }}>
+    <BackLabel>Agents</BackLabel>
+  </Link>
+);
+
+function AgentPending() {
+  const { slug } = Route.useParams();
+  return usePhone() ? (
+    <PhonePending label="Agents" back={backToAgents(slug)} />
+  ) : (
+    <Pending />
+  );
+}
+
+function AgentError(props: ErrorComponentProps) {
+  const { slug, name } = Route.useParams();
+  return usePhone() ? (
+    <PhoneRouteError
+      label="Agents"
+      back={backToAgents(slug)}
+      title="Agent unavailable"
+      error={props.error}
+      load={(client) =>
+        client
+          .fetchQuery(agentQuery(slug, name))
+          // Gone meanwhile: the route itself says so.
+          .catch((error: unknown) => {
+            if (!(error instanceof ApiError && error.code === "not_found"))
+              throw error;
+          })
+      }
+    />
+  ) : (
+    <RouteError {...props} />
+  );
+}
+
+const TABS = ["Prompt", "Automations", "Runs", "Settings"];
 
 type AgentData = Awaited<
   ReturnType<NonNullable<ReturnType<typeof agentQuery>["queryFn"]>>
@@ -37,9 +93,13 @@ const sameForm = (a: AgentForm, b: AgentForm) =>
 
 function Agent() {
   const { slug, name } = Route.useParams();
+  const phone = usePhone();
   const client = useQueryClient();
   const toast = useToast();
   const { data } = useSuspenseQuery(agentQuery(slug, name));
+  // Another agent's page starts at its prompt.
+  const [open, setOpen] = useState({ name, tab: "Prompt" });
+  const tab = open.name === name ? open.tab : "Prompt";
   // Unsaved edits and the revision they started from; null shows the saved
   // values, so live refreshes never clobber a draft.
   const [draft, setDraft] = useState<{
@@ -54,9 +114,15 @@ function Agent() {
   const save = useMutation({
     mutationFn: (json: AgentForm) =>
       saveAgent(slug, name, { ...json, revision: revision ?? "" }),
-    onSuccess: async (result) => {
+    onSuccess: async (result, sent) => {
       await client.invalidateQueries({ queryKey: ["agents"] });
-      setDraft(null);
+      // What was typed meanwhile stays, and continues from the file as saved.
+      const now = client.getQueryData(agentQuery(slug, name).queryKey);
+      setDraft((d) =>
+        d && !sameForm(d.form, sent)
+          ? { ...d, revision: now?.revision ?? d.revision }
+          : null,
+      );
       toast(
         result.ok
           ? {
@@ -95,8 +161,12 @@ function Agent() {
     },
   });
 
-  return (
-    <section>
+  const discard = () => {
+    setDraft(null);
+    save.reset();
+  };
+  const desktopHead = () => (
+    <>
       <Link
         to="/f/$slug/agents"
         params={{ slug }}
@@ -112,10 +182,7 @@ function Agent() {
               type="button"
               className="ghost"
               disabled={save.isPending}
-              onClick={() => {
-                setDraft(null);
-                save.reset();
-              }}
+              onClick={discard}
             >
               Discard
             </button>
@@ -131,6 +198,10 @@ function Agent() {
         </div>
       </div>
       <p className="mb-4 text-muted">{data.description}</p>
+    </>
+  );
+  const notices = (
+    <>
       {data.gitTracked && (
         <p className="mb-4 flex gap-2 rounded-control bg-soft p-3 text-meta">
           <Icon name="commit" className="icon" />
@@ -167,66 +238,103 @@ function Agent() {
           )}
         </div>
       )}
-      <Tabs.Root defaultValue="Prompt" key={name}>
-        <Tabs.List className="agent-tabs" aria-label="Agent details">
-          {["Prompt", "Automations", "Runs", "Settings"].map((tab) => (
-            <Tabs.Trigger key={tab} value={tab}>
-              {tab}
-            </Tabs.Trigger>
-          ))}
-        </Tabs.List>
-        <Tabs.Content value="Prompt" className="py-6">
-          <label className="field">
-            <span className="sr-only">Prompt</span>
-            <textarea
-              className="input agent-prompt-input"
-              value={form.prompt}
-              rows={24}
-              spellCheck={false}
-              placeholder="No prompt defined."
-              onChange={(e) => edit({ prompt: e.target.value })}
-            />
-          </label>
-        </Tabs.Content>
-        <Tabs.Content value="Automations">
-          <ul>
-            {data.automations.map((a) => (
-              <li className="detail-row" key={a.name}>
-                <strong>{a.name}</strong>
-                <span>{a.enabled ? "Enabled" : "Disabled"}</span>
-                <span className="text-muted">{a.triggers.join(", ")}</span>
-              </li>
+    </>
+  );
+  return (
+    <section className={phone ? "phone-page" : undefined}>
+      {phone ? (
+        <PhoneHead
+          label="Agents"
+          back={backToAgents(slug)}
+          main={name}
+          note={data.description}
+        />
+      ) : (
+        <>
+          {desktopHead()}
+          {notices}
+        </>
+      )}
+      <Tabs.Root
+        value={tab}
+        onValueChange={(tab) => setOpen({ name, tab })}
+        key={name}
+      >
+        <div className={phone ? "phone-choices" : "contents"}>
+          <Tabs.List
+            className={phone ? "phone-tabs" : "agent-tabs"}
+            aria-label="Agent details"
+          >
+            {TABS.map((tab) => (
+              <Tabs.Trigger key={tab} value={tab}>
+                {tab}
+              </Tabs.Trigger>
             ))}
-          </ul>
-          {!data.automations.length && (
-            <p className="py-6 text-muted">No automations use this agent.</p>
-          )}
-        </Tabs.Content>
-        <Tabs.Content value="Runs">
-          <ul>
-            {data.runs.map((r) => (
-              <li key={r.id} className="detail-row">
-                <Link
-                  className="text-accent"
-                  to="/runs/$runId"
-                  params={{ runId: String(r.id) }}
-                >
-                  Run #{r.id}
-                </Link>
-                <span>{r.status}</span>
-                <time dateTime={r.startedAt}>{r.startedAt}</time>
-              </li>
-            ))}
-          </ul>
-          {!data.runs.length && (
-            <p className="py-6 text-muted">No runs for this agent.</p>
-          )}
-        </Tabs.Content>
-        <Tabs.Content value="Settings">
-          <Settings data={data} form={form} edit={edit} />
-          <DeleteAgent slug={slug} name={name} revision={data.revision} />
-        </Tabs.Content>
+          </Tabs.List>
+        </div>
+        <div className={phone ? "phone-body" : "contents"}>
+          {phone && <div className="phone-notices">{notices}</div>}
+          <Tabs.Content value="Prompt" className="py-6">
+            <label className="field">
+              <span className="sr-only">Prompt</span>
+              <textarea
+                className="input agent-prompt-input"
+                value={form.prompt}
+                rows={24}
+                spellCheck={false}
+                placeholder="No prompt defined."
+                onChange={(e) => edit({ prompt: e.target.value })}
+              />
+            </label>
+          </Tabs.Content>
+          <Tabs.Content value="Automations">
+            <ul>
+              {data.automations.map((a) => (
+                <li className="detail-row" key={a.name}>
+                  <strong>{a.name}</strong>
+                  <span>{a.enabled ? "Enabled" : "Disabled"}</span>
+                  <span className="text-muted">{a.triggers.join(", ")}</span>
+                </li>
+              ))}
+            </ul>
+            {!data.automations.length && (
+              <p className="py-6 text-muted">No automations use this agent.</p>
+            )}
+          </Tabs.Content>
+          <Tabs.Content value="Runs">
+            <ul>
+              {data.runs.map((r) => (
+                <li key={r.id} className="detail-row">
+                  <Link
+                    className="text-accent"
+                    to="/runs/$runId"
+                    params={{ runId: String(r.id) }}
+                  >
+                    Run #{r.id}
+                  </Link>
+                  <span>{r.status}</span>
+                  <time dateTime={r.startedAt}>{r.startedAt}</time>
+                </li>
+              ))}
+            </ul>
+            {!data.runs.length && (
+              <p className="py-6 text-muted">No runs for this agent.</p>
+            )}
+          </Tabs.Content>
+          <Tabs.Content value="Settings">
+            <Settings data={data} form={form} edit={edit} />
+            <DeleteAgent slug={slug} name={name} revision={data.revision} />
+          </Tabs.Content>
+        </div>
       </Tabs.Root>
+      {showSaveBar({ phone, dirty }) && (
+        <SaveBar
+          saving={save.isPending}
+          disabled={!revision}
+          onDiscard={discard}
+          onSave={() => save.mutate(form)}
+        />
+      )}
     </section>
   );
 }
@@ -267,7 +375,7 @@ function Settings({
       {data.settings
         .filter((s) => readOnly.includes(s.name))
         .map((s) => (
-          <DetailRow key={s.name} label={s.name}>
+          <DetailRow key={s.name} label={s.name} plain>
             {s.inherited && <span className="agent-chip mr-2">Default</span>}
             {s.value}
           </DetailRow>
