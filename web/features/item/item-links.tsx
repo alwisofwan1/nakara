@@ -5,6 +5,7 @@ import { FormError, type Item, useItemMutation } from "./item-cards";
 import {
   canGoOnWithout,
   hasPage,
+  linkFactState,
   linkName,
   linkState,
   waitingText,
@@ -97,7 +98,7 @@ export function LinkFacts({ item }: { item: Item }) {
           <Icon name="link" className="size-icon" />
           <span>
             Waits for <LinkedItemLink link={link} />
-            {linkState(link) !== "not merged yet" && ` (${linkState(link)})`}
+            {linkFactState(link) && ` (${linkFactState(link)})`}
           </span>
         </li>
       ))}

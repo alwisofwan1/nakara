@@ -11,6 +11,7 @@ import { Composer } from "./composer";
 import { Conversation } from "./conversation";
 import { ConversationLink, ThreadHeader } from "./thread-header";
 import { LinkedItemLink, WaitingNote, WaitsForList } from "./item-links";
+import { showsWaitsFor } from "./links";
 import {
   ActionCard,
   VerifyCard,
@@ -188,7 +189,7 @@ export function Properties({ item, now: page }: { item: Item; now: number }) {
               <ConversationLink from={item.fromConversation} />
             </Prop>
           )}
-          {item.links.waitsFor.length > 0 && (
+          {showsWaitsFor(item.links.waitsFor) && (
             <Prop label="Waits for">
               <WaitsForList links={item.links.waitsFor} />
             </Prop>

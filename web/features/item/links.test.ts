@@ -4,8 +4,10 @@ import {
   hasPage,
   isLive,
   isQueued,
+  linkFactState,
   linkName,
   linkState,
+  showsWaitsFor,
   waitingText,
   waitsForTag,
 } from "./links";
@@ -38,6 +40,21 @@ test("Go on without it shows for a link that closed, not for an open or merged o
     true,
     true,
   ]);
+});
+
+test("the header's facts name a link's state once it merged or closed, not while it is open", () => {
+  expect([open, merged, cancelled, completed].map(linkFactState)).toEqual([
+    null,
+    "merged",
+    "closed without merging",
+    "closed without merging",
+  ]);
+});
+
+test("Properties shows Waits for when there is a link, and hides it without one", () => {
+  expect(showsWaitsFor([])).toBe(false);
+  expect(showsWaitsFor([open])).toBe(true);
+  expect(showsWaitsFor([merged, cancelled])).toBe(true);
 });
 
 test("the waiting note shows while an open item waits, and says when it starts or what to decide", () => {

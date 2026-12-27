@@ -4,7 +4,13 @@
 // for each), and once when all have merged (dependency_merged), and so wakes
 // their Foreman. What was told and released is kept on the links, written
 // with the Event, so a restart or a repeated event tells nothing twice.
-import { linkClosed, linkLabel, type LinkedItem, type Store } from "../db.ts";
+import {
+  type Approval,
+  linkClosed,
+  linkLabel,
+  type LinkedItem,
+  type Store,
+} from "../db.ts";
 import type { Logger } from "../telemetry/log.ts";
 
 /** Record the Events the links owe, and let the Work Items that may start go on. */
@@ -68,21 +74,67 @@ export function goOnWithout(
       ? `it still waits for ${left.map((l) => `${linkLabel(l)}${linkClosed(l) ? " (closed without merging)" : ""}`).join(", ")}, and starts no run until none of them is left.`
       : "this Work Item no longer waits: start the work.";
     if (went.released) store.updateItem(itemId, { status: "active" });
-    // No closed one is left to ask about, so the Foreman's question is settled.
-    if (!left.some(linkClosed)) {
-      const question = store
-        .approvals(itemId)
-        .find((a) => a.kind === "question" && a.status === "pending");
-      if (question)
-        store.resolveApproval(
-          question.id,
-          "answered",
-          `Go on without ${linkLabel(dropped)}`,
-        );
-    }
     store.addEvent(itemId, "human_message", {
       message: `The Operator chose to go on without ${name}: ${said}`,
+      goOnWithout: linkLabel(dropped),
     });
+    // No closed one is left to ask about, so the Foreman's questions are settled.
+    if (!left.some(linkClosed)) settleQuestions(store, itemId);
     return went;
   });
 }
+
+/**
+ * Answer every pending question that closed dependencies caused, each with
+ * the ones dropped since it was asked. The Events tell, as going on without
+ * one deletes its link. A question about something else stays: an Operator's
+ * message may wake the Foreman while a closed dependency holds the item.
+ */
+function settleQuestions(store: Store, itemId: number): void {
+  const events = store.events(itemId).map((e) => {
+    const payload = JSON.parse(e.payload) as Record<string, string>;
+    const dropped =
+      e.kind === "human_message" ? payload.goOnWithout : undefined;
+    const link = e.kind === "dependency_closed" ? payload.label : dropped;
+    return { ...e, dropped, link };
+  });
+  const labels = events.flatMap((e) => (e.link ? [e.link] : []));
+  /** The Events of the turn that asked: the first handled after the question. */
+  const turnOf = (question: Approval) => {
+    const open = events.filter(
+      (e) =>
+        e.created_at <= question.created_at &&
+        (e.processed_at === null || e.processed_at >= question.created_at),
+    );
+    const handled = open.flatMap((e) => e.processed_at ?? []).sort()[0] ?? null;
+    return open.filter((e) => e.processed_at === handled);
+  };
+  for (const question of store.approvals(itemId)) {
+    if (question.kind !== "question" || question.status !== "pending") continue;
+    const turn = turnOf(question);
+    const unrelated =
+      turn.length > 0 &&
+      !turn.some((e) => e.link) &&
+      !labels.some((label) => namesLink(question.prompt, label));
+    if (unrelated) continue;
+    const dropped = events.flatMap((e) =>
+      e.dropped && e.created_at >= question.created_at ? [e.dropped] : [],
+    );
+    store.resolveApproval(
+      question.id,
+      "answered",
+      `Go on without ${dropped.join(", ")}`,
+    );
+  }
+}
+
+/** Whether a text names a Linked Work Item: "ledger #7", not "ledger #71" or "my-ledger #7". */
+const namesLink = (text: string, label: string): boolean =>
+  text
+    .split(label)
+    .some(
+      (before, i, parts) =>
+        i < parts.length - 1 &&
+        !/[\w-]$/.test(before) &&
+        !/^\d/.test(parts[i + 1] ?? ""),
+    );

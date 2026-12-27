@@ -32,6 +32,18 @@ export const canGoOnWithout = (
   link: Pick<LinkedItem, "merged" | "stage">,
 ): boolean => linkState(link) === "closed without merging";
 
+/** The state after a link's name in the header's facts; null hides it for one still to merge. */
+export function linkFactState(
+  link: Pick<LinkedItem, "merged" | "stage">,
+): LinkState | null {
+  const state = linkState(link);
+  return state === "not merged yet" ? null : state;
+}
+
+/** Properties lists what the item waits for only when there is something. */
+export const showsWaitsFor = (waitsFor: readonly unknown[]): boolean =>
+  waitsFor.length > 0;
+
 /** The waiting note's first line; null hides the note. */
 export function waitingText(
   item: { closed: boolean },

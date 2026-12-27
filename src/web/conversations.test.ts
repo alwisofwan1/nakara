@@ -15,6 +15,7 @@ import type { HttpBindings } from "@hono/node-server";
 import { loadConfig } from "../config.ts";
 import { Store, stubFactorySeed } from "../db.ts";
 import { GithubPoller } from "../intake/github.ts";
+import { deliverLinks } from "../orchestrator/links.ts";
 import { FactoryRegistry } from "../orchestrator/registry.ts";
 import { type ReportDto, readReport } from "./report.ts";
 import { conversationDirs } from "../runner/workspace.ts";
@@ -1247,7 +1248,10 @@ test("Go on without it removes only the one named; the item stays held until not
   assert.equal((await drop(b)).status, 200);
   assert.deepEqual(left(), [c]);
   assert.equal(question()?.status, "answered");
-  assert.equal(question()?.answer, `Go on without ${f.slug} #${b}`);
+  assert.equal(
+    question()?.answer,
+    `Go on without ${f.slug} #${a}, ${f.slug} #${b}`,
+  );
   // Only an open one is left: not even its Foreman starts.
   assert.deepEqual([...items.heldItems().turns], [d]);
   assert.equal(items.item(d)?.status, "waiting_human");
@@ -1266,6 +1270,125 @@ test("Go on without it removes only the one named; the item stays held until not
     items.links(e).waitsFor.map((l) => l.id),
     [c],
   );
+});
+
+/** D waits for A, B and C; each step is a moment later, as Foreman Turns are. */
+function waitingForThree(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const f = fixture();
+  const make = (title: string, waitsFor: number[] = []) =>
+    f.store.createItem({ title, request: title, source: "manual", waitsFor })
+      .id;
+  const [a, b, c] = [make("A"), make("B"), make("C")];
+  const d = make("D", [a, b, c]);
+  const label = (id: number) => `${f.slug} #${id}`;
+  const close = (id: number) => {
+    t.mock.timers.tick(1000);
+    f.store.updateItem(id, { stage: "cancelled", status: "done" });
+    deliverLinks(f.store);
+  };
+  /** A Foreman Turn: it handles the pending Events and asks. */
+  const turn = (...questions: string[]) => {
+    const handled = f.store.pendingEvents(d).map((e) => e.id);
+    assert.ok(handled.length);
+    t.mock.timers.tick(1000);
+    const ids = questions.map((q) =>
+      f.store.addApproval(d, "question", q, null),
+    );
+    t.mock.timers.tick(1000);
+    f.store.markEventsProcessed(handled);
+    return ids;
+  };
+  const say = (message: string) => {
+    t.mock.timers.tick(1000);
+    f.store.addEvent(d, "human_message", { message });
+  };
+  const drop = async (other: number) => {
+    t.mock.timers.tick(1000);
+    const path = `/items/${d}/waits-for/${other}`;
+    assert.equal((await f.call(path, { method: "DELETE" })).status, 200);
+  };
+  const answers = () => f.store.approvals(d).map((q) => q.answer);
+  const needsYou = async () =>
+    (
+      (await f.call(`/f/${f.slug}/items`)).body.items as {
+        id: number;
+        needsYou: { kind: string };
+      }[]
+    ).find((i) => i.id === d)?.needsYou.kind;
+  return { f, a, b, c, d, label, close, turn, say, drop, answers, needsYou };
+}
+
+test("two dependencies that close at different times give two questions; both are answered with the last closed one, and nothing needs the Operator (#46)", async (t) => {
+  const w = waitingForThree(t);
+  w.f.store.updateItem(w.c, { stage: "complete", pr_merged: 1 });
+  w.close(w.a);
+  w.turn("Go on without it?");
+  w.close(w.b);
+  w.turn("This one closed too. Go on?");
+
+  await w.drop(w.a);
+  assert.deepEqual(w.answers(), [null, null]);
+  // "Linked Work Item closed": one is left to decide on.
+  assert.equal(await w.needsYou(), "failed");
+  // The Operator's choice woke the Foreman, which asks about the one left.
+  w.turn("And the other one?");
+
+  await w.drop(w.b);
+  const both = `Go on without ${w.label(w.a)}, ${w.label(w.b)}`;
+  // The last was asked after A was dropped, so its answer covers B only.
+  assert.deepEqual(w.answers(), [both, both, `Go on without ${w.label(w.b)}`]);
+  assert.ok(w.f.store.approvals(w.d).every((q) => q.status === "answered"));
+  assert.equal(await w.needsYou(), "none");
+  assert.equal(w.f.store.item(w.d)?.status, "active");
+});
+
+test("with a third dependency open, both questions are answered and the item stays held; one that closes later is asked about anew (#46)", async (t) => {
+  const w = waitingForThree(t);
+  const held = () => [...w.f.store.repos.items.heldItems().turns];
+  w.close(w.a);
+  w.turn("Go on without the first?");
+  w.close(w.b);
+  w.turn("Go on without the second?");
+  await w.drop(w.b);
+  assert.deepEqual(w.answers(), [null, null]);
+  await w.drop(w.a);
+  const both = `Go on without ${w.label(w.b)}, ${w.label(w.a)}`;
+  assert.deepEqual(w.answers(), [both, both]);
+  assert.equal(await w.needsYou(), "none");
+  assert.deepEqual(held(), [w.d]);
+  assert.equal(w.f.store.item(w.d)?.status, "waiting_human");
+
+  w.close(w.c);
+  w.turn("Go on without the third?");
+  assert.equal(await w.needsYou(), "failed");
+  await w.drop(w.c);
+  assert.deepEqual(w.answers(), [both, both, `Go on without ${w.label(w.c)}`]);
+  assert.equal(await w.needsYou(), "none");
+  assert.deepEqual(held(), []);
+});
+
+test("Go on without it leaves a question about something else pending, and answers one that names the closed dependency (#46)", async (t) => {
+  const w = waitingForThree(t);
+  w.close(w.a);
+  w.turn("Go on without it?");
+  // Messages wake the Foreman while the closed one holds the item.
+  w.say("Store it in a database.");
+  w.turn(
+    "Postgres or SQLite?",
+    `Like ${w.label(w.a)}0, or my-${w.label(w.a)}?`,
+  );
+  w.say("Just go on.");
+  w.turn(`Press Go on without it for ${w.label(w.a)}.`);
+
+  await w.drop(w.a);
+  const answer = `Go on without ${w.label(w.a)}`;
+  assert.deepEqual(w.answers(), [answer, null, null, answer]);
+  assert.deepEqual(
+    w.f.store.approvals(w.d).map((q) => q.status),
+    ["answered", "pending", "pending", "answered"],
+  );
+  assert.equal(await w.needsYou(), "question");
 });
 
 test("the Inbox and the feed name each Work Item that closed, and count only those not merged (#46)", async () => {
