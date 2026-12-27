@@ -83,6 +83,8 @@ await writeFile(
 // A second factory with its own copy, which the factories smoke test breaks and restores.
 const harborDir = smokeHarborDir(Number(process.env.NAKARA_PORT));
 await rm(harborDir, { recursive: true, force: true });
+// What a test that writes it held when an earlier run stopped (tests/harbor.ts).
+await rm(`${harborDir}.lock`, { recursive: true, force: true });
 await copyFactory(harborDir);
 // A third factory whose definition is broken from the start.
 const lighthouseDir = smokeLighthouseDir(Number(process.env.NAKARA_PORT));

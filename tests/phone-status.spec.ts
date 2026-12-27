@@ -1,7 +1,13 @@
 // The Foreman's status card on a phone, and what floats over the page (#43):
 // the dock, the navigation and the toasts never cover each other.
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { askInThread, newItem, overlaps, stopAnswer } from "./phone.ts";
+import {
+  askInThread,
+  newItem,
+  overlaps,
+  slowToasts,
+  stopAnswer,
+} from "./phone.ts";
 import { archivedTalk } from "./talks.ts";
 
 // Each walks many screens.
@@ -154,36 +160,6 @@ test("phone status: a dead stream says Reconnecting, and a live one tells the tr
   );
   await expect(card).toHaveCount(0);
 });
-
-/**
- * A toast goes after 5 s; a slow machine needs longer to work beside one. So
- * its time runs longer, and stands once paused: nothing resumes it.
- */
-const slowToasts = (page: Page) =>
-  page.addInitScript(() => {
-    const after = window.setTimeout;
-    window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) =>
-      after(
-        run,
-        ms === 5000 ? 60_000 : ms,
-        ...rest,
-      )) as typeof window.setTimeout;
-    for (const type of ["focus", "focusout", "pointerleave"])
-      window.addEventListener(
-        type,
-        (event) => {
-          const { target } = event;
-          if (
-            target === window ||
-            (target instanceof Element &&
-              (target.closest(".toast-viewport") ||
-                target.querySelector(":scope > .toast-viewport")))
-          )
-            event.stopImmediatePropagation();
-        },
-        { capture: true },
-      );
-  });
 
 /** One more toast: an archive that the route below refuses. */
 async function archiveFails(page: Page) {

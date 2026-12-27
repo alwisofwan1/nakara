@@ -113,3 +113,43 @@ export async function pick(page: Page, button: string, entry: string | RegExp) {
   await page.getByRole("button", { name: button, exact: true }).click();
   await page.getByRole("menuitem", { name: entry }).click();
 }
+
+/**
+ * A toast goes after 5 s; a slow machine needs longer to work beside one. So
+ * its time runs longer, and stands once paused: nothing resumes it.
+ */
+export const slowToasts = (page: Page) =>
+  page.addInitScript(() => {
+    const after = window.setTimeout;
+    window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) =>
+      after(
+        run,
+        ms === 5000 ? 60_000 : ms,
+        ...rest,
+      )) as typeof window.setTimeout;
+    for (const type of ["focus", "focusout", "pointerleave"])
+      window.addEventListener(
+        type,
+        (event) => {
+          const { target } = event;
+          if (
+            target === window ||
+            (target instanceof Element &&
+              (target.closest(".toast-viewport") ||
+                target.querySelector(":scope > .toast-viewport")))
+          )
+            event.stopImmediatePropagation();
+        },
+        { capture: true },
+      );
+  });
+
+/** The page comes back to the front and asks for its data again, until `seen`. */
+export const asksAgain = (page: Page, seen: () => boolean) =>
+  // A request already on its way is not sent twice: then once more.
+  expect(async () => {
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
+    await expect.poll(seen, { timeout: 1000 }).toBe(true);
+  }).toPass();
