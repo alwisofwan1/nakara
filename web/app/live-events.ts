@@ -27,6 +27,8 @@ class LiveStream {
   private source: EventSource | undefined;
   private users = 0;
   private lastEvent = 0;
+  /** When the server last sent something; a reconnect attempt does not count. */
+  lastHeard = 0;
   private attempts = 0;
   private watch: ReturnType<typeof setInterval> | undefined;
   private poll: ReturnType<typeof setInterval> | undefined;
@@ -78,6 +80,7 @@ class LiveStream {
     this.lastEvent = Date.now();
     const alive = () => {
       this.lastEvent = Date.now();
+      this.lastHeard = this.lastEvent;
       if (this.state !== "live") {
         this.attempts = 0;
         this.stopPolling();
@@ -172,6 +175,9 @@ export function useLiveState(): LiveState {
     () => "connecting" as const,
   );
 }
+
+/** When the tab last heard the server; 0 before its first event. */
+export const lastEventAt = (): number => stream.lastHeard;
 
 /** What a Conversation's Foreman is writing, from the tab's one stream. */
 export function useConversationDeltas(

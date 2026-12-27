@@ -6,6 +6,7 @@ import { backupStale, plural, relativeTime } from "../lib/format";
 import { Icon } from "../ui/icons";
 import { healthSummary, type Tone } from "./health-summary";
 import { useLiveState } from "./live-events";
+import { healthInThread } from "./phone-layout";
 
 type Status = NonNullable<ReturnType<typeof useStatus>>;
 type GithubPoll = Status["github"];
@@ -117,9 +118,15 @@ function ConnectorsLine({
 /**
  * The instance's health in the top bar: one pill that names the first
  * problem, and opens to every line (GitHub, live updates, Telegram, slots,
- * backup) and the Setup checks.
+ * backup) and the Setup checks. On a phone (#43) it is a dot, or an alert icon
+ * when something is wrong; an open thread shows it only then.
  */
-export function Health() {
+export function Health({
+  place = "bar",
+}: {
+  /** The top bar, a phone's header, or its thread header. */
+  place?: "bar" | "phone" | "thread";
+}) {
   const { data, isError } = useQuery(statusQuery);
   const live = useLiveState();
   // The Setup page's checks run Docker on the server, so the shell asks once
@@ -164,8 +171,10 @@ export function Health() {
         label: isError ? "Status unavailable" : "Loading status…",
       };
   const stale = data ? backupStale(data.backup) : false;
+  // An open panel stays until it is closed, also once the problem has gone.
+  if (place === "thread" && !healthInThread(summary.tone) && !open) return null;
   return (
-    <div className="health" ref={root}>
+    <div className="health" data-place={place} ref={root}>
       <button
         ref={button}
         type="button"
@@ -176,10 +185,16 @@ export function Health() {
         data-tone={summary.tone}
         onClick={() => setOpen((v) => !v)}
       >
-        <span
-          className={`status-dot status-dot-${summary.tone}`}
-          aria-hidden="true"
-        />
+        {place !== "bar" && summary.tone === "bad" ? (
+          <span className="phone-alert" aria-hidden="true">
+            <Icon name="circle-alert" className="size-icon-rail" />
+          </span>
+        ) : (
+          <span
+            className={`status-dot status-dot-${summary.tone}`}
+            aria-hidden="true"
+          />
+        )}
         <span className="health-label">{summary.label}</span>
       </button>
       <section

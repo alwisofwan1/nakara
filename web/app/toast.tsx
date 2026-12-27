@@ -32,6 +32,8 @@ function useToastSpace() {
     if (!element) return;
     const root = document.documentElement;
     const observer = new ResizeObserver(() => {
+      // Where the stack scrolls (a phone, #43), its newest toast stays in view.
+      element.scrollTop = element.scrollHeight;
       const space = element.childElementCount ? element.offsetHeight : 0;
       if (space) root.style.setProperty("--toast-space", `${space}px`);
       else root.style.removeProperty("--toast-space");
@@ -48,6 +50,29 @@ function useToastSpace() {
 export function Toaster({ children }: { children: ReactNode }) {
   const [notices, setNotices] = useState<(Notice & { id: number })[]>([]);
   const viewport = useToastSpace();
+  // The newest toast stays in view, and a phone's dock leaves it its room
+  // (`--toast-newest`: its height and the stack's padding).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: again for each new toast.
+  useEffect(() => {
+    const stack = viewport.current;
+    const newest = stack?.lastElementChild as HTMLElement | null | undefined;
+    if (!stack || !newest) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      const { paddingTop, paddingBottom } = getComputedStyle(stack);
+      const room =
+        newest.offsetHeight +
+        Number.parseFloat(paddingTop) +
+        Number.parseFloat(paddingBottom);
+      root.style.setProperty("--toast-newest", `${room}px`);
+      stack.scrollTop = stack.scrollHeight;
+    });
+    observer.observe(newest);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--toast-newest");
+    };
+  }, [notices, viewport]);
   const show = (notice: Notice) =>
     setNotices((list) => [
       ...list,

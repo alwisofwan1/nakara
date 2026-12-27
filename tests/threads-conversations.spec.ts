@@ -208,6 +208,8 @@ test("Threads: Ask the Foreman by default, a Conversation post, its panel and a 
   await panel.getByRole("link", { name: "Threads" }).click();
   await expect(post).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Show" })).toBeVisible();
+  // One line at rest: the choice of mode comes with the focus (#43).
+  await composer.click();
   await expect(
     page.getByRole("radiogroup", { name: "Composer" }),
   ).toBeVisible();

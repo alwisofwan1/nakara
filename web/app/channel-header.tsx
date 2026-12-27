@@ -11,6 +11,7 @@ import {
 } from "../lib/api";
 import { Icon, type IconName } from "../ui/icons";
 import { FactoryAvatar, PausedChip } from "./factory";
+import { configureMark } from "./phone-layout";
 
 type TabRoute =
   | "/f/$slug/threads"
@@ -66,41 +67,52 @@ const CONFIG: { to: ConfigRoute; icon: IconName; label: string }[] = [
  * Operator sets up once, kept out of the daily tabs. Marked current while one
  * of them is open; Definition's problems show on it, as they did on its tab.
  */
-function ConfigureMenu({
+export function ConfigureMenu({
   slug,
   connectors,
   problems,
+  phone = false,
 }: {
   slug: string;
   connectors: number | undefined;
   problems: number;
+  /** An icon button in the phone's header (#43). */
+  phone?: boolean;
 }) {
   const current = useMatchRoute();
   const active = CONFIG.some(({ to }) =>
     Boolean(current({ to, params: { slug }, fuzzy: true })),
   );
+  const mark = configureMark({ configPage: active, problems });
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
-        className="channel-tab"
-        data-active={active || undefined}
-        aria-describedby={problems ? `${slug}-config-problems` : undefined}
+        className={phone ? "phone-button phone-configure" : "channel-tab"}
+        data-active={mark.current || undefined}
+        aria-label={phone ? "Configure" : undefined}
+        aria-current={phone && mark.current ? "page" : undefined}
+        aria-describedby={mark.count ? `${slug}-config-problems` : undefined}
       >
-        Configure
-        {problems > 0 && (
+        {phone ? <Icon name="sliders" className="size-avatar" /> : "Configure"}
+        {mark.count && (
           <span className="tab-count tab-count-attention" aria-hidden="true">
-            {problems}
+            {mark.count}
           </span>
         )}
-        <Icon name="chevron-down" className="channel-tab-icon" />
-        {problems > 0 && (
+        {!phone && <Icon name="chevron-down" className="channel-tab-icon" />}
+        {mark.count && (
           <span id={`${slug}-config-problems`} hidden>
             {problems} definition {problems === 1 ? "problem" : "problems"}
           </span>
         )}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="start" sideOffset={4} className="menu">
+        <DropdownMenu.Content
+          align={phone ? "end" : "start"}
+          sideOffset={4}
+          collisionPadding={phone ? 8 : 0}
+          className={phone ? "menu phone-menu" : "menu"}
+        >
           {CONFIG.map(({ to, icon, label }) => (
             <DropdownMenu.Item key={to} asChild className="menu-item menu-link">
               <Link to={to} params={{ slug }}>
@@ -128,6 +140,22 @@ function ConfigureMenu({
   );
 }
 
+/** What the header's tabs, or a phone's navigation (#43), count. */
+export function useChannelCounts(slug: string) {
+  const definition = useQuery(definitionQuery(slug)).data;
+  return {
+    open: useQuery(activityQuery(slug)).data?.summary.open,
+    agents: useQuery(agentsQuery(slug)).data?.length,
+    automations: useQuery(automationsQuery(slug)).data?.length,
+    connectors: useQuery(connectorsQuery(slug)).data?.servers.filter(
+      (s) => s.conversation,
+    ).length,
+    problems: definition
+      ? definition.errors.length + definition.warnings.length
+      : 0,
+  };
+}
+
 /**
  * Every factory page's header, on one line: the factory as a channel, its
  * daily pages as tabs and its setup pages behind Configure. Each tab is the
@@ -136,16 +164,8 @@ function ConfigureMenu({
  */
 export function ChannelHeader({ factory }: { factory: FactoryDto }) {
   const { slug } = factory;
-  const open = useQuery(activityQuery(slug)).data?.summary.open;
-  const agents = useQuery(agentsQuery(slug)).data;
-  const automations = useQuery(automationsQuery(slug)).data;
-  const definition = useQuery(definitionQuery(slug)).data;
-  const connectors = useQuery(connectorsQuery(slug)).data?.servers.filter(
-    (s) => s.conversation,
-  ).length;
-  const problems = definition
-    ? definition.errors.length + definition.warnings.length
-    : 0;
+  const { open, agents, automations, connectors, problems } =
+    useChannelCounts(slug);
   return (
     <header className="channel-header">
       {/* The name's title is the factory's name; the description is the avatar's. */}
@@ -163,17 +183,12 @@ export function ChannelHeader({ factory }: { factory: FactoryDto }) {
       <div className="channel-tabs" role="tablist" aria-label="Factory pages">
         <Tab slug={slug} to="/f/$slug/threads" label="Threads" count={open} />
         <Tab slug={slug} to="/f/$slug/activity" label="Activity" />
-        <Tab
-          slug={slug}
-          to="/f/$slug/agents"
-          label="Agents"
-          count={agents?.length}
-        />
+        <Tab slug={slug} to="/f/$slug/agents" label="Agents" count={agents} />
         <Tab
           slug={slug}
           to="/f/$slug/automations"
           label="Automations"
-          count={automations?.length}
+          count={automations}
         />
         <span className="channel-tab-sep" aria-hidden="true" />
         <ConfigureMenu

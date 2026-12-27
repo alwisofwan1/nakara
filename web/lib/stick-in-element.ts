@@ -26,6 +26,8 @@ export interface ElementAnchor {
   newBelow: boolean;
   /** Take the view to the newest message and hold it there again. */
   jump: (smooth?: boolean) => void;
+  /** Bring an element to the view's top, letting go of the foot if it is above. */
+  show: (element: Element) => void;
 }
 
 /**
@@ -34,12 +36,14 @@ export interface ElementAnchor {
  * Work Item), and while it is there the content growing (a new message, a
  * run's live card, images loading) keeps it there. Scrolling up by hand lets
  * go, and a key not seen before then sets `newBelow`; scrolling back to the
- * foot holds again.
+ * foot holds again. While not `active` it leaves the element alone: a desktop
+ * Conversation (#43).
  */
 export function useStickInElement(
   ref: RefObject<HTMLElement | null>,
   view: unknown,
   keys: readonly string[],
+  active = true,
 ): ElementAnchor {
   const stick = useRef(true);
   const smoothing = useRef(false);
@@ -63,10 +67,11 @@ export function useStickInElement(
   // A new thread opens at its foot, before the browser paints it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per view.
   useLayoutEffect(() => {
+    if (!active) return;
     stick.current = true;
     setNewBelow(false);
     toFoot();
-  }, [view]);
+  }, [view, active]);
 
   // A message not seen before, while the Operator reads above.
   const known = useRef<ReadonlySet<string> | null>(null);
@@ -85,7 +90,7 @@ export function useStickInElement(
 
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !active) return;
     // Only the Operator scrolling up lets go. The thread's own scrolls go
     // down, and one can be told only after the thread has grown past it.
     let byHand = false;
@@ -126,7 +131,7 @@ export function useStickInElement(
       grown.disconnect();
       added.disconnect();
     };
-  }, [ref, toFoot]);
+  }, [ref, toFoot, active]);
 
   const jump = (smooth = true) => {
     stick.current = true;
@@ -135,5 +140,14 @@ export function useStickInElement(
     toFoot(smooth);
   };
 
-  return { newBelow, jump };
+  const show = (element: Element) => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollTop +=
+      element.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    last.current = el.scrollTop;
+    stick.current = atFootOf(el);
+  };
+
+  return { newBelow, jump, show };
 }

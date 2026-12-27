@@ -52,7 +52,7 @@ Success looks like:
   from the thread itself, without a detour through another page.
 - The Operator trusts what happened because the thread shows it in time order: who ran, on which
   Harness, for how long, at what cost, and with which log.
-- The same work is possible on a 390px phone as on a laptop.
+- The same work is possible on a 360px phone as on a laptop.
 - The Operator can ask any Foreman about its Factory and get a streamed answer that shows what it
   read, without starting a Work Item or spending more than that answer cost.
 
@@ -131,6 +131,6 @@ Category references, for what they do well:
   ("3 waiting", "2 running").
 - **Reduced motion.** `prefers-reduced-motion: reduce` removes all non-essential animation,
   including the live pulse.
-- **Small screens.** No horizontal scroll at 390px; touch targets at least 32px.
+- **Small screens.** No horizontal scroll at 360px; touch targets at least 32px.
 - **Both themes are equal.** Light and dark follow the OS by default with a manual switch; neither
   is the "real" one.

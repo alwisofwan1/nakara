@@ -21,10 +21,14 @@ import { backupStale, plural, relativeTime } from "../lib/format";
 import { PausedChip, useFactories } from "./factory";
 import { Icon } from "../ui/icons";
 import { ChannelHeader } from "./channel-header";
+import { BottomNav } from "./bottom-nav";
 import { Health } from "./health";
 import { PALETTE_KEY, PaletteProvider, useOpenPalette } from "./palette";
 import { Rail } from "./rail";
 import { Sidebar } from "./sidebar";
+import { PhoneHeader } from "./phone-header";
+import { useAlertsHeight, useKeyboardOpen, usePhone } from "./phone";
+import { showBottomNav } from "./phone-layout";
 import { useChangeEvents } from "./live-events";
 import { NewWorkDialog } from "../features/new-work/newWork";
 import { defaultFactory } from "./runtime";
@@ -76,8 +80,10 @@ function Warnings({ slug }: { slug: string | null | undefined }) {
     (f) => !f.loaded && (slug === undefined || f.slug === slug),
   );
   const others = factories.length > 1;
+  const alerts = useRef<HTMLDivElement>(null);
+  useAlertsHeight(alerts);
   return (
-    <>
+    <div ref={alerts} className="shell-alerts">
       {broken.map(({ slug, errors }) => (
         <p key={slug} className="shell-alert" role="alert">
           {others
@@ -103,7 +109,7 @@ function Warnings({ slug }: { slug: string | null | undefined }) {
           GitHub polling: {data.github.error}
         </p>
       )}
-    </>
+    </div>
   );
 }
 
@@ -126,6 +132,21 @@ function SearchButton() {
     </div>
   );
 }
+
+/** Whether a thread is open beside the Threads feed or Home's. */
+const useThreadOpen = () => {
+  const { item, conversation } = useSearch({ strict: false }) as {
+    item?: number;
+    conversation?: number;
+  };
+  const feed = useMatches({
+    select: (matches) =>
+      matches.some(
+        ({ routeId }) => routeId === "/f/$slug/threads" || routeId === "/home",
+      ),
+  });
+  return feed && (item ?? conversation) !== undefined;
+};
 
 export function Shell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -157,66 +178,74 @@ export function Shell({ children }: { children: ReactNode }) {
     document.title = pageTitle;
   }, [pageTitle]);
   useChangeEvents();
-  // Wide enough for the rail, the menu button hides and its drawer closes;
-  // the breakpoint lives in style.css only.
-  const trigger = useRef<HTMLButtonElement>(null);
+  // Below the drawer breakpoint a factory's pages have the phone layout (#43):
+  // one header and a bottom navigation, or an open thread that fills the
+  // screen, at Home too. Other pages keep the top bar.
+  const phone = usePhone();
+  const threadOpen = useThreadOpen();
+  const keyboard = useKeyboardOpen();
+  const fullThread = phone && threadOpen;
+  const phoneChannel = phone && !threadOpen ? channel : undefined;
+  // Wide enough for the rail, the menu button goes and its drawer closes.
   useEffect(() => {
-    if (!open) return;
-    const close = () => {
-      const button = trigger.current;
-      if (button && getComputedStyle(button).display === "none") setOpen(false);
-    };
-    addEventListener("resize", close);
-    return () => removeEventListener("resize", close);
-  }, [open]);
+    if (!phone) setOpen(false);
+  }, [phone]);
+  const drawer = (className: string) => (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger className={className} aria-label="Open navigation menu">
+        <Icon
+          name="menu"
+          className={phoneChannel ? "size-avatar" : "size-icon-rail"}
+        />
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="menu-overlay" />
+        <Dialog.Content className="mobile-drawer" aria-describedby={undefined}>
+          <Dialog.Title className="sr-only">Navigation</Dialog.Title>
+          <Rail
+            onNewWork={() => {
+              setOpen(false);
+              setNewWork(true);
+            }}
+            onNavigate={() => setOpen(false)}
+          />
+          <div className="sidebar mobile-sidebar">
+            <Dialog.Close className="ghost close-menu">Close menu</Dialog.Close>
+            <Sidebar current={slug} onNavigate={() => setOpen(false)} />
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
   return (
     <Toaster>
       <PaletteProvider>
-        <div className="shell">
-          <header className="top-bar">
-            <Dialog.Root open={open} onOpenChange={setOpen}>
-              <Dialog.Trigger
-                ref={trigger}
-                className="top-bar-button menu-button"
-                aria-label="Open navigation menu"
-              >
-                <Icon name="menu" className="size-icon-rail" />
-              </Dialog.Trigger>
-              <Dialog.Portal>
-                <Dialog.Overlay className="menu-overlay" />
-                <Dialog.Content
-                  className="mobile-drawer"
-                  aria-describedby={undefined}
+        <div
+          className="shell"
+          data-phone={
+            fullThread ? "thread" : phoneChannel ? "channel" : undefined
+          }
+        >
+          {phoneChannel ? (
+            <PhoneHeader factory={phoneChannel} menu={drawer("phone-button")} />
+          ) : (
+            !fullThread && (
+              <header className="top-bar">
+                {drawer("top-bar-button menu-button")}
+                <SearchButton />
+                <button
+                  type="button"
+                  className="top-bar-button new-work"
+                  aria-label="New work"
+                  title="New work"
+                  onClick={() => setNewWork(true)}
                 >
-                  <Dialog.Title className="sr-only">Navigation</Dialog.Title>
-                  <Rail
-                    onNewWork={() => {
-                      setOpen(false);
-                      setNewWork(true);
-                    }}
-                    onNavigate={() => setOpen(false)}
-                  />
-                  <div className="sidebar mobile-sidebar">
-                    <Dialog.Close className="ghost close-menu">
-                      Close menu
-                    </Dialog.Close>
-                    <Sidebar current={slug} onNavigate={() => setOpen(false)} />
-                  </div>
-                </Dialog.Content>
-              </Dialog.Portal>
-            </Dialog.Root>
-            <SearchButton />
-            <button
-              type="button"
-              className="top-bar-button new-work"
-              aria-label="New work"
-              title="New work"
-              onClick={() => setNewWork(true)}
-            >
-              <Icon name="plus" className="size-icon-rail" />
-            </button>
-            <Health />
-          </header>
+                  <Icon name="plus" className="size-icon-rail" />
+                </button>
+                <Health />
+              </header>
+            )
+          )}
           <div className="desktop-rail">
             <Rail onNewWork={() => setNewWork(true)} />
           </div>
@@ -233,7 +262,7 @@ export function Shell({ children }: { children: ReactNode }) {
               />
             </div>
             <div className="workspace">
-              {channel ? (
+              {phoneChannel || fullThread ? null : channel ? (
                 <ChannelHeader factory={channel} />
               ) : (
                 <header className="page-header">
@@ -272,6 +301,12 @@ export function Shell({ children }: { children: ReactNode }) {
               </main>
             </div>
           </div>
+          {channel &&
+            showBottomNav({
+              factoryPage: phone,
+              threadOpen,
+              keyboardOpen: keyboard,
+            }) && <BottomNav slug={channel.slug} />}
           <NewWorkDialog
             slug={factory.slug}
             open={newWork}

@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { FactoryAvatar, useFactories } from "../../app/factory";
+import { usePhone } from "../../app/phone";
 import { Icon } from "../../ui/icons";
 import { type Item, money } from "./item-cards";
 import { LinkFacts } from "./item-links";
@@ -32,8 +33,8 @@ function steps(item: Item): Step[] {
   });
 }
 
-/** What the item is doing, or what it waits for, as one pill. */
-function StatusPill({ item }: { item: Item }) {
+/** What the item is doing, or what it waits for, and the pill's look for it. */
+export function itemStatus(item: Item): { label: string; look: string } {
   const current = steps(item).find((step) => step.state === "current");
   const [label, look] =
     item.stage === "complete" || item.stage === "cancelled"
@@ -43,6 +44,12 @@ function StatusPill({ item }: { item: Item }) {
         : item.needsYou.kind !== "none"
           ? ["Needs you", "status-needs-you"]
           : [current?.label ?? item.stage, "status-stage"];
+  return { label, look };
+}
+
+/** Its status as one pill. */
+function StatusPill({ item }: { item: Item }) {
+  const { label, look } = itemStatus(item);
   return (
     <span className={`status-pill ${look}`}>
       {isLive(item.agent) && !item.closed && (
@@ -75,6 +82,7 @@ export function ThreadHeader({
   compact?: boolean;
 }) {
   const factory = useFactories()?.find((f) => f.slug === item.factory);
+  const phone = usePhone();
   const { details, budget } = item;
   const all = steps(item);
   const at = all.findIndex((step) => step.state === "current");
@@ -103,6 +111,28 @@ export function ThreadHeader({
       {details.pr.merged ? " merged" : item.closed ? "" : " open"}
     </li>
   );
+  const stageFact = (
+    <li className="thread-fact">
+      <span
+        className="thread-step-dot"
+        data-state="current"
+        aria-hidden="true"
+      />
+      Stage: {current?.label ?? item.stage}
+      <span className="text-faint">
+        {" "}
+        · {at + 1} of {all.length}
+      </span>
+    </li>
+  );
+  // A phone's own header has the title, status, budget and Cancel (#43).
+  if (compact && phone)
+    return (
+      <ul className="thread-facts phone-facts" aria-label="Facts">
+        {prFact}
+        {stageFact}
+      </ul>
+    );
   if (compact)
     return (
       <header className="thread-header thread-header-compact">
@@ -114,18 +144,7 @@ export function ThreadHeader({
         <ul className="thread-facts" aria-label="Facts">
           {prFact}
           {budgetFact}
-          <li className="thread-fact">
-            <span
-              className="thread-step-dot"
-              data-state="current"
-              aria-hidden="true"
-            />
-            Stage: {current?.label ?? item.stage}
-            <span className="text-faint">
-              {" "}
-              · {at + 1} of {all.length}
-            </span>
-          </li>
+          {stageFact}
         </ul>
       </header>
     );

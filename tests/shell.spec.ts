@@ -838,12 +838,14 @@ test("channel header: one row of daily tabs, Configure for the rest, phone scrol
   await expect(page).toHaveURL(/\/f\/default\/blueprint$/);
   await expect(configure).toHaveAttribute("data-active", "true");
 
-  // On a phone the tab row scrolls within itself, not the page.
+  // On a phone the tabs are the bottom navigation, which never scrolls (#43).
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./f/default/activity");
-  const row = page.locator(".channel-tabs");
-  expect(await row.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
-    true,
+  await expect(page.locator(".channel-tabs")).toHaveCount(0);
+  const nav = page.getByRole("navigation", { name: "Factory pages" });
+  await expect(nav.getByRole("link")).toHaveCount(4);
+  expect(await nav.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+    false,
   );
   expect(
     await page.evaluate(

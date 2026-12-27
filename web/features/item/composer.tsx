@@ -10,6 +10,7 @@ import type { AgentPresenceDto } from "../../../src/web/api.ts";
 import { AGENT_TILE } from "../../app/sidebar";
 import { sendItemMessage } from "../../lib/api";
 import { Icon } from "../../ui/icons";
+import { useComposerTall } from "../threads/use-composer-tall";
 import { FormError, type Item, useItemMutation } from "./item-cards";
 
 /** The `@name` being typed right before the caret, if any. */
@@ -28,6 +29,7 @@ export function mentionAt(text: string, caret: number) {
 export function Composer({
   item,
   onUpFromEmpty,
+  phone = false,
 }: {
   item: Item;
   /**
@@ -35,6 +37,8 @@ export function Composer({
    * the newest message, as Slack and cookout do.
    */
   onUpFromEmpty?: () => void;
+  /** In a phone's open thread: one row until the text wraps (#43). */
+  phone?: boolean;
 }) {
   const id = useId();
   const listId = useId();
@@ -61,13 +65,17 @@ export function Composer({
   const open = mention !== null;
   const value = message.trim();
 
+  const tall = useComposerTall(phone, message, input);
+
   // Grows with its text, from composer-min to composer-max (CSS), then scrolls.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Measure whenever the text changes.
   useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
+    // A phone's own CSS does it there (use-composer-tall.ts).
+    if (phone) el.style.height = "";
+    else el.style.height = `${el.scrollHeight}px`;
     // Place the caret with the text that moved it, before any further key
     // lands: a frame later, fast typing would already be past it.
     const at = caretAt.current;
@@ -76,7 +84,7 @@ export function Composer({
       el.focus();
       el.setSelectionRange(at, at);
     }
-  }, [message]);
+  }, [message, phone, tall]);
 
   const track = (text: string, caret: number) => {
     const next = mentionAt(text, caret);
@@ -157,7 +165,7 @@ export function Composer({
   };
 
   return (
-    <form onSubmit={submit} className="composer">
+    <form onSubmit={submit} className="composer" data-tall={tall || undefined}>
       <label className="sr-only" htmlFor={id}>
         Message the factory
       </label>
@@ -231,7 +239,10 @@ export function Composer({
           title="Send"
           disabled={!value || mutation.isPending}
         >
-          <Icon name="send" className="size-icon" />
+          <Icon
+            name="send"
+            className={phone ? "size-icon-rail" : "size-icon"}
+          />
         </button>
       </div>
       <FormError error={mutation.error} />

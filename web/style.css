@@ -27,3 +27,8 @@
 @import "./styles/threads.css";
 @import "./styles/offered-actions.css";
 @import "./styles/pages.css";
+@import "./styles/phone.css";
+@import "./styles/phone-thread.css";
+@import "./styles/phone-composer.css";
+@import "./styles/bottom-nav.css";
+@import "./styles/foreman-status.css";

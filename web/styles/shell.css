@@ -1,4 +1,17 @@
 /* The app shell: top bar, rail, frame, sidebar, channel header and the phone drawer. */
+@layer base {
+  /* Whether the phone layout applies (#43), for the client: web/app/phone.ts. */
+  :root {
+    --is-phone: 0;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    @variant max-drawer {
+      --is-phone: 1;
+    }
+  }
+}
 @layer components {
   /* Top bar and rail on chrome around one frame: the sidebar and the page.
        The window scrolls; the top bar, rail and sidebar stay in place. */
@@ -236,7 +249,7 @@
   .channel-icon:hover {
     @apply bg-hover text-text;
   }
-  /* Scrolls within itself on a phone, with no visible scrollbar. */
+  /* Scrolls within itself when narrow, with no visible scrollbar. */
   .channel-tabs {
     @apply -mb-px flex min-w-0 flex-1 items-stretch gap-5 self-stretch overflow-x-auto;
     scrollbar-width: none;
@@ -425,21 +438,10 @@
       @apply m-0 rounded-none border-0;
       grid-template-columns: minmax(0, 1fr);
     }
-    /* A thread open full screen has its own bar: the header scrolls away. */
-    .workspace:has(.threads[data-selected]) {
-      --sticky-top: var(--spacing-top-bar);
-    }
-    .workspace:has(.threads[data-selected]) > .channel-header {
-      position: static;
-    }
   }
   @media (max-width: 700px) {
-    .page-header,
-    .channel-header {
+    .page-header {
       @apply px-4;
-    }
-    .channel-header {
-      @apply gap-4;
     }
     main {
       @apply px-4;

@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { ConversationFileDto } from "../../../src/web/api.ts";
 import { conversationFileUrl, uploadConversationFile } from "../../lib/api";
+import { usePhone } from "../../app/phone";
 import { Icon } from "../../ui/icons";
 import {
   type Attachment,
@@ -156,6 +157,7 @@ export function AttachButton({
   disabled?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const phone = usePhone();
   const id = useId();
   return (
     <>
@@ -179,7 +181,10 @@ export function AttachButton({
         disabled={disabled}
         onClick={() => input.current?.click()}
       >
-        <Icon name="paperclip" className="size-icon" />
+        <Icon
+          name="paperclip"
+          className={phone ? "size-avatar" : "size-icon"}
+        />
       </button>
     </>
   );
