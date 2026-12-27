@@ -3,6 +3,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import type { InboxKind, ThreadItemDto } from "../../src/web/api.ts";
 import { FactoryFilter, factorySearch, useFactories } from "../app/factory";
+import { usePhone } from "../app/phone";
 import {
   DoneFold,
   EntryRow,
@@ -61,6 +62,7 @@ function Inbox() {
     placeholderData: keepPreviousData,
   });
   const navigate = useNavigate({ from: Route.fullPath });
+  const phone = usePhone();
   // In flight and Done come from each factory's own item list.
   const factories = useFactories().filter(
     (f) => !factory || f.slug === factory,
@@ -108,7 +110,7 @@ function Inbox() {
         <div className="inbox-head">
           <div className="inbox-head-row">
             <h1 id="inbox-title" className="inbox-title">
-              Inbox
+              {phone ? "Needs you" : "Inbox"}
             </h1>
             {data && (
               <span className="text-meta text-faint">

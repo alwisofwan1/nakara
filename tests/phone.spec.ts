@@ -4,6 +4,8 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   ask,
   askInThread,
+  backOf,
+  channelPage,
   newItem,
   noSidewaysScroll,
   overlaps,
@@ -17,40 +19,139 @@ import { archivedTalk } from "./talks.ts";
 test.describe.configure({ timeout: 60_000 });
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-const PAGES = ["Threads", "Activity", "Agents", "Automations"];
+const PAGES = ["Activity", "Agents", "Automations"];
 const CONFIG = ["Blueprint", "Connectors", "Definition", "Lessons", "Settings"];
 
-test("phone: the bottom navigation opens each page and carries the counts", async ({
+test("phone: the bar opens its three pages and counts what waits", async ({
   page,
 }) => {
-  await page.goto("./f/harbor/threads");
-  const nav = page.getByRole("navigation", { name: "Factory pages" });
-  for (const label of [...PAGES.slice(1), "Threads"]) {
+  await page.goto("./home");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  for (const [label, path] of [
+    ["Needs you", "inbox"],
+    ["Activity", "home/activity"],
+    ["Home", "home"],
+  ] as const) {
     const link = nav.getByRole("link", { name: label });
     await link.click();
-    await expect(page).toHaveURL(
-      new RegExp(`/f/harbor/${label.toLowerCase()}$`),
-    );
+    await expect(page).toHaveURL(new RegExp(`/${path}$`));
     await expect(link).toHaveAttribute("aria-current", "page");
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
   }
-  const get = async (path: string) =>
-    (await page.request.get(`./api/f/harbor/${path}`)).json();
-  // Other tests start harbor work meanwhile: ask for the count until it holds.
+  // Other tests change what waits meanwhile: ask until it holds.
   await expect(async () => {
-    const { open } = (await get("items")).summary as { open: number };
-    await expect(nav.getByRole("link", { name: "Threads" })).toHaveText(
-      open ? `Threads ${open}` : "Threads ",
-      { timeout: 500 },
-    );
+    const { inbox } = await (await page.request.get("./api/status")).json();
+    await expect(
+      nav.getByRole("link", { name: "Needs you" }),
+    ).toHaveAccessibleDescription(`${inbox} waiting`, { timeout: 500 });
   }).toPass();
-  for (const label of ["Agents", "Automations"])
-    await expect(nav.getByRole("link", { name: label })).toHaveText(
-      `${label} ${(await get(label.toLowerCase())).length}`,
-    );
+  await page.getByRole("button", { name: "Search or jump to" }).click();
+  const palette = page.getByRole("dialog", { name: "Search or jump to" });
+  await expect(palette).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(palette).toHaveCount(0);
 });
 
-test("phone: Configure opens all five pages and shows a Definition problem", async ({
+test("phone: Home lists the channels, what waits, New work and the Operator", async ({
+  page,
+}) => {
+  await page.goto("./home");
+  const channels = page.getByRole("navigation", { name: "Factories" });
+  for (const [name, path] of [
+    ["all", "all"],
+    ["harbor", "f/harbor/threads"],
+  ] as const) {
+    await channels
+      .getByRole("link")
+      .filter({ has: page.getByText(name, { exact: true }) })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/${path}$`));
+    await expect(page.locator(".bottom-nav")).toHaveCount(0);
+    await backOf(page).click();
+    await expect(page).toHaveURL(/\/home$/);
+  }
+  await page.getByRole("link", { name: /waits? for you/ }).click();
+  await expect(page).toHaveURL(/\/inbox$/);
+  await page.goBack();
+
+  // New work takes no history entry: Back does not open it again.
+  await page.getByRole("button", { name: "New work", exact: true }).click();
+  const work = page.getByRole("dialog", { name: "New work" });
+  await expect(work).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(work).toHaveCount(0);
+  await expect(page).toHaveURL(/\/home$/);
+
+  // The instance's own pages, its health and the theme.
+  const me = page.getByRole("button", { name: /^You and settings/ });
+  const sheet = page.getByRole("dialog", { name: "Operator" });
+  await me.click();
+  await expect(
+    sheet.getByRole("region", { name: "System status" }),
+  ).toContainText("Slots");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(me).toBeFocused();
+  for (const [label, path] of [
+    ["Runs", "runs"],
+    ["Connectors", "home/connectors"],
+    ["Settings", "settings"],
+    ["Setup", "setup"],
+  ] as const) {
+    await me.click();
+    await sheet.getByRole("link", { name: label }).first().click();
+    await expect(page).toHaveURL(new RegExp(`/${path}$`));
+    await expect(sheet).toHaveCount(0);
+    await backOf(page).click();
+    await expect(page).toHaveURL(/\/home$/);
+  }
+});
+
+test("phone: Activity shows the runs of one factory or of all", async ({
+  page,
+}) => {
+  await page.goto("./home/activity");
+  const chips = page.getByRole("navigation", { name: "Filter by factory" });
+  await expect(page.getByRole("list", { name: "Working now" })).toBeVisible();
+  await chips.getByRole("link", { name: "#default" }).click();
+  await expect(page).toHaveURL(/\/home\/activity\?factory=default$/);
+  await page.getByRole("link", { name: /Work Items and outcomes/ }).click();
+  await expect(page).toHaveURL(/\/f\/default\/activity$/);
+  await backOf(page).click();
+  await expect(page).toHaveURL(/\/home\/activity\?factory=default$/);
+  await page.getByRole("link", { name: "Open Runs" }).click();
+  await expect(page).toHaveURL(/\/runs\?factory=default$/);
+});
+
+test("phone: Back from a link goes up: a thread to its channel, a page to Home", async ({
+  page,
+}) => {
+  const id = await archivedTalk(page, "harbor", "Opened from a link", false);
+  await page.goto(`./f/harbor/threads?conversation=${id}`);
+  await backOf(page).click();
+  await expect(page).toHaveURL(/\/f\/harbor\/threads$/);
+  await backOf(page).click();
+  await expect(page).toHaveURL(/\/home$/);
+  await page.goto("./f/harbor/agents");
+  await backOf(page).click();
+  await expect(page).toHaveURL(/\/home$/);
+});
+
+test("phone: a run names its Work Item, and leads to it", async ({ page }) => {
+  const { runs } = (await (await page.request.get("./api/runs")).json()) as {
+    runs: { id: number; itemId: number | null; itemTitle: string }[];
+  };
+  const run = runs.find(({ itemId }) => itemId !== null);
+  if (!run) throw new Error("The fixture has a run of a Work Item");
+  await page.goto(`./runs/${run.id}`);
+  await page
+    .locator(".phone-header")
+    .getByRole("link", { name: `#${run.itemId} ${run.itemTitle}` })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/items/${run.itemId}$`));
+});
+
+test("phone: a channel's details open every page, and filter the feed", async ({
   page,
 }) => {
   await page.route("**/api/f/harbor/definition", async (route) => {
@@ -63,32 +164,29 @@ test("phone: Configure opens all five pages and shows a Definition problem", asy
     });
   });
   await page.goto("./f/harbor/threads");
-  const configure = page.getByRole("button", { name: "Configure" });
-  await expect(configure).toHaveText(/^2/);
-  await expect(configure).toHaveAccessibleDescription("2 definition problems");
-  await expect(configure).not.toHaveAttribute("aria-current");
-  for (const label of CONFIG) {
-    await configure.click();
-    const entry = page.getByRole("menuitem", { name: label });
-    // The whole menu lies over the header, its top edge too.
-    expect(
-      await page.getByRole("menu").evaluate((menu) => {
-        const box = menu.getBoundingClientRect();
-        const at = document.elementFromPoint(box.x + box.width / 2, box.y + 3);
-        return menu.contains(at);
-      }),
-    ).toBe(true);
-    if (label === "Definition") await expect(entry).toContainText("2");
-    await entry.click();
+  const details = page.getByRole("dialog", { name: "# harbor" });
+  await page.locator(".phone-channel").click();
+  await expect(details.getByRole("link", { name: "Definition" })).toContainText(
+    "2 problems",
+  );
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+  for (const label of [...PAGES, ...CONFIG]) {
+    await channelPage(page, label);
     await expect(page).toHaveURL(
       new RegExp(`/f/harbor/${label.toLowerCase()}`),
     );
-    await expect(configure).toHaveAttribute("aria-current", "page");
-    // The navigation stays, and marks none of its own pages.
-    const nav = page.getByRole("navigation", { name: "Factory pages" });
-    await expect(nav.getByRole("link")).toHaveCount(4);
-    await expect(nav.locator("[aria-current]")).toHaveCount(0);
+    await expect(details).toHaveCount(0);
+    await backOf(page).click();
+    await expect(page).toHaveURL(/\/f\/harbor\/threads$/);
   }
+  // A filtered feed says so in the header.
+  await page.locator(".phone-channel").click();
+  await details.getByText("Archived", { exact: true }).click();
+  await expect(details).toHaveCount(0);
+  await expect(page.locator(".phone-channel")).toContainText(
+    "Showing Archived only",
+  );
 });
 
 test("phone: the thread menu renames, archives, deletes, searches and starts work", async ({
@@ -163,12 +261,12 @@ test("phone: a thread goes back, drafts a Work Item, sends a file and stops", as
   await page.locator(`#conversation-${id}`).getByRole("link").first().click();
   await expect(page).toHaveURL(new RegExp(`conversation=${id}$`));
   // One header: neither the page's nor the navigation shows with a thread.
-  await expect(page.locator(".phone-header")).toHaveCount(1);
+  await expect(page.locator(".phone-header:visible")).toHaveCount(1);
   await expect(page.locator(".bottom-nav")).toHaveCount(0);
-  await page.getByRole("link", { name: "Back to Threads" }).click();
+  await page.getByRole("link", { name: "Back", exact: true }).click();
   await expect(page).toHaveURL(/\/f\/harbor\/threads$/);
-  await expect(page.locator(".bottom-nav")).toBeVisible();
-  await page.goBack();
+  await expect(page.locator(".thread-panel")).toHaveCount(0);
+  await page.goForward();
 
   // A file goes on, comes off, and goes along with a message.
   const send = page.getByRole("button", { name: "Send reply" });
@@ -348,40 +446,21 @@ test("phone: a question is answered from the Work Item thread", async ({
     .toEqual({ decision: "answer", answer: "Re-run the review" });
 });
 
-test("phone: the header opens the drawer, the palette, New work and health", async ({
+test("phone: a thread tells of the health while something is wrong", async ({
   page,
 }) => {
-  await page.goto("./f/harbor/threads");
-  const close = async (name: RegExp) => {
-    const dialog = page.getByRole("dialog", { name });
-    await expect(dialog).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
-  };
-  const status = async () => {
-    const button = page.getByRole("button", { name: /^System status/ });
-    const panel = page.getByRole("region", { name: "System status" });
-    await button.click();
-    await expect(panel).toContainText("Slots");
-    const box = await panel.boundingBox();
-    expect(box?.x).toBeGreaterThanOrEqual(0);
-    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
-    await button.click();
-    await expect(panel).toBeHidden();
-  };
-  await page.getByRole("button", { name: "Open navigation menu" }).click();
-  await close(/Navigation/);
-  await page.getByRole("button", { name: "Search or jump to" }).click();
-  await close(/Search or jump to/);
-  await page.getByRole("button", { name: "New work", exact: true }).click();
-  await close(/new work/i);
-  await status();
-
-  // In a thread it shows while something is wrong, as here: Lighthouse has
-  // no valid definition.
+  // As here: Lighthouse has no valid definition.
   const id = await archivedTalk(page, "harbor", "Health in a thread", false);
   await page.goto(`./f/harbor/threads?conversation=${id}`);
-  await status();
+  const button = page.getByRole("button", { name: /^System status/ });
+  const panel = page.getByRole("region", { name: "System status" });
+  await button.click();
+  await expect(panel).toContainText("Slots");
+  const box = await panel.boundingBox();
+  expect(box?.x).toBeGreaterThanOrEqual(0);
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+  await button.click();
+  await expect(panel).toBeHidden();
 });
 
 test("phone: a Home thread goes back, sends with and without a file, and stops", async ({
@@ -389,20 +468,20 @@ test("phone: a Home thread goes back, sends with and without a file, and stops",
 }) => {
   test.setTimeout(90_000);
   const id = await archivedTalk(page, null, "Home talk from a phone", false);
-  await page.goto("./home");
+  await page.goto("./all");
   await page.locator(`#conversation-${id}`).getByRole("link").first().click();
-  await expect(page).toHaveURL(new RegExp(`/home\\?conversation=${id}$`));
+  await expect(page).toHaveURL(new RegExp(`/all\\?conversation=${id}$`));
   await expect(page.locator(".phone-thread-title")).toHaveText(
     "Home talk from a phone",
   );
-  await expect(page.locator(".phone-header")).toHaveCount(1);
-  await page.getByRole("link", { name: "Back to Home" }).click();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.locator(".phone-header:visible")).toHaveCount(1);
+  await page.getByRole("link", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL(/\/all$/);
   await expect(page.locator(".thread-panel")).toHaveCount(0);
   await expect(
     page.getByRole("combobox", { name: "Ask in Home" }),
   ).toBeVisible();
-  await page.goBack();
+  await page.goForward();
 
   // Whether a file reached the server with the message, and what stopped.
   const messages = async () =>
@@ -461,7 +540,7 @@ test("phone: a Home thread goes back, sends with and without a file, and stops",
 });
 
 for (const viewport of PHONES)
-  test(`phone: no page scrolls sideways, and the navigation's labels are complete, at ${viewport.width}px`, async ({
+  test(`phone: no page scrolls sideways, and the bar's labels are complete, at ${viewport.width}px`, async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -501,23 +580,24 @@ for (const viewport of PHONES)
       "f/default/threads",
       `f/default/threads?item=${item}`,
       "home",
-      `home?conversation=${home}`,
-      ...[...PAGES.slice(1), ...CONFIG].map(
-        (p) => `f/default/${p.toLowerCase()}`,
-      ),
+      "home/activity",
+      "inbox",
+      "all",
+      `all?conversation=${home}`,
+      ...[...PAGES, ...CONFIG].map((p) => `f/default/${p.toLowerCase()}`),
     ];
     for (const path of paths) {
       await test.step(`${viewport.width}px ${path}`, async () => {
         await page.goto(`./${path}`);
         await expect(page.locator("main")).toBeVisible();
-        const name = page.locator(".phone-factory");
+        const name = page.locator(".phone-title .truncate");
         if (path.includes("conversation=")) {
           // The answer's table and code, not only the question's.
           await expect(
             page.locator('[data-author="foreman"] table'),
           ).toBeVisible({ timeout: 15_000 });
           await expect(page.locator(".phone-thread-title")).toHaveText(title);
-        } else if (path.startsWith("f/") && !path.includes("item="))
+        } else if (path.endsWith("/threads"))
           await name.evaluate((e) => {
             e.textContent = "a-factory-with-a-very-long-name".repeat(3);
           });
@@ -525,16 +605,16 @@ for (const viewport of PHONES)
           page.getByRole("status").filter({ hasText: /^Loading/ }),
         ).toHaveCount(0);
         // What is long has arrived: a page still empty scrolls nowhere.
-        const feed = path === "home" || path.endsWith("/threads");
+        const feed = path === "all" || path.endsWith("/threads");
         if (feed)
-          await expect(page.locator(".phone-row").first()).toBeVisible();
+          await expect(page.locator(".thread-post").first()).toBeVisible();
         if (path.includes("item="))
           await expect(
             page.locator(".message-mine").filter({ hasText: word }),
           ).toBeVisible();
         await noSidewaysScroll(page);
         expect(
-          await overlaps(page, [".phone-header-text", ".phone-new-work"]),
+          await overlaps(page, [".phone-channel", ".phone-waiting"]),
         ).toEqual([]);
         const cut = await page
           .locator(".bottom-nav-label")
@@ -548,46 +628,39 @@ for (const viewport of PHONES)
     }
   });
 
-test("phone: the keyboard hides the navigation, and the composer meets it", async ({
+test("phone: the keyboard hides the bar, and the composer meets it", async ({
   page,
 }) => {
+  await page.goto("./inbox");
+  await expect(page.locator(".bottom-nav")).toBeVisible();
   await page.goto("./f/harbor/threads");
-  const nav = page.locator(".bottom-nav");
-  await expect(nav).toBeVisible();
+  await expect(page.locator(".bottom-nav")).toHaveCount(0);
   await page.locator(".thread-composer-input").click();
-  await expect(nav).toBeVisible();
   await page.setViewportSize({ width: 390, height: 544 });
-  await expect(nav).toHaveCount(0);
   const dock = page.locator(".thread-composer-dock");
-  await expect
-    .poll(() => dock.evaluate((e) => e.getBoundingClientRect().bottom))
-    .toBeCloseTo(544, 0);
+  const foot = () => dock.evaluate((e) => e.getBoundingClientRect().bottom);
+  await expect.poll(foot).toBeCloseTo(544, 0);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(nav).toBeVisible();
-  // The same without focus is a small window, not a keyboard.
-  await page.locator(".thread-composer-input").blur();
-  await page.setViewportSize({ width: 390, height: 544 });
-  await expect(nav).toBeVisible();
+  await expect.poll(foot).toBeCloseTo(844, 0);
 });
 
 test("phone: turned with the keyboard open, the composer still meets it", async ({
   page,
 }) => {
   await page.goto("./f/harbor/threads");
-  const nav = page.locator(".bottom-nav");
+  const keyboard = page.locator(":root[data-keyboard]");
   const field = page.locator(".thread-composer-input");
   const foot = () =>
     page
       .locator(".thread-composer-dock")
       .evaluate((e) => Math.round(e.getBoundingClientRect().bottom));
-  await expect(nav).toBeVisible();
   await field.focus();
   await page.setViewportSize({ width: 390, height: 544 });
-  await expect(nav).toHaveCount(0);
+  await expect(keyboard).toHaveCount(1);
   // On its side, its keyboard still open: no taller height was seen there.
   await page.setViewportSize({ width: 844, height: 200 });
   await expect.poll(foot).toBe(200);
-  await expect(nav).toHaveCount(0);
+  await expect(keyboard).toHaveCount(1);
   await field.fill("Typed on its side");
   const send = page.getByRole("button", { name: "Ask the Foreman" });
   await expect(send).toBeInViewport({ ratio: 1 });
@@ -596,15 +669,15 @@ test("phone: turned with the keyboard open, the composer still meets it", async 
   );
   // The keyboard closes, and opens again.
   await page.setViewportSize({ width: 844, height: 390 });
-  await expect(nav).toBeVisible();
+  await expect(keyboard).toHaveCount(0);
   await page.setViewportSize({ width: 844, height: 200 });
-  await expect(nav).toHaveCount(0);
+  await expect(keyboard).toHaveCount(1);
   // Upright again, with the keyboard, and then without.
   await page.setViewportSize({ width: 390, height: 544 });
   await expect.poll(foot).toBe(544);
-  await expect(nav).toHaveCount(0);
+  await expect(keyboard).toHaveCount(1);
   await field.blur();
-  await expect(nav).toBeVisible();
+  await expect(keyboard).toHaveCount(0);
 
   // The same in a thread at work: Stop stays in reach.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -643,7 +716,7 @@ test("phone: the layout starts below 900px", async ({ page }) => {
   ).toBeVisible();
   await expect(page.locator(".bottom-nav, .phone-header")).toHaveCount(0);
   await page.setViewportSize({ width: 899, height: 800 });
-  await expect(page.locator(".bottom-nav, .phone-header")).toHaveCount(2);
+  await expect(page.locator(".phone-header")).toHaveCount(1);
   await page.goto(thread);
   await stopAnswer(page);
 });
@@ -666,20 +739,23 @@ test("phone: solid amber marks only what waits on the Operator", async ({
   const talk = await archivedTalk(page, "harbor", "No amber here", false);
   const seen: string[] = [];
   for (const path of [
-    "default/threads",
-    `harbor/threads?conversation=${talk}`,
-    "default/activity",
-    "default/agents",
-    "default/automations",
+    "home",
+    "home/activity",
+    "f/default/threads",
+    `f/harbor/threads?conversation=${talk}`,
+    "f/default/activity",
+    "f/default/agents",
+    "f/default/automations",
   ]) {
-    await page.goto(`./f/${path}`);
-    await expect(page.locator(".phone-header").first()).toBeVisible();
-    if (path === "default/threads")
-      await expect(page.locator(".thread-pinned")).toBeVisible();
-    const amber = [
-      await colour(page, "--color-attn-dot"),
-      await colour(page, "--color-phone-attn"),
-    ];
+    await page.goto(`./${path}`);
+    await expect(
+      page.locator(".phone-header:visible, .phone-large:visible"),
+    ).toBeVisible();
+    if (path === "home")
+      await expect(page.locator(".phone-count").first()).toBeVisible();
+    if (path === "f/default/threads")
+      await expect(page.locator(".phone-waiting")).toBeVisible();
+    const amber = [await colour(page, "--color-attn-dot")];
     const places = await page.evaluate(
       (fills) =>
         [...document.querySelectorAll("body *")]
@@ -689,14 +765,17 @@ test("phone: solid amber marks only what waits on the Operator", async ({
               fills.includes(getComputedStyle(e).backgroundColor),
           )
           .map((e) => {
-            const place = e.closest(".thread-pinned, .tab-count-attention");
+            const place = e.closest(
+              ".phone-waiting, .phone-count, .bottom-nav-count",
+            );
             return place?.classList[0] ?? `not allowed: ${e.className}`;
           }),
       amber,
     );
     seen.push(...places);
   }
-  expect(seen).toContain("thread-pinned");
+  for (const place of ["phone-waiting", "phone-count", "bottom-nav-count"])
+    expect(seen).toContain(place);
   expect(seen.filter((place) => place.startsWith("not allowed"))).toEqual([]);
 });
 
@@ -706,7 +785,7 @@ test("phone: Send alone is violet, only with text, and Stop is ink", async ({
   await page.goto("./f/harbor/threads");
   const dock = page.locator(".thread-composer-dock");
   await expect(dock).toBeVisible();
-  const violet = await colour(page, "--color-phone-action");
+  const violet = await colour(page, "--color-accent-btn");
   /** The names of the dock's buttons that stand filled in a colour. */
   const filled = (foot: string, fill: string) =>
     page

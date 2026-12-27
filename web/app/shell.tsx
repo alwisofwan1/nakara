@@ -1,4 +1,3 @@
-import * as Dialog from "@radix-ui/react-dialog";
 import { ResizeHandle, SIDEBAR } from "../ui/resize-handle";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -26,9 +25,9 @@ import { Health } from "./health";
 import { PALETTE_KEY, PaletteProvider, useOpenPalette } from "./palette";
 import { Rail } from "./rail";
 import { Sidebar } from "./sidebar";
-import { PhoneHeader } from "./phone-header";
+import { PhoneBar } from "./phone-bar";
 import { useAlertsHeight, useKeyboardOpen, usePhone } from "./phone";
-import { showBottomNav } from "./phone-layout";
+import { type Place, phoneFrame, showBottomNav } from "./phone-nav";
 import { useChangeEvents } from "./live-events";
 import { NewWorkDialog } from "../features/new-work/newWork";
 import { defaultFactory } from "./runtime";
@@ -113,7 +112,7 @@ function Warnings({ slug }: { slug: string | null | undefined }) {
   );
 }
 
-/** The top bar's way into the palette; an icon on a phone. */
+/** The top bar's way into the palette. */
 function SearchButton() {
   const open = useOpenPalette();
   return (
@@ -133,23 +132,7 @@ function SearchButton() {
   );
 }
 
-/** Whether a thread is open beside the Threads feed or Home's. */
-const useThreadOpen = () => {
-  const { item, conversation } = useSearch({ strict: false }) as {
-    item?: number;
-    conversation?: number;
-  };
-  const feed = useMatches({
-    select: (matches) =>
-      matches.some(
-        ({ routeId }) => routeId === "/f/$slug/threads" || routeId === "/home",
-      ),
-  });
-  return feed && (item ?? conversation) !== undefined;
-};
-
 export function Shell({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
   const [page, setPage] = useState<PageCrumbs | null>(null);
   const crumbs = page?.crumbs ?? null;
   const newWork = useSearch({ from: "__root__" }).new === 1;
@@ -164,89 +147,58 @@ export function Shell({ children }: { children: ReactNode }) {
     ? factories.find((f) => f.slug === routeSlug)
     : undefined;
   const navigate = useNavigate();
+  // Below the drawer breakpoint every page has the phone's frame: the bar at
+  // the foot, or a header with Back (docs/specs/phone-redesign-3.md).
+  const phone = usePhone();
   const setNewWork = (show: boolean) =>
     void navigate({
       to: ".",
       search: (prev) => ({ ...prev, new: show ? 1 : undefined }),
       // The dialog leaves the page's own state as it is (phone-page-state.ts).
       state: true,
+      // On a phone Back leaves the page, never the dialog (phone-bar.tsx).
+      replace: phone,
     });
   const title = useMatches({
     select: (matches) => matches.at(-1)?.staticData.title,
   });
   const trail = crumbs ?? [{ label: title ?? "Activity" }];
-  const pageTitle = `${trail.at(-1)?.label} · ${factory.name} · Nakara`;
+  // The page that is shown, not the one that still loads.
+  const path = useMatches({ select: (matches) => matches.at(-1)?.pathname });
+  const phoneAt = useMatches({
+    select: (matches) => {
+      const last = matches.at(-1);
+      const search = (last?.search ?? {}) as Place["search"];
+      return phoneFrame({ pathname: last?.pathname ?? "/", search });
+    },
+  });
+  // Between the factory's Activity and the page: a run's Work Item.
+  const owner = trail.length > 2 ? trail.at(-2) : undefined;
+  const pageName =
+    phone && path === "/inbox" ? "Needs you" : (trail.at(-1)?.label ?? "");
+  const pageTitle = `${pageName} · ${factory.name} · Nakara`;
   useEffect(() => {
     document.title = pageTitle;
   }, [pageTitle]);
   useChangeEvents();
-  // Below the drawer breakpoint a factory's pages have the phone layout (#43):
-  // one header and a bottom navigation, or an open thread that fills the
-  // screen, at Home too. Other pages keep the top bar.
-  const phone = usePhone();
-  const threadOpen = useThreadOpen();
   const keyboard = useKeyboardOpen();
-  const fullThread = phone && threadOpen;
-  const phoneChannel = phone && !threadOpen ? channel : undefined;
-  // Wide enough for the rail, the menu button goes and its drawer closes.
-  useEffect(() => {
-    if (!phone) setOpen(false);
-  }, [phone]);
-  const drawer = (className: string) => (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger className={className} aria-label="Open navigation menu">
-        <Icon
-          name="menu"
-          className={phoneChannel ? "size-avatar" : "size-icon-rail"}
-        />
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="menu-overlay" />
-        <Dialog.Content className="mobile-drawer" aria-describedby={undefined}>
-          <Dialog.Title className="sr-only">Navigation</Dialog.Title>
-          <Rail
-            onNewWork={() => {
-              setOpen(false);
-              setNewWork(true);
-            }}
-            onNavigate={() => setOpen(false)}
-          />
-          <div className="sidebar mobile-sidebar">
-            <Dialog.Close className="ghost close-menu">Close menu</Dialog.Close>
-            <Sidebar current={slug} onNavigate={() => setOpen(false)} />
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
+  const frame = phone ? phoneAt : undefined;
   return (
     <Toaster>
       <PaletteProvider>
-        <div
-          className="shell"
-          data-phone={
-            fullThread ? "thread" : phoneChannel ? "channel" : undefined
-          }
-        >
-          {phoneChannel ? (
-            <PhoneHeader factory={phoneChannel} menu={drawer("phone-button")} />
-          ) : (
-            !fullThread && (
-              <header className="top-bar">
-                {drawer("top-bar-button menu-button")}
-                <SearchButton />
-                <button
-                  type="button"
-                  className="top-bar-button new-work"
-                  aria-label="New work"
-                  title="New work"
-                  onClick={() => setNewWork(true)}
-                >
-                  <Icon name="plus" className="size-icon-rail" />
-                </button>
-                <Health />
-              </header>
-            )
+        <div className="shell" data-phone={frame}>
+          {frame === "page" && (
+            <PhoneBar
+              title={pageName}
+              note={owner?.label ?? (slug && `#${slug}`)}
+              up={owner?.href}
+            />
+          )}
+          {!frame && (
+            <header className="top-bar">
+              <SearchButton />
+              <Health />
+            </header>
           )}
           <div className="desktop-rail">
             <Rail onNewWork={() => setNewWork(true)} />
@@ -264,7 +216,7 @@ export function Shell({ children }: { children: ReactNode }) {
               />
             </div>
             <div className="workspace">
-              {phoneChannel || fullThread ? null : channel ? (
+              {frame ? null : channel ? (
                 <ChannelHeader factory={channel} />
               ) : (
                 <header className="page-header">
@@ -296,19 +248,21 @@ export function Shell({ children }: { children: ReactNode }) {
                 </header>
               )}
               <main>
-                <Warnings slug={slug ?? (itemId || runId ? null : undefined)} />
+                {/* Over the bar, Home says these itself: a row each, and the avatar. */}
+                {frame !== "home" && frame !== "tab" && (
+                  <Warnings
+                    slug={slug ?? (itemId || runId ? null : undefined)}
+                  />
+                )}
                 <CrumbsContext.Provider value={setPage}>
                   {children}
                 </CrumbsContext.Provider>
               </main>
             </div>
           </div>
-          {channel &&
-            showBottomNav({
-              factoryPage: phone,
-              threadOpen,
-              keyboardOpen: keyboard,
-            }) && <BottomNav slug={channel.slug} />}
+          {frame && showBottomNav({ frame, keyboardOpen: keyboard }) && (
+            <BottomNav />
+          )}
           <NewWorkDialog
             slug={factory.slug}
             open={newWork}

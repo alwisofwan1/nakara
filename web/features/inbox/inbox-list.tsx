@@ -5,6 +5,7 @@ import type {
   InboxKind,
   ThreadItemDto,
 } from "../../../src/web/api.ts";
+import { usePhone } from "../../app/phone";
 import { useFactories } from "../../app/factory";
 import { Icon } from "../../ui/icons";
 import { TONE_FILL } from "../../ui/tone";
@@ -207,13 +208,19 @@ function Row({
 }) {
   const factory = useFactories().find((f) => f.slug === slug);
   const name = factory?.name ?? slug;
+  const phone = usePhone();
   return (
     <li>
       <Link
         id={`inbox-${id}`}
-        to="/inbox"
-        search={(prev) => ({ ...prev, item: id })}
-        resetScroll={false}
+        // A phone opens the thread itself, in its channel.
+        {...(phone
+          ? { to: "/f/$slug/threads", params: { slug }, search: { item: id } }
+          : {
+              to: "/inbox",
+              search: (prev) => ({ ...prev, item: id }),
+              resetScroll: false,
+            })}
         className="inbox-row"
         // The router marks the selected row: aria-current="page" for its URL.
         data-selected={selected || undefined}

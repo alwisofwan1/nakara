@@ -171,7 +171,9 @@ test("a Conversation Turn's run page names its Conversation and offers no follow
       page.getByRole("heading", { name: "Foreman turn · claude" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("navigation", { name: "Breadcrumb" }),
+      width > 390
+        ? page.getByRole("navigation", { name: "Breadcrumb" })
+        : page.locator(".phone-header"),
     ).toContainText(`Conversation: ${turn?.conversation?.title}`);
     await expect(
       page.getByRole("heading", { name: "Other turns in this Conversation" }),

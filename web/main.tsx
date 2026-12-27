@@ -6,11 +6,11 @@ import { NotFound, Pending, RouteError } from "./app/fallbacks";
 import { routeTree } from "./routeTree.gen";
 import { basePath } from "./app/runtime";
 import { applyStoredTheme } from "./app/theme";
+import { slideIn } from "./app/slide";
 import { restorePanelSizes } from "./ui/resize-handle";
 import { ApiError } from "./lib/api";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
-import "@fontsource-variable/bricolage-grotesque";
 import "./style.css";
 
 const client = new QueryClient({
@@ -27,6 +27,7 @@ const router = createRouter({
   routeTree,
   basepath: basePath || "/",
   context: { queryClient: client },
+  defaultViewTransition: slideIn,
   // Load a page's data while the pointer rests on its link; the query cache decides freshness.
   defaultPreload: "intent",
   defaultPreloadStaleTime: 0,

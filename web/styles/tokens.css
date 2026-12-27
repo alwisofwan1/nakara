@@ -67,28 +67,14 @@
   --color-log-hunk: #93c5fd;
   --color-log-bad: #ff8a8a;
   --color-scrim: light-dark(#14121c52, #0000008c);
-  /* The phone layout (#43; docs/design/phone/c-gema.html): the violet field,
-     the sheet on it, bubbles, the bottom navigation and the status card. */
+  /* Left of the phone's earlier layout: the status card and the bubbles, until
+     the thread changes (docs/specs/phone-redesign-3.md, PR 2). */
   --color-phone-field: light-dark(#5b35f0, #251a5c);
   --color-on-phone-field: #ffffff;
   --color-on-phone-field-muted: light-dark(#e6e0ff, #c9bdff);
-  --color-on-phone-field-live: #4ade80;
   --color-phone-field-selected: light-dark(#4a27d6, #33257a);
-  --color-phone-field-action: #ffffff;
-  --color-on-phone-field-action: #4a27d6;
-  --color-phone-sheet: light-dark(#ffffff, #13101f);
-  --color-phone-soft: light-dark(#f1eefc, #211c35);
-  --color-phone-composer-line: light-dark(#8d83b3, #7468a6);
-  --color-phone-accent: light-dark(#5b35f0, #a894ff);
-  --color-phone-action: light-dark(#5b35f0, #7256ff);
-  --color-bubble: var(--color-phone-action);
+  --color-bubble: light-dark(#5b35f0, #7256ff);
   --color-on-bubble: var(--color-on-accent);
-  --color-phone-attn: light-dark(var(--color-attn-dot), #38260a);
-  --color-on-phone-attn: light-dark(var(--color-on-attn), #fcd58a);
-  --color-bottom-nav: light-dark(#19142e, #2c2350);
-  --color-on-bottom-nav: light-dark(#c3bbdf, #c3b9ea);
-  --color-bottom-nav-current: #ffffff;
-  --color-on-bottom-nav-current: #19142e;
   --color-status-idle: light-dark(#19142e, #2a2342);
   --color-status-ring: light-dark(#b7a5ff, #8d77f5);
   --color-status-core-idle: #a89fc9;
@@ -99,8 +85,6 @@
   --font-mono:
     "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo,
     Consolas, monospace;
-  /* A phone's names and headings only (#43); desktop has no display font. */
-  --font-display: "Bricolage Grotesque Variable", var(--font-sans);
 
   --text-page-title: 21px;
   --text-page-title--line-height: 1.3;
@@ -153,11 +137,11 @@
   --text-mono--line-height: 1.7;
   --text-log: 12px;
   --text-log--line-height: 1.75;
-  /* The phone's roles (#43): the first five in --font-display. */
-  --text-phone-factory: 25px;
-  --text-phone-factory--line-height: 1.1;
-  --text-phone-factory--letter-spacing: -0.03em;
-  --text-phone-factory--font-weight: 700;
+  /* The phone's roles (#43). */
+  --text-phone-large: 28px;
+  --text-phone-large--line-height: 1.15;
+  --text-phone-large--letter-spacing: -0.03em;
+  --text-phone-large--font-weight: 700;
   --text-phone-status: 24px;
   --text-phone-status--line-height: 1.12;
   --text-phone-status--letter-spacing: -0.025em;
@@ -272,7 +256,6 @@
   --spacing-phone-inset: 10px;
   --spacing-phone-disc: 40px;
   --spacing-phone-chip: 34px;
-  --spacing-phone-sheet-corner: var(--radius-phone-sheet);
   --spacing-bottom-nav: 62px;
   --spacing-status-card: 118px;
   --spacing-status-card-compact: 44px;
@@ -316,6 +299,7 @@
 
   --ease-*: initial;
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-in-quart: cubic-bezier(0.5, 0, 0.75, 0);
 
   --breakpoint-panel: 1180px;
   --breakpoint-drawer: 900px;
@@ -329,6 +313,7 @@
   --duration-base: 150ms;
   --duration-toggle: 180ms;
   --duration-panel: 220ms;
+  --duration-slide: 260ms;
   --duration-enter: 280ms;
   --duration-ring: 1800ms;
   --z-sticky: 2;

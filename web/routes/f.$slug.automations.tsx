@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouterState } from "@tanstack/react-router";
 import { useCallback, useState } from "react";
 import {
   ApiError,
@@ -17,7 +17,6 @@ import { automationPrefill } from "../features/new-work/prefill";
 import { useToast } from "../app/toast";
 import { usePhone } from "../app/phone";
 import {
-  BackLabel,
   PhoneFailure,
   PhoneHead,
   PhoneSkeleton,
@@ -25,7 +24,7 @@ import {
   useFailure,
   usePageReturn,
 } from "../app/phone-page";
-import { headAction, leavePage } from "../app/phone-page-state";
+import { headAction, leavePage, leftPage } from "../app/phone-page-state";
 import { AutomationForm } from "../features/automations/automation-form";
 import {
   AutomationFacts,
@@ -67,7 +66,14 @@ function Automations() {
   const phone = usePhone();
   const { data, isError, error, refetch } = useQuery(automationsQuery(slug));
   const failure = useFailure({ data, error, refetch });
-  const [selected, setSelected] = useState<string | null>(null);
+  // On a phone, Back from an item's thread opens the details it was opened from.
+  const paneEntry = useRouterState({
+    select: ({ location }) => location.state.pane === true,
+  });
+  const [reopened] = useState(() =>
+    phone && paneEntry ? leftPage(slug, "automations") : undefined,
+  );
+  const [selected, setSelected] = useState(reopened?.open ?? null);
   const current = data?.find((automation) => automation.name === selected);
   // New automation opens the drawer empty instead of on a row.
   const [creating, setCreating] = useState(false);
@@ -169,8 +175,15 @@ function Automations() {
     phone,
     pane: creating ? "new" : current ? `automation-${current.name}` : null,
     onClose: closePane,
+    from: reopened?.open && {
+      scrollY: reopened.scrollY,
+      focus: `automation-${reopened.open}`,
+    },
   });
-  usePageReturn(slug, "automations", { phone, ready: Boolean(data) });
+  usePageReturn(slug, "automations", {
+    phone,
+    ready: Boolean(data) && !paneOpen,
+  });
   const create = () => {
     pane.leave("new-automation");
     setSelected(null);
@@ -304,19 +317,6 @@ function Automations() {
       </>
     );
   };
-  /** A phone's back link out of the pane; it needs no new page. */
-  const back = (
-    <Link
-      to="/f/$slug/automations"
-      params={{ slug }}
-      onClick={(event) => {
-        event.preventDefault();
-        pane.close();
-      }}
-    >
-      <BackLabel>Automations</BackLabel>
-    </Link>
-  );
   const runNow = (automation: Automation, className: string) => (
     <button
       type="button"
@@ -442,7 +442,7 @@ function Automations() {
               {phone ? (
                 <PhoneHead
                   label="Automations"
-                  back={back}
+                  deeper
                   main={
                     <Dialog.Title asChild>
                       <span>New automation</span>
@@ -489,7 +489,7 @@ function Automations() {
               {phone ? (
                 <PhoneHead
                   label="Automations"
-                  back={back}
+                  deeper
                   main={
                     <Dialog.Title asChild>
                       <span>{current.displayName}</span>
@@ -674,11 +674,10 @@ function Automations() {
                                 to: "/f/$slug/threads",
                                 params: { slug },
                                 search: { item: item.id },
-                                state: { from: "automations" },
-                                // The way back leads to the list.
                                 onClick: () =>
                                   leavePage(slug, "automations", {
                                     scrollY: pane.listScrollY(),
+                                    open: current.name,
                                   }),
                               }
                             : {

@@ -1,60 +1,34 @@
-/* Activity, Agents and Automations on a phone (#44): the head on the violet
-   field, the rows, forms and states on the sheet, and the bar with what is
-   unsaved. docs/design/phone/c-gema-2.html is its mockup. */
+/* Activity, Agents and Automations on a phone (#44): the head, the rows,
+   forms and states, and the bar with what is unsaved. */
 @layer components {
   @variant max-drawer {
-    /* Edge to edge: the head is violet, and each row has its own padding. */
+    /* Edge to edge: each row has its own padding. */
     main:has(.phone-head) {
       @apply max-w-none p-0;
     }
-    /* A warning over the head stands on the field, in the sheet's colour. */
     main:has(.phone-head) > .shell-alerts > .shell-alert {
       @apply m-4 mt-1;
-      background:
-        linear-gradient(var(--color-bad-soft), var(--color-bad-soft)),
-        var(--color-phone-sheet);
-      box-shadow: 0 0 0 100vmax var(--color-phone-field);
-      clip-path: inset(--spacing(-1) --spacing(-4) --spacing(-4));
     }
 
-    .phone-head,
-    .phone-choices {
-      @apply bg-phone-field text-on-phone-field;
-      z-index: var(--z-sticky);
-      padding-inline: var(--safe-left) var(--safe-right);
-    }
     .phone-head {
-      @apply relative pb-4;
-    }
-    .phone-head > * {
-      @apply px-4;
-    }
-    .phone-head-row {
-      @apply flex min-h-touch items-center gap-2;
-    }
-    .phone-head-label {
-      @apply min-w-0 flex-1 font-semibold text-control text-on-phone-field-muted;
-    }
-    .phone-head-label > :is(a, button) {
-      @apply inline-flex h-touch items-center gap-1.5 pr-2;
+      @apply flex items-start gap-3 pt-3 pb-3;
+      padding-inline: max(--spacing(4), var(--safe-left))
+        max(--spacing(4), var(--safe-right));
     }
     .phone-head-body {
-      @apply relative;
+      @apply relative min-w-0 flex-1;
     }
     .phone-head-main {
-      @apply line-clamp-2 font-display text-phone-status;
+      @apply line-clamp-2 text-phone-status;
       overflow-wrap: anywhere;
     }
     .phone-head-note {
-      @apply mt-1 font-normal text-control text-on-phone-field-muted tabular-nums;
+      @apply mt-1 font-normal text-control text-muted tabular-nums;
       overflow-wrap: anywhere;
     }
     .phone-head-main:empty,
     .phone-head-note:empty {
       display: none;
-    }
-    .phone-head :focus-visible {
-      outline-color: var(--color-on-phone-field);
     }
     /* The Foreman: the name's link covers the note and the chevron too. */
     .phone-head-body:has(.phone-head-lead) {
@@ -68,7 +42,7 @@
       outline: none;
     }
     .phone-head-lead:focus-visible::after {
-      outline: var(--stroke-indicator) solid var(--color-on-phone-field);
+      outline: var(--stroke-indicator) solid var(--color-accent);
     }
     .phone-head-chevron {
       @apply absolute top-1/2 right-4 size-avatar -translate-y-1/2 -rotate-90;
@@ -77,11 +51,11 @@
       @apply line-clamp-3;
     }
     .phone-head-tag {
-      @apply mt-2 inline-block max-w-full rounded-row bg-phone-field-selected px-inset-tag py-0.5 font-mono text-caption text-on-phone-field;
+      @apply mt-2 inline-block max-w-full rounded-row bg-hover px-inset-tag py-0.5 font-mono text-caption text-text;
     }
     /* The head's one action. Its touch height is more than its outline. */
     .phone-head-pill {
-      @apply relative inline-flex h-icon-button shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-on-phone-field-muted pr-3 pl-2.5 font-semibold text-control text-on-phone-field;
+      @apply relative inline-flex h-icon-button shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-faint pr-3 pl-2.5 font-semibold text-control text-text;
     }
     .phone-head-pill::after {
       content: "";
@@ -93,28 +67,55 @@
       );
     }
     .phone-head-pill:is(:active, [aria-pressed="true"]) {
-      @apply bg-phone-field-selected;
+      @apply bg-hover;
     }
     .phone-head-pill:disabled {
-      @apply text-on-phone-field-muted opacity-60;
+      @apply text-muted opacity-60;
     }
 
     /* The choices under the head: Activity's sources, an agent's tabs. */
     .phone-choices {
-      @apply sticky;
+      @apply sticky border-line border-b bg-bg;
       top: var(--sticky-top);
+      z-index: var(--z-sticky);
+      padding-inline: var(--safe-left) var(--safe-right);
+    }
+    /* Over the keyboard there is no room for it beside the fields. */
+    :root[data-keyboard] .phone-choices {
+      position: static;
+    }
+    .phone-choices > :is(.segmented, .phone-tabs) {
+      @apply flex h-phone-filter justify-between gap-0 rounded-none border-0 bg-transparent p-0;
+      padding-inline: var(--spacing-phone-inset);
+    }
+    .phone-choices .segmented-option,
+    .phone-tabs > button {
+      @apply isolate h-touch gap-1 self-start rounded-full border-0 px-2 pb-2 text-control text-muted;
+      @apply font-semibold;
+    }
+    .phone-choices .segmented-option::before,
+    .phone-tabs > button::before {
+      content: "";
+      @apply absolute inset-x-0 top-0 bottom-2 -z-1 rounded-full;
+    }
+    .phone-choices .segmented-option:has(:checked),
+    .phone-tabs > button[data-state="active"] {
+      @apply bg-transparent text-text shadow-none;
+    }
+    .phone-choices .segmented-option:has(:checked)::before,
+    .phone-tabs > button[data-state="active"]::before {
+      @apply bg-hover;
+    }
+    .phone-choices .segmented-option:has(:focus-visible),
+    .phone-tabs > button:focus-visible {
+      outline-color: var(--color-accent);
+      outline-offset: calc(-1 * var(--stroke-indicator));
     }
     .phone-choices .segmented-option {
       @apply min-w-touch justify-center;
     }
     .phone-choices > .phone-tabs {
       justify-content: flex-start;
-    }
-    /* Whole pixels: no hairline between the field and the sheet's corners. */
-    .phone-head::after,
-    .phone-choices::after {
-      top: calc(100% - var(--stroke-hairline));
-      clip-path: inset(0 0 var(--stroke-hairline));
     }
     .phone-tabs > button {
       @apply relative whitespace-nowrap;
@@ -141,6 +142,35 @@
       @apply mx-4 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-card border border-bad-line bg-bad-soft py-2 pr-2 pl-3.5 text-bad text-tab;
     }
 
+    /* A row of a phone's page: a disc, a title, one line of facts, tags. */
+    .phone-disc {
+      @apply mt-px flex size-phone-disc shrink-0 items-center justify-center rounded-full bg-soft text-muted text-phone-heading tabular-nums;
+    }
+    .phone-disc[data-running] {
+      box-shadow:
+        0 0 0 var(--stroke-halo) var(--color-bg),
+        0 0 0 calc(var(--stroke-halo) + var(--stroke-indicator))
+        var(--color-live);
+    }
+    .phone-row-body {
+      @apply grid min-w-0 flex-1 content-start;
+    }
+    .phone-row .thread-title {
+      @apply line-clamp-2 text-phone-row;
+      overflow-wrap: anywhere;
+    }
+    .phone-row-facts {
+      @apply mt-0.5 font-normal text-control text-muted tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    .phone-row .thread-tags {
+      @apply mt-1.5 min-w-0;
+    }
+    .phone-row .thread-tag {
+      @apply max-w-full;
+      overflow-wrap: anywhere;
+    }
+
     /* Rows: a disc, a title, facts and tags, as in the thread list. */
     .phone-item {
       @apply relative flex gap-3 px-4 py-2.5;
@@ -156,7 +186,7 @@
       row-gap: --spacing(3.5);
     }
     .phone-item .thread-tag {
-      @apply min-h-pill border-transparent bg-phone-soft px-inset-control-sm font-semibold;
+      @apply min-h-pill border-transparent bg-soft px-inset-control-sm font-semibold;
     }
     .phone-item .thread-tag[data-tone="attention"] {
       @apply border-attn-line bg-attn-soft text-attn;
@@ -206,12 +236,12 @@
       @apply mt-1.5;
     }
     .phone-disc[data-on] {
-      @apply text-phone-accent;
+      @apply text-accent;
     }
 
     /* A stage: a chevron in the discs' column, its name and its count. */
     .phone-page .stage-toggle {
-      @apply min-h-touch w-full gap-3 px-4 pt-1.5 pb-0 font-display text-phone-accent text-phone-day normal-case tracking-normal;
+      @apply min-h-touch w-full gap-3 px-4 pt-1.5 pb-0 text-accent text-phone-day normal-case tracking-normal;
     }
     .phone-page .stage-toggle > .tabular-nums {
       @apply font-sans font-semibold text-control text-muted;
@@ -227,7 +257,7 @@
     }
     .phone-page .phone-section > h2,
     .phone-page .activity-card > h2 {
-      @apply mb-1.5 font-display text-phone-heading;
+      @apply mb-1.5 text-phone-heading;
     }
     .phone-page .activity-card {
       @apply block rounded-none border-0 p-0;
@@ -248,7 +278,7 @@
       font-weight: var(--text-tab--font-weight);
     }
     .phone-page .stat-value {
-      @apply font-display text-phone-heading;
+      @apply text-phone-heading;
       grid-area: 1 / 2 / 3 / 3;
     }
     .phone-page .outcome-split {
@@ -267,7 +297,7 @@
       @apply gap-3 border-t-0 py-2.5;
     }
     .phone-page .lesson-count {
-      @apply size-phone-disc rounded-full bg-phone-soft px-0 font-display text-muted text-phone-heading;
+      @apply size-phone-disc rounded-full bg-soft px-0 text-muted text-phone-heading;
     }
     .phone-page .lesson-count[data-zero] {
       @apply bg-transparent;
@@ -279,12 +309,12 @@
       @apply text-phone-row;
     }
     .phone-page .link-button {
-      @apply inline-flex min-h-touch items-center text-control text-phone-accent;
+      @apply inline-flex min-h-touch items-center text-control text-accent;
     }
 
     /* A text that unfolds: a chevron that turns, and a finger's height. */
     .phone-page summary {
-      @apply flex min-h-touch w-max cursor-pointer list-none items-center gap-2 font-semibold text-control text-phone-accent;
+      @apply flex min-h-touch w-max cursor-pointer list-none items-center gap-2 font-semibold text-control text-accent;
     }
     .phone-page summary::-webkit-details-marker {
       display: none;
@@ -305,44 +335,18 @@
       @apply font-semibold text-text;
     }
 
-    /* A state: a drum of two still rings, a title, a sentence, a button. */
+    /* A state: an icon, a title, a sentence, a button. */
     .phone-state {
-      @apply grid justify-items-center gap-1.5 px-6 pt-6 pb-8 text-center;
+      @apply grid justify-items-center gap-1.5 px-6 pt-8 pb-8 text-center;
     }
-    .phone-state-drum {
-      @apply mb-2.5 grid size-drum place-items-center rounded-full border-phone-soft text-bottom-nav-current;
-      border-width: var(--stroke-halo);
+    .phone-state-icon {
+      @apply mb-2.5 grid size-empty-icon place-items-center rounded-full bg-soft text-muted;
     }
-    .phone-state-drum > * {
-      z-index: 1;
-      grid-area: 1 / 1;
-    }
-    .phone-state-drum::before,
-    .phone-state-drum::after {
-      content: "";
-      @apply rounded-full;
-      grid-area: 1 / 1;
-    }
-    .phone-state-drum::before {
-      @apply size-ring-3 border-status-ring;
-      border-width: var(--stroke-halo);
-    }
-    .phone-state-drum::after {
-      @apply size-phone-composer bg-bottom-nav;
-    }
-    .phone-state[data-failed] .phone-state-drum {
-      @apply border-status-core-idle text-bad;
-      border-style: dashed;
-    }
-    .phone-state[data-failed] .phone-state-drum::before {
-      @apply border-status-core-idle;
-      border-style: dashed;
-    }
-    .phone-state[data-failed] .phone-state-drum::after {
-      @apply bg-bad-soft;
+    .phone-state[data-failed] .phone-state-icon {
+      @apply bg-bad-soft text-bad;
     }
     .phone-state-title {
-      @apply font-display text-phone-status;
+      @apply text-phone-status;
     }
     .phone-state-text {
       @apply max-w-drawer text-muted;
@@ -357,7 +361,7 @@
     .phone-skeleton-lines::before,
     .phone-skeleton-lines::after {
       content: "";
-      @apply h-3 w-4/5 rounded-full bg-phone-soft;
+      @apply h-3 w-4/5 rounded-full bg-soft;
     }
     .phone-skeleton-lines::after {
       @apply h-2.5 w-2/5;

@@ -3,6 +3,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
   askInThread,
+  channelPage,
   newItem,
   overlaps,
   slowToasts,
@@ -205,8 +206,8 @@ test("phone stacking: a list with three toasts at 360px", async ({ page }) => {
   await slowToasts(page);
   await page.setViewportSize({ width: 360, height: 640 });
   await askInThread(page, "[say] A row to archive");
-  await page.getByRole("link", { name: "Back to Threads" }).click();
-  await expect(page.locator(".phone-row").first()).toBeVisible();
+  await page.getByRole("link", { name: "Back", exact: true }).click();
+  await expect(page.locator(".thread-post").first()).toBeVisible();
 
   // The last row stands fully above the dock, without and with toasts.
   const clear = async () => {
@@ -214,7 +215,7 @@ test("phone stacking: a list with three toasts at 360px", async ({ page }) => {
     await expect
       .poll(() =>
         page.evaluate(() => {
-          const rows = [...document.querySelectorAll(".phone-row")];
+          const rows = [...document.querySelectorAll(".thread-post")];
           const foot = rows.at(-1)?.getBoundingClientRect().bottom ?? 0;
           const top = [".toast", ".thread-composer-dock"].map(
             (s) =>
@@ -228,10 +229,10 @@ test("phone stacking: a list with three toasts at 360px", async ({ page }) => {
   };
   await clear();
   // The toasts of three failed archives come along from the thread.
-  await page.goBack();
+  await page.goForward();
   await threeToasts(page);
-  await page.getByRole("link", { name: "Back to Threads" }).click();
-  await expect(page.locator(".bottom-nav")).toBeVisible();
+  await page.getByRole("link", { name: "Back", exact: true }).click();
+  await expect(page.locator(".thread-panel")).toHaveCount(0);
   await expect(page.locator(".toast")).toHaveCount(3);
   await clear();
   expect(await overlaps(page, FLOATING)).toEqual([]);
@@ -239,10 +240,7 @@ test("phone stacking: a list with three toasts at 360px", async ({ page }) => {
   // A toast's Dismiss, then a page, both while toasts are still up.
   await page.getByRole("button", { name: "Dismiss" }).last().click();
   await expect(page.locator(".toast")).toHaveCount(2);
-  await page
-    .getByRole("navigation", { name: "Factory pages" })
-    .getByRole("link", { name: "Activity" })
-    .click();
+  await channelPage(page, "Activity");
   expect(await page.locator(".toast").count()).toBeGreaterThan(0);
   await expect(page).toHaveURL(/\/f\/harbor\/activity$/);
 });
@@ -447,7 +445,7 @@ test("phone stacking: toasts over the keyboard in the list and a Work Item at 36
   await page.goto(`./f/harbor/threads?conversation=${talk}`);
   await openKeyboard(page, page.getByLabel(/^Reply/));
   await threeToasts(page);
-  await page.getByRole("link", { name: "Back to Threads" }).click();
+  await page.getByRole("link", { name: "Back", exact: true }).click();
 
   const field = page.locator(".thread-composer-dock .thread-composer-input");
   const mode = page.getByRole("radiogroup", { name: "Composer" });
@@ -489,11 +487,11 @@ test("phone stacking: toasts leave a Home thread its warning, header and reply a
   test.setTimeout(90_000);
   await slowToasts(page);
   await page.setViewportSize({ width: 360, height: 640 });
-  await page.goto("./home");
+  await page.goto("./all");
   await page.getByLabel("Ask in Home").fill("@harbor [long] Keep writing");
   await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(cardOf(page)).toBeVisible();
-  // Home warns of every factory: Lighthouse has no valid definition.
+  // # all warns of every factory: Lighthouse has no valid definition.
   const warning = page.locator("main .shell-alert").first();
   await expect(warning).toBeVisible();
   await threeToasts(page);
@@ -545,7 +543,7 @@ test("phone stacking: the dock follows a bottom inset that comes and goes at 360
         ),
         real:
           height(".thread-panel .thread-foot") ||
-          height(".thread-composer-dock") + height(".bottom-nav-dock"),
+          height(".thread-composer-dock"),
       };
     });
   /** The feed's last row, against the composer; and the page, against its foot. */
@@ -553,7 +551,7 @@ test("phone stacking: the dock follows a bottom inset that comes and goes at 360
     page.evaluate(() => {
       const box = (element: Element | null | undefined) =>
         element?.getBoundingClientRect() ?? new DOMRect();
-      const rows = document.querySelectorAll(".phone-row");
+      const rows = document.querySelectorAll(".thread-post");
       const root = document.documentElement;
       return {
         covered:
@@ -577,12 +575,10 @@ test("phone stacking: the dock follows a bottom inset that comes and goes at 360
     .poll(dock)
     .toEqual({ told: before.told + 34, real: before.real + 34 });
   await expect.poll(foot).toEqual(atFoot);
-  const nav = await page
-    .locator(".bottom-nav-item")
-    .evaluateAll((items) =>
-      Math.max(...items.map((i) => i.getBoundingClientRect().bottom)),
-    );
-  expect(nav).toBeLessThanOrEqual(640 - 34);
+  const composer = await page
+    .locator(".thread-composer-dock .thread-composer")
+    .evaluate((e) => e.getBoundingClientRect().bottom);
+  expect(composer).toBeLessThanOrEqual(640 - 34);
   await inset.evaluate((style) => (style as Element).remove());
   await expect.poll(dock).toEqual(before);
   await expect.poll(foot).toEqual(atFoot);

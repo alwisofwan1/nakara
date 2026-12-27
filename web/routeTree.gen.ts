@@ -11,12 +11,14 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
+import { Route as AllRouteImport } from './routes/all'
 import { Route as HomeRouteImport } from './routes/home'
 import { Route as InboxRouteImport } from './routes/inbox'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as CConversationIdRouteImport } from './routes/c.$conversationId'
 import { Route as FactoriesNewRouteImport } from './routes/factories.new'
+import { Route as HomeActivityRouteImport } from './routes/home_.activity'
 import { Route as HomeConnectorsRouteImport } from './routes/home_.connectors'
 import { Route as ItemsItemIdRouteImport } from './routes/items.$itemId'
 import { Route as RunsIndexRouteImport } from './routes/runs.index'
@@ -42,6 +44,11 @@ const IndexRoute = IndexRouteImport.update({
 const SplatRoute = SplatRouteImport.update({
   id: '/$',
   path: '/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AllRoute = AllRouteImport.update({
+  id: '/all',
+  path: '/all',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HomeRoute = HomeRouteImport.update({
@@ -72,6 +79,11 @@ const CConversationIdRoute = CConversationIdRouteImport.update({
 const FactoriesNewRoute = FactoriesNewRouteImport.update({
   id: '/factories/new',
   path: '/factories/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HomeActivityRoute = HomeActivityRouteImport.update({
+  id: '/home_/activity',
+  path: '/home/activity',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HomeConnectorsRoute = HomeConnectorsRouteImport.update({
@@ -158,12 +170,14 @@ const FSlugAgentsNewRoute = FSlugAgentsNewRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
+  '/all': typeof AllRoute
   '/home': typeof HomeRoute
   '/inbox': typeof InboxRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/c/$conversationId': typeof CConversationIdRoute
   '/factories/new': typeof FactoriesNewRoute
+  '/home/activity': typeof HomeActivityRoute
   '/home/connectors': typeof HomeConnectorsRoute
   '/items/$itemId': typeof ItemsItemIdRoute
   '/runs/$runId': typeof RunsRunIdRoute
@@ -184,12 +198,14 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
+  '/all': typeof AllRoute
   '/home': typeof HomeRoute
   '/inbox': typeof InboxRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/c/$conversationId': typeof CConversationIdRoute
   '/factories/new': typeof FactoriesNewRoute
+  '/home/activity': typeof HomeActivityRoute
   '/home/connectors': typeof HomeConnectorsRoute
   '/items/$itemId': typeof ItemsItemIdRoute
   '/runs/$runId': typeof RunsRunIdRoute
@@ -211,12 +227,14 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
+  '/all': typeof AllRoute
   '/home': typeof HomeRoute
   '/inbox': typeof InboxRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
   '/c/$conversationId': typeof CConversationIdRoute
   '/factories/new': typeof FactoriesNewRoute
+  '/home_/activity': typeof HomeActivityRoute
   '/home_/connectors': typeof HomeConnectorsRoute
   '/items/$itemId': typeof ItemsItemIdRoute
   '/runs/$runId': typeof RunsRunIdRoute
@@ -239,12 +257,14 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/$'
+    | '/all'
     | '/home'
     | '/inbox'
     | '/settings'
     | '/setup'
     | '/c/$conversationId'
     | '/factories/new'
+    | '/home/activity'
     | '/home/connectors'
     | '/items/$itemId'
     | '/runs/$runId'
@@ -265,12 +285,14 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/$'
+    | '/all'
     | '/home'
     | '/inbox'
     | '/settings'
     | '/setup'
     | '/c/$conversationId'
     | '/factories/new'
+    | '/home/activity'
     | '/home/connectors'
     | '/items/$itemId'
     | '/runs/$runId'
@@ -291,12 +313,14 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/$'
+    | '/all'
     | '/home'
     | '/inbox'
     | '/settings'
     | '/setup'
     | '/c/$conversationId'
     | '/factories/new'
+    | '/home_/activity'
     | '/home_/connectors'
     | '/items/$itemId'
     | '/runs/$runId'
@@ -318,12 +342,14 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SplatRoute: typeof SplatRoute
+  AllRoute: typeof AllRoute
   HomeRoute: typeof HomeRoute
   InboxRoute: typeof InboxRoute
   SettingsRoute: typeof SettingsRoute
   SetupRoute: typeof SetupRoute
   CConversationIdRoute: typeof CConversationIdRoute
   FactoriesNewRoute: typeof FactoriesNewRoute
+  HomeActivityRoute: typeof HomeActivityRoute
   HomeConnectorsRoute: typeof HomeConnectorsRoute
   ItemsItemIdRoute: typeof ItemsItemIdRoute
   RunsRunIdRoute: typeof RunsRunIdRoute
@@ -356,6 +382,13 @@ declare module '@tanstack/react-router' {
       path: '/$'
       fullPath: '/$'
       preLoaderRoute: typeof SplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/all': {
+      id: '/all'
+      path: '/all'
+      fullPath: '/all'
+      preLoaderRoute: typeof AllRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/home': {
@@ -398,6 +431,13 @@ declare module '@tanstack/react-router' {
       path: '/factories/new'
       fullPath: '/factories/new'
       preLoaderRoute: typeof FactoriesNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/home_/activity': {
+      id: '/home_/activity'
+      path: '/home/activity'
+      fullPath: '/home/activity'
+      preLoaderRoute: typeof HomeActivityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/home_/connectors': {
@@ -518,12 +558,14 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SplatRoute: SplatRoute,
+  AllRoute: AllRoute,
   HomeRoute: HomeRoute,
   InboxRoute: InboxRoute,
   SettingsRoute: SettingsRoute,
   SetupRoute: SetupRoute,
   CConversationIdRoute: CConversationIdRoute,
   FactoriesNewRoute: FactoriesNewRoute,
+  HomeActivityRoute: HomeActivityRoute,
   HomeConnectorsRoute: HomeConnectorsRoute,
   ItemsItemIdRoute: ItemsItemIdRoute,
   RunsRunIdRoute: RunsRunIdRoute,

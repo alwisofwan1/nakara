@@ -177,7 +177,6 @@ function Activity() {
             key={item.id}
             slug={slug}
             item={item}
-            search={{ source, hideComplete }}
             onOpen={() =>
               leavePage(slug, "activity", {
                 scrollY: window.scrollY,
@@ -500,13 +499,10 @@ function AboutNumbers({ notes }: { notes: ReturnType<typeof numberNotes> }) {
 function PhoneItem({
   slug,
   item,
-  search,
   onOpen,
 }: {
   slug: string;
   item: ItemViewDto;
-  /** Activity's own, for the way back. */
-  search: Search;
   onOpen: () => void;
 }) {
   const disc = itemDisc(item);
@@ -529,7 +525,6 @@ function PhoneItem({
             to="/f/$slug/threads"
             params={{ slug }}
             search={{ item: item.id }}
-            state={{ from: "activity", search }}
             onClick={onOpen}
           >
             {item.title}

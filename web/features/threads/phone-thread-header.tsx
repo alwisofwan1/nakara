@@ -1,11 +1,9 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Link, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useRef } from "react";
 import { Health } from "../../app/health";
 import { useOpenPalette } from "../../app/palette";
-import { useOpenNewWork } from "../../app/phone-header";
+import { BackButton, useOpenNewWork } from "../../app/phone-bar";
 import { Icon, type IconName } from "../../ui/icons";
-import { threadBack } from "./thread-back";
 import type { ThreadMenuEntry } from "./thread-menu";
 
 const ENTRY: Record<ThreadMenuEntry, { icon: IconName; label: string }> = {
@@ -26,14 +24,11 @@ const ENTRY: Record<ThreadMenuEntry, { icon: IconName; label: string }> = {
  * a desktop. The health button shows only while something is wrong.
  */
 export function PhoneThreadHeader({
-  slug,
   title,
   facts,
   entries,
   onSelect,
 }: {
-  /** The factory's slug; null for Home. */
-  slug: string | null;
   title: string;
   facts: ReactNode;
   entries: readonly ThreadMenuEntry[];
@@ -50,22 +45,9 @@ export function PhoneThreadHeader({
     else if (entry === "new-work") newWork();
     else onSelect(entry);
   };
-  const from = useRouterState({ select: (s) => s.location.state.from });
-  const search = useRouterState({ select: (s) => s.location.state.search });
-  const { label, ...page } = threadBack({ from, search });
-  const back = { className: "phone-button", resetScroll: false };
-  const arrow = <Icon name="arrow-left" className="size-avatar" />;
   return (
     <header className="phone-header phone-thread-header">
-      {slug === null ? (
-        <Link to="/home" search={{}} aria-label="Back to Home" {...back}>
-          {arrow}
-        </Link>
-      ) : (
-        <Link {...page} params={{ slug }} aria-label={label} {...back}>
-          {arrow}
-        </Link>
-      )}
+      <BackButton />
       <div className="phone-header-text">
         <h1 className="phone-thread-title" title={title}>
           {title}

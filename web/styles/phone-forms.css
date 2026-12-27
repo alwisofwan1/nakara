@@ -8,7 +8,7 @@
     }
     .phone-page .ghost,
     .phone-confirm .ghost {
-      @apply border-phone-composer-line;
+      @apply border-faint;
     }
     .phone-save-bar > .ghost,
     .phone-save-bar > .primary {
@@ -25,7 +25,7 @@
 
     .phone-page .input,
     .phone-page .detail-row .filter-button {
-      @apply min-h-phone-field rounded-card border-phone-composer-line px-3.5 text-phone-message;
+      @apply min-h-phone-field rounded-card border-faint px-3.5 text-phone-message;
     }
     .phone-page .input.font-mono,
     .phone-page .agent-prompt-input {
@@ -78,7 +78,7 @@
     }
     .phone-page [type="checkbox"]:not([role="switch"]) {
       @apply size-avatar;
-      accent-color: var(--color-phone-accent);
+      accent-color: var(--color-accent);
     }
     .phone-page .field {
       @apply gap-1.5;
@@ -123,11 +123,11 @@
     }
 
     .phone-page .kind-pill {
-      @apply h-touch rounded-full border-phone-composer-line px-3.5 py-0 font-semibold text-muted text-tab;
+      @apply h-touch rounded-full border-faint px-3.5 py-0 font-semibold text-muted text-tab;
     }
     .phone-page .kind-pill[aria-pressed="true"] {
-      @apply border-phone-accent bg-phone-soft font-semibold text-phone-accent;
-      box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-phone-accent);
+      @apply border-accent bg-soft font-semibold text-accent;
+      box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-accent);
     }
     .phone-page .kind-pills {
       @apply gap-2 pb-1;
@@ -143,12 +143,12 @@
       inset-block: calc((var(--spacing-pill) - var(--spacing-touch)) / 2 - 1px);
     }
     .phone-page .automation-switch::after {
-      @apply size-avatar bg-phone-sheet;
+      @apply size-avatar bg-bg;
       top: var(--stroke-halo);
       left: var(--stroke-halo);
     }
     .phone-page .automation-switch:checked {
-      @apply bg-phone-accent;
+      @apply bg-accent;
     }
     .phone-page .automation-switch:checked::after {
       left: calc(100% - var(--spacing-avatar) - var(--stroke-halo));
@@ -182,7 +182,7 @@
       @apply mx-4 border-line border-b px-0;
     }
     .phone-page [role="tabpanel"] li.detail-row > a {
-      @apply flex min-h-touch items-center font-semibold text-phone-accent;
+      @apply flex min-h-touch items-center font-semibold text-accent;
     }
     .phone-page form.phone-body > .banner {
       @apply mx-4 mb-2;
@@ -217,7 +217,7 @@
       grid-column: 2 / 4;
     }
     .phone-page .recent-item {
-      @apply inline-flex min-h-touch items-center font-semibold text-phone-accent;
+      @apply inline-flex min-h-touch items-center font-semibold text-accent;
     }
   }
 }

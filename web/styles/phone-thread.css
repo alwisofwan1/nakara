@@ -42,14 +42,13 @@
         display: none;
       }
       .thread-panel {
-        @apply static h-full border-l-0 bg-phone-field;
+        @apply static h-full border-l-0 bg-bg;
       }
       .thread-panel > .phone-header {
         @apply relative shrink-0;
       }
       .thread-panel-body {
-        @apply overflow-x-hidden overflow-y-auto bg-phone-sheet px-4 pt-1;
-        border-radius: var(--radius-phone-sheet) var(--radius-phone-sheet) 0 0;
+        @apply overflow-x-hidden overflow-y-auto bg-bg px-4 pt-1;
         padding-inline: max(--spacing(4), var(--safe-left))
           max(--spacing(4), var(--safe-right));
         padding-bottom: 0;
@@ -80,7 +79,7 @@
 
       .thread-foot,
       .item-panel-foot {
-        @apply relative flex shrink-0 flex-col gap-2 border-0 bg-phone-sheet pt-2;
+        @apply relative flex shrink-0 flex-col gap-2 border-0 bg-bg pt-2;
         max-height: var(--dock-max);
         padding-inline: max(var(--spacing-phone-inset), var(--safe-left))
           max(var(--spacing-phone-inset), var(--safe-right));
@@ -94,7 +93,7 @@
         @apply grid justify-items-start gap-2;
       }
       .phone-chip {
-        @apply relative inline-flex h-phone-chip items-center gap-1 rounded-full bg-phone-soft pr-3 pl-2.5 font-semibold text-phone-accent text-tab;
+        @apply relative inline-flex h-phone-chip items-center gap-1 rounded-full bg-soft pr-3 pl-2.5 font-semibold text-accent text-tab;
       }
       /* A finger's height, though the chip is less. */
       .phone-chip::after {
@@ -161,7 +160,7 @@
         @apply items-center;
       }
       .message[data-author="foreman"] .message-name {
-        @apply font-display text-phone-accent text-phone-heading;
+        @apply text-accent text-phone-heading;
       }
       .thread-panel .message-more {
         @apply -my-1.5 size-touch;
@@ -171,7 +170,7 @@
         overflow-wrap: anywhere;
       }
       .thread-panel .markdown :not(pre) > code {
-        @apply border-0 bg-phone-soft;
+        @apply border-0 bg-soft;
       }
       .thread-panel .bubble .markdown :not(pre) > code {
         @apply bg-phone-field-selected;

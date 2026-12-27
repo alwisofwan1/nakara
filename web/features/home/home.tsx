@@ -15,6 +15,7 @@ import {
 } from "react";
 import { useFactories } from "../../app/factory";
 import { useDocked, usePhone } from "../../app/phone";
+import { ChannelBar } from "../threads/channel-bar";
 import { useComposerTall } from "../threads/use-composer-tall";
 import {
   archivedHomeConversationsQuery,
@@ -63,6 +64,7 @@ export function Home({ selected }: { selected: number | undefined }) {
   // The confirmation of Delete all archived (#237).
   const [deleting, setDeleting] = useState(false);
   const navigate = useNavigate();
+  const phone = usePhone();
   // Chat order, as the Threads feed (#230): oldest at the top, the newest by
   // the composer, each where it began.
   const days =
@@ -101,6 +103,19 @@ export function Home({ selected }: { selected: number | undefined }) {
   return (
     <div className="threads" data-selected={anchor ? "" : undefined}>
       <section className="thread-column" aria-labelledby="home-heading">
+        {phone && (
+          <ChannelBar
+            name="all"
+            description="Ask across factories: @mention a factory's Foreman, or type /report."
+            state={{ text: "Every factory, and the daily digest" }}
+            filter={view}
+            filters={[
+              { value: "feed", label: "Conversations", count: total },
+              { value: "archived", label: "Archived", count: archived.length },
+            ]}
+            onFilter={setView}
+          />
+        )}
         <header className="home-header">
           <Icon name="home" className="size-icon text-muted" />
           <h1 id="home-heading" className="home-title">
@@ -110,7 +125,7 @@ export function Home({ selected }: { selected: number | undefined }) {
             Ask across factories: @mention a factory's Foreman, or type /report.
           </p>
         </header>
-        {(view === "archived" || archived.length > 0) && (
+        {!phone && (view === "archived" || archived.length > 0) && (
           <div className="thread-filter">
             <Segmented<"feed" | "archived">
               label="Show"
@@ -153,7 +168,7 @@ export function Home({ selected }: { selected: number | undefined }) {
               beginning={
                 <>
                   <h2 className="thread-beginning-title">
-                    This is the very beginning of Home
+                    This is the very beginning of {phone ? "# all" : "Home"}
                   </h2>
                   <p className="thread-beginning-text">
                     Conversations across factories, and the daily digest.
@@ -215,7 +230,11 @@ export function Home({ selected }: { selected: number | undefined }) {
         onOpenChange={setDeleting}
         onDeleted={(ids) => {
           if (selected !== undefined && ids.includes(selected))
-            void navigate({ to: "/home", search: {}, resetScroll: false });
+            void navigate({
+              to: phone ? "/all" : "/home",
+              search: {},
+              resetScroll: false,
+            });
         }}
       />
     </div>
@@ -244,7 +263,7 @@ function HomeComposer({ above }: { above?: ReactNode }) {
       attachments.clear();
       void client.invalidateQueries({ queryKey: ["conversations"] });
       void navigate({
-        to: "/home",
+        to: phone ? "/all" : "/home",
         search: { conversation: conversation.id },
         resetScroll: false,
       });

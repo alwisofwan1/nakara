@@ -4,7 +4,7 @@ import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { reloadHarbor, test } from "./harbor.ts";
-import { asksAgain, overlaps, slowToasts } from "./phone.ts";
+import { asksAgain, overlaps, slowToasts, within } from "./phone.ts";
 
 test.describe.configure({ timeout: 90_000 });
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -427,7 +427,6 @@ test("phone stacking: the save bar, three toasts and the keyboard at 360px", asy
   const parts = [
     ".phone-header",
     ".phone-save-bar",
-    ".bottom-nav",
     ".toast:nth-last-child(1 of .toast)",
   ];
   await slowToasts(page);
@@ -446,8 +445,7 @@ test("phone stacking: the save bar, three toasts and the keyboard at 360px", asy
     await expect(page.locator(".toast")).toHaveCount(count);
     await expect(toggle).toBeEnabled();
   }
-  const pages = page.getByRole("navigation", { name: "Factory pages" });
-  await pages.getByRole("link", { name: "Agents" }).click();
+  await within(page, "/f/harbor/agents");
   await page.getByRole("link", { name: "review", exact: true }).click();
   const prompt = page.getByRole("textbox", { name: "Prompt" });
   await prompt.fill("Saved beside three toasts.");
@@ -463,24 +461,22 @@ test("phone stacking: the save bar, three toasts and the keyboard at 360px", asy
   });
   await expect
     .poll(() =>
-      page
-        .locator(".bottom-nav")
-        .evaluate((nav) => nav.getBoundingClientRect().bottom),
+      bar(page)
+        .getByRole("button", { name: "Save changes" })
+        .evaluate((save) => save.getBoundingClientRect().bottom),
     )
     .toBeLessThanOrEqual(640 - 34);
   await whole();
   await inset.evaluate((style) => (style as Element).remove());
   await whole();
 
-  // The keyboard takes 300px: the bar stands on it, without the navigation.
+  // The keyboard takes 300px: the bar stands on it.
   await prompt.focus();
   await page.setViewportSize({ width: 360, height: 340 });
   await expect(page.locator(":root[data-keyboard]")).toHaveCount(1);
-  await expect(page.locator(".bottom-nav")).toBeHidden();
   await expect(bar(page)).toBeInViewport({ ratio: 1 });
   await expect.poll(() => overlaps(page, parts)).toEqual([]);
   await page.setViewportSize({ width: 360, height: 640 });
-  await expect(page.locator(".bottom-nav")).toBeVisible();
 
   await expect(page.locator(".toast")).toHaveCount(3);
   await bar(page).getByRole("button", { name: "Save changes" }).click();

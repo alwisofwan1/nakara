@@ -2,6 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, type KeyboardEvent, useId, useState } from "react";
+import { usePhone } from "../../app/phone";
 import { createWork, type NewWork, newWorkQuery } from "../../lib/api";
 import { type Prefill, prefillValues } from "./prefill";
 
@@ -35,16 +36,27 @@ export function NewWorkDialog({
               ✕
             </Dialog.Close>
           </div>
-          <NewWorkBody slug={slug} prefill={prefill} />
+          <NewWorkBody
+            slug={slug}
+            prefill={prefill}
+            onClose={() => onOpenChange(false)}
+          />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function NewWorkBody({ slug, prefill }: { slug: string; prefill?: Prefill }) {
+interface BodyProps {
+  slug: string;
+  prefill?: Prefill | undefined;
+  onClose: () => void;
+}
+
+function NewWorkBody(props: BodyProps) {
+  const { slug } = props;
   const { data, error } = useQuery(newWorkQuery(slug));
-  if (data) return <NewWorkForm slug={slug} options={data} prefill={prefill} />;
+  if (data) return <NewWorkForm {...props} options={data} />;
   return (
     <p className="modal-body" role="status">
       {error ? error.message : "Loading…"}
@@ -56,11 +68,8 @@ function NewWorkForm({
   slug,
   options,
   prefill,
-}: {
-  slug: string;
-  options: Options;
-  prefill?: Prefill;
-}) {
+  onClose,
+}: BodyProps & { options: Options }) {
   const listId = useId();
   const [initial] = useState(() =>
     prefill
@@ -83,15 +92,26 @@ function NewWorkForm({
   // Only a `when_asked` factory lets the item choose; `always` asks for it anyway.
   const [spec, setSpec] = useState(false);
   const navigate = useNavigate();
+  const phone = usePhone();
   const create = useMutation({
     mutationFn: (json: NewWork) => createWork(slug, json),
-    // Dropping the search params also closes this modal.
-    onSuccess: ({ id }) =>
-      navigate({
+    onSuccess: ({ id }) => {
+      if (phone) {
+        // The page under the modal is what Back returns to.
+        onClose();
+        return navigate({
+          to: "/f/$slug/threads",
+          params: { slug },
+          search: { item: id },
+        });
+      }
+      // Dropping the search params also closes this modal.
+      return navigate({
         to: "/items/$itemId",
         params: { itemId: String(id) },
         search: {},
-      }),
+      });
+    },
   });
   const importing = issueUrl.trim() !== "";
 

@@ -1,4 +1,4 @@
-/* The app shell: top bar, rail, frame, sidebar, channel header and the phone drawer. */
+/* The app shell: top bar, rail, frame, sidebar and channel header. */
 @layer base {
   /* Whether the phone layout applies (#43), for the client: web/app/phone.ts. */
   :root {
@@ -27,16 +27,7 @@
     z-index: var(--z-sticky);
     grid-column: 1 / -1;
   }
-  .top-bar-button {
-    @apply hidden size-tile items-center justify-center rounded-full text-muted;
-  }
-  .top-bar-button:hover {
-    @apply bg-hover text-text;
-  }
-  .top-bar-button.new-work {
-    @apply bg-accent-btn text-on-accent;
-  }
-  /* The top bar's search, centred; an icon button on a phone. */
+  /* The top bar's search, centred. */
   .top-bar-search {
     @apply flex flex-1 justify-center;
   }
@@ -380,28 +371,6 @@
     @apply mx-auto max-w-content px-8 py-6;
     overflow-wrap: anywhere;
   }
-  .menu-overlay {
-    @apply fixed inset-0 bg-scrim;
-    z-index: var(--z-nav-scrim);
-    animation: fade-in var(--duration-panel) var(--ease-out-quart);
-  }
-  /* Below the drawer breakpoint the rail and sidebar slide in as one. */
-  .mobile-drawer {
-    @apply fixed inset-y-0 left-0 flex bg-chrome shadow-overlay;
-    z-index: var(--z-nav);
-    width: min(calc(var(--spacing-rail) + var(--spacing-drawer)), 90vw);
-    /* Slides in from the left edge and settles, with no overshoot (D7). */
-    animation: drawer-in var(--duration-panel) var(--ease-out-quart);
-  }
-  .mobile-drawer .rail {
-    @apply pt-3;
-  }
-  .mobile-sidebar {
-    @apply min-w-0 flex-1;
-  }
-  .close-menu {
-    align-self: flex-end;
-  }
   /* A section's "+" shows on hover or focus where there is a pointer. */
   @media (hover: hover) {
     .sidebar-heading .reveal {
@@ -417,22 +386,9 @@
     .shell {
       grid-template-columns: minmax(0, 1fr);
     }
+    .health-label,
     .desktop-rail,
     .sidebar-column {
-      display: none;
-    }
-    .top-bar-button {
-      display: flex;
-    }
-    .top-bar-search {
-      @apply justify-end;
-    }
-    .search-button {
-      @apply size-control justify-center rounded-full border-0 bg-transparent p-0;
-    }
-    .search-label,
-    .search-kbd,
-    .health-label {
       display: none;
     }
     .frame {
@@ -447,10 +403,5 @@
     main {
       @apply px-4;
     }
-  }
-}
-@keyframes drawer-in {
-  from {
-    translate: -100% 0;
   }
 }

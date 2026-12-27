@@ -252,32 +252,17 @@ test("shell, live status, legacy navigation and mobile menu @proxy @dev", async 
   await expect(await systemStatus(page)).toContainText("Slots · 1/2 busy");
   await page.keyboard.press("Escape");
   await expect(page.locator(".desktop-sidebar")).toHaveCSS("width", "256px");
-  await page.goto("./");
   await page.setViewportSize({ width: 390, height: 844 });
-  const trigger = page.getByRole("button", { name: "Open navigation menu" });
-  await expect(trigger).toBeVisible();
+  await page.goto("./");
+  await expect(page).toHaveURL(/\/home$/);
+  const channels = page.getByRole("navigation", { name: "Factories" });
+  await expect(channels).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("mobile.png"),
     fullPage: true,
   });
-  await trigger.click();
-  const dialog = page.getByRole("dialog", { name: "Navigation" });
-  await expect(dialog).toBeVisible();
-  // Status lives in the top bar now, not in the drawer.
-  await expect(dialog.locator("footer")).toHaveCount(0);
-  await expect(
-    dialog.getByRole("navigation", { name: "Factories" }),
-  ).toBeVisible();
-  await page.screenshot({
-    path: testInfo.outputPath("mobile-menu.png"),
-    fullPage: true,
-  });
-  await dialog.getByRole("link", { name: "default", exact: true }).click();
-  await expect(dialog).toBeHidden();
-  await trigger.click();
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-  await expect(trigger).toBeFocused();
+  await channels.getByRole("link", { name: /^default/ }).click();
+  await expect(page).toHaveURL(/\/f\/default\/threads$/);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -670,17 +655,10 @@ test("app shell: rail badges, current page, New work and the theme switch", asyn
   await expect(root).toHaveAttribute("data-theme", "light");
   await page.screenshot({ path: testInfo.outputPath("shell-light.png") });
 
-  // Narrow, the rail and sidebar are one drawer behind the menu button.
+  // Narrow, the rail and sidebar are the bar, Home and the channel's details.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(rail).toBeHidden();
-  await page.getByRole("button", { name: "Open navigation menu" }).click();
-  const drawer = page.getByRole("dialog", { name: "Navigation" });
-  await drawer
-    .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: "Inbox", exact: true })
-    .click();
-  await expect(drawer).toBeHidden();
-  await expect(page).toHaveURL(/\/inbox(\?item=\d+)?$/);
+  await expect(page.locator(".desktop-rail")).toBeHidden();
+  await page.goto("./home");
   await page.getByRole("button", { name: "New work", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "New work" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -690,11 +668,9 @@ test("app shell: rail badges, current page, New work and the theme switch", asyn
     ),
   ).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("shell-390.png") });
-  // Widening closes an open drawer.
-  await page.getByRole("button", { name: "Open navigation menu" }).click();
-  await expect(drawer).toBeVisible();
+  // Widening brings them back.
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(drawer).toBeHidden();
+  await expect(page.locator(".desktop-rail")).toBeVisible();
 });
 
 test("sidebar: factories as channels, agents at work; status in the top bar", async ({
@@ -886,15 +862,15 @@ test("channel header: one row of daily tabs, Configure for the rest, phone scrol
   await expect(page).toHaveURL(/\/f\/default\/blueprint$/);
   await expect(configure).toHaveAttribute("data-active", "true");
 
-  // On a phone the tabs are the bottom navigation, which never scrolls (#43).
+  // On a phone the tabs are in the channel's details.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./f/default/activity");
   await expect(page.locator(".channel-tabs")).toHaveCount(0);
-  const nav = page.getByRole("navigation", { name: "Factory pages" });
-  await expect(nav.getByRole("link")).toHaveCount(4);
-  expect(await nav.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
-    false,
-  );
+  await page.goto("./f/default/threads");
+  await page.getByRole("button", { name: /^# default/ }).click();
+  await expect(
+    page.getByRole("navigation", { name: "Factory pages" }).getByRole("link"),
+  ).toHaveCount(8);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -981,7 +957,8 @@ test("palette: Ctrl K and Cmd K, filter, keyboard choice and Escape", async ({
 
   // On a phone: the search icon, the same choices, no sideways scroll.
   await page.setViewportSize({ width: 390, height: 844 });
-  await search.click();
+  await page.goto("./home");
+  await page.getByRole("button", { name: "Search or jump to" }).click();
   await expect(palette).toBeVisible();
   await input.fill("setup");
   await expect(active).toContainText("Setup");
@@ -1216,7 +1193,7 @@ test("threads: feed, panel, composer and one at a time on a phone", async ({
     )
     .toBe(true);
   await page.screenshot({ path: testInfo.outputPath("threads-390-panel.png") });
-  await panel.getByRole("link", { name: "Threads" }).click();
+  await panel.getByRole("link", { name: "Back", exact: true }).click();
   await expect(panel).toHaveCount(0);
   await expect(post).toBeVisible();
   await expect

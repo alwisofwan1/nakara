@@ -30,25 +30,12 @@ const overflowing = (page: Page) =>
     return out.slice(0, 5);
   });
 
-test("drawer: opens from the menu, closes on scrim, Escape and navigation", async ({
+test("the shell on a phone: no rail, no sidebar, and a frame to the edge", async ({
   page,
-}, testInfo) => {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./inbox");
-
-  // The top bar: menu, a 34px search icon and a compact New work button.
-  const trigger = page.getByRole("button", { name: "Open navigation menu" });
-  const search = page.getByRole("button", {
-    name: "Search or jump to",
-    exact: true,
-  });
-  await expect(trigger).toBeVisible();
-  const box = await search.boundingBox();
-  expect([box?.width, box?.height]).toEqual([34, 34]);
-  await expect(page.getByRole("button", { name: "New work" })).toBeVisible();
-  // The rail and sidebar are off-canvas, and the frame loses its radius.
+  await expect(page.locator(".bottom-nav")).toBeVisible();
   await expect(page.locator(".desktop-rail")).toBeHidden();
   await expect(page.locator(".sidebar-column")).toBeHidden();
   const frame = await page
@@ -58,55 +45,10 @@ test("drawer: opens from the menu, closes on scrim, Escape and navigation", asyn
       getComputedStyle(el).marginRight,
     ]);
   expect(frame).toEqual(["0px", "0px"]);
-
-  // Opening: the drawer lies within the screen and holds the focus.
-  const drawer = page.getByRole("dialog", { name: "Navigation" });
-  await trigger.click();
-  await expect(drawer).toBeVisible();
-  // Once it has slid in.
-  await expect.poll(async () => (await drawer.boundingBox())?.x).toBe(0);
-  const area = await drawer.boundingBox();
-  expect((area?.x ?? 0) + (area?.width ?? 0)).toBeLessThanOrEqual(390);
-  await expect(drawer.getByRole("navigation", { name: "Main" })).toBeVisible();
-  await expect(
-    drawer.getByRole("navigation", { name: "Factories" }),
-  ).toBeVisible();
-  expect(
-    await drawer.evaluate((el) => el.contains(document.activeElement)),
-  ).toBe(true);
-  await page.screenshot({ path: testInfo.outputPath("drawer-390.png") });
-
-  // A tap on the scrim closes it, and focus returns to the menu button.
-  await page.mouse.click(380, 420);
-  await expect(drawer).toHaveCount(0);
-  await expect(trigger).toBeFocused();
-
-  // Escape closes it.
-  await trigger.click();
-  await expect(drawer).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(drawer).toHaveCount(0);
-
-  // Navigating closes it: a rail page, then a factory.
-  await trigger.click();
-  await drawer.getByRole("link", { name: "Runs" }).click();
-  await expect(page).toHaveURL(/\/runs$/);
-  await expect(drawer).toHaveCount(0);
-  await trigger.click();
-  await drawer
-    .getByRole("navigation", { name: "Factories" })
-    .getByRole("link", { name: "harbor", exact: true })
-    .click();
-  await expect(page).toHaveURL(/\/f\/harbor\/threads$/);
-  await expect(drawer).toHaveCount(0);
-
-  // Wide again, the menu button hides and the rail returns.
-  await trigger.click();
+  // Wide again, the rail returns.
   await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(drawer).toHaveCount(0);
-  await expect(trigger).toBeHidden();
+  await expect(page.locator(".bottom-nav")).toHaveCount(0);
   await expect(page.locator(".desktop-rail")).toBeVisible();
-  expect(errors).toEqual([]);
 });
 
 test("no page scrolls or spills sideways at 390px", async ({
@@ -123,6 +65,9 @@ test("no page scrolls or spills sideways at 390px", async ({
   ).id;
   const { runs } = await (await page.request.get("./api/runs")).json();
   const pages = [
+    "home",
+    "all",
+    "home/activity",
     "inbox",
     "runs",
     `runs/${runs[0].id}`,
