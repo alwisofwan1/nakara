@@ -56,7 +56,7 @@ One defect in today's code matters here: when a factory is deleted, a link to on
 17. Parallel parts use the same queue as all other work. There is no separate allowance for them.
 18. When more runs are ready than there are slots, the oldest queued run starts first. An item whose run waits for a slot shows **Queued**, not **Working**.
 19. When a factory reaches its Daily Budget, its parts start no new Run until 00:00 UTC or until the Operator raises the cap. The Inbox shows this, as today. Parts in other factories go on.
-20. **The day can end above the cap.** Runs in progress finish, and their cost counts only when they end. The excess is at most what those runs cost after the cap was reached. More slots in use make a larger excess possible. This is today's rule, and the Operator chose to keep it.
+20. **The day can end above the cap.** Runs in progress finish, and their cost counts only when they end. The excess is at most the full cost of the run that reached the cap and of the runs in progress at that moment. More slots in use make a larger excess possible. This is today's rule, and the Operator chose to keep it.
 21. Each part has its own Budget and run limit, copied at creation. Eight parts can together spend up to eight Budgets. Parallel work shortens waiting; it is not automatically cheaper.
 
 ## Technical design (part 1)
@@ -111,7 +111,7 @@ An item that waits for itself never starts in the old release, so a rollback can
 - `goOnWithout(id, otherId)` deletes one unreleased link. When every remaining link has merged, or none remains, it sets `released_at` on the rest and returns `released: true`.
 - Remove `WorkItem.waits_for`. Update its readers: `linkOf` (`src/web/items.ts:545`) and the Conversation snapshot (`src/orchestrator/conversation-runner.ts:461`), where `waitsFor` becomes `number[]` with the unmerged ids (`src/mcp/types.ts:83`).
 
-`deleteFactory` (`src/db/factories.ts:137`) deletes the link rows whose `item_id` belongs to the factory, before it deletes the items. It keeps rows of other factories' items that point at the deleted ones. Those now count as closed, so the waiting item asks instead of starting.
+`deleteFactory` (`src/db/factories.ts:140`) deletes the link rows whose `item_id` belongs to the factory, before it deletes the items. It keeps rows of other factories' items that point at the deleted ones. Those now count as closed, so the waiting item asks instead of starting.
 
 ### Delivery: `src/orchestrator/links.ts`
 
@@ -156,7 +156,7 @@ export function offerWaits(
 - The reason names the entry and the bad value, so the Foreman can correct its call.
 - Use this one function in all four places: the `offer_work_item` tool, `readOffer` (`conversation-runner.ts:1315`), the draft body of the API (`src/web/conversations.ts:180`; invalid input returns 400, as its other fields do), and `makeWorkItems`.
 - Add `waitsFor` to the `waiting` entries, to `WorkItemOffer`, to `WorkDraft`, to `WorkItemDraft` (`web/lib/api.ts:544`), and to the mappers in `conversation-thread.tsx:609` and `src/intake/chat-answers.ts:218`. The first entry has no such field. Raise both list limits from 3 to `MAX_OFFERED - 1`.
-- Web code cannot import `src/domain` values. The conversation API therefore does not need to send resolved links: the card uses a small pure function for the default (see UI).
+- Web code cannot import values from `src/domain`. The draft card gets its own small pure function for the default (see UI); the server still checks every offer.
 - An older release ignores `waitsFor` and reads a chain. A chain waits at least as long as the graph, so this is safe.
 
 `makeWorkItems` replaces `made.at(-1)` with the ids at the offered positions, and passes `link_group`. It sets the group on the first item before it creates the second. All factories, repositories and links are checked before the first item is created, as today. If a creation fails midway, the items already made stay, as today; each has all its links, so none can start early.
@@ -169,8 +169,8 @@ Replace `DELETE /items/:id/waits-for` with `DELETE /items/:id/waits-for/:other`.
 
 - 404: the item does not exist. 409: it is closed, or has no unreleased link to `:other`.
 - In one transaction: call `goOnWithout`; set `active` when released; record a `human_message` that names the dropped dependency and those it still waits for.
-- When no closed dependency remains, answer the pending question, if any, with "Go on without <label>". Follow `raiseReviewLimit` (`src/orchestrator/human-input.ts:509`). Otherwise the item keeps asking a question that is already settled.
-- While the item is still held, the message stays pending and starts no Run. The Foreman reads it at the first turn.
+- When no closed dependency remains, answer the pending question, if any, with "Go on without <label>". Follow the pattern at `src/orchestrator/human-input.ts:509`. Otherwise the item keeps asking a question that is already settled.
+- When only open dependencies remain, the message stays pending and starts no Run. The Foreman reads it at its first turn after release. When another closed dependency remains, the Foreman may take a turn, but Policy still refuses agent runs.
 
 ### UI (simple text; the graph view is part 3)
 
