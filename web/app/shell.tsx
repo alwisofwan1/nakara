@@ -168,6 +168,8 @@ export function Shell({ children }: { children: ReactNode }) {
     void navigate({
       to: ".",
       search: (prev) => ({ ...prev, new: show ? 1 : undefined }),
+      // The dialog leaves the page's own state as it is (phone-page-state.ts).
+      state: true,
     });
   const title = useMatches({
     select: (matches) => matches.at(-1)?.staticData.title,

@@ -268,7 +268,10 @@
     @apply flex flex-wrap items-start gap-4 border-line border-b py-4;
   }
   .detail-row dt {
-    @apply w-sidebar;
+    @apply grid w-sidebar gap-1;
+  }
+  .detail-label {
+    @apply flex items-center gap-2 text-muted;
   }
   .detail-row dd {
     flex: 1;

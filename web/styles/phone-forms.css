@@ -1,0 +1,223 @@
+/* Fields, buttons and switches on the pages of phone-pages.css (#44). The
+   same parts on every other page keep their look: each rule names the page. */
+@layer components {
+  @variant max-drawer {
+    .phone-page :is(.primary, .ghost, .danger, .danger-solid),
+    .phone-confirm .modal-foot > button {
+      @apply inline-flex min-h-phone-action items-center justify-center gap-2 rounded-full px-5 py-0 font-semibold text-body;
+    }
+    .phone-page .ghost,
+    .phone-confirm .ghost {
+      @apply border-phone-composer-line;
+    }
+    .phone-save-bar > .ghost,
+    .phone-save-bar > .primary {
+      @apply shrink-0 px-4;
+    }
+    /* Side by side, each half the width. */
+    .phone-page .form-actions > *,
+    .phone-confirm .modal-foot > button {
+      flex: 1;
+    }
+    .phone-confirm .icon-button {
+      @apply size-touch;
+    }
+
+    .phone-page .input,
+    .phone-page .detail-row .filter-button {
+      @apply min-h-phone-field rounded-card border-phone-composer-line px-3.5 text-phone-message;
+    }
+    .phone-page .input.font-mono,
+    .phone-page .agent-prompt-input {
+      @apply font-mono;
+    }
+    .phone-page textarea.input {
+      @apply block py-3;
+    }
+    /* A select's chevron, drawn: the browser's own stands on the edge. */
+    .phone-page select.input {
+      @apply pr-10;
+      appearance: none;
+      background-image:
+        linear-gradient(
+          45deg,
+          transparent 40%,
+          currentColor 40% 62%,
+          transparent 62%
+        ),
+        linear-gradient(
+          -45deg,
+          transparent 40%,
+          currentColor 40% 62%,
+          transparent 62%
+        );
+      background-position:
+        right --spacing(5) center,
+        right --spacing(3.5) center;
+      background-size: --spacing(1.5) --spacing(1.5);
+      background-repeat: no-repeat;
+    }
+    .phone-page .input::placeholder {
+      @apply text-muted;
+    }
+    .phone-page .detail-row .filter-button {
+      @apply w-full;
+    }
+    .phone-page .detail-row .filter-button > svg {
+      @apply ml-auto size-icon-rail;
+    }
+    /* iOS zooms the page for a smaller field; the picker opens over the page. */
+    body:has(.phone-page) .model-picker input {
+      @apply text-phone-message;
+    }
+    body:has(.phone-page) .model-picker button {
+      @apply min-h-touch min-w-touch;
+    }
+    .phone-page fieldset label:has(> [type="checkbox"]) {
+      @apply min-h-touch min-w-touch gap-2 text-body;
+    }
+    .phone-page [type="checkbox"]:not([role="switch"]) {
+      @apply size-avatar;
+      accent-color: var(--color-phone-accent);
+    }
+    .phone-page .field {
+      @apply gap-1.5;
+    }
+    .phone-page .field-label {
+      @apply flex-wrap gap-y-0 text-tab;
+      @apply font-semibold;
+    }
+    .phone-page .pane-heading {
+      @apply mb-1.5 text-tab text-text normal-case;
+      @apply font-semibold;
+    }
+
+    /* A labelled row: the label, the field, then the hint. */
+    .phone-page .detail-row {
+      @apply grid gap-1.5 border-b-0 px-4 py-2.5;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .phone-page .detail-row > dt {
+      display: contents;
+    }
+    .phone-page .detail-label {
+      @apply text-tab text-text;
+      @apply font-semibold;
+    }
+    .phone-page .detail-row > dt > .field-hint {
+      order: 1;
+    }
+    .phone-page .agent-chip {
+      @apply bg-transparent p-0 font-normal text-meta text-muted;
+    }
+    .phone-page .detail-row[data-plain] {
+      @apply grid-cols-3 py-1 text-tab;
+      @apply font-normal;
+    }
+    .phone-page .detail-row[data-plain] .detail-label {
+      @apply text-muted;
+      @apply font-normal;
+    }
+    .phone-page .detail-row[data-plain] > dd {
+      grid-column: 2 / 4;
+    }
+
+    .phone-page .kind-pill {
+      @apply h-touch rounded-full border-phone-composer-line px-3.5 py-0 font-semibold text-muted text-tab;
+    }
+    .phone-page .kind-pill[aria-pressed="true"] {
+      @apply border-phone-accent bg-phone-soft font-semibold text-phone-accent;
+      box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-phone-accent);
+    }
+    .phone-page fieldset:has(.kind-pill) {
+      @apply gap-2;
+    }
+
+    /* Over the row's own link, with a finger's height around it. */
+    .phone-page .automation-switch {
+      @apply z-1 h-pill w-switch shrink-0 rounded-full;
+    }
+    .phone-page .automation-switch::before {
+      content: "";
+      @apply absolute inset-x-0;
+      inset-block: calc((var(--spacing-pill) - var(--spacing-touch)) / 2 - 1px);
+    }
+    .phone-page .automation-switch::after {
+      @apply size-avatar bg-phone-sheet;
+      top: var(--stroke-halo);
+      left: var(--stroke-halo);
+    }
+    .phone-page .automation-switch:checked {
+      @apply bg-phone-accent;
+    }
+    .phone-page .automation-switch:checked::after {
+      left: calc(100% - var(--spacing-avatar) - var(--stroke-halo));
+    }
+    .phone-page .switch-label {
+      @apply min-h-phone-field flex-row-reverse justify-between font-semibold;
+    }
+
+    .phone-page .danger-zone {
+      @apply mx-4 mt-3 rounded-none border-0 border-bad-line border-t px-0 pt-4;
+    }
+    .phone-page .danger-zone p {
+      min-width: 100%;
+    }
+
+    /* An agent's page: what the form must say, then the open tab. */
+    .phone-notices > * {
+      @apply mx-4 mt-2 mb-0;
+    }
+    .phone-notices > .bg-soft {
+      @apply bg-transparent p-0 text-muted;
+    }
+    .phone-page [role="tabpanel"] > :is(.field, .text-muted),
+    .phone-page form.phone-body > .field {
+      @apply px-4 py-2.5;
+    }
+    .phone-page [role="tabpanel"] {
+      @apply py-0;
+    }
+    .phone-page [role="tabpanel"] li.detail-row {
+      @apply mx-4 border-line border-b px-0;
+    }
+    .phone-page [role="tabpanel"] li.detail-row > a {
+      @apply flex min-h-touch items-center font-semibold text-phone-accent;
+    }
+    .phone-page form.phone-body > .banner {
+      @apply mx-4 mb-2;
+    }
+
+    /* An automation's details, in place of the list. */
+    .phone-page .automations-layout {
+      display: block;
+    }
+    .phone-page .automation-pane {
+      @apply block rounded-none border-0 p-0;
+      overflow: visible;
+    }
+    .phone-page .automation-pane > :not(.phone-head) {
+      @apply mx-auto px-4 py-2.5;
+      max-width: calc(var(--spacing-message) + 2 * --spacing(4));
+    }
+    .phone-page .automation-pane > footer {
+      @apply px-4 pt-4;
+    }
+    .phone-page .automation-pane > .phone-head + * {
+      @apply mt-2;
+    }
+    .phone-enabled {
+      @apply flex min-h-phone-field items-center justify-between gap-3 font-semibold text-body;
+    }
+    .phone-page .automation-settings {
+      @apply grid-cols-3 text-tab;
+      @apply font-normal;
+    }
+    .phone-page .automation-settings dd {
+      grid-column: 2 / 4;
+    }
+    .phone-page .recent-item {
+      @apply inline-flex min-h-touch items-center font-semibold text-phone-accent;
+    }
+  }
+}
