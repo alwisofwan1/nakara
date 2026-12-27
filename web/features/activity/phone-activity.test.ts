@@ -102,7 +102,10 @@ it("itemTags: what it needs comes first, and only a chip with a URL is a link", 
     ["span", "CI", undefined],
   ];
   expect(tags("")).toEqual(rest);
-  expect(tags("Answer it")).toEqual([["span", "Answer it", "attention"], ...rest]);
+  expect(tags("Answer it")).toEqual([
+    ["span", "Answer it", "attention"],
+    ...rest,
+  ]);
 });
 
 describe("numberNotes", () => {
