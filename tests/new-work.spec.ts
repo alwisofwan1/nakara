@@ -85,7 +85,8 @@ test("New work modal creates an item, imports issues and closes on Esc", async (
   await expect(page).not.toHaveURL(/new=1/);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  // Narrow, the top bar's New work is the only one on screen.
+  // On a phone, Home has it.
+  await page.goto("./home");
   await page.getByRole("button", { name: "New work", exact: true }).click();
   await expect(dialog).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("mobile.png") });

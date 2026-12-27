@@ -172,6 +172,8 @@ export function Shell({ children }: { children: ReactNode }) {
       return phoneFrame({ pathname: last?.pathname ?? "/", search });
     },
   });
+  // Between the factory's Activity and the page: a run's Work Item.
+  const owner = trail.length > 2 ? trail.at(-2) : undefined;
   const pageName =
     phone && path === "/inbox" ? "Needs you" : (trail.at(-1)?.label ?? "");
   const pageTitle = `${pageName} · ${factory.name} · Nakara`;
@@ -186,7 +188,11 @@ export function Shell({ children }: { children: ReactNode }) {
       <PaletteProvider>
         <div className="shell" data-phone={frame}>
           {frame === "page" && (
-            <PhoneBar title={pageName} note={slug && `#${slug}`} />
+            <PhoneBar
+              title={pageName}
+              note={owner?.label ?? (slug && `#${slug}`)}
+              up={owner?.href}
+            />
           )}
           {!frame && (
             <header className="top-bar">

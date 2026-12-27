@@ -137,6 +137,20 @@ test("phone: Back from a link goes up: a thread to its channel, a page to Home",
   await expect(page).toHaveURL(/\/home$/);
 });
 
+test("phone: a run names its Work Item, and leads to it", async ({ page }) => {
+  const { runs } = (await (await page.request.get("./api/runs")).json()) as {
+    runs: { id: number; itemId: number | null; itemTitle: string }[];
+  };
+  const run = runs.find(({ itemId }) => itemId !== null);
+  if (!run) throw new Error("The fixture has a run of a Work Item");
+  await page.goto(`./runs/${run.id}`);
+  await page
+    .locator(".phone-header")
+    .getByRole("link", { name: `#${run.itemId} ${run.itemTitle}` })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/items/${run.itemId}$`));
+});
+
 test("phone: a channel's details open every page, and filter the feed", async ({
   page,
 }) => {

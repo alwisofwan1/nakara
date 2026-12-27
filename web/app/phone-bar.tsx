@@ -1,4 +1,5 @@
 import {
+  Link,
   useCanGoBack,
   useNavigate,
   useRouter,
@@ -59,24 +60,35 @@ export function BackButton() {
   );
 }
 
-/** The header of a page that is not over the bar: Back, and where it is. */
+/**
+ * The header of a page that is not over the bar: Back, and where it is. With
+ * `up`, the name leads to what the page belongs to, as a run to its Work Item.
+ */
 export function PhoneBar({
   title,
   note,
-  children,
+  up,
 }: {
   title: ReactNode;
   note?: ReactNode;
-  children?: ReactNode;
+  up?: string | undefined;
 }) {
+  const text = (
+    <>
+      <p className="phone-title">{title}</p>
+      {note && <p className="phone-header-facts">{note}</p>}
+    </>
+  );
   return (
     <header className="phone-header">
       <BackButton />
-      <div className="phone-header-text">
-        <p className="phone-title">{title}</p>
-        {note && <p className="phone-header-facts">{note}</p>}
-      </div>
-      {children}
+      {up ? (
+        <Link to={up} className="phone-header-text">
+          {text}
+        </Link>
+      ) : (
+        <div className="phone-header-text">{text}</div>
+      )}
     </header>
   );
 }
