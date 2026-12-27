@@ -175,7 +175,7 @@ export function NewAutomationForm({
         />
       </label>
 
-      <label className="flex items-center gap-2">
+      <label className="switch-label flex items-center gap-2">
         <input
           type="checkbox"
           role="switch"
@@ -204,7 +204,7 @@ export function NewAutomationForm({
           )}
         </div>
       )}
-      <div className="flex justify-end gap-2">
+      <div className="form-actions flex justify-end gap-2">
         <button type="button" className="ghost" onClick={onCancel}>
           Cancel
         </button>
