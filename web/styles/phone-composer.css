@@ -145,24 +145,42 @@
        at most 45% of the visible height and scrolls inside; over the keyboard
        only its title stays. */
     .composer-ask {
-      @apply flex min-h-0 flex-col gap-2 self-stretch bg-attn-soft p-3 text-text;
+      @apply flex min-h-0 flex-col gap-3 self-stretch px-2 pt-4 pb-3.5 text-text;
       grid-area: 1 / 1 / auto / -1;
       max-height: calc(var(--visible) * 0.45);
-      margin: var(--stroke-indicator) var(--stroke-indicator) 0;
-      border-radius: calc(var(--radius-phone-sheet) - var(--stroke-indicator))
-        calc(var(--radius-phone-sheet) - var(--stroke-indicator)) 0 0;
+    }
+    /* Then the composer is a card, and its field a pill inside it, drawn
+       behind the text and the buttons. */
+    .shell[data-phone="thread"] .composer:has(> .composer-ask) {
+      @apply px-2 pb-2;
+      box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-line);
+    }
+    .item-panel-foot > .composer:has(> .composer-ask) {
+      min-height: calc(var(--spacing-phone-composer) + --spacing(2));
+    }
+    .item-panel-foot > .composer[data-tall]:has(> .composer-ask) {
+      min-height: calc(var(--spacing-phone-composer) + --spacing(12));
+    }
+    .composer:has(> .composer-ask)::before {
+      @apply self-stretch rounded-phone-sheet bg-bg;
+      grid-area: 2 / 1 / var(--errors) / -1;
+      content: "";
+      box-shadow: inset 0 0 0 var(--stroke-composer) var(--color-faint);
+    }
+    .composer:has(> .composer-ask):focus-within::before {
+      box-shadow: inset 0 0 0 var(--stroke-indicator) var(--color-accent);
     }
     .composer-ask-head {
-      @apply flex shrink-0 items-center gap-2 pl-1;
+      @apply flex shrink-0 items-center gap-2 px-1;
     }
     .composer-ask-title {
-      @apply flex min-w-0 flex-1 items-center gap-2 font-semibold text-attn text-body;
+      @apply flex min-w-0 flex-1 items-center gap-1.5 font-semibold text-attn text-control;
     }
     .composer-ask-cancel {
       @apply -my-2 h-touch shrink-0 rounded-full px-3 font-semibold text-control text-text;
     }
     .composer-ask-body {
-      @apply grid min-h-0 gap-2 overflow-y-auto pl-1;
+      @apply grid min-h-0 gap-3 overflow-y-auto px-1 text-phone-message;
       overscroll-behavior: contain;
       overflow-wrap: anywhere;
     }

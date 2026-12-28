@@ -907,8 +907,10 @@ The Work Item as a conversation, in time order.
   On a phone, the composer is a `phone-composer` pill in `soft`. It grows to the lower of `composer-max` and 30% of the visible height. Where a toast leaves less room than that, its text and files shrink and
   scroll: the newest toast stays whole, and a line of the text and the buttons stay in reach.
 - **One text field** (phone, `web/features/item/composer-purpose.ts`): what waits stands inside the
-  composer (`composer-ask`, `attn-soft`), above its field, at most 45% of the visible height; its text
-  scrolls and its buttons stay. Over the keyboard only its title is left. The placeholder and the Send
+  composer (`composer-ask`), above its field, at most 45% of the visible height; its text scrolls and
+  its buttons stay. The composer is then one plain `soft` card with a `line` hairline, no amber fill:
+  the title is a small `attn` label, the text reads at message size, and the field is a pill in `bg`
+  inside the card, which alone takes the focus ring. Over the keyboard only its title is left. The placeholder and the Send
   button's name say what sending does. A question takes the text as its answer. A Spec or a Pull
   Request takes it as changes only after Request changes; before that it is a message. In a
   Conversation, a Work Item's card links to the item's thread instead of having a field.
