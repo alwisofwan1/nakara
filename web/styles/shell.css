@@ -120,6 +120,9 @@
   }
   .sidebar-column {
     @apply relative min-w-0 bg-bg;
+    /* As tall as the page and never moving: a browser that anchors the scroll
+       to it would let what is being read move when a post above changes (#251). */
+    overflow-anchor: none;
     box-shadow: inset calc(-1 * var(--stroke-hairline)) 0 var(--color-line);
   }
   /* A panel's drag handle (#170): a hairline that shows on hover and focus. */

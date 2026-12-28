@@ -545,6 +545,20 @@ const fromFoot = (page: import("@playwright/test").Page) =>
       window.scrollY,
   );
 
+/** The first post wholly below the sticky header, and where it is. */
+const reading = (page: import("@playwright/test").Page) =>
+  page.evaluate(() => {
+    const post = [...document.querySelectorAll(".thread-post")].find(
+      (one) => one.getBoundingClientRect().top > 150,
+    );
+    if (!post) throw new Error("No post is in view");
+    return { id: post.id, top: post.getBoundingClientRect().top };
+  });
+const topOf = (page: import("@playwright/test").Page, id: string) =>
+  page
+    .locator(`[id="${id}"]`)
+    .evaluate((post) => post.getBoundingClientRect().top);
+
 test("the feed holds its foot for new posts; scrolled up, New activity takes the view down (#230)", async ({
   page,
 }, testInfo) => {
@@ -700,13 +714,44 @@ test("live updates that connect late leave the page where it is (#251)", async (
   await page.mouse.move(640, 300);
   await page.mouse.wheel(0, -300);
   await expect.poll(() => fromFoot(page)).toBeGreaterThan(100);
+  const { id, top } = await reading(page);
   const connected = page.waitForResponse("**/api/events");
   connect();
   await connected;
   // Any reload it causes renders well within this.
   await page.waitForTimeout(500);
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-  expect(await fromFoot(page)).toBeGreaterThan(100);
+  // The post being read is still there, give or take a line of its own.
+  expect(Math.abs((await topOf(page, id)) - top)).toBeLessThan(50);
+});
+
+test("a post above that changes height leaves the post being read where it is (#251)", async ({
+  page,
+}) => {
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 600 });
+    // Live updates never connect, so the feed stays as it loaded.
+    await page.route("**/api/events", () => {});
+    await page.goto("./f/lighthouse/threads");
+    await expect(page.locator(".thread-post").first()).toBeAttached();
+    await expect.poll(() => fromFoot(page)).toBeLessThanOrEqual(8);
+    await page.evaluate(() => document.fonts.ready);
+    await page.mouse.move(width / 2, 300);
+    await page.mouse.wheel(0, -300);
+    await expect.poll(() => fromFoot(page)).toBeGreaterThan(100);
+    const { id, top } = await reading(page);
+    // A post far above grows, then shrinks, as a new line in it would.
+    const above = page.locator(".thread-post").nth(1);
+    for (const padding of ["100px", ""]) {
+      await above.evaluate((post: HTMLElement, value) => {
+        post.style.paddingTop = value;
+      }, padding);
+      await expect
+        .poll(async () => Math.abs((await topOf(page, id)) - top), {
+          message: `${width}px, padding "${padding}"`,
+        })
+        .toBeLessThanOrEqual(1);
+    }
+  }
 });
 
 test("the feed loads older posts as it nears the top, keeps the post in view, and ends at the channel's beginning (#234)", async ({
