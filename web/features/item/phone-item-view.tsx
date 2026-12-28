@@ -1,10 +1,12 @@
 import { type RefObject, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useDecisions } from "../../app/decisions";
 import { useDocked } from "../../app/phone";
 import { answerApproval, runQuery, sendItemMessage } from "../../lib/api";
 import { useStickInElement } from "../../lib/stick-in-element";
 import { StopRunButton } from "../run/stop-run";
+import { approvalKey } from "../needs-you/needs-you";
 import { NewBelow } from "../threads/new-below";
 import { WorkLine } from "../threads/work-line";
 import { Composer } from "./composer";
@@ -118,7 +120,11 @@ function ItemComposer({
       : card.kind === "pr"
         ? `pr:${card.prUrl}`
         : null;
-  const [changes, setChanges] = useState<string | null>(null);
+  const router = useRouter();
+  const [changes, setChanges] = useState<string | null>(() =>
+    router.history.location.state.changes ? ask : null,
+  );
+  const { pending } = useDecisions();
   const changing = ask !== null && changes === ask;
   const purpose = composerPurpose(card, changing);
   const send = (text: string) => {
@@ -147,6 +153,10 @@ function ItemComposer({
         purpose,
         input,
         send,
+        busy:
+          (card.kind === "question" || changing) &&
+          "approvalId" in card &&
+          pending.has(approvalKey(card.approvalId)),
         onSent: () => {
           setChanges(null);
           onSent();

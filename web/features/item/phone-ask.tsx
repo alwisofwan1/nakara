@@ -1,11 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import {
-  answerApproval,
-  pullRequestQuery,
-  raiseRunLimit,
-  retryItem,
-} from "../../lib/api";
+import { useDecisions } from "../../app/decisions";
+import { pullRequestQuery, raiseRunLimit } from "../../lib/api";
 import { Icon, type IconName } from "../../ui/icons";
 import { MarkdownText } from "../../ui/markdown";
 import { HandoffFacts, isGreen, SuggestedAnswers } from "./ask-card";
@@ -22,6 +18,8 @@ import {
   RaiseBudgetButton,
   useItemMutation,
 } from "./item-cards";
+import { approveSpec, retryRun } from "../needs-you/decide";
+import { approvalKey, stateKey } from "../needs-you/needs-you";
 import { saidAbove } from "./said-above";
 
 /**
@@ -41,6 +39,9 @@ export function PhoneAsk({
   onChanging: (changing: boolean) => void;
 }) {
   const { card } = item;
+  const { pending } = useDecisions();
+  const busy =
+    "approvalId" in card && pending.has(approvalKey(card.approvalId));
   if (changing && (card.kind === "spec" || card.kind === "pr"))
     return (
       <Shell
@@ -61,6 +62,7 @@ export function PhoneAsk({
     <button
       type="button"
       className="ghost bg-bg"
+      disabled={busy}
       onClick={() => onChanging(true)}
     >
       Request changes
@@ -115,7 +117,7 @@ function Question({ item, card }: { item: Item; card: Card<"question"> }) {
       {(!said || card.options.length > 0) && (
         <>
           {!said && <MarkdownText text={card.prompt} />}
-          <SuggestedAnswers card={card} />
+          <SuggestedAnswers card={card} undoable={item} />
         </>
       )}
     </Shell>
@@ -132,9 +134,7 @@ function Spec({
   request: ReactNode;
 }) {
   const said = saidAbove(item.conversation, card.prompt);
-  const approve = useItemMutation(() =>
-    answerApproval(card.approvalId, { decision: "approve", answer: "" }),
-  );
+  const { pending, decide } = useDecisions();
   return (
     <Shell
       icon="file-text"
@@ -144,8 +144,8 @@ function Spec({
           <button
             type="button"
             className="primary"
-            disabled={approve.isPending}
-            onClick={() => approve.mutate(undefined)}
+            disabled={pending.has(approvalKey(card.approvalId))}
+            onClick={() => decide(approveSpec(card.approvalId, item))}
           >
             Approve Spec
           </button>
@@ -158,12 +158,7 @@ function Spec({
         </>
       }
     >
-      {(!said || approve.error) && (
-        <>
-          {!said && <MarkdownText text={card.prompt} />}
-          <FormError error={approve.error} />
-        </>
-      )}
+      {!said && <MarkdownText text={card.prompt} />}
     </Shell>
   );
 }
@@ -212,9 +207,9 @@ function Handoff({
 function Paused({ item, card }: { item: Item; card: Card<"failed"> }) {
   const { budget, runLimit } = item;
   const limit = pausedAt(item);
-  const retry = useItemMutation(() => retryItem(item.id));
+  const { pending, decide } = useDecisions();
   const raiseRuns = useItemMutation(() => raiseRunLimit(item.id));
-  const busy = retry.isPending || raiseRuns.isPending;
+  const busy = raiseRuns.isPending || pending.has(stateKey("failed", item.id));
   return (
     <Shell
       icon={limit ? "pause" : "circle-alert"}
@@ -235,10 +230,7 @@ function Paused({ item, card }: { item: Item; card: Card<"failed"> }) {
               type="button"
               className={budget.exhausted ? "ghost bg-bg" : "primary"}
               disabled={busy}
-              onClick={() => {
-                retry.reset();
-                raiseRuns.mutate(undefined);
-              }}
+              onClick={() => raiseRuns.mutate(undefined)}
             >
               Raise run limit +10
             </button>
@@ -249,7 +241,7 @@ function Paused({ item, card }: { item: Item; card: Card<"failed"> }) {
               type="button"
               className="primary"
               disabled={busy}
-              onClick={() => retry.mutate(undefined)}
+              onClick={() => decide(retryRun(item.id, item))}
             >
               Retry
             </button>
@@ -275,7 +267,7 @@ function Paused({ item, card }: { item: Item; card: Card<"failed"> }) {
           <Linkified text={card.detail} />
         </p>
       )}
-      <FormError error={retry.error ?? raiseRuns.error} />
+      <FormError error={raiseRuns.error} />
     </Shell>
   );
 }

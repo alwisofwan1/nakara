@@ -17,6 +17,7 @@ import {
 } from "react";
 import { statusQuery } from "../lib/api";
 import { backupStale, plural, relativeTime } from "../lib/format";
+import { Decisions } from "./decisions";
 import { PausedChip, useFactories } from "./factory";
 import { Icon } from "../ui/icons";
 import { ChannelHeader } from "./channel-header";
@@ -190,91 +191,94 @@ export function Shell({ children }: { children: ReactNode }) {
   const frame = phone ? phoneAt : undefined;
   return (
     <Toaster>
-      <PaletteProvider>
-        <div className="shell" data-phone={frame}>
-          {frame === "page" && (
-            <PhoneBar
-              title={pageName}
-              note={owner?.label ?? (slug && `#${slug}`)}
-              up={owner?.href}
-            />
-          )}
-          {!frame && (
-            <header className="top-bar">
-              <SearchButton />
-              <Health />
-            </header>
-          )}
-          <div className="desktop-rail">
-            <Rail onNewWork={() => setNewWork(true)} />
-          </div>
-          <div className="frame">
-            {/* The column runs the frame's height; the sidebar stays in view. */}
-            <div className="sidebar-column">
-              <aside className="sidebar desktop-sidebar" aria-label="Sidebar">
-                <Sidebar current={slug} />
-              </aside>
-              <ResizeHandle
-                size={SIDEBAR}
-                edge="right"
-                label="Resize the sidebar"
+      <Decisions>
+        <PaletteProvider>
+          <div className="shell" data-phone={frame}>
+            {frame === "page" && (
+              <PhoneBar
+                title={pageName}
+                note={owner?.label ?? (slug && `#${slug}`)}
+                up={owner?.href}
               />
+            )}
+            {!frame && (
+              <header className="top-bar">
+                <SearchButton />
+                <Health />
+              </header>
+            )}
+            <div className="desktop-rail">
+              <Rail onNewWork={() => setNewWork(true)} />
             </div>
-            <div className="workspace">
-              {frame ? null : channel ? (
-                <ChannelHeader factory={channel} />
-              ) : (
-                <header className="page-header">
-                  <div className="header-title">
-                    <nav className="breadcrumb" aria-label="Breadcrumb">
-                      <Link
-                        to="/f/$slug/threads"
-                        params={{ slug: factory.slug }}
-                        title={factory.description || undefined}
-                      >
-                        {factory.name}
-                      </Link>
-                      {trail.map((crumb, index, all) => (
-                        <span
-                          className="contents"
-                          key={`${crumb.href ?? ""}:${crumb.label}`}
+            <div className="frame">
+              {/* The column runs the frame's height; the sidebar stays in view. */}
+              <div className="sidebar-column">
+                <aside className="sidebar desktop-sidebar" aria-label="Sidebar">
+                  <Sidebar current={slug} />
+                </aside>
+                <ResizeHandle
+                  size={SIDEBAR}
+                  edge="right"
+                  label="Resize the sidebar"
+                />
+              </div>
+              <div className="workspace">
+                {frame ? null : channel ? (
+                  <ChannelHeader factory={channel} />
+                ) : (
+                  <header className="page-header">
+                    <div className="header-title">
+                      <nav className="breadcrumb" aria-label="Breadcrumb">
+                        <Link
+                          to="/f/$slug/threads"
+                          params={{ slug: factory.slug }}
+                          title={factory.description || undefined}
                         >
-                          <span aria-hidden="true">/</span>
-                          {crumb.href && index < all.length - 1 ? (
-                            <Link to={crumb.href}>{crumb.label}</Link>
-                          ) : (
-                            <span aria-current="page">{crumb.label}</span>
-                          )}
-                        </span>
-                      ))}
-                    </nav>
-                  </div>
-                  {factory.paused && <PausedChip />}
-                </header>
-              )}
-              <main>
-                {/* Over the bar, Home says these itself: a row each, and the avatar. */}
-                {frame !== "home" && frame !== "tab" && (
-                  <Warnings
-                    slug={slug ?? (itemId || runId ? null : undefined)}
-                  />
+                          {factory.name}
+                        </Link>
+                        {trail.map((crumb, index, all) => (
+                          <span
+                            className="contents"
+                            key={`${crumb.href ?? ""}:${crumb.label}`}
+                          >
+                            <span aria-hidden="true">/</span>
+                            {crumb.href && index < all.length - 1 ? (
+                              <Link to={crumb.href}>{crumb.label}</Link>
+                            ) : (
+                              <span aria-current="page">{crumb.label}</span>
+                            )}
+                          </span>
+                        ))}
+                      </nav>
+                    </div>
+                    {factory.paused && <PausedChip />}
+                  </header>
                 )}
-                <CrumbsContext.Provider value={setPage}>
-                  {children}
-                </CrumbsContext.Provider>
-              </main>
+                <main>
+                  {/* Over the bar, Home says these itself: a row each, and the avatar.
+                    Catch up holds one decision and nothing else. */}
+                  {frame !== "home" && frame !== "tab" && frame !== "cards" && (
+                    <Warnings
+                      slug={slug ?? (itemId || runId ? null : undefined)}
+                    />
+                  )}
+                  <CrumbsContext.Provider value={setPage}>
+                    {children}
+                  </CrumbsContext.Provider>
+                </main>
+              </div>
             </div>
+            {frame && showBottomNav({ frame, keyboardOpen: keyboard }) && (
+              <BottomNav />
+            )}
+            <NewWorkDialog
+              slug={factory.slug}
+              open={newWork}
+              onOpenChange={setNewWork}
+            />
           </div>
-          {frame && showBottomNav({ frame, keyboardOpen: keyboard }) && (
-            <BottomNav />
-          )}
-          <NewWorkDialog
-            slug={factory.slug}
-            open={newWork}
-            onOpenChange={setNewWork}
-          />
-        </div>
-      </PaletteProvider>
+        </PaletteProvider>
+      </Decisions>
     </Toaster>
   );
 }

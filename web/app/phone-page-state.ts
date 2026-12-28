@@ -6,6 +6,8 @@ import type { StageGroup } from "../../src/web/api.ts";
 interface PhoneEntryState {
   /** The entry that opening an automation, or New automation, pushed. */
   pane?: true;
+  /** The thread opens with Request changes pressed (Catch up). */
+  changes?: true;
 }
 declare module "@tanstack/react-router" {
   interface HistoryState extends PhoneEntryState {}

@@ -169,7 +169,8 @@ for (const theme of ["light", "dark"] as const) {
 
     // 390px: the list or the thread, one at a time, with a way back.
     await page.setViewportSize({ width: 390, height: 844 });
-    const phoneList = page.locator(".inbox-list");
+    // Needs you, as a phone lists it (phone-needs-you.spec.ts has the rest).
+    const phoneList = page.locator(".phone-tab-page");
     await expect(phoneList).toBeVisible();
     await expect(
       page.getByRole("region", { name: "Pick a Work Item" }),

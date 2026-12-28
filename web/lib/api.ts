@@ -1005,9 +1005,13 @@ export const mergeItemPr = (id: number, headSha: string, admin: boolean) =>
     "Unable to merge the pull request",
   );
 
-export const retryItem = (id: number) =>
+/** `keepalive`: the request outlives a page that is being closed. */
+export const retryItem = (id: number, options?: { keepalive: boolean }) =>
   body(
-    client.items[":id"].retry.$post({ param: { id: String(id) } }),
+    client.items[":id"].retry.$post(
+      { param: { id: String(id) } },
+      { init: { ...options } },
+    ),
     "Unable to retry the run",
   );
 
@@ -1074,9 +1078,16 @@ export const decideLesson = (id: number, json: LessonDecision) =>
     "Unable to send your decision",
   );
 
-export const answerApproval = (id: number, json: ApprovalDecision) =>
+export const answerApproval = (
+  id: number,
+  json: ApprovalDecision,
+  options?: { keepalive: boolean },
+) =>
   body(
-    client.approvals[":id"].$post({ param: { id: String(id) }, json }),
+    client.approvals[":id"].$post(
+      { param: { id: String(id) }, json },
+      { init: { ...options } },
+    ),
     "Unable to send your decision",
   );
 

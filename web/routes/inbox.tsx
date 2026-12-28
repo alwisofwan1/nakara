@@ -15,14 +15,8 @@ import {
 } from "../features/inbox/inbox-list";
 import { ItemThread } from "../features/threads/item-thread";
 import { InboxThread, NoThread } from "../features/inbox/inbox-thread";
-import {
-  BudgetRow,
-  LessonRow,
-  LoginRow,
-  ReachRow,
-  RulesRow,
-  ConnectorAlertRow,
-} from "../features/inbox/notices";
+import { LessonList, NoticeLists } from "../features/inbox/notice-lists";
+import { PhoneNeedsYou } from "../features/needs-you/phone-needs-you";
 import { activityQuery, inboxQuery } from "../lib/api";
 
 const KINDS = ["spec", "question", "pr", "failed"] as const;
@@ -107,13 +101,29 @@ function Inbox() {
 
   // Only a link opens it here on a phone: the list leads to the channel.
   if (phone && item) return <ItemThread key={item} id={item} />;
+  if (phone)
+    return (
+      <PhoneNeedsYou
+        data={data}
+        failed={isError}
+        kind={kind}
+        factory={factory}
+        onFilter={(next) =>
+          void navigate({
+            search: (prev) => ({ ...prev, ...next }),
+            replace: true,
+            resetScroll: false,
+          })
+        }
+      />
+    );
   return (
     <div className="inbox" data-selected={item ? "" : undefined}>
       <section className="inbox-list" aria-labelledby="inbox-title">
         <div className="inbox-head">
           <div className="inbox-head-row">
             <h1 id="inbox-title" className="inbox-title">
-              {phone ? "Needs you" : "Inbox"}
+              Inbox
             </h1>
             {data && (
               <span className="text-meta text-faint">
@@ -164,61 +174,7 @@ function Inbox() {
           </p>
         ) : (
           <>
-            {!kind &&
-              data.reach.length +
-                data.logins.length +
-                data.budget.length +
-                data.connectors.length +
-                data.rules.length >
-                0 && (
-                <div className="inbox-notices">
-                  {data.reach.length > 0 && (
-                    <ul className="grid gap-2" aria-label="Wider reach">
-                      {data.reach.map((held) => (
-                        <li key={held.factory}>
-                          <ReachRow held={held} />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {data.logins.length > 0 && (
-                    <ul className="grid gap-2" aria-label="Harness logins">
-                      {data.logins.map((login) => (
-                        <li key={login.harness}>
-                          <LoginRow login={login} />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {data.connectors.length > 0 && (
-                    <ul className="grid gap-2" aria-label="Failing connectors">
-                      {data.connectors.map((alert) => (
-                        <li key={`${alert.factory}-${alert.connector}`}>
-                          <ConnectorAlertRow alert={alert} />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {data.rules.length > 0 && (
-                    <ul className="grid gap-2" aria-label="Proposed rules">
-                      {data.rules.map((news) => (
-                        <li key={news.factory}>
-                          <RulesRow news={news} />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {data.budget.length > 0 && (
-                    <ul className="grid gap-2" aria-label="Daily budget">
-                      {data.budget.map((held) => (
-                        <li key={held.factory}>
-                          <BudgetRow held={held} />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
+            {!kind && <NoticeLists data={data} />}
             <Group label="Needs you" dot="bg-attn-dot">
               {entries.length > 0 ? (
                 <RowList label="Needs you">
@@ -244,13 +200,7 @@ function Inbox() {
             </Group>
             {!kind && data.lessons.length > 0 && (
               <Group label="Lessons to review" dot="bg-accent">
-                <ul className="inbox-lessons" aria-label="Lessons">
-                  {data.lessons.map((lesson) => (
-                    <li key={lesson.id}>
-                      <LessonRow lesson={lesson} />
-                    </li>
-                  ))}
-                </ul>
+                <LessonList lessons={data.lessons} />
               </Group>
             )}
             <Group label="In flight" dot="bg-live">

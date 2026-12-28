@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
 import { Route as AllRouteImport } from './routes/all'
+import { Route as CatchUpRouteImport } from './routes/catch-up'
 import { Route as HomeRouteImport } from './routes/home'
 import { Route as InboxRouteImport } from './routes/inbox'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -49,6 +50,11 @@ const SplatRoute = SplatRouteImport.update({
 const AllRoute = AllRouteImport.update({
   id: '/all',
   path: '/all',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CatchUpRoute = CatchUpRouteImport.update({
+  id: '/catch-up',
+  path: '/catch-up',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HomeRoute = HomeRouteImport.update({
@@ -171,6 +177,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/all': typeof AllRoute
+  '/catch-up': typeof CatchUpRoute
   '/home': typeof HomeRoute
   '/inbox': typeof InboxRoute
   '/settings': typeof SettingsRoute
@@ -199,6 +206,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/all': typeof AllRoute
+  '/catch-up': typeof CatchUpRoute
   '/home': typeof HomeRoute
   '/inbox': typeof InboxRoute
   '/settings': typeof SettingsRoute
@@ -228,6 +236,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/all': typeof AllRoute
+  '/catch-up': typeof CatchUpRoute
   '/home': typeof HomeRoute
   '/inbox': typeof InboxRoute
   '/settings': typeof SettingsRoute
@@ -258,6 +267,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$'
     | '/all'
+    | '/catch-up'
     | '/home'
     | '/inbox'
     | '/settings'
@@ -286,6 +296,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$'
     | '/all'
+    | '/catch-up'
     | '/home'
     | '/inbox'
     | '/settings'
@@ -314,6 +325,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$'
     | '/all'
+    | '/catch-up'
     | '/home'
     | '/inbox'
     | '/settings'
@@ -343,6 +355,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SplatRoute: typeof SplatRoute
   AllRoute: typeof AllRoute
+  CatchUpRoute: typeof CatchUpRoute
   HomeRoute: typeof HomeRoute
   InboxRoute: typeof InboxRoute
   SettingsRoute: typeof SettingsRoute
@@ -389,6 +402,13 @@ declare module '@tanstack/react-router' {
       path: '/all'
       fullPath: '/all'
       preLoaderRoute: typeof AllRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/catch-up': {
+      id: '/catch-up'
+      path: '/catch-up'
+      fullPath: '/catch-up'
+      preLoaderRoute: typeof CatchUpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/home': {
@@ -559,6 +579,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SplatRoute: SplatRoute,
   AllRoute: AllRoute,
+  CatchUpRoute: CatchUpRoute,
   HomeRoute: HomeRoute,
   InboxRoute: InboxRoute,
   SettingsRoute: SettingsRoute,

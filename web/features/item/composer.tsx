@@ -52,6 +52,8 @@ export function Composer({
   phone?: {
     purpose: Purpose;
     send: (text: string) => Promise<unknown>;
+    /** What it answers was decided, and can still be undone. */
+    busy?: boolean;
     onSent: () => void;
     input: RefObject<HTMLTextAreaElement | null>;
     /** What waits on the Operator, inside the composer over the field. */
@@ -127,7 +129,7 @@ export function Composer({
   };
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (!value || mutation.isPending) return;
+    if (!value || mutation.isPending || phone?.busy) return;
     mutation.mutate(value, {
       onSuccess: () => {
         setMessage("");
@@ -284,7 +286,7 @@ export function Composer({
           title={phone?.purpose.button ?? "Send"}
           // On a phone a tap keeps the field's focus, and the keyboard.
           onMouseDown={(event) => phone && event.preventDefault()}
-          disabled={!value || mutation.isPending}
+          disabled={!value || mutation.isPending || phone?.busy}
         >
           <Icon
             name="send"

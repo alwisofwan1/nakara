@@ -335,12 +335,14 @@ export function MergeButton({
   prLabel,
   headSha,
   admin,
+  onDone,
 }: {
   itemId: number;
   prLabel: string;
   headSha: string;
   /** Merge without the approval GitHub asks for. */
   admin: boolean;
+  onDone?: () => void;
 }) {
   const label = `Merge ${prLabel}${admin ? " with admin rights" : ""}`;
   const [open, setOpen] = useState(false);
@@ -400,7 +402,12 @@ export function MergeButton({
               className="primary"
               disabled={mutation.isPending}
               onClick={() =>
-                mutation.mutate(undefined, { onSuccess: () => setOpen(false) })
+                mutation.mutate(undefined, {
+                  onSuccess: () => {
+                    setOpen(false);
+                    onDone?.();
+                  },
+                })
               }
             >
               {mutation.isPending ? "Merging…" : label}
@@ -622,9 +629,11 @@ const RAISE_MAX = 1000;
 export function RaiseBudgetButton({
   item,
   className = "ghost",
+  onRaised,
 }: {
   item: Item;
   className?: string;
+  onRaised?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -636,14 +645,26 @@ export function RaiseBudgetButton({
       <Dialog.Portal>
         <Dialog.Overlay className="modal-overlay" />
         <Dialog.Content className="modal">
-          <RaiseBudgetForm item={item} onDone={() => setOpen(false)} />
+          <RaiseBudgetForm
+            item={item}
+            onDone={() => setOpen(false)}
+            onRaised={onRaised}
+          />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function RaiseBudgetForm({ item, onDone }: { item: Item; onDone: () => void }) {
+function RaiseBudgetForm({
+  item,
+  onDone,
+  onRaised,
+}: {
+  item: Item;
+  onDone: () => void;
+  onRaised?: (() => void) | undefined;
+}) {
   const { usedUsd, limitUsd } = item.budget;
   const [amount, setAmount] = useState<Amount>("25");
   const [other, setOther] = useState("");
@@ -664,7 +685,13 @@ function RaiseBudgetForm({ item, onDone }: { item: Item; onDone: () => void }) {
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid) raise.mutate(undefined, { onSuccess: onDone });
+        if (valid)
+          raise.mutate(undefined, {
+            onSuccess: () => {
+              onDone();
+              onRaised?.();
+            },
+          });
       }}
     >
       <div className="modal-head">

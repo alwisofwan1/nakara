@@ -35,7 +35,7 @@ function WorkItemCard({ item }: { item: ConversationWorkItemDto }) {
   const needs = item.needsYou;
   const approval = needs?.approval;
   // A phone's thread has one text field, its composer.
-  const thread = usePhone() ? item.id : undefined;
+  const thread = usePhone() ? item : undefined;
   return (
     <>
       <p className="work-card-head">

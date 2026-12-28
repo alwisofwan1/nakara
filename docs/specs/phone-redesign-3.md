@@ -177,8 +177,8 @@ per factory.
 35. Phones use the desktop's colour tokens. The `phone-field`, `phone-sheet`, `bubble`,
     `bottom-nav` and `status-*` tokens go once no page uses them. Size and touch tokens stay.
 36. Geist is the only family. Bricolage Grotesque is removed.
-37. Solid amber is used only for the counts of what waits. The line on Home and the part above
-    the field use `attn-soft`.
+37. Solid amber is used only for the counts of what waits. The line on Home uses `attn-soft`. The part
+    above the field is one plain card with the field (Operator, 2026-12-28).
 38. One filled action per view, in `text` on `bg`. Send is the only violet fill.
 39. A new page slides in over 260ms and Back reverses it. With reduced motion nothing slides.
 

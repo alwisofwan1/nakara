@@ -23,6 +23,8 @@ export function useWaiting() {
   return {
     loaded: data !== undefined,
     count: all.length,
+    /** The Work Items among them, which Catch up goes through. */
+    decisions: data?.entries ?? [],
     byFactory,
     /** Since when the oldest Work Item waits. */
     oldest: data?.entries
