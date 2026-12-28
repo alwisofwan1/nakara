@@ -288,16 +288,26 @@ test("catch up: a swipe to the left passes a card and sends nothing", async ({
   const world = await inbox(page);
   await page.goto("./catch-up");
   await expect(count(page)).toHaveText("Decision 1 of 4");
+  // By touch: a mouse also selects text, and then drags it.
+  const touch = await page.context().newCDPSession(page);
   const swipe = async (dx: number, dy = 0) => {
     const box = await card(page).boundingBox();
     if (!box) throw new Error("A card is on screen");
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 });
-    await page.mouse.move(x + dx, y + dy, { steps: 4 });
-    await page.mouse.up();
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    for (let step = 1; step <= 8; step++)
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: x + (dx * step) / 8, y: y + (dy * step) / 8 }],
+      });
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
   };
   // Too short, to the right, and up: the card stays.
   await swipe(-60);
