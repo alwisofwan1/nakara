@@ -140,7 +140,7 @@
       @apply flex items-center gap-2 font-semibold text-attn text-body;
     }
     .catch-up-title {
-      @apply mt-3 text-phone-status;
+      @apply mt-3 text-phone-lead;
       overflow-wrap: anywhere;
       text-wrap: balance;
       outline: none;

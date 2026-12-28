@@ -45,8 +45,8 @@ test("phone: the bar opens its three pages and counts what waits", async ({
       nav.getByRole("link", { name: "Needs you" }),
     ).toHaveAccessibleDescription(`${inbox} waiting`, { timeout: 500 });
   }).toPass();
-  await page.getByRole("button", { name: "Search or jump to" }).click();
-  const palette = page.getByRole("dialog", { name: "Search or jump to" });
+  await page.getByRole("button", { name: "Search or ask" }).click();
+  const palette = page.getByRole("dialog", { name: "Search or ask" });
   await expect(palette).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(palette).toHaveCount(0);
@@ -237,7 +237,7 @@ test("phone: the thread menu renames, archives, deletes, searches and starts wor
   await expect.poll(archived).toBe(true);
 
   await pick(page, "Thread menu", "Search");
-  const palette = page.getByRole("dialog", { name: "Search or jump to" });
+  const palette = page.getByRole("dialog", { name: "Search or ask" });
   await expect(palette).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(palette).toHaveCount(0);

@@ -59,7 +59,7 @@ function Setup() {
       <div className="page-in">
         <div className="page-head">
           <div className="min-w-0">
-            <h1 className="text-page-title">Setup</h1>
+            <h1 className="page-name text-page-title">Setup</h1>
             <p className="page-description">
               What this Nakara instance needs to run.{" "}
               {data

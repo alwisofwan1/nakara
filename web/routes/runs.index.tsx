@@ -179,7 +179,7 @@ function Runs() {
       <div className="page-in">
         <div className="page-head">
           <div className="min-w-0">
-            <h1 className="text-page-title">Runs</h1>
+            <h1 className="page-name text-page-title">Runs</h1>
             <p className="page-description">
               Every Foreman Turn and Agent Run across your factories. Open one
               for its log.
@@ -214,7 +214,7 @@ function Runs() {
             <label className="flex items-center gap-2 text-meta text-muted">
               Agent
               <select
-                className="rounded-control border border-line bg-bg px-2 py-1 text-meta text-text"
+                className="rounded-control border border-line bg-bg px-2 py-1 text-meta text-text max-drawer:text-phone-message"
                 value={filter.agent ?? ""}
                 onChange={(event) =>
                   navigate({

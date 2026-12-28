@@ -61,7 +61,7 @@ function LessonsPage() {
     <section className="grid gap-5">
       <div className="page-head">
         <div>
-          <h1 className="text-page-title font-semibold">Lessons</h1>
+          <h1 className="page-name text-page-title font-semibold">Lessons</h1>
           <p className="page-description">
             The agents that do the work get these in their prompt. Join lessons
             that say the same, and remove one that a lint rule or a test now

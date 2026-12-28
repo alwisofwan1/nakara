@@ -955,20 +955,23 @@ test("palette: Ctrl K and Cmd K, filter, keyboard choice and Escape", async ({
   await expect(palette).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // On a phone: the search icon, the same choices, no sideways scroll.
+  // On a phone: the search icon, the same choices, no sideways scroll
+  // (phone-search.spec.ts has the rest).
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./home");
-  await page.getByRole("button", { name: "Search or jump to" }).click();
-  await expect(palette).toBeVisible();
-  await input.fill("setup");
-  await expect(active).toContainText("Setup");
+  await page.getByRole("button", { name: "Search or ask" }).click();
+  const phone = page.getByRole("dialog", { name: "Search or ask" });
+  await phone.getByRole("combobox").fill("setup");
+  await expect(
+    phone.getByRole("option", { name: "Setup", exact: true }),
+  ).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("palette-390.png") });
-  await page.keyboard.press("Enter");
+  await phone.getByRole("option", { name: "Setup", exact: true }).click();
   await expect(page).toHaveURL(/\/setup$/);
   expect(errors).toEqual([]);
 });

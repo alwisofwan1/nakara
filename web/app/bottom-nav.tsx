@@ -67,7 +67,7 @@ export function BottomNav() {
       <button
         type="button"
         className="bottom-nav-search"
-        aria-label="Search or jump to"
+        aria-label="Search or ask"
         onClick={search}
       >
         <Icon name="search" className="size-avatar" />

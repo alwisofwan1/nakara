@@ -10,11 +10,14 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { activityQuery, agentsQuery, searchConversations } from "../lib/api";
 import { Icon, type IconName } from "../ui/icons";
 import { useFactories } from "./factory";
+import { lastFactory } from "./last-factory";
+import { usePhone } from "./phone";
 
 const OpenPalette = createContext<() => void>(() => {});
 
@@ -30,7 +33,15 @@ export const PALETTE_KEY =
 
 interface Result {
   key: string;
-  group: "Factories" | "Work items" | "Conversations" | "Agents" | "Pages";
+  group:
+    | "Ask"
+    | "Recent"
+    | "Factories"
+    | "Work items"
+    | "Conversations"
+    | "Agents"
+    | "Pages"
+    | "Go to";
   icon: IconName;
   label: string;
   detail?: string;
@@ -42,6 +53,8 @@ interface Result {
   search?: Record<string, number>;
   /** Found by the server already: shown whatever the query (#183). */
   found?: boolean;
+  /** The question this hands to the channel's composer. */
+  ask?: string;
 }
 
 const PAGES: Result[] = [
@@ -58,7 +71,37 @@ const PAGES: Result[] = [
   href: href as string,
 }));
 
+/** A phone's way to the pages: their names there, and no rail beside them. */
+const PHONE_PAGES: Result[] = [
+  ["Needs you", "/inbox", "inbox"],
+  ["Activity", "/home/activity", "chart"],
+  ["Runs", "/runs", "play"],
+  ["Connectors", "/home/connectors", "link"],
+  ["Settings", "/settings", "sliders"],
+  ["Setup", "/setup", "wrench"],
+  ["New factory", "/factories/new", "plus"],
+].map(([label, href, icon]) => ({
+  key: `page:${href}`,
+  group: "Go to" as const,
+  icon: icon as IconName,
+  label: label as string,
+  href: href as string,
+}));
+
 const GROUP_LIMIT = 6;
+
+const itemResult = (
+  item: { id: number; title: string },
+  slug: string,
+): Result => ({
+  key: `item:${item.id}`,
+  group: "Work items",
+  icon: "file-text",
+  label: item.title,
+  detail: `#${item.id} · ${slug}`,
+  href: `/items/${item.id}`,
+  terms: `#${item.id}`,
+});
 
 /** The query once it has stood still for `ms`. */
 function useSettled(value: string, ms: number): string {
@@ -103,7 +146,7 @@ function useConversationHits(open: boolean, query: string): Result[] {
   );
 }
 
-function useResults(open: boolean, query: string): Result[] {
+function useResults(open: boolean, query: string, phone: boolean): Result[] {
   const factories = useFactories();
   // Loaded once the palette opens, from the pages' own queries.
   const items = useQueries({
@@ -117,6 +160,21 @@ function useResults(open: boolean, query: string): Result[] {
   });
   const conversations = useConversationHits(open, query);
   return useMemo(() => {
+    const pages = phone ? PHONE_PAGES : PAGES;
+    if (phone && !query.trim()) {
+      // Before a word is typed: what moved last, and the pages. The factories
+      // are on Home.
+      const recent = factories
+        .flatMap((f, index) =>
+          (items[index]?.data?.items ?? []).map((item) => ({
+            at: Date.parse(item.updatedAt),
+            result: { ...itemResult(item, f.slug), group: "Recent" as const },
+          })),
+        )
+        .sort((a, b) => b.at - a.at)
+        .slice(0, GROUP_LIMIT);
+      return [...recent.map(({ result }) => result), ...pages];
+    }
     const all: Result[] = [];
     for (const f of factories)
       all.push({
@@ -129,15 +187,7 @@ function useResults(open: boolean, query: string): Result[] {
       });
     factories.forEach((f, index) => {
       for (const item of items[index]?.data?.items ?? [])
-        all.push({
-          key: `item:${item.id}`,
-          group: "Work items",
-          icon: "file-text",
-          label: item.title,
-          detail: `#${item.id} · ${f.slug}`,
-          href: `/items/${item.id}`,
-          terms: `#${item.id}`,
-        });
+        all.push(itemResult(item, f.slug));
       for (const agent of agents[index]?.data ?? [])
         all.push({
           key: `agent:${f.slug}:${agent.name}`,
@@ -148,7 +198,7 @@ function useResults(open: boolean, query: string): Result[] {
           href: `/f/${f.slug}/agents/${agent.name}`,
         });
     });
-    all.push(...PAGES);
+    all.push(...pages);
     all.push(...conversations);
 
     const q = query.trim().toLowerCase();
@@ -180,17 +230,32 @@ function useResults(open: boolean, query: string): Result[] {
         label: `Open work item #${id}`,
         href: `/items/${id}`,
       });
+    // A number is an item's, not a question.
+    if (phone && !id) {
+      const slug = lastFactory(factories);
+      shown.push({
+        key: "ask",
+        group: "Ask",
+        icon: "sparkles",
+        label: `Ask the Foreman of #${slug}`,
+        detail: query.trim(),
+        href: `/f/${slug}/threads`,
+        ask: query.trim(),
+      });
+    }
     const order = [
+      "Ask",
       "Factories",
       "Work items",
       "Conversations",
       "Agents",
       "Pages",
+      "Go to",
     ];
     return shown.sort(
       (a, b) => order.indexOf(a.group) - order.indexOf(b.group),
     );
-  }, [factories, items, agents, conversations, query]);
+  }, [factories, items, agents, conversations, query, phone]);
 }
 
 function Palette({
@@ -204,9 +269,12 @@ function Palette({
 }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const results = useResults(open, query);
+  const phone = usePhone();
+  const name = phone ? "Search or ask" : "Search or jump to";
+  const results = useResults(open, query, phone);
   const navigate = useNavigate();
   const listId = useId();
+  const input = useRef<HTMLInputElement>(null);
   const optionId = (index: number) => `${listId}-${index}`;
   const current = Math.min(active, Math.max(results.length - 1, 0));
 
@@ -216,6 +284,7 @@ function Palette({
     void navigate({
       to: result.href,
       ...(result.search && { search: result.search }),
+      ...(result.ask && { state: { ask: result.ask } }),
     });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -240,6 +309,52 @@ function Palette({
       ?.scrollIntoView({ block: "nearest" });
   });
 
+  const field = (
+    <div className="palette-search">
+      <Icon name="search" className="size-icon-rail shrink-0" />
+      <input
+        ref={input}
+        className="palette-input"
+        role="combobox"
+        aria-label={name}
+        aria-expanded="true"
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={results.length ? optionId(current) : undefined}
+        placeholder={
+          phone
+            ? "Search, or ask the Foreman"
+            : "Factories, work items, agents, pages…"
+        }
+        enterKeyHint={phone ? "go" : undefined}
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setActive(0);
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {phone ? (
+        query && (
+          <button
+            type="button"
+            className="phone-button"
+            aria-label="Clear"
+            onClick={() => {
+              setQuery("");
+              setActive(0);
+              input.current?.focus();
+            }}
+          >
+            <Icon name="x" className="size-icon-rail" />
+          </button>
+        )
+      ) : (
+        <kbd className="kbd">Esc</kbd>
+      )}
+    </div>
+  );
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -247,6 +362,11 @@ function Palette({
         <Dialog.Content
           className="palette"
           aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            // Not Close, which stands first on a phone.
+            event.preventDefault();
+            input.current?.focus();
+          }}
           onCloseAutoFocus={(event) => {
             // Opened by a shortcut or another component's button, not a
             // Dialog.Trigger: give focus back to whatever had it.
@@ -256,34 +376,23 @@ function Palette({
             }
           }}
         >
-          <Dialog.Title className="sr-only">Search or jump to</Dialog.Title>
-          <div className="palette-search">
-            <Icon name="search" className="size-icon-rail shrink-0" />
-            <input
-              className="palette-input"
-              role="combobox"
-              aria-label="Search or jump to"
-              aria-expanded="true"
-              aria-controls={listId}
-              aria-autocomplete="list"
-              aria-activedescendant={
-                results.length ? optionId(current) : undefined
-              }
-              placeholder="Factories, work items, agents, pages…"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setActive(0);
-              }}
-              onKeyDown={onKeyDown}
-            />
-            <kbd className="kbd">Esc</kbd>
-          </div>
+          {phone ? (
+            <header className="palette-head">
+              <Dialog.Title className="phone-large-title">{name}</Dialog.Title>
+              <Dialog.Close className="phone-button" aria-label="Close">
+                <Icon name="x" className="size-avatar" />
+              </Dialog.Close>
+            </header>
+          ) : (
+            <Dialog.Title className="sr-only">{name}</Dialog.Title>
+          )}
+          {!phone && field}
           <div
             id={listId}
             role="listbox"
             aria-label="Results"
             className="palette-results"
+            data-typed={query.trim() ? "" : undefined}
           >
             {results.length === 0 && (
               <p className="palette-empty">Nothing matches “{query}”.</p>
@@ -302,6 +411,7 @@ function Palette({
               />
             ))}
           </div>
+          {phone && field}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -325,7 +435,7 @@ function ResultRow({
 }) {
   return (
     <>
-      {heading && (
+      {heading && result.group !== "Ask" && (
         <div className="palette-group" role="presentation">
           {result.group}
         </div>
@@ -337,6 +447,7 @@ function ResultRow({
         role="option"
         aria-selected={active}
         className="palette-row"
+        data-ask={result.ask ? "" : undefined}
         onMouseMove={onPoint}
         onClick={onChoose}
       >

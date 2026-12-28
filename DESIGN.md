@@ -133,7 +133,7 @@ typography:
     fontWeight: 700
     lineHeight: 1.15
     letterSpacing: "-0.03em"
-  phone-status:
+  phone-lead:
     fontSize: "24px"
     fontWeight: 700
     lineHeight: 1.12
@@ -707,7 +707,7 @@ values.
 - **`heading`**: also the values of Activity's outcome strip and cards, tabular.
 - **`stat`**, **`stat-lg`**: numbers on Blueprint nodes, always tabular.
 - **`mono`**, **`log`**: code and Definition files; the run log.
-- On a phone only: **`phone-large`** (the title of Home, Needs you and Activity), **`phone-status`**
+- On a phone only: **`phone-large`** (the title of Home, Needs you and Activity), **`phone-lead`**
   (a page head's main line), **`phone-title`** (a header's name),
   **`phone-heading`** (section names), **`phone-day`** (stage names), **`phone-row`** (a row's title),
   **`phone-message`** (messages and fields), **`phone-nav`** (the bar's words).
@@ -718,7 +718,7 @@ compare (cost, counts, durations) use `tabular-nums`.
 ### Named Rules
 
 **The No-New-Size Rule.** The roles above are the whole scale. A new screen picks a role; it does
-not invent a size. The phone roles (`phone-large`, `phone-status`, `phone-title`, `phone-heading`, `phone-day`,
+not invent a size. The phone roles (`phone-large`, `phone-lead`, `phone-title`, `phone-heading`, `phone-day`,
 `phone-row`, `phone-message`, `phone-nav`) complete the scale. They are used only on a phone. Fields
 use `phone-message`, because iOS zooms the page for a field below 16px.
 
@@ -937,6 +937,27 @@ The Work Item as a conversation, in time order.
 - **Undo**: Approve Spec, a suggested answer and Retry are held for 5 seconds. The toast (`held`)
   has no side colour, because nothing happened yet, and Undo beside its words. The confirmed toast
   follows only once the server answered.
+
+### Search (phone)
+
+- **Search or ask** (`palette`, `web/styles/palette.css`): the palette over the whole screen, with its
+  title and Close on top and its field, a pill, at the foot over the keyboard. Before a word is
+  typed it lists Recent work and the pages. A row has a `soft` tile, its name in `phone-message`, and
+  where it is below.
+- The first result for typed text is **Ask the Foreman of #factory**, the last one that was open, with
+  the one `accent` tile. It puts the text in that channel's composer and never sends it.
+
+### Activity (phone)
+
+- Working now, Today and Yesterday, each a `phone-list-heading` over rows. A run has its agent's
+  tile; a Work Item that closed has an outlined tile with a check in `ok`, or a crossed circle in
+  `muted`. A failed run says so in `bad`. The time stands at the end of the row.
+
+### The other pages (phone)
+
+- `web/styles/phone-frame.css`: the header says the page's name, so the page does not repeat it.
+  Buttons, fields and tabs are at least `touch` high, and a field's text is `phone-message`, below
+  which iOS zooms.
 
 ### Status line (phone)
 

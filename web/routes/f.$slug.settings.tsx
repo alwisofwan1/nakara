@@ -73,7 +73,7 @@ function SettingsPage() {
   return (
     <section className="grid gap-6">
       <div className="grid gap-1">
-        <h1 className="text-page-title font-semibold">Settings</h1>
+        <h1 className="page-name text-page-title font-semibold">Settings</h1>
         <p className="text-meta text-muted">
           The factory's name, avatar and definition. Its slug,{" "}
           <code>{slug}</code>, and its pages at <code>/f/{slug}</code> never

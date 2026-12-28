@@ -170,7 +170,9 @@ per factory.
     every factory. The numbers of part 2 (Outcomes, Quality, Learning) stay in the
     factory's own Activity.
 34. Search uses the palette's data and has its field at the foot. The first result for typed
-    text is "Ask the Foreman of #default", for the last factory that was open.
+    text is "Ask the Foreman of #default", for the last factory that was open. It puts the text in
+    that channel's composer and does not send it, so that Go on the keyboard never starts a
+    Conversation by mistake. A number alone is a Work Item's, not a question.
 
 ### Visual rules
 
