@@ -87,8 +87,10 @@ export function Older({
     if (!at || !hasNextPage || isFetchingNextPage || isFetchNextPageError)
       return;
     const near = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry?.isIntersecting) return;
+      (entries) => {
+        // One call can bring several changes, the newest last; no other call
+        // comes until the line leaves and returns (#277).
+        if (!entries.at(-1)?.isIntersecting) return;
         near.disconnect();
         kept.current = firstInView();
         void fetchNextPage().finally(() => setSettled((n) => n + 1));

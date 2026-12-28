@@ -791,6 +791,47 @@ test("older posts still load when live updates reconnect as the feed asks for th
   await expect(log(50)).toBeInViewport();
 });
 
+test("older posts load when the browser reports the feed leaving its foot and reaching its top at once (#277)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // A busy browser hands over both records in one call: out of view as the
+  // feed opens at its foot, then in view. Here the first waits for the second.
+  await page.addInitScript(() => {
+    const Real = window.IntersectionObserver;
+    window.IntersectionObserver = class extends Real {
+      constructor(
+        callback: IntersectionObserverCallback,
+        options?: IntersectionObserverInit,
+      ) {
+        let held: IntersectionObserverEntry[] = [];
+        super((entries, observer) => {
+          held.push(...entries);
+          const older = held[0]?.target.className === "thread-older";
+          if (older && held.length === 1 && !held[0]?.isIntersecting) {
+            document.documentElement.dataset.held = "";
+            return;
+          }
+          const all = held;
+          held = [];
+          callback(all, observer);
+        }, options);
+      }
+    };
+  });
+  await page.goto("./f/lighthouse/threads");
+  await expect(page.locator("html")).toHaveAttribute("data-held", "");
+  await page.evaluate(() => {
+    window.dispatchEvent(new PointerEvent("pointerdown"));
+    window.scrollTo(0, 0);
+  });
+  await expect(
+    page.locator(".thread-post", {
+      has: page.getByText("Lighthouse log 60", { exact: true }),
+    }),
+  ).toBeAttached();
+});
+
 test("a link to a post past the first page loads older pages until it is there (#234)", async ({
   page,
 }) => {
