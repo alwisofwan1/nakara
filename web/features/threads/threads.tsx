@@ -5,7 +5,12 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { ResizeHandle, THREAD_PANEL } from "../../ui/resize-handle";
-import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import {
+  Link,
+  useNavigate,
+  useRouter,
+  useRouterState,
+} from "@tanstack/react-router";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -789,6 +794,27 @@ function ThreadComposer({
   const { data: options } = useQuery(newWorkQuery(slug));
   const client = useQueryClient();
   const navigate = useNavigate();
+  // A question from Search, to be read once more and sent here. Taken, it
+  // leaves the history: neither Back nor a reload brings it again.
+  const asked = useRouterState({
+    select: ({ location }) => location.state.ask,
+  });
+  const taken = useRef<string>(undefined);
+  useEffect(() => {
+    if (asked === taken.current) return;
+    taken.current = asked;
+    if (!asked) return;
+    setMode("ask");
+    setText((text) => (text.trim() ? `${text}\n${asked}` : asked));
+    input.current?.focus();
+    void navigate({
+      to: ".",
+      search: true,
+      state: (state) => ({ ...state, ask: undefined }),
+      replace: true,
+      resetScroll: false,
+    });
+  }, [asked, navigate]);
   const open = (search: { item: number } | { conversation: number }) =>
     void navigate({
       to: "/f/$slug/threads",

@@ -116,7 +116,9 @@ function DefinitionPage() {
     <section className="grid gap-6">
       <div className="flex flex-wrap items-start gap-3">
         <div className="grid gap-1">
-          <h1 className="text-page-title font-semibold">Factory definition</h1>
+          <h1 className="page-name text-page-title font-semibold">
+            Factory definition
+          </h1>
           {data && (
             <p className="text-meta text-muted">
               {data.dir}

@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { usePhone } from "../app/phone";
 import { useToast } from "../app/toast";
 import { AccessSection } from "../features/settings/access-section";
 import { HarnessLoginsSection } from "../features/settings/harness-logins";
@@ -28,13 +29,15 @@ const MIN = 1;
 const MAX = 10;
 
 function InstanceSettings() {
+  const phone = usePhone();
   return (
     <section className="grid gap-6">
       <div className="grid gap-1">
-        <h1 className="text-page-title font-semibold">Settings</h1>
+        <h1 className="page-name text-page-title font-semibold">Settings</h1>
         <p className="text-meta text-muted">
-          Settings of this Nakara, shared by every factory. Each factory has its
-          own Settings page under its name in the sidebar.
+          {phone
+            ? "Settings of this Nakara, shared by every factory. Each factory has its own Settings page in its channel's details."
+            : "Settings of this Nakara, shared by every factory. Each factory has its own Settings page under its name in the sidebar."}
         </p>
       </div>
       <Runs />
@@ -169,6 +172,7 @@ const ARCHIVE_MAX = 365;
 
 /** After how many idle days Nakara archives a Conversation (#183); 0 never. */
 function ConversationsArchive() {
+  const phone = usePhone();
   const { data } = useSuspenseQuery(instanceSettingsQuery);
   const { archiveDays } = data;
   const client = useQueryClient();
@@ -252,7 +256,8 @@ function ConversationsArchive() {
         <p id="settings-archive-days-help" className="text-muted">
           {ARCHIVE_MIN} to {ARCHIVE_MAX}; 0 never archives. A conversation with
           a Work Item made from it, or an answer that offered one, is never
-          archived on its own. Archived ones stay in ⌘K and the Archived filter.
+          archived on its own. Archived ones stay in {phone ? "Search" : "⌘K"}{" "}
+          and the Archived filter.
         </p>
         {(invalid ?? save.error) && (
           <p className="form-error" role="alert">

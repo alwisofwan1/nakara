@@ -87,6 +87,13 @@
       content: "";
       @apply absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-bg bg-live;
     }
+    /* A Work Item that closed: no agent, so an outline. */
+    .phone-ended {
+      @apply grid size-tile shrink-0 place-items-center rounded-tile border border-line2 text-muted;
+    }
+    .phone-ended[data-tone="ok"] {
+      @apply text-ok;
+    }
     .phone-list-empty {
       @apply px-5 py-6 text-body text-muted;
     }

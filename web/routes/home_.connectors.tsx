@@ -82,7 +82,9 @@ function HomeConnectors() {
   const waiting = data?.factories.filter((f) => f.pending) ?? [];
   return (
     <section className="connectors">
-      <h1 className="mb-3 text-page-title font-semibold">Connectors</h1>
+      <h1 className="page-name mb-3 text-page-title font-semibold">
+        Connectors
+      </h1>
       <p className="mb-6 text-muted">
         Every factory's Connectors: the MCP servers its Foreman reads in
         Conversations, only their read-only tools, with their health and use

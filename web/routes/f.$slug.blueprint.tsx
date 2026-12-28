@@ -93,7 +93,9 @@ function Blueprint() {
 
   return (
     <section>
-      <h1 className="mb-3 text-page-title font-semibold">Blueprint</h1>
+      <h1 className="page-name mb-3 text-page-title font-semibold">
+        Blueprint
+      </h1>
       <p className="mb-6 text-muted">
         The stages a work item moves through and the moves the foreman makes.
         Counts start when Nakara began recording stage moves.

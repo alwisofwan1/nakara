@@ -19,7 +19,7 @@
       @apply relative min-w-0 flex-1;
     }
     .phone-head-main {
-      @apply line-clamp-2 text-phone-status;
+      @apply line-clamp-2 text-phone-lead;
       overflow-wrap: anywhere;
     }
     .phone-head-note {
@@ -346,7 +346,7 @@
       @apply bg-bad-soft text-bad;
     }
     .phone-state-title {
-      @apply text-phone-status;
+      @apply text-phone-lead;
     }
     .phone-state-text {
       @apply max-w-drawer text-muted;

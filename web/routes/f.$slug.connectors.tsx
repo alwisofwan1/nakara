@@ -101,7 +101,7 @@ function Connectors() {
   return (
     <section className="connectors">
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <h1 className="text-page-title font-semibold">Connectors</h1>
+        <h1 className="page-name text-page-title font-semibold">Connectors</h1>
       </div>
       <p className="mb-6 text-muted">
         MCP servers the Foreman reads in a Conversation: only the tools each

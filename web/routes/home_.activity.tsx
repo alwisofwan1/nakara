@@ -1,12 +1,15 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
-import type { RunStatus } from "../../src/web/api.ts";
 import { factorySearch, useFactories } from "../app/factory";
 import { usePhone } from "../app/phone";
-import { RunRows } from "../app/run-rows";
+import { EndedRows, RunRows } from "../app/run-rows";
+import {
+  isWorking,
+  mayMissRuns,
+  recentDays,
+} from "../features/activity/recent";
 import { useNow } from "../features/item/item-cards";
-import { runsQuery } from "../lib/api";
-import { relativeTime } from "../lib/format";
+import { activityQuery, runsQuery } from "../lib/api";
 import { Icon } from "../ui/icons";
 
 /** What the agents of every factory do and did, on a phone. */
@@ -19,15 +22,6 @@ export const Route = createFileRoute("/home_/activity")({
   component: Activity,
 });
 
-const ENDED: Record<RunStatus, string> = {
-  running: "running",
-  queued: "queued",
-  failed: "failed",
-  succeeded: "done",
-  cancelled: "cancelled",
-  interrupted: "interrupted",
-};
-
 function Activity() {
   const { factory } = Route.useSearch();
   const factories = useFactories();
@@ -35,12 +29,29 @@ function Activity() {
     ...runsQuery({ factory }),
     placeholderData: keepPreviousData,
   });
+  const phone = usePhone();
+  const shown = factories.filter((f) => !factory || f.slug === factory);
+  const items = useQueries({
+    queries: shown.map(({ slug }) => ({
+      ...activityQuery(slug),
+      enabled: phone,
+    })),
+  });
   const runs = data?.runs ?? [];
-  const working = runs.filter((run) => run.status === "running");
-  const earlier = runs.filter((run) => run.status !== "running");
+  const working = runs.filter(isWorking);
   const now = useNow(working.length ? 1000 : 30_000);
+  const days = recentDays(
+    runs,
+    shown.map(({ slug }, index) => ({
+      factory: slug,
+      items: items[index]?.data?.items ?? [],
+    })),
+    now,
+  );
+  const missing = shown.filter((_, index) => items[index]?.isError);
+  const loading = !data || items.some((query) => query.isPending);
   // A desktop has this list as Runs.
-  if (!usePhone()) return <Navigate to="/runs" search={{ factory }} replace />;
+  if (!phone) return <Navigate to="/runs" search={{ factory }} replace />;
   return (
     <section className="phone-tab-page">
       <header className="phone-large">
@@ -77,34 +88,46 @@ function Activity() {
           <Icon name="chevron-down" className="phone-item-chevron" />
         </Link>
       )}
-      {!data && (
-        <p role="status" className="phone-list-empty">
-          {error ? error.message : "Loading activity…"}
+      {error && (
+        <p role="alert" className="phone-list-empty text-bad">
+          {error.message}
         </p>
       )}
-      {data && runs.length === 0 && (
-        <p className="phone-list-empty">No agent has run here yet.</p>
+      {missing.length > 0 && (
+        <p role="alert" className="phone-list-empty text-bad">
+          Unable to load the Work Items of{" "}
+          {missing.map(({ slug }) => `#${slug}`).join(", ")}
+        </p>
       )}
       {working.length > 0 && (
         <>
           <h2 className="phone-list-heading">Working now</h2>
-          <RunRows label="Working now" runs={working} now={now} />
-        </>
-      )}
-      {earlier.length > 0 && (
-        <>
-          <h2 className="phone-list-heading">Earlier</h2>
           <RunRows
-            label="Earlier"
-            runs={earlier}
+            label="Working now"
+            runs={working}
             now={now}
-            note={(run) => (
-              <>
-                , {ENDED[run.status]} {relativeTime(run.startedAt, now)}
-              </>
-            )}
+            note={(run) => run.status === "queued" && ", waits for a free slot"}
           />
         </>
+      )}
+      {days.map(({ label, ended }) => (
+        <section key={label} aria-label={label}>
+          <h2 className="phone-list-heading">{label}</h2>
+          <EndedRows label={`Ended ${label.toLowerCase()}`} ended={ended} />
+        </section>
+      ))}
+      {loading && !error && (
+        <p role="status" className="phone-list-empty">
+          Loading activity…
+        </p>
+      )}
+      {!loading && days.length === 0 && (
+        <p className="phone-list-empty">Nothing ended today or yesterday.</p>
+      )}
+      {data && mayMissRuns(data, now) && (
+        <p className="phone-list-empty">
+          Only the latest {runs.length} runs are here.
+        </p>
       )}
       {data && (
         <Link to="/runs" search={{ factory }} className="phone-list-more">

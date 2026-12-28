@@ -4,6 +4,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useId, useRef, useState } from "react";
+import { usePhone } from "../../app/phone";
 import { Icon } from "../../ui/icons";
 import type { LogEntry, LogState } from "./log";
 
@@ -87,6 +88,7 @@ export function TerminalLog({
   ended: boolean;
   queued: boolean;
 }) {
+  const phone = usePhone();
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   const search = useRef<SearchAddon | null>(null);
@@ -264,7 +266,7 @@ export function TerminalLog({
           ref={searchBox}
           type="search"
           value={query}
-          placeholder="Search log (⌘F)"
+          placeholder={phone ? "Search log" : "Search log (⌘F)"}
           className="terminal-log-search"
           onChange={(event) => {
             setQuery(event.target.value);

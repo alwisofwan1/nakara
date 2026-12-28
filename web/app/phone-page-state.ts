@@ -8,6 +8,8 @@ interface PhoneEntryState {
   pane?: true;
   /** The thread opens with Request changes pressed (Catch up). */
   changes?: true;
+  /** What Search hands to a channel's composer. */
+  ask?: string;
 }
 declare module "@tanstack/react-router" {
   interface HistoryState extends PhoneEntryState {}

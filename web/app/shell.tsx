@@ -22,6 +22,7 @@ import { PausedChip, useFactories } from "./factory";
 import { Icon } from "../ui/icons";
 import { ChannelHeader } from "./channel-header";
 import { BottomNav } from "./bottom-nav";
+import { rememberFactory } from "./last-factory";
 import { Health } from "./health";
 import { PALETTE_KEY, PaletteProvider, useOpenPalette } from "./palette";
 import { Rail } from "./rail";
@@ -147,6 +148,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const channel = routeSlug
     ? factories.find((f) => f.slug === routeSlug)
     : undefined;
+  useEffect(() => {
+    if (slug) rememberFactory(slug);
+  }, [slug]);
   const navigate = useNavigate();
   // Below the drawer breakpoint every page has the phone's frame: the bar at
   // the foot, or a header with Back (docs/specs/phone-redesign-3.md).

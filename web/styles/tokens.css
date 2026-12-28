@@ -131,10 +131,10 @@
   --text-phone-large--line-height: 1.15;
   --text-phone-large--letter-spacing: -0.03em;
   --text-phone-large--font-weight: 700;
-  --text-phone-status: 24px;
-  --text-phone-status--line-height: 1.12;
-  --text-phone-status--letter-spacing: -0.025em;
-  --text-phone-status--font-weight: 700;
+  --text-phone-lead: 24px;
+  --text-phone-lead--line-height: 1.12;
+  --text-phone-lead--letter-spacing: -0.025em;
+  --text-phone-lead--font-weight: 700;
   --text-phone-title: 18px;
   --text-phone-title--line-height: 1.1;
   --text-phone-title--letter-spacing: -0.02em;

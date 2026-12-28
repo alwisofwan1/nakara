@@ -1,0 +1,43 @@
+/* The pages under a phone's header with Back that are the desktop's own: Runs,
+   Settings, Connectors, Definition, Lessons, Blueprint, Setup. The pages of
+   #44 (phone-pages.css) bring their own rows and forms. */
+@layer components {
+  @variant max-drawer {
+    /* The header says the page's name; it stays the h1 for a screen reader. */
+    .shell[data-phone="page"] .page-name {
+      @apply sr-only;
+    }
+    .shell[data-phone="page"] main:not(:has(.phone-head)) {
+      @apply pt-4;
+    }
+    .shell[data-phone="page"] main:not(:has(.phone-head)) {
+      & :is(button:not([role="switch"]), .input, select, .terminal-log-search),
+      & .segmented-option {
+        @apply min-h-touch;
+      }
+      & .segmented-option {
+        @apply min-w-touch justify-center;
+      }
+      /* Under 16px, iOS zooms the page to the field. */
+      & :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+        @apply text-phone-message;
+      }
+      & .terminal-log-button {
+        @apply min-h-touch min-w-touch;
+      }
+      & .segmented {
+        @apply h-auto;
+      }
+    }
+
+    .shell[data-phone="page"] .runs-filters .filter-pill {
+      @apply h-touch px-3.5 text-body;
+    }
+    /* A colour's finger-sized target is around it. */
+    .wizard-swatch input {
+      inset: --spacing(-2) --spacing(-1.5);
+      width: auto;
+      height: auto;
+    }
+  }
+}

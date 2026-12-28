@@ -60,7 +60,7 @@ export function FactoryFilter({
       Factory
       <select
         aria-label="Factory"
-        className="rounded-control border border-line bg-bg px-2 py-1 text-meta text-text"
+        className="rounded-control border border-line bg-bg px-2 py-1 text-meta text-text max-drawer:text-phone-message"
         value={value ?? ""}
         onChange={(event) => onChange(event.target.value || undefined)}
       >
