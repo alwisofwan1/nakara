@@ -141,6 +141,58 @@
       @apply mx-3 mb-3;
       grid-area: var(--errors) / 1 / auto / -1;
     }
+    /* What waits on the Operator, inside the composer over its field. It takes
+       at most 45% of the visible height and scrolls inside; over the keyboard
+       only its title stays. */
+    .composer-ask {
+      @apply flex min-h-0 flex-col gap-2 self-stretch bg-attn-soft p-3 text-text;
+      grid-area: 1 / 1 / auto / -1;
+      max-height: calc(var(--visible) * 0.45);
+      margin: var(--stroke-indicator) var(--stroke-indicator) 0;
+      border-radius: calc(var(--radius-phone-sheet) - var(--stroke-indicator))
+        calc(var(--radius-phone-sheet) - var(--stroke-indicator)) 0 0;
+    }
+    .composer-ask-head {
+      @apply flex shrink-0 items-center gap-2 pl-1;
+    }
+    .composer-ask-title {
+      @apply flex min-w-0 flex-1 items-center gap-2 font-semibold text-attn text-body;
+    }
+    .composer-ask-cancel {
+      @apply -my-2 h-touch shrink-0 rounded-full px-3 font-semibold text-control text-text;
+    }
+    .composer-ask-body {
+      @apply grid min-h-0 gap-2 overflow-y-auto pl-1;
+      overscroll-behavior: contain;
+      overflow-wrap: anywhere;
+    }
+    .composer-ask .ask-title {
+      @apply text-body;
+    }
+    .composer-ask .ask-hint {
+      @apply text-control;
+    }
+    .composer-ask .ask-option {
+      @apply min-h-phone-action text-body;
+    }
+    .composer-ask .card-actions {
+      @apply shrink-0;
+    }
+    .composer-ask .card-actions > :is(a, button) {
+      @apply inline-flex h-touch items-center rounded-full px-3.5 font-semibold text-control;
+    }
+    .composer-ask .card-actions > .primary {
+      @apply bg-text text-bg;
+    }
+    :root[data-keyboard] .composer-ask > :not(.composer-ask-head) {
+      display: none;
+    }
+    /* An answer has no @: its text starts at the edge. */
+    .composer:is([data-sends="answer"], [data-sends="changes"])
+      > .composer-input {
+      @apply pl-4;
+      grid-column: 1 / 3;
+    }
     /* Over the composer, and never past the header. */
     .mention-list {
       max-height: min(

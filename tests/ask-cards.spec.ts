@@ -61,8 +61,11 @@ test("each ask shows as an ask card in the conversation, at desktop and 390px, i
         const conversation = page.getByRole("region", {
           name: "Conversation",
         });
-        // The ask sits in the conversation, as its one action card.
-        const card = conversation.getByRole("region", { name: "Action" });
+        // The ask sits in the conversation, as its one action card; on a phone
+        // in the composer.
+        const card = (width === 390 ? page : conversation).getByRole("region", {
+          name: "Action",
+        });
         await expect(card).toHaveCount(1);
         await expect(card.getByRole("heading", { name: label })).toBeVisible();
         for (const name of buttons)
@@ -141,18 +144,29 @@ test("a suggested answer answers the question, and the ask collapses to a resolv
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`./items/${id}`);
     const conversation = page.getByRole("region", { name: "Conversation" });
-    const card = conversation.getByRole("region", { name: "Action" });
+    // On a phone the ask is in the composer.
+    const phone = width === 390;
+    const card = (phone ? page : conversation).getByRole("region", {
+      name: "Action",
+    });
     const options = card.getByRole("list", { name: "Suggested answers" });
     await expect(options.getByRole("button")).toHaveText([
       "Re-run review",
       "Back to implement",
     ]);
-    // An answer of the Operator's own goes in the card; the composer stays for messages.
-    await expect(card.getByLabel("Or write your own answer")).toBeVisible();
+    // An answer of the Operator's own goes in the card, and the composer stays
+    // for messages; a phone has one field, which takes the answer.
     await expect(
-      card.getByRole("button", { name: "Send answer" }),
+      (phone ? page : card).getByRole("button", { name: "Send answer" }),
     ).toBeDisabled();
-    await expect(page.getByLabel("Message the factory")).toBeVisible();
+    await expect(
+      phone
+        ? page.getByPlaceholder("Or write your own answer")
+        : card.getByLabel("Or write your own answer"),
+    ).toBeVisible();
+    await expect(page.getByLabel("Message the factory")).toHaveCount(
+      phone ? 0 : 1,
+    );
     await options.getByRole("button", { name: "Re-run review" }).click();
     expect(posted).toEqual({ decision: "answer", answer: "Re-run review" });
     await expect(card).toHaveCount(0);
@@ -297,7 +311,11 @@ test("a question the Foreman just asked is formatted, and said once", async ({
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`./items/${id}`);
     const conversation = page.getByRole("region", { name: "Conversation" });
-    const card = conversation.getByRole("region", { name: "Action" });
+    // On a phone the ask is in the composer.
+    const phone = width === 390;
+    const card = (phone ? page : conversation).getByRole("region", {
+      name: "Action",
+    });
     const message = conversation.locator(".message").last();
     await expect(message.locator("ol > li")).toHaveCount(2);
     await expect(message.locator("strong")).toHaveText("Settings");

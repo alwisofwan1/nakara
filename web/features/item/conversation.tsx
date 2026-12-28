@@ -20,7 +20,6 @@ import {
 } from "../../lib/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { MarkdownText } from "../../ui/markdown";
-import { OperatorBubble } from "../threads/operator-bubble";
 import { LogView } from "../run/log-view";
 import { AskCard } from "./ask-card";
 import { useRunLog } from "../run/run-log";
@@ -62,14 +61,14 @@ export function Conversation({
   now,
   fold = false,
   ask = true,
-  bubbles = false,
+  phone = false,
 }: {
   item: Item;
   now: number;
   fold?: boolean;
   ask?: boolean;
-  /** A phone's open thread (#43): the Operator's messages as bubbles. */
-  bubbles?: boolean;
+  /** A phone's thread: each run is one line until it opens. */
+  phone?: boolean;
 }) {
   const operator = useQuery({
     ...newWorkQuery(item.factory),
@@ -157,7 +156,7 @@ export function Conversation({
               row={row}
               item={item}
               operator={operator}
-              bubbles={bubbles}
+              phone={phone}
               now={now}
               durationMs={
                 row.kind === "entry" && row.entry.kind === "run"
@@ -177,14 +176,14 @@ function RowView({
   row,
   item,
   operator,
-  bubbles,
+  phone,
   now,
   durationMs,
 }: {
   row: Row;
   item: Item;
   operator: string | undefined;
-  bubbles: boolean;
+  phone: boolean;
   now: number;
   durationMs: number | null;
 }) {
@@ -203,6 +202,7 @@ function RowView({
         run={{ ...row.run, at: row.at, report: null }}
         durationMs={null}
         now={now}
+        phone={phone}
       />
     );
   const { entry } = row;
@@ -215,6 +215,7 @@ function RowView({
               <span className={`message-avatar ${AGENT_TILE.FOREMAN}`}>F</span>
             }
             name="Foreman"
+            author="foreman"
             at={entry.at}
           >
             {entry.routed ? (
@@ -229,23 +230,6 @@ function RowView({
       // The request is the requester's; later human messages are the Operator's.
       const you =
         entry.id !== 0 || entry.name === "You" || entry.name === operator;
-      if (bubbles && you)
-        return (
-          <OperatorBubble
-            via={entry.via}
-            at={entry.at}
-            after={
-              entry.id === 0 && (
-                <MessageFiles
-                  files={item.files}
-                  url={(file) => itemFileUrl(item.id, file)}
-                />
-              )
-            }
-          >
-            <MarkdownText text={entry.body} />
-          </OperatorBubble>
-        );
       return (
         <Message
           avatar={
@@ -258,6 +242,7 @@ function RowView({
             )
           }
           name={you ? "You" : entry.name}
+          author={you ? "operator" : "person"}
           tag={entry.via ? `via ${entry.via}` : null}
           at={entry.at}
         >
@@ -280,7 +265,14 @@ function RowView({
       );
     }
     case "run":
-      return <RunMessage run={entry} durationMs={durationMs} now={now} />;
+      return (
+        <RunMessage
+          run={entry}
+          durationMs={durationMs}
+          now={now}
+          phone={phone}
+        />
+      );
     case "approval": {
       const ref = entry.refLabel ? `Spec ${entry.refLabel}` : "the spec";
       const text =
@@ -333,19 +325,21 @@ function ResolvedLine({ at, children }: { at: string; children: ReactNode }) {
 
 function Message({
   avatar,
+  author,
   name,
   tag,
   at,
   children,
 }: {
   avatar: ReactNode;
+  author: "operator" | "person" | "foreman" | "agent";
   name: string;
   tag?: string | null;
   at: string;
   children: ReactNode;
 }) {
   return (
-    <article className="message">
+    <article className="message" data-author={author}>
       <span aria-hidden="true">{avatar}</span>
       <div className="message-body">
         <p className="message-meta">
@@ -384,7 +378,7 @@ function EventLine({
 }
 
 /** How long a run has been working: "40s", "4m", "1h 5m". */
-function workingFor(ms: number): string {
+export function workingFor(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
@@ -400,10 +394,12 @@ function RunMessage({
   run,
   durationMs,
   now,
+  phone,
 }: {
   run: Omit<Run, "kind">;
   durationMs: number | null;
   now: number;
+  phone: boolean;
 }) {
   return (
     <Message
@@ -415,22 +411,29 @@ function RunMessage({
         </span>
       }
       name={run.agent}
+      author="agent"
       tag={run.harness}
       at={run.startedAt}
     >
-      {run.status === "running" ? (
-        <p className="working-line">
-          <span className="live-dot" aria-hidden="true" />
-          {run.agent} is working · {workingFor(now - Date.parse(run.startedAt))}
-        </p>
+      {run.status === "running"
+        ? // A phone's run line says it.
+          !phone && (
+            <p className="working-line">
+              <span className="live-dot" aria-hidden="true" />
+              {run.agent} is working ·{" "}
+              {workingFor(now - Date.parse(run.startedAt))}
+            </p>
+          )
+        : run.report && (
+            <div className="message-text">
+              <MarkdownText text={run.report} />
+            </div>
+          )}
+      {phone ? (
+        <RunLine run={run} durationMs={durationMs} now={now} />
       ) : (
-        run.report && (
-          <div className="message-text">
-            <MarkdownText text={run.report} />
-          </div>
-        )
+        <RunCard run={run} durationMs={durationMs} now={now} />
       )}
-      <RunCard run={run} durationMs={durationMs} now={now} />
     </Message>
   );
 }
@@ -490,6 +493,76 @@ function RunCard({
       >
         View log →
       </Link>
+    </div>
+  );
+}
+
+/** A run on a phone: its result, duration and cost, which a tap opens. */
+function RunLine({
+  run,
+  durationMs,
+  now,
+}: {
+  run: Omit<Run, "kind" | "report">;
+  durationMs: number | null;
+  now: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const status = RUN_STATUS[run.status];
+  const running = run.status === "running";
+  const elapsed = runDuration(
+    { status: run.status, startedAt: run.startedAt, durationMs },
+    now,
+  );
+  const icon = STATUS_ICON[run.status];
+  return (
+    <div className="run-line" data-status={run.status}>
+      <button
+        type="button"
+        className="run-line-head"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        <span className={`run-status run-status-${status.tone}`}>
+          {icon ? (
+            <Icon name={icon} className="size-icon" />
+          ) : (
+            <span className="live-dot" aria-hidden="true" />
+          )}
+        </span>
+        <span className="run-line-text">
+          <strong>
+            {running
+              ? `${run.agent} is working`
+              : `Run ${status.label.toLowerCase()}`}
+          </strong>
+          {[
+            running
+              ? workingFor(now - Date.parse(run.startedAt))
+              : elapsed !== null && formatDuration(elapsed),
+            money(run.costUsd),
+          ]
+            .filter(Boolean)
+            .map((fact) => ` · ${fact}`)}
+        </span>
+        <Icon name="chevron-down" className="run-chevron size-icon" />
+      </button>
+      {open && (
+        <div id={id} className="run-line-open">
+          <p className="run-line-title">{run.title}</p>
+          {run.summary && <p>{run.summary}</p>}
+          <RunLog id={run.id} queued={run.status === "queued"} />
+          <Link
+            to="/runs/$runId"
+            params={{ runId: String(run.id) }}
+            className="run-line-link"
+          >
+            Open run
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

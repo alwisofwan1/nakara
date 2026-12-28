@@ -1,4 +1,4 @@
-// What the Foreman status card says (#43), from the turns the server stores
+// What the Foreman status line says (#43), from the turns the server stores
 // and the deltas it streams. It never says that a tool runs now or has ended:
 // the server does not send that.
 import type {
@@ -28,7 +28,7 @@ const unfinished = (turn: ConversationTurnDto) =>
   turn.status === "queued" || turn.status === "running";
 
 /**
- * The card's state; the first match wins. `delta` may come before its turn is
+ * The line's state; the first match wins. `delta` may come before its turn is
  * refetched, and one of a turn that has ended counts for nothing. After a
  * snapshot (`last` null) with text, it is writing: the tab cannot know better.
  */
@@ -81,21 +81,10 @@ const clock = (ms: number) => {
 export const elapsed = (startedAt: string, now: number): string =>
   clock(now - Date.parse(startedAt));
 
-/** One ring for each new tool, at most four. */
-export const ringCount = (tools: readonly string[]): number =>
-  Math.min(4, tools.length);
-
-/** The card's size: one line while the keyboard is open. */
-export const cardSize = (at: {
-  status: ForemanStatus;
-  keyboardOpen: boolean;
-}): "hidden" | "compact" | "full" =>
-  at.status.kind === "hidden" ? "hidden" : at.keyboardOpen ? "compact" : "full";
-
-/** The card's words. `ago` ticks, so it stands apart from what is announced. */
+/** Its words. `ago` ticks, so it stands apart from what is announced. */
 export function statusText(
   status: Exclude<ForemanStatus, { kind: "hidden" }>,
-  /** How the card names a tool. */
+  /** How the line names a tool. */
   noun: (tool: string) => string,
   /** At Home, the first line names the factory. */
   home: boolean,
@@ -133,6 +122,26 @@ export function statusText(
     first,
     main: latest ?? "No tool yet",
     note: before.length ? `Before: ${before.join(", ")}` : null,
+  };
+}
+
+/**
+ * The words on one line: what it does leads, and what follows gives way where
+ * the line is short. At Home the factory stays named.
+ */
+export function lineText(
+  status: Exclude<ForemanStatus, { kind: "hidden" }>,
+  text: ReturnType<typeof statusText>,
+  home: boolean,
+): { lead: string; rest: string } {
+  const { first, main, note } = text;
+  if (status.kind === "working")
+    return { lead: first, rest: [main, note].filter(Boolean).join(". ") };
+  return {
+    lead: main,
+    rest: [home && status.kind !== "reconnecting" && first, note]
+      .filter(Boolean)
+      .join(". "),
   };
 }
 

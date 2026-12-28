@@ -25,7 +25,8 @@ export function phoneFrame({ pathname, search }: Place): PhoneFrame {
   if (isFeed(path)) return open === undefined ? "feed" : "thread";
   if (path === "/home") return "home";
   if (path === "/home/activity") return "tab";
-  if (path === "/inbox") return open === undefined ? "tab" : "page";
+  if (path === "/inbox") return open === undefined ? "tab" : "thread";
+  if (/^\/items\/[^/]+$/.test(path)) return "thread";
   return "page";
 }
 
@@ -38,7 +39,8 @@ export const showBottomNav = (at: {
 /** Where Back goes on a page that was opened from a link. */
 export const backTarget = ({ pathname, search }: Place): string => {
   const path = clean(pathname);
-  if (phoneFrame({ pathname, search }) === "thread") return path;
+  if (isFeed(path) && phoneFrame({ pathname, search }) === "thread")
+    return path;
   // An item beside the Inbox's list.
   return path === "/inbox" ? "/inbox" : "/home";
 };

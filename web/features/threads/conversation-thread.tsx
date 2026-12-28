@@ -62,9 +62,8 @@ import {
 } from "./composer-files";
 import { workChip } from "./composer-layout";
 import { lastChange } from "./foreman-status";
-import { ForemanStatusCard } from "./foreman-status-card";
+import { ForemanStatusLine } from "./foreman-status-line";
 import { NewBelow } from "./new-below";
-import { OperatorBubble, Time } from "./operator-bubble";
 import { PhoneThreadHeader } from "./phone-thread-header";
 import { threadMenu } from "./thread-menu";
 import { connectorProblems, toolLabel, toolsLine, toolsOf } from "./tools";
@@ -123,6 +122,12 @@ function FeedLink({
     </Link>
   );
 }
+
+const Time = ({ at }: { at: string }) => (
+  <time className="message-time" dateTime={at} title={at}>
+    {timeOfDay(at)}
+  </time>
+);
 
 /** A Foreman's face; the factory's slug names whose Foreman it is. */
 function ForemanFace({
@@ -543,6 +548,22 @@ export function ConversationPanel({
     const line = scroller.current?.querySelector(".conversation-new-line");
     if (line) bottom.show(line);
   }, [phone, readAtOpen]);
+  const client = useQueryClient();
+  const toast = useToast();
+  const stop = useMutation({
+    mutationFn: () => stopConversation(id),
+    onSuccess: ({ turns }) => setStopped(turns),
+    onError: (e) =>
+      // The composer says it on a desktop.
+      phone &&
+      toast({
+        title: "Could not stop the answer",
+        description: e.message,
+        tone: "bad",
+      }),
+    onSettled: () =>
+      void client.invalidateQueries({ queryKey: ["conversation", id] }),
+  });
   const stopAccepted = stopped.some(
     (turn) =>
       streaming?.turnId === turn ||
@@ -772,12 +793,14 @@ export function ConversationPanel({
         {phone && <NewBelow shown={bottom.newBelow} onJump={bottom.jump} />}
         {phone && data && <ThreadWorkButton id={id} answering={answering} />}
         {phone && data && (
-          <ForemanStatusCard
+          <ForemanStatusLine
             turns={data.turns}
             delta={streaming}
             last={last}
             stopAccepted={stopAccepted}
             home={slug === null}
+            stopping={stop.isPending}
+            onStop={() => stop.mutate()}
           />
         )}
         {data && (
@@ -786,7 +809,7 @@ export function ConversationPanel({
             slug={slug}
             answering={answering}
             onSent={() => phone && bottom.jump(false)}
-            onStopped={setStopped}
+            stop={phone ? undefined : stop}
           />
         )}
       </div>
@@ -951,40 +974,24 @@ function MessageRow({
     );
   }
   const foreman = message.author === "foreman";
-  if (phone && !foreman)
-    return (
-      <OperatorBubble
-        via={viaOf(message.meta)}
-        at={message.createdAt}
-        after={<MessageFiles files={message.files} />}
-      >
-        {message.body && (
-          <p className="whitespace-pre-wrap">
-            <RefText text={message.body} />
-          </p>
-        )}
-      </OperatorBubble>
-    );
   const tools = foreman ? toolsOf(message.meta) : [];
   const unread = foreman ? connectorProblems(message.meta) : [];
   const offer = foreman ? offerOf(message.meta) : undefined;
   const actions = foreman ? actionsOf(message.meta) : [];
   return (
     <article className="message" data-author={message.author}>
-      {!phone && (
-        <span aria-hidden="true">
-          {foreman ? (
-            <span
-              className={`message-avatar ${color ? "" : AGENT_TILE.FOREMAN}`}
-              style={color ? { backgroundColor: color } : undefined}
-            >
-              F
-            </span>
-          ) : (
-            <span className="message-avatar message-avatar-you">OP</span>
-          )}
-        </span>
-      )}
+      <span aria-hidden="true">
+        {foreman ? (
+          <span
+            className={`message-avatar ${color ? "" : AGENT_TILE.FOREMAN}`}
+            style={color ? { backgroundColor: color } : undefined}
+          >
+            F
+          </span>
+        ) : (
+          <span className="message-avatar message-avatar-you">OP</span>
+        )}
+      </span>
       <div className="message-body">
         <p className="message-meta">
           <span className="message-name">{foreman ? "Foreman" : "You"}</span>
@@ -1268,16 +1275,14 @@ function StreamingRow({
       aria-label="Foreman is writing"
       aria-busy
     >
-      {!phone && (
-        <span aria-hidden="true">
-          <span
-            className={`message-avatar ${color ? "" : AGENT_TILE.FOREMAN}`}
-            style={color ? { backgroundColor: color } : undefined}
-          >
-            F
-          </span>
+      <span aria-hidden="true">
+        <span
+          className={`message-avatar ${color ? "" : AGENT_TILE.FOREMAN}`}
+          style={color ? { backgroundColor: color } : undefined}
+        >
+          F
         </span>
-      )}
+      </span>
       <div className="message-body">
         <p className="message-meta">
           <span className="message-name">Foreman</span>
@@ -1310,15 +1315,17 @@ function ReplyComposer({
   slug,
   answering,
   onSent,
-  onStopped,
+  stop,
 }: {
   id: number;
   slug: string | null;
-  /** A turn is answering: the send button stops it. */
+  /** A turn is answering: with `stop`, the send button stops it. */
   answering: boolean;
   onSent: () => void;
-  /** Stop was accepted for these turns. */
-  onStopped: (turns: number[]) => void;
+  /** Not on a phone, where the status line has Stop. */
+  stop:
+    | { mutate: () => void; isPending: boolean; error: Error | null }
+    | undefined;
 }) {
   const field = useId();
   const [text, setText] = useState("");
@@ -1337,12 +1344,6 @@ function ReplyComposer({
       onSent();
       void client.invalidateQueries({ queryKey: ["conversation", id] });
     },
-  });
-  const stop = useMutation({
-    mutationFn: () => stopConversation(id),
-    onSuccess: ({ turns }) => onStopped(turns),
-    onSettled: () =>
-      void client.invalidateQueries({ queryKey: ["conversation", id] }),
   });
   const value = text.trim();
   const submit = (event?: FormEvent) => {
@@ -1411,7 +1412,7 @@ function ReplyComposer({
       <div className="thread-composer-bar">
         <AttachButton attachments={attachments} />
         <span className="thread-composer-hint">Read-only · Enter to send</span>
-        {answering ? (
+        {answering && stop ? (
           <button
             type="button"
             className="thread-send thread-stop"
@@ -1437,9 +1438,9 @@ function ReplyComposer({
           </button>
         )}
       </div>
-      {(reply.error ?? stop.error) && (
+      {(reply.error ?? stop?.error) && (
         <p className="form-error" role="alert">
-          {(reply.error ?? stop.error)?.message}
+          {(reply.error ?? stop?.error)?.message}
         </p>
       )}
     </form>

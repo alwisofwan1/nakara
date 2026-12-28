@@ -260,6 +260,7 @@ test("phone: a thread goes back, drafts a Work Item, sends a file and stops", as
   await page.goto("./f/harbor/threads");
   await page.locator(`#conversation-${id}`).getByRole("link").first().click();
   await expect(page).toHaveURL(new RegExp(`conversation=${id}$`));
+  await expect(page.locator(".phone-thread-title")).toBeVisible();
   // One header: neither the page's nor the navigation shows with a thread.
   await expect(page.locator(".phone-header:visible")).toHaveCount(1);
   await expect(page.locator(".bottom-nav")).toHaveCount(0);
@@ -285,7 +286,7 @@ test("phone: a thread goes back, drafts a Work Item, sends a file and stops", as
   await expect(chips.getByRole("listitem")).toHaveCount(1);
   await page.getByLabel(/^Reply/).fill("[long] The log is attached.");
   await send.click();
-  const sent = page.locator(".message-mine").last();
+  const sent = page.locator('[data-author="operator"]').last();
   await expect(sent).toContainText("The log is attached.");
   await expect(sent.getByRole("link", { name: /tide\.log/ })).toBeVisible();
   await expect(chips).toHaveCount(0);
@@ -296,10 +297,12 @@ test("phone: a thread goes back, drafts a Work Item, sends a file and stops", as
   });
   await expect(chip).toBeDisabled();
   await page.getByRole("button", { name: "Stop the answer" }).click();
-  await expect(page.locator(".status-card")).toHaveCount(0);
+  await expect(page.locator(".work-line")).toHaveCount(0);
   await expect(chip).toBeEnabled();
   await chip.click();
-  await expect(page.locator(".message-mine").last()).toContainText("/work");
+  await expect(page.locator('[data-author="operator"]').last()).toContainText(
+    "/work",
+  );
 
   // An offered Work Item is edited and created (the fixture's answer has one).
   const offered = (
@@ -372,7 +375,7 @@ test("phone: the list's composer asks, and starts work with or without its dialo
   await field.fill("Is the quay free?");
   await page.getByRole("button", { name: "Ask the Foreman" }).click();
   await expect(page).toHaveURL(/conversation=\d+/);
-  await expect(page.locator(".message-mine")).toContainText(
+  await expect(page.locator('[data-author="operator"]')).toContainText(
     "Is the quay free?",
   );
 });
@@ -398,17 +401,19 @@ test("phone: a Work Item thread shows details, takes messages and answers, and c
   await agents.getByRole("option").first().click();
   await expect(field).toHaveValue(/^Ask @\S+ $/);
   await field.fill("Please hurry, from a phone.");
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("button", { name: "Send message" }).click();
   await expect(
     page
-      .locator(".message-mine")
+      .locator('[data-author="operator"]')
       .filter({ hasText: "Please hurry, from a phone." }),
   ).toBeVisible();
   await expect(field).toHaveValue("");
 
-  await pick(page, "Thread menu", "Open as a page");
-  await expect(page).toHaveURL(new RegExp(`/items/${id}$`));
-  await page.goto(`./f/default/threads?item=${id}`);
+  // Its own address is the same thread, and leads to its channel.
+  await page.goto(`./items/${id}`);
+  await expect(page.locator(".phone-thread-title")).toHaveText(
+    "Phone thread to cancel",
+  );
   await pick(page, "Thread menu", "Cancel");
   await page
     .getByRole("dialog", { name: `Cancel #${id}?` })
@@ -423,27 +428,197 @@ test("phone: a Work Item thread shows details, takes messages and answers, and c
     .toBe("cancelled");
 });
 
-test("phone: a question is answered from the Work Item thread", async ({
+/** The first Work Item of the default factory that waits for this. */
+async function waitsFor(page: Page, kind: string) {
+  const { items } = (await (
+    await page.request.get("./api/f/default/items")
+  ).json()) as { items: { id: number; needsYou: { kind: string } }[] };
+  const item = items.find((i) => i.needsYou.kind === kind);
+  if (!item) throw new Error(`The fixture has a ${kind}`);
+  return item.id;
+}
+
+/** What the page posts, stopped here: other tests need what waits to wait. */
+async function posts(page: Page) {
+  const sent: { path: string; body: unknown }[] = [];
+  await page.route(/\/api\/(approvals|items)\//, async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.fallback();
+    sent.push({
+      path: new URL(request.url()).pathname.replace(/^.*\/api/, ""),
+      body: request.postDataJSON(),
+    });
+    await route.fulfill({ json: { ok: true } });
+  });
+  return sent;
+}
+
+/** The thread's one text field, and Send as it is named now. */
+async function write(page: Page, label: string, text: string, button: string) {
+  const fields = page.locator("textarea:visible, input:visible");
+  await expect(fields).toHaveCount(1);
+  const field = page.getByLabel(label);
+  await field.fill(text);
+  await page.getByRole("button", { name: button, exact: true }).click();
+  // Sent, the field may have another name.
+  await expect(page.locator(".composer-input")).toHaveValue("");
+}
+
+test("phone: the one field answers a question, and a suggestion needs no typing", async ({
+  page,
+}) => {
+  const id = await waitsFor(page, "question");
+  await page.route(`**/api/items/${id}`, async (route) => {
+    const response = await route.fetch();
+    const item = await response.json();
+    item.card.options = ["Re-run the review", "Go back"];
+    await route.fulfill({ response, json: item });
+  });
+  const sent = await posts(page);
+  await page.goto(`./items/${id}`);
+  const ask = page.getByRole("region", { name: "Action" });
+  await expect(ask).toContainText("The Foreman asks you");
+  await write(page, "Your answer", "Neither of them", "Send answer");
+  await ask.getByRole("button", { name: "Go back" }).click();
+  await expect
+    .poll(() => sent.map(({ body }) => body))
+    .toEqual([
+      { decision: "answer", answer: "Neither of them" },
+      { decision: "answer", answer: "Go back" },
+    ]);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("phone: a reply never rejects a Spec, only Request changes does", async ({
+  page,
+}) => {
+  const id = await waitsFor(page, "spec");
+  const sent = await posts(page);
+  await page.goto(`./items/${id}`);
+  const ask = page.getByRole("region", { name: "Action" });
+  await expect(ask.getByRole("link", { name: "Read the Spec" })).toBeVisible();
+  await write(page, "Message the factory", "Looks fine", "Send message");
+  await ask.getByRole("button", { name: "Request changes" }).click();
+  await expect(page.getByLabel("What should change")).toBeFocused();
+  // Cancel makes the field a reply again, and keeps its text.
+  await page.getByLabel("What should change").fill("Hold on");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByLabel("Message the factory")).toHaveValue("Hold on");
+  await ask.getByRole("button", { name: "Request changes" }).click();
+  await write(page, "What should change", "Cover weekends", "Send changes");
+  // Sent, the field is for replies again.
+  await expect(page.getByLabel("Message the factory")).toBeVisible();
+  await ask.getByRole("button", { name: "Approve Spec" }).click();
+  await expect.poll(() => sent.length).toBe(3);
+  expect(sent[0]).toEqual({
+    path: `/items/${id}/messages`,
+    body: { message: "Looks fine" },
+  });
+  expect(sent[1]?.body).toEqual({
+    decision: "reject",
+    answer: "Cover weekends",
+  });
+  expect(sent[1]?.path).toMatch(/^\/approvals\/\d+$/);
+  expect(sent[2]?.body).toEqual({ decision: "approve", answer: "" });
+});
+
+test("phone: a Pull Request merges after a confirmation, or takes changes", async ({
   page,
 }) => {
   const { items } = (await (
     await page.request.get("./api/f/default/items")
-  ).json()) as { items: { id: number; needsYou: { kind: string } }[] };
-  const item = items.find((i) => i.needsYou.kind === "question");
-  if (!item) throw new Error("The fixture has a question");
-  let answer: unknown;
-  // Other tests need the question open, so the answer stops here.
-  await page.route("**/api/approvals/*", async (route) => {
-    answer = route.request().postDataJSON();
-    await route.fulfill({ json: { ok: true } });
+  ).json()) as { items: { id: number; title: string }[] };
+  const id = items.find((i) => i.title === "Retry failed work items")?.id;
+  const sent = await posts(page);
+  await page.goto(`./items/${id}`);
+  const ask = page.getByRole("region", { name: "Action" });
+  for (const name of ["Open PR", "View diff"])
+    await expect(ask.getByRole("link", { name })).toBeVisible();
+  await write(page, "Message the factory", "Thank you", "Send message");
+  await ask.getByRole("button", { name: "Request changes" }).click();
+  await write(page, "What should change", "Rename the flag", "Send changes");
+  await ask.getByRole("button", { name: "Merge PR #14" }).click();
+  await page
+    .getByRole("dialog", { name: "Merge PR #14?" })
+    .getByRole("button", { name: "Merge PR #14" })
+    .click();
+  await expect.poll(() => sent.length).toBe(3);
+  expect(sent.slice(0, 2).map(({ body }) => body)).toEqual([
+    { message: "Thank you" },
+    { message: "Changes requested on PR #14:\n\nRename the flag" },
+  ]);
+  expect(sent[2]?.path).toBe(`/items/${id}/merge`);
+});
+
+test("phone: what waits takes at most 45% of the screen, and its title over the keyboard", async ({
+  page,
+}) => {
+  const id = await waitsFor(page, "question");
+  await page.route(`**/api/items/${id}`, async (route) => {
+    const response = await route.fetch();
+    const item = await response.json();
+    item.card.prompt = "A long question. ".repeat(200);
+    item.card.options = Array.from({ length: 9 }, (_, i) => `Answer ${i}`);
+    await route.fulfill({ response, json: item });
   });
-  await page.goto(`./f/default/threads?item=${item.id}`);
-  const card = page.getByRole("region", { name: "Action" });
-  await card.getByRole("textbox").fill("Re-run the review");
-  await card.getByRole("button", { name: "Send answer" }).click();
-  await expect
-    .poll(() => answer)
-    .toEqual({ decision: "answer", answer: "Re-run the review" });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto(`./items/${id}`);
+  const ask = page.getByRole("region", { name: "Action" });
+  const height = async () => (await ask.boundingBox())?.height ?? 0;
+  await expect(ask).toBeVisible();
+  expect(await height()).toBeLessThanOrEqual(640 * 0.45 + 1);
+  await ask.getByRole("button", { name: "Answer 8" }).scrollIntoViewIfNeeded();
+  await expect(ask.getByRole("button", { name: "Answer 8" })).toBeInViewport();
+  await page.getByLabel("Your answer").focus();
+  await page.setViewportSize({ width: 360, height: 340 });
+  await expect(page.locator(":root[data-keyboard]")).toHaveCount(1);
+  await expect(ask.getByRole("heading")).toBeVisible();
+  await expect(ask.getByRole("button")).toHaveCount(0);
+  expect(
+    await overlaps(page, [".phone-header", ".item-panel-scroll", ".composer"]),
+  ).toEqual([]);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("phone: Back of a Work Item's link leads to its channel, and a draft outlives a turn", async ({
+  page,
+}) => {
+  const { items } = (await (
+    await page.request.get("./api/f/default/items")
+  ).json()) as { items: { id: number; title: string }[] };
+  const id = items.find((i) => i.title === "Smoke run A")?.id;
+  await page.goto(`./items/${id}`);
+  await page.getByLabel("Message the factory").fill("Half a thou");
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await expect(
+    page.getByRole("complementary", { name: "Properties" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Message the factory")).toHaveValue(
+    "Half a thou",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByLabel("Message the factory")).toHaveValue(
+    "Half a thou",
+  );
+  await expect(backOf(page)).toHaveAttribute("href", /\/f\/default\/threads$/);
+  // One that is not there still has a way back.
+  await page.goto("./items/999999");
+  await expect(backOf(page)).toBeVisible();
+});
+
+test("phone: a run is one line, and opens to its log", async ({ page }) => {
+  const { items } = (await (
+    await page.request.get("./api/f/default/items")
+  ).json()) as { items: { id: number; title: string }[] };
+  const id = items.find((i) => /^Support month/.test(i.title))?.id;
+  await page.goto(`./items/${id}`);
+  const run = page.locator(".run-line").first();
+  const line = run.getByRole("button", { name: /^Run succeeded · .*\$0\.48/ });
+  await expect(run.getByRole("link")).toHaveCount(0);
+  await line.click();
+  await expect(run).toContainText("triage · claude opus");
+  await run.getByRole("link", { name: "Open run" }).click();
+  await expect(page).toHaveURL(/\/runs\/\d+$/);
 });
 
 test("phone: a thread tells of the health while something is wrong", async ({
@@ -499,11 +674,11 @@ test("phone: a Home thread goes back, sends with and without a file, and stops",
   await expect(send).toBeDisabled();
   await field.fill("@harbor [long] Tell me everything.");
   await send.click();
-  await expect(page.locator(".message-mine").last()).toContainText(
+  await expect(page.locator('[data-author="operator"]').last()).toContainText(
     "Tell me everything.",
   );
   await expect(field).toHaveValue("");
-  const card = page.locator(".status-card");
+  const card = page.locator(".work-line");
   await expect(card).toContainText("Foreman of #harbor");
   await expect(card).toContainText("Writing the answer", { timeout: 15_000 });
   await page.getByRole("button", { name: "Stop the answer" }).click();
@@ -529,7 +704,7 @@ test("phone: a Home thread goes back, sends with and without a file, and stops",
   await send.click();
   await expect(chips).toHaveCount(0);
   await page.reload();
-  const sent = page.locator(".message-mine").last();
+  const sent = page.locator('[data-author="operator"]').last();
   await expect(sent).toContainText("The quay log is in.");
   await expect(sent.getByRole("link", { name: /quay\.log/ })).toBeVisible();
   await expect(sent).not.toContainText("wrong.log");
@@ -610,7 +785,7 @@ for (const viewport of PHONES)
           await expect(page.locator(".thread-post").first()).toBeVisible();
         if (path.includes("item="))
           await expect(
-            page.locator(".message-mine").filter({ hasText: word }),
+            page.locator('[data-author="operator"]').filter({ hasText: word }),
           ).toBeVisible();
         await noSidewaysScroll(page);
         expect(
@@ -682,27 +857,26 @@ test("phone: turned with the keyboard open, the composer still meets it", async 
   // The same in a thread at work: Stop stays in reach.
   await page.setViewportSize({ width: 390, height: 844 });
   await askInThread(page, "[slow] Work while the phone turns");
-  await expect(page.locator(".status-card")).toBeVisible();
+  await expect(page.locator(".work-line")).toBeVisible();
   await page.getByLabel(/^Reply/).focus();
   await page.setViewportSize({ width: 390, height: 544 });
   await expect(page.locator(":root[data-keyboard]")).toHaveCount(1);
   await page.setViewportSize({ width: 844, height: 200 });
   const stop = page.getByRole("button", { name: "Stop the answer" });
   await expect(stop).toBeInViewport({ ratio: 1 });
-  await expect(page.locator(".status-card[data-compact]")).toHaveCount(1);
   expect(
     await overlaps(page, [
       ".phone-header",
-      ".status-card",
+      ".work-line",
       ".conversation-reply",
     ]),
   ).toEqual([]);
   await stop.click();
-  await expect(page.locator(".status-card")).toHaveCount(0);
+  await expect(page.locator(".work-line")).toHaveCount(0);
 });
 
 test("phone: the layout starts below 900px", async ({ page }) => {
-  const parts = [".status-card", ".phone-thread-header"];
+  const parts = [".work-line", ".phone-thread-header"];
   await page.setViewportSize({ width: 899, height: 800 });
   await askInThread(page, "[slow] Which layout is this?");
   for (const part of parts) await expect(page.locator(part)).toHaveCount(1);
@@ -779,9 +953,7 @@ test("phone: solid amber marks only what waits on the Operator", async ({
   expect(seen.filter((place) => place.startsWith("not allowed"))).toEqual([]);
 });
 
-test("phone: Send alone is violet, only with text, and Stop is ink", async ({
-  page,
-}) => {
+test("phone: Send alone is violet, only with text", async ({ page }) => {
   await page.goto("./f/harbor/threads");
   const dock = page.locator(".thread-composer-dock");
   await expect(dock).toBeVisible();
@@ -807,8 +979,5 @@ test("phone: Send alone is violet, only with text, and Stop is ink", async ({
     page.getByRole("button", { name: "Stop the answer" }),
   ).toBeVisible();
   expect(await filled(".thread-foot", violet)).toEqual([]);
-  expect(
-    await filled(".thread-foot", await colour(page, "--color-text")),
-  ).toEqual(["Stop the answer"]);
   await stopAnswer(page);
 });

@@ -68,19 +68,23 @@ test("conversation: days, messages, events and run cards that open", async ({
       await expect(conversation.locator(".rise-in")).toHaveCount(0);
       // A finished run is a card inside its agent's message.
       const run = finished.conversation.find((e) => e.status === "succeeded");
-      const card = conversation.locator(".run-card").filter({
-        has: page.locator(`a[href$="/runs/${run?.id}"]`),
-      });
-      const head = card.locator(".run-head");
+      // On a phone it is one line, whose link shows once it is open.
+      const phone = width === 390;
+      const card = phone
+        ? conversation.locator('.run-line[data-status="succeeded"]').first()
+        : conversation.locator(".run-card").filter({
+            has: page.locator(`a[href$="/runs/${run?.id}"]`),
+          });
+      const head = card.locator(phone ? ".run-line-head" : ".run-head");
       await expect(head).toHaveAttribute("aria-expanded", "false");
-      await expect(head).toContainText("Succeeded");
+      await expect(head).toContainText(/succeeded/i);
       await expect(head).toContainText(/\$\d+\.\d\d/);
       await expect(card.getByRole("log")).toHaveCount(0);
       await head.click();
       await expect(head).toHaveAttribute("aria-expanded", "true");
       await expect(card.getByRole("log", { name: "Run log" })).toBeVisible();
       await expect(
-        card.getByRole("link", { name: "View log →" }),
+        card.getByRole("link", { name: phone ? "Open run" : "View log →" }),
       ).toHaveAttribute("href", new RegExp(`/runs/${run?.id}$`));
       await expect
         .poll(() =>

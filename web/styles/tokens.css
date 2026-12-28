@@ -67,17 +67,6 @@
   --color-log-hunk: #93c5fd;
   --color-log-bad: #ff8a8a;
   --color-scrim: light-dark(#14121c52, #0000008c);
-  /* Left of the phone's earlier layout: the status card and the bubbles, until
-     the thread changes (docs/specs/phone-redesign-3.md, PR 2). */
-  --color-phone-field: light-dark(#5b35f0, #251a5c);
-  --color-on-phone-field: #ffffff;
-  --color-on-phone-field-muted: light-dark(#e6e0ff, #c9bdff);
-  --color-phone-field-selected: light-dark(#4a27d6, #33257a);
-  --color-bubble: light-dark(#5b35f0, #7256ff);
-  --color-on-bubble: var(--color-on-accent);
-  --color-status-idle: light-dark(#19142e, #2a2342);
-  --color-status-ring: light-dark(#b7a5ff, #8d77f5);
-  --color-status-core-idle: #a89fc9;
 
   --font-sans:
     "Geist Variable", Geist, Inter, ui-sans-serif, system-ui, sans-serif;
@@ -257,15 +246,6 @@
   --spacing-phone-disc: 40px;
   --spacing-phone-chip: 34px;
   --spacing-bottom-nav: 62px;
-  --spacing-status-card: 118px;
-  --spacing-status-card-compact: 44px;
-  --spacing-drum: 96px;
-  --spacing-drum-core: 26px;
-  /* A status ring's diameter, from the drum's centre outwards. */
-  --spacing-ring-1: 40px;
-  --spacing-ring-2: 57px;
-  --spacing-ring-3: 74px;
-  --spacing-ring-4: 91px;
   --spacing-touch: 40px;
   /* Controls on the pages' sheet (#44): a switch, a field, a button. */
   --spacing-switch: 46px;
@@ -285,8 +265,6 @@
   --radius-card: 14px;
   --radius-full: 999px;
   --radius-phone-sheet: 26px;
-  --radius-bubble: 22px;
-  --radius-bubble-tail: 6px;
 
   --shadow-*: initial;
   --shadow-seat: 0 1px 2px light-dark(#18161f0f, #00000066);
@@ -315,7 +293,6 @@
   --duration-panel: 220ms;
   --duration-slide: 260ms;
   --duration-enter: 280ms;
-  --duration-ring: 1800ms;
   --z-sticky: 2;
   --z-bottom-nav: 3;
   --z-popover: 5;

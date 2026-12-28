@@ -34,7 +34,7 @@ function steps(item: Item): Step[] {
 }
 
 /** What the item is doing, or what it waits for, and the pill's look for it. */
-export function itemStatus(item: Item): { label: string; look: string } {
+function itemStatus(item: Item): { label: string; look: string } {
   const current = steps(item).find((step) => step.state === "current");
   const [label, look] =
     item.stage === "complete" || item.stage === "cancelled"
@@ -125,12 +125,25 @@ export function ThreadHeader({
       </span>
     </li>
   );
-  // A phone's own header has the title, status, budget and Cancel (#43).
+  // A phone's own header has the title, budget and Cancel (#43).
   if (compact && phone)
     return (
       <ul className="thread-facts phone-facts" aria-label="Facts">
+        <li className="thread-fact">
+          {item.stage === "cancelled" ? (
+            "Cancelled"
+          ) : (
+            <>
+              <span className="phone-stage" aria-hidden="true">
+                {all.map((step, index) => (
+                  <i key={step.key} data-done={index <= at || undefined} />
+                ))}
+              </span>
+              {current?.label ?? item.stage}, {at + 1} of {all.length}
+            </>
+          )}
+        </li>
         {prFact}
-        {stageFact}
       </ul>
     );
   if (compact)

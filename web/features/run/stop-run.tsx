@@ -11,8 +11,11 @@ import { Icon } from "../../ui/icons";
  */
 export function StopRunButton({
   run,
+  className,
 }: {
   run: { id: number; status: string; docker: boolean };
+  /** A plain "Stop" in this look, for a phone's line of the agent at work. */
+  className?: string;
 }) {
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -36,12 +39,13 @@ export function StopRunButton({
     >
       <Dialog.Trigger
         type="button"
-        className="danger"
+        className={className ?? "danger"}
+        aria-label={className && !stopping ? "Stop run" : undefined}
         disabled={!running || stopping}
         title={running ? undefined : "Only a running run can be stopped"}
       >
-        <Icon name="square" className="h-icon w-icon" />
-        {stopping ? "Stopping…" : "Stop run"}
+        {!className && <Icon name="square" className="h-icon w-icon" />}
+        {stopping ? "Stopping…" : className ? "Stop" : "Stop run"}
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="modal-overlay" />

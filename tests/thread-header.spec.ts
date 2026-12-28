@@ -131,18 +131,18 @@ test("work item header: meta, status, facts and stage steps in each state", asyn
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await header.screenshot({ path: testInfo.outputPath("header-dark.png") });
 
-  // On a phone: no steps, three facts, and the stage among them.
+  // On a phone: the title and Budget in its header, then the stage and the PR.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(header.getByRole("list", { name: /^Stage: / })).toBeHidden();
-  const facts = header.getByRole("list", { name: "Facts" });
-  await expect(facts.getByText("Stage: Handoff")).toBeVisible();
-  const shown = await facts
-    .locator(".thread-fact")
-    .evaluateAll(
-      (lis) =>
-        lis.filter((li) => getComputedStyle(li).display !== "none").length,
-    );
-  expect(shown).toBe(4);
+  const phone = page.locator(".phone-thread-header");
+  await expect(phone.getByRole("heading")).toHaveText(
+    "Retry failed work items",
+  );
+  await expect(phone).toContainText(/#default · \$\d+\.\d\d of \$\d+\.\d\d/);
+  const facts = page.getByRole("list", { name: "Facts" });
+  await expect(facts.getByRole("listitem")).toHaveText([
+    "Handoff, 6 of 7",
+    "PR #14 open",
+  ]);
   await expect
     .poll(() =>
       page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

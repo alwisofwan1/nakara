@@ -1,4 +1,4 @@
-// The Foreman's status card on a phone, and what floats over the page (#43):
+// The Foreman's status line on a phone, and what floats over the page (#43):
 // the dock, the navigation and the toasts never cover each other.
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
@@ -15,7 +15,7 @@ import { archivedTalk } from "./talks.ts";
 test.describe.configure({ timeout: 60_000 });
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-const cardOf = (page: Page) => page.locator(".status-card");
+const cardOf = (page: Page) => page.locator(".work-line");
 
 /** Every state the thread's status region says, in order. */
 async function announcements(page: Page) {
@@ -68,8 +68,11 @@ test("phone status: the times are not read out, and motion is opacity and transf
   await askInThread(page, "[slow] Look around");
   const card = cardOf(page);
   await expect(card).toHaveAttribute("data-kind", "working");
-  await expect(card).toHaveAttribute("aria-hidden", "true");
-  await expect(card.locator(".status-card-time")).toHaveText(/^\d+:\d\d$/);
+  await expect(card.locator(".work-line-text")).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+  await expect(card.locator(".work-line-time")).toHaveText(/^\d+:\d\d$/);
   const properties = () =>
     card.evaluate((element) =>
       element
@@ -193,7 +196,7 @@ async function threeToasts(page: Page) {
 /** What stands still. A toast lies over the scroller, whose foot leaves it room. */
 const FLOATING = [
   ".phone-header",
-  ".status-card",
+  ".work-line",
   ".phone-chip",
   ".thread-composer-dock .thread-composer",
   ".conversation-reply",
@@ -235,7 +238,8 @@ test("phone stacking: a list with three toasts at 360px", async ({ page }) => {
   await expect(page.locator(".thread-panel")).toHaveCount(0);
   await expect(page.locator(".toast")).toHaveCount(3);
   await clear();
-  expect(await overlaps(page, FLOATING)).toEqual([]);
+  // A toast is measured in the frame after it arrives.
+  await expect.poll(() => overlaps(page, FLOATING)).toEqual([]);
 
   // A toast's Dismiss, then a page, both while toasts are still up.
   await page.getByRole("button", { name: "Dismiss" }).last().click();
@@ -264,7 +268,7 @@ test("phone stacking: a working thread with files, long text and toasts at 360px
   ).toHaveCount(5);
   await page.getByLabel(/^Reply/).fill("A long reply. ".repeat(60));
   await threeToasts(page);
-  expect(await overlaps(page, FLOATING)).toEqual([]);
+  await expect.poll(() => overlaps(page, FLOATING)).toEqual([]);
   // The toasts' room does not push the composer off the short screen.
   expect(
     await page
@@ -275,7 +279,7 @@ test("phone stacking: a working thread with files, long text and toasts at 360px
     await overlaps(page, [
       ".thread-panel > .phone-header",
       ".thread-panel-body",
-      ".status-card",
+      ".work-line",
       ".phone-chip",
       ".conversation-reply",
     ]),
@@ -298,7 +302,7 @@ test("phone stacking: a working thread with files, long text and toasts at 360px
       // The stack scrolls inside itself: its older toasts may be out of view.
       const tops = [
         Math.max(top(".toast"), top(".toast-viewport")),
-        top(".status-card"),
+        top(".work-line"),
         top(".phone-chip"),
         top(".conversation-reply"),
       ];
@@ -315,7 +319,7 @@ test("phone stacking: a working thread with files, long text and toasts at 360px
   await expect(cardOf(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Send reply" }).click();
   expect(await toast.isVisible()).toBe(true);
-  await expect(page.locator(".message-mine").last()).toContainText(
+  await expect(page.locator('[data-author="operator"]').last()).toContainText(
     "A long reply.",
   );
 
@@ -392,18 +396,20 @@ test("phone stacking: toasts over the keyboard in a working thread at 360px", as
   await askInThread(page, "[long] Keep writing");
   const field = page.getByLabel(/^Reply/);
   await openKeyboard(page, field);
-  const compact = page.locator(".status-card[data-compact]");
-  await expect(compact).toHaveCount(1);
+  const line = cardOf(page);
+  await expect(line).toHaveCount(1);
   await threeToasts(page);
   // The menu took the focus; the Operator goes back to typing.
   await field.focus();
-  await expect(compact).toHaveCount(1);
+  await expect(line).toHaveCount(1);
   const stop = page.getByRole("button", { name: "Stop the answer" });
-  await clearWithToasts(page, field, stop);
+  const send = page.getByRole("button", { name: "Send reply" });
+  await clearWithToasts(page, field, send);
+  await expect(stop).toBeInViewport({ ratio: 1 });
 
   await field.fill(LONG_TEXT);
-  await clearWithToasts(page, field, stop);
-  expect((await compact.boundingBox())?.height).toBe(44);
+  await clearWithToasts(page, field, send);
+  expect((await line.boundingBox())?.height).toBe(40);
 
   // The most a reply holds: files over the text.
   await page.locator('.conversation-reply input[type="file"]').setInputFiles(
@@ -417,7 +423,8 @@ test("phone stacking: toasts over the keyboard in a working thread at 360px", as
     5,
   );
   await field.focus();
-  await clearWithToasts(page, field, stop);
+  await clearWithToasts(page, field, send);
+  await expect(stop).toBeInViewport({ ratio: 1 });
 
   // It works there: Stop keeps the field and the keyboard, and the newest
   // toast goes.
@@ -477,7 +484,7 @@ test("phone stacking: toasts over the keyboard in the list and a Work Item at 36
   await clearWithToasts(
     page,
     message,
-    page.getByRole("button", { name: "Send", exact: true }),
+    page.getByRole("button", { name: "Send message" }),
   );
 });
 
@@ -514,7 +521,11 @@ test("phone stacking: toasts leave a Home thread its warning, header and reply a
   await expect(
     page.getByRole("button", { name: /^System status/ }),
   ).toBeVisible();
-  await clearWithToasts(page, field, stop);
+  await clearWithToasts(
+    page,
+    field,
+    page.getByRole("button", { name: "Send reply" }),
+  );
   await page.setViewportSize({ width: 360, height: 640 });
   await expect(warning).toBeVisible();
   await stopAnswer(page);
