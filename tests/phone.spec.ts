@@ -71,7 +71,7 @@ test("phone: Home lists the channels, what waits, New work and the Operator", as
     await expect(page).toHaveURL(/\/home$/);
   }
   await page.getByRole("link", { name: /waits? for you/ }).click();
-  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(page).toHaveURL(/\/catch-up$/);
   await page.goBack();
 
   // New work takes no history entry: Back does not open it again.
@@ -187,6 +187,7 @@ test("phone: a channel's details open every page, and filter the feed", async ({
   await expect(page.locator(".phone-channel")).toContainText(
     "Showing Archived only",
   );
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("phone: the thread menu renames, archives, deletes, searches and starts work", async ({
@@ -481,7 +482,8 @@ test("phone: the one field answers a question, and a suggestion needs no typing"
   await write(page, "Your answer", "Neither of them", "Send answer");
   await ask.getByRole("button", { name: "Go back" }).click();
   await expect
-    .poll(() => sent.map(({ body }) => body))
+    // A suggestion can be undone for 5 seconds before it is sent.
+    .poll(() => sent.map(({ body }) => body), { timeout: 10_000 })
     .toEqual([
       { decision: "answer", answer: "Neither of them" },
       { decision: "answer", answer: "Go back" },
@@ -509,7 +511,11 @@ test("phone: a reply never rejects a Spec, only Request changes does", async ({
   // Sent, the field is for replies again.
   await expect(page.getByLabel("Message the factory")).toBeVisible();
   await ask.getByRole("button", { name: "Approve Spec" }).click();
-  await expect.poll(() => sent.length).toBe(3);
+  // Held for an Undo, it is not offered twice.
+  await expect(
+    ask.getByRole("button", { name: "Approve Spec" }),
+  ).toBeDisabled();
+  await expect.poll(() => sent.length, { timeout: 10_000 }).toBe(3);
   expect(sent[0]).toEqual({
     path: `/items/${id}/messages`,
     body: { message: "Looks fine" },

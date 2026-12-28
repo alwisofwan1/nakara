@@ -141,6 +141,7 @@ test("a suggested answer answers the question, and the ask collapses to a resolv
   });
   for (const width of [1440, 390]) {
     answered = null;
+    posted = undefined;
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`./items/${id}`);
     const conversation = page.getByRole("region", { name: "Conversation" });
@@ -168,7 +169,10 @@ test("a suggested answer answers the question, and the ask collapses to a resolv
       phone ? 0 : 1,
     );
     await options.getByRole("button", { name: "Re-run review" }).click();
-    expect(posted).toEqual({ decision: "answer", answer: "Re-run review" });
+    // On a phone it can be undone first (phone-needs-you.spec.ts).
+    await expect
+      .poll(() => posted, { timeout: phone ? 10_000 : 5000 })
+      .toEqual({ decision: "answer", answer: "Re-run review" });
     await expect(card).toHaveCount(0);
     const resolved = conversation.locator(".resolved-line").last();
     await expect(resolved).toContainText("Answered: “Re-run review”");

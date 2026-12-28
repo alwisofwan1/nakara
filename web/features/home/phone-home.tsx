@@ -8,7 +8,7 @@ import { useOpenNewWork } from "../../app/phone-bar";
 import { RunRows } from "../../app/run-rows";
 import { useTheme } from "../../app/theme";
 import { unreadQuery } from "../../lib/api";
-import { relativeTime } from "../../lib/format";
+import { plural, relativeTime } from "../../lib/format";
 import { Icon } from "../../ui/icons";
 import { Sheet, SheetRow } from "../../ui/sheet";
 import { useNow } from "../item/item-cards";
@@ -115,7 +115,7 @@ function Unread({ count }: { count: number }) {
 
 /** One line for what waits on the Operator. */
 function Waiting({ now }: { now: number }) {
-  const { loaded, count, byFactory, oldest } = useWaiting();
+  const { loaded, count, decisions, byFactory, oldest } = useWaiting();
   if (!loaded) return null;
   const places = [...byFactory.keys()];
   if (count === 0)
@@ -127,11 +127,19 @@ function Waiting({ now }: { now: number }) {
         </span>
       </Link>
     );
+  const n = decisions.length;
   return (
-    <Link to="/inbox" className="phone-wait" data-waiting="">
+    <Link
+      to={n > 0 ? "/catch-up" : "/inbox"}
+      className="phone-wait"
+      data-waiting=""
+    >
       <span className="phone-list-text">
         <span className="phone-wait-title">
-          {count === 1 ? "1 thing waits" : `${count} things wait`} for you
+          {n > 0
+            ? `${plural(n, "decision")} ${n === 1 ? "waits" : "wait"}`
+            : `${plural(count, "thing")} ${count === 1 ? "waits" : "wait"}`}{" "}
+          for you
         </span>
         <span className="phone-list-note">
           {places.length === 1
@@ -140,7 +148,7 @@ function Waiting({ now }: { now: number }) {
           {oldest && `, oldest from ${relativeTime(oldest, now)}`}
         </span>
       </span>
-      <span className="phone-wait-action">Open</span>
+      <span className="phone-wait-action">{n > 0 ? "Catch up" : "Open"}</span>
     </Link>
   );
 }

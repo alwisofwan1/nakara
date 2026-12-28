@@ -847,7 +847,7 @@ One way to each place: one search, one place for status, one row of tabs.
   current underline while one of those is open, and Definition's problems as a `badge`-coloured
   count.
   On a phone, the header is one `phone-header` row: Back, the name with a chevron over one line of
-  state ("6 agents working"), and "17 need you", which opens Needs you for this factory. The name
+  state ("6 agents working"), and "17 need you", which opens Catch up for this factory. The name
   opens the **channel's details**, a sheet with what the feed shows and all eight pages. An open
   thread replaces the header with Back, title, one line of facts and a "⋯" menu.
 - **Channel tabs** (`tab`, current `tab-current` with an `indicator` underline in `accent`): counts
@@ -922,6 +922,21 @@ The Work Item as a conversation, in time order.
   capped at 45% of the screen). Past 20 rows the oldest fold behind "Show N earlier messages".
   ArrowUp in an empty composer goes to the newest message. Properties are the bar's ⓘ Details
   popover (`popover-panel`, `--shadow-float`); the item page keeps them beside the thread.
+
+### Needs you and Catch up (phone)
+
+- **Needs you** (`need`, `web/styles/needs-you.css`): what holds an agent first, then what is ready
+  to merge, the oldest first. A row has its kind's icon in `attn`, where it is and why in `control`,
+  the title at `phone-row`, two lines of what it says, and its decisions as outlined pills of at
+  least `touch`. A Pull Request only leads to its thread. Setup and lessons come last.
+- **Catch up** (`catch-up`): one decision per card on a `soft` ground. The card is `bg` with a
+  `line2` border and `phone-sheet` corners; its text scrolls inside, and the next card shows its edge
+  below. Under it stand one filled action (`text` on `bg`), one outlined, and Skip for now. The steps
+  on top are `text` for what is past and `attn-dot` for now. A decided card leaves upwards and a
+  passed one to the left, in 220ms; with reduced motion nothing moves. A swipe only passes.
+- **Undo**: Approve Spec, a suggested answer and Retry are held for 5 seconds. The toast (`held`)
+  has no side colour, because nothing happened yet, and Undo beside its words. The confirmed toast
+  follows only once the server answered.
 
 ### Status line (phone)
 

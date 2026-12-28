@@ -80,7 +80,10 @@ for (const width of [1440, 390]) {
     if (width === 390) await page.keyboard.press("Escape");
     await note.getByRole("link", { name: `default #${apiId}` }).click();
     await expect(page).toHaveURL(new RegExp(`/items/${apiId}$`));
-    // And the first shows what waits for it.
+    // And the first shows what waits for it. The URL changes before the page.
+    await expect(
+      page.getByRole("heading", { level: 1, name: first }),
+    ).toBeVisible();
     if (width === 390) await pick(page, "Thread menu", "Details");
     await expect(
       page.getByRole("link", { name: `harbor #${uiId}` }).first(),

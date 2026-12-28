@@ -5,9 +5,10 @@ import { plural } from "../lib/format";
 
 /**
  * A page's frame. `tab` and `home` stand over the bar; `feed` (a channel or
- * # all) and `thread` bring their own header; `page` has the shell's.
+ * # all) and `thread` bring their own header; `cards` is Catch up,
+ * one screen of its own; `page` has the shell's.
  */
-export type PhoneFrame = "home" | "tab" | "feed" | "thread" | "page";
+export type PhoneFrame = "home" | "tab" | "feed" | "thread" | "cards" | "page";
 
 /** What of the URL decides the frame. */
 export interface Place {
@@ -25,6 +26,7 @@ export function phoneFrame({ pathname, search }: Place): PhoneFrame {
   if (isFeed(path)) return open === undefined ? "feed" : "thread";
   if (path === "/home") return "home";
   if (path === "/home/activity") return "tab";
+  if (path === "/catch-up") return "cards";
   if (path === "/inbox") return open === undefined ? "tab" : "thread";
   if (/^\/items\/[^/]+$/.test(path)) return "thread";
   return "page";

@@ -1,0 +1,217 @@
+/* A phone's Needs you and Catch up (docs/specs/phone-redesign-3.md, 20 to 28):
+   the decisions as a list, and one at a time as cards. */
+@layer components {
+  @variant max-drawer {
+    .need-factory:not(:empty) {
+      @apply px-5 pt-2;
+    }
+    .need-factory select {
+      @apply min-h-touch rounded-full px-3 text-body;
+    }
+    .need {
+      @apply flex gap-3 px-5 py-3.5;
+    }
+    .need + .need {
+      @apply border-line border-t;
+    }
+    .need-icon {
+      @apply mt-0.5 size-avatar shrink-0 text-attn;
+    }
+    .need-main {
+      @apply grid min-w-0 gap-0.5;
+    }
+    .need-where {
+      @apply text-control font-normal text-muted;
+    }
+    .need-where > time {
+      @apply float-right pl-2 tabular-nums;
+    }
+    .need-title {
+      @apply text-phone-row;
+      overflow-wrap: anywhere;
+    }
+    .need-say {
+      @apply line-clamp-2 text-body text-muted;
+      overflow-wrap: anywhere;
+    }
+    .need-actions {
+      @apply mt-2.5 flex flex-wrap gap-2;
+    }
+    .need-action {
+      @apply inline-flex min-h-touch max-w-full items-center gap-1 rounded-full border border-line2 bg-bg px-4 py-1.5 text-left font-semibold text-body text-text;
+      overflow-wrap: anywhere;
+    }
+    .need-action:active {
+      @apply bg-hover;
+    }
+    .shell[data-phone="tab"] :is(.inbox-notices, .inbox-lessons) {
+      @apply px-4 pb-2;
+    }
+    .shell[data-phone="tab"]
+      :is(.inbox-notices, .inbox-lessons)
+      :is(.primary, .ghost) {
+      @apply min-h-touch;
+    }
+
+    .shell[data-phone="tab"]
+      :is(.inbox-notices, .inbox-lessons)
+      a:is(.font-medium, .font-semibold) {
+      @apply inline-flex min-h-touch items-center;
+    }
+
+    /* A decision that can be undone: its words, and Undo beside them. */
+    .toast.held {
+      @apply items-center gap-x-3 border-l-line pr-3;
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .toast.held > :not(button) {
+      @apply col-start-1 truncate;
+    }
+    .toast.held > button:not(.toast-close) {
+      @apply col-start-2 row-span-2 row-start-1 h-touch rounded-full px-4 font-semibold text-body;
+    }
+    .toast.held > .toast-close {
+      display: none;
+    }
+
+    /* One screen: the head, the cards and the decision under the thumb. */
+    .shell[data-phone="cards"] {
+      --phone-head: 0px;
+      > .frame {
+        display: block;
+        min-height: 0;
+      }
+      .workspace {
+        padding-bottom: 0;
+      }
+      main {
+        @apply max-w-none p-0;
+      }
+    }
+    .catch-up {
+      @apply flex flex-col bg-soft;
+      height: 100dvh;
+      padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
+    }
+    .catch-up-head {
+      @apply grid shrink-0 items-center px-1.5;
+      grid-template-columns: 1fr auto 1fr;
+      height: var(--spacing-phone-header);
+    }
+    .catch-up-name {
+      @apply text-phone-heading;
+    }
+    .catch-up-count {
+      @apply justify-self-end pr-3 text-body text-muted tabular-nums;
+    }
+    .catch-up-steps {
+      @apply flex shrink-0 gap-1 px-5 pb-2;
+    }
+    .catch-up-steps > i {
+      @apply h-1 min-w-0 flex-1 rounded-full bg-line2;
+    }
+    .catch-up-steps > [data-step="past"] {
+      @apply bg-text;
+    }
+    .catch-up-steps > [data-step="now"] {
+      @apply bg-attn-dot;
+    }
+    .catch-up-deck {
+      @apply relative mx-4 mt-1 min-h-0 flex-1;
+    }
+    .catch-up-card {
+      @apply absolute inset-x-0 top-0 bottom-2.5 overflow-hidden rounded-phone-sheet border border-line2 bg-bg;
+      touch-action: pan-y;
+    }
+    /* Inside the card, so that its round corners stay clean. */
+    .catch-up-scroll {
+      @apply flex h-full flex-col overflow-y-auto p-5;
+      touch-action: pan-y;
+      overscroll-behavior: contain;
+      scrollbar-width: none;
+    }
+    .catch-up-under {
+      @apply inset-x-3 top-2.5 bottom-0;
+    }
+    .catch-up-under > * {
+      opacity: 0;
+    }
+    .catch-up-kind {
+      @apply flex items-center gap-2 font-semibold text-attn text-body;
+    }
+    .catch-up-title {
+      @apply mt-3 text-phone-status;
+      overflow-wrap: anywhere;
+      text-wrap: balance;
+      outline: none;
+    }
+    .catch-up-where {
+      @apply mt-1.5 text-body text-muted;
+    }
+    .catch-up-text {
+      @apply mt-4 text-phone-message;
+      overflow-wrap: anywhere;
+    }
+    .catch-up-pr {
+      @apply mt-4 grid gap-3;
+    }
+    .catch-up-options {
+      @apply mt-4 grid gap-2;
+    }
+    .catch-up-options > li > .ask-option {
+      @apply min-h-phone-composer text-phone-message;
+    }
+    .catch-up-facts {
+      @apply mt-5 grid border-line border-t;
+    }
+    .catch-up-facts > div {
+      @apply flex justify-between gap-4 border-line border-b py-2.5 text-body tabular-nums;
+    }
+    .catch-up-facts dt {
+      @apply text-muted;
+    }
+    .catch-up-thread {
+      @apply mt-2 inline-flex min-h-touch shrink-0 items-center self-start font-semibold text-accent text-body;
+    }
+    .catch-up-foot {
+      @apply grid shrink-0 gap-1 px-4 pt-2;
+      padding-bottom: calc(--spacing(2) + var(--safe-bottom));
+    }
+    .catch-up-actions {
+      @apply flex gap-2;
+    }
+    .catch-up-actions > * {
+      @apply flex-1;
+    }
+    :is(.catch-up-main, .catch-up-alt),
+    .catch-up-merge > .primary {
+      @apply inline-flex min-h-phone-composer w-full items-center justify-center rounded-full px-2 py-2 text-center font-semibold text-phone-message;
+    }
+    .catch-up-main,
+    .catch-up-merge > .primary {
+      @apply bg-text text-bg;
+    }
+    .catch-up-alt {
+      @apply border border-line2 bg-bg text-text;
+    }
+    .catch-up-skip {
+      @apply min-h-touch w-full self-center text-center font-semibold text-body text-muted;
+    }
+    a.catch-up-skip {
+      @apply flex items-center justify-center;
+    }
+    .catch-up-end {
+      @apply m-auto flex max-h-full w-full max-w-modal flex-col gap-4 overflow-y-auto px-7 py-6;
+    }
+    .catch-up-end-title {
+      @apply text-phone-large;
+      outline: none;
+    }
+    .catch-up-end-text {
+      @apply text-phone-message text-muted;
+    }
+    .catch-up-made > li {
+      @apply flex gap-3 border-line border-t py-2.5 text-body;
+    }
+  }
+}

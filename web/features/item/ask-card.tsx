@@ -7,6 +7,7 @@ import {
   raiseRunLimit,
   retryItem,
 } from "../../lib/api";
+import { useDecisions } from "../../app/decisions";
 import { Icon, type IconName } from "../../ui/icons";
 import { MarkdownText } from "../../ui/markdown";
 import { TONE_TEXT } from "../../ui/tone";
@@ -25,6 +26,8 @@ import {
   RequestChanges,
   useItemMutation,
 } from "./item-cards";
+import { approveSpec, sendAnswer } from "../needs-you/decide";
+import { approvalKey } from "../needs-you/needs-you";
 import { prVerifyLine } from "./pr-verify";
 import { saidAbove } from "./said-above";
 
@@ -91,6 +94,9 @@ function Chip({
   );
 }
 
+/** On a phone: the Work Item, whose thread has the text field. */
+type ThreadOf = { id: number; factory: string; title: string };
+
 export function SpecAsk({
   card,
   said = false,
@@ -98,10 +104,11 @@ export function SpecAsk({
 }: {
   card: Card<"spec">;
   /** The Work Item whose thread takes the changes; else a field here does. */
-  thread?: number | undefined;
+  thread?: ThreadOf | undefined;
   /** The message right above says it, so the card does not repeat it. */
   said?: boolean;
 }) {
+  const { pending, decide } = useDecisions();
   const [changes, setChanges] = useState<string | null>(null);
   // Several asks may share a page: a Conversation's cards (#180).
   const changesId = useId();
@@ -144,9 +151,13 @@ export function SpecAsk({
             <button
               type="button"
               className="primary"
-              disabled={mutation.isPending}
+              disabled={
+                mutation.isPending || pending.has(approvalKey(card.approvalId))
+              }
               onClick={() =>
-                mutation.mutate({ decision: "approve", answer: "" })
+                thread
+                  ? decide(approveSpec(card.approvalId, thread))
+                  : mutation.mutate({ decision: "approve", answer: "" })
               }
             >
               Approve spec
@@ -160,7 +171,7 @@ export function SpecAsk({
                 Request changes
               </button>
             ) : (
-              <ThreadLink item={thread}>Request changes</ThreadLink>
+              <ThreadLink item={thread.id}>Request changes</ThreadLink>
             )}
             {card.refUrl && (
               <a href={card.refUrl} className="ghost bg-bg">
@@ -211,7 +222,15 @@ function ThreadLink({ item, children }: { item: number; children: ReactNode }) {
 }
 
 /** One row per suggested answer, sent on click. */
-export function SuggestedAnswers({ card }: { card: Card<"question"> }) {
+export function SuggestedAnswers({
+  card,
+  undoable,
+}: {
+  card: Card<"question">;
+  /** On a phone an answer can be undone: which Work Item it is for. */
+  undoable?: { factory: string; title: string } | undefined;
+}) {
+  const { pending, decide } = useDecisions();
   const mutation = useItemMutation((text: string) =>
     answerApproval(card.approvalId, { decision: "answer", answer: text }),
   );
@@ -224,8 +243,14 @@ export function SuggestedAnswers({ card }: { card: Card<"question"> }) {
             <button
               type="button"
               className="ask-option"
-              disabled={mutation.isPending}
-              onClick={() => mutation.mutate(option)}
+              disabled={
+                mutation.isPending || pending.has(approvalKey(card.approvalId))
+              }
+              onClick={() =>
+                undoable
+                  ? decide(sendAnswer(card.approvalId, option, undoable))
+                  : mutation.mutate(option)
+              }
             >
               <span>{option}</span>
               <Icon name="send" className="size-icon-sm" />
@@ -246,7 +271,7 @@ export function QuestionAsk({
 }: {
   card: Card<"question">;
   /** The Work Item whose thread takes the answer; else a field here does. */
-  thread?: number | undefined;
+  thread?: ThreadOf | undefined;
   /** The message right above says it, so the card does not repeat it. */
   said?: boolean;
 }) {
@@ -262,7 +287,7 @@ export function QuestionAsk({
   return (
     <AskShell icon="message-circle-question" label="The Foreman asks you">
       {!said && <MarkdownText text={card.prompt} />}
-      <SuggestedAnswers card={card} />
+      <SuggestedAnswers card={card} undoable={thread} />
       {thread === undefined ? (
         <form onSubmit={submit} className="grid gap-2">
           <label className="ask-hint" htmlFor={answerId}>
@@ -291,7 +316,7 @@ export function QuestionAsk({
         </form>
       ) : (
         <Actions>
-          <ThreadLink item={thread}>Write an answer</ThreadLink>
+          <ThreadLink item={thread.id}>Write an answer</ThreadLink>
         </Actions>
       )}
     </AskShell>

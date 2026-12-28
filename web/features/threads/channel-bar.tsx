@@ -130,7 +130,8 @@ export function FactoryBar({
 }) {
   const factory = useFactories().find((f) => f.slug === slug);
   const state = useFactoryState()(slug);
-  const waiting = useWaiting().byFactory.get(slug) ?? 0;
+  const waits = useWaiting();
+  const waiting = waits.byFactory.get(slug) ?? 0;
   const counts = useChannelCounts(slug);
   const errors = useQuery(statusQuery).data?.factories.find(
     (f) => f.slug === slug,
@@ -154,7 +155,12 @@ export function FactoryBar({
       action={
         waiting > 0 && (
           <Link
-            to="/inbox"
+            // Setup and lessons are only in the list.
+            to={
+              waits.decisions.some(({ factory }) => factory === slug)
+                ? "/catch-up"
+                : "/inbox"
+            }
             search={{ factory: slug }}
             className="phone-waiting"
           >

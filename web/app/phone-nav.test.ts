@@ -18,6 +18,7 @@ describe("phoneFrame", () => {
     ["/home", {}, "home"],
     ["/inbox", {}, "tab"],
     ["/home/activity", {}, "tab"],
+    ["/catch-up", {}, "cards"],
     ["/inbox", { item: 3 }, "thread"],
     ["/all", {}, "feed"],
     ["/all", { conversation: 3 }, "thread"],
@@ -33,9 +34,9 @@ describe("phoneFrame", () => {
 });
 
 it("shows the bar on its three pages, and not over the keyboard", () => {
-  const shown = (["home", "tab", "feed", "thread", "page"] as const).filter(
-    (frame) => showBottomNav({ frame, keyboardOpen: false }),
-  );
+  const shown = (
+    ["home", "tab", "feed", "thread", "cards", "page"] as const
+  ).filter((frame) => showBottomNav({ frame, keyboardOpen: false }));
   expect(shown).toEqual(["home", "tab"]);
   expect(showBottomNav({ frame: "tab", keyboardOpen: true })).toBe(false);
 });

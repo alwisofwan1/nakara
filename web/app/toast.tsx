@@ -11,13 +11,19 @@ import {
 export interface Notice {
   title: string;
   description?: string;
-  tone: "ok" | "bad";
+  /** `held`: not done yet, so it says neither. */
+  tone: "ok" | "bad" | "held";
   /** A button in the notice, such as Reload after a conflict. */
   action?: { label: string; onClick: () => void };
+  /** Milliseconds, where the usual time does not fit. */
+  lasts?: number;
 }
 
-const ToastContext = createContext<(notice: Notice) => void>(() => {});
+/** Shows a notice; its id takes it away again (`useDismissToast`). */
+const ToastContext = createContext<(notice: Notice) => number>(() => 0);
 export const useToast = () => useContext(ToastContext);
+const DismissContext = createContext<(id: number) => void>(() => {});
+export const useDismissToast = () => useContext(DismissContext);
 
 /**
  * While toasts show, the page may scroll on by the toast stack's height
@@ -73,22 +79,28 @@ export function Toaster({ children }: { children: ReactNode }) {
       root.style.removeProperty("--toast-newest");
     };
   }, [notices, viewport]);
-  const show = (notice: Notice) =>
-    setNotices((list) => [
-      ...list,
-      { ...notice, id: Date.now() + Math.random() },
-    ]);
+  const show = (notice: Notice) => {
+    const id = Date.now() + Math.random();
+    setNotices((list) => [...list, { ...notice, id }]);
+    return id;
+  };
+  const dismiss = (id: number) =>
+    setNotices((list) => list.filter((n) => n.id !== id));
   return (
     <Toast.Provider swipeDirection="right">
-      <ToastContext.Provider value={show}>{children}</ToastContext.Provider>
+      <ToastContext.Provider value={show}>
+        <DismissContext.Provider value={dismiss}>
+          {children}
+        </DismissContext.Provider>
+      </ToastContext.Provider>
       {notices.map((notice) => (
         <Toast.Root
           key={notice.id}
           className={`toast ${notice.tone}`}
           type={notice.tone === "bad" ? "foreground" : "background"}
+          {...(notice.lasts && { duration: notice.lasts })}
           onOpenChange={(open) => {
-            if (!open)
-              setNotices((list) => list.filter((n) => n.id !== notice.id));
+            if (!open) dismiss(notice.id);
           }}
         >
           <Toast.Title className="font-semibold">{notice.title}</Toast.Title>
