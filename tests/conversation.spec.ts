@@ -93,13 +93,17 @@ test("conversation: days, messages, events and run cards that open", async ({
           ),
         )
         .toBe(true);
+      await head.click();
+      await expect(head).toHaveAttribute("aria-expanded", "false");
+      await expect(card.getByRole("log")).toHaveCount(0);
+      // Last: a full page screenshot makes the window 1 by 1 for a moment,
+      // which is a phone's layout, and the desktop's then starts afresh.
+      await head.click();
+      await expect(card.getByRole("log", { name: "Run log" })).toBeVisible();
       await page.screenshot({
         path: testInfo.outputPath(`conversation-${theme}-${width}.png`),
         fullPage: true,
       });
-      await head.click();
-      await expect(head).toHaveAttribute("aria-expanded", "false");
-      await expect(card.getByRole("log")).toHaveCount(0);
     }
   }
 
