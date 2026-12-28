@@ -2,7 +2,7 @@
 // each save, switch, creation and deletion is done by a tap on its control.
 import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 import { reloadHarbor, test } from "./harbor.ts";
 import { asksAgain, overlaps, slowToasts, within } from "./phone.ts";
 
@@ -33,19 +33,35 @@ const gone = (path: string) =>
  * the refetch behind it, and an old answer must not undo what is newer.
  */
 async function holdReads(page: Page, path: string) {
-  let release = () => {};
+  let letGo = () => {};
   const held = new Promise<void>((done) => {
-    release = done;
+    letGo = done;
   });
   let asked = false;
-  await page.route(`**/api/f/harbor/${path}`, async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
+  let letThrough = false;
+  const reading = new Set<Promise<void>>();
+  const url = `**/api/f/harbor/${path}`;
+  const answerLater = async (route: Route) => {
     // Read now, answered later: by then it is stale.
     const response = await route.fetch();
     asked = true;
     await held;
     await route.fulfill({ response });
-  });
+  };
+  const hold = (route: Route) => {
+    if (letThrough || route.request().method() !== "GET")
+      return route.fallback();
+    const answer = answerLater(route);
+    reading.add(answer);
+    return answer;
+  };
+  await page.route(url, hold);
+  // Later reads go straight through: none is on its way when the test ends.
+  const release = async () => {
+    letThrough = true;
+    letGo();
+    await Promise.all(reading);
+  };
   return { asked: () => asked, release };
 }
 
@@ -106,7 +122,7 @@ test("one agent: a second save, while the reads after the first are interrupted"
   }).toPass();
   await save.click();
   await expect.poll(() => readFile(file, "utf8")).toContain("The second text.");
-  reads.release();
+  await reads.release();
   await expect(bar(page)).toHaveCount(0);
   await expect(prompt).toHaveValue("The second text.");
   expect(refused).toEqual([]);
@@ -349,7 +365,7 @@ test("one automation: instructions saved twice before a refetch, and after a sta
   await expect.poll(() => readFile(file, "utf8")).toContain("The first text.");
   // The save's own refetch waits too. Typed meanwhile, this text stays.
   await text.fill("The second text.");
-  reads.release();
+  await reads.release();
   await expect(save).toBeEnabled();
   await save.click();
   await expect.poll(() => readFile(file, "utf8")).toContain("The second text.");
@@ -413,7 +429,16 @@ test("one automation: Enabled and Run now, for a schedule and for an event", asy
   await open(page, "Telegram request");
   await run.click();
   const work = page.getByRole("dialog", { name: "New work" });
-  await expect(work).toBeVisible();
+  // The dialog takes Escape over from the pane a render after it shows, sooner
+  // than anyone can press it, but not than a test.
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => setTimeout(done)),
+        ),
+      ),
+  );
   await page.keyboard.press("Escape");
   await expect(work).toHaveCount(0);
   await expect(pane(page)).toBeVisible();

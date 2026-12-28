@@ -1113,7 +1113,8 @@ test("threads: feed, panel, composer and one at a time on a phone", async ({
   await expect(panel.getByRole("heading", { level: 1 })).toContainText(
     replied.title,
   );
-  // Closing returns to the feed, and to the post.
+  // Closing returns to the feed, and to the post, once the feed has it again.
+  await expect(post).toBeVisible();
   await panel.getByRole("link", { name: "Close thread" }).click();
   await expect(page).toHaveURL(/\/f\/default\/threads$/);
   await expect(panel).toHaveCount(0);
