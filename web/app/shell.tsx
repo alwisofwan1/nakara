@@ -169,7 +169,12 @@ export function Shell({ children }: { children: ReactNode }) {
     select: (matches) => {
       const last = matches.at(-1);
       const search = (last?.search ?? {}) as Place["search"];
-      return phoneFrame({ pathname: last?.pathname ?? "/", search });
+      const frame = phoneFrame({ pathname: last?.pathname ?? "/", search });
+      // A thread brings its own header, but not where it could not load.
+      const failed = matches.some(
+        (m) => m.status === "error" || m.status === "notFound",
+      );
+      return failed && frame === "thread" ? "page" : frame;
     },
   });
   // Between the factory's Activity and the page: a run's Work Item.

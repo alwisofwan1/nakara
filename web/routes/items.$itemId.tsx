@@ -2,6 +2,8 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { itemQuery, loadPage } from "../lib/api";
 import { ItemView } from "../features/item/item-view";
+import { ItemThread } from "../features/threads/item-thread";
+import { usePhone } from "../app/phone";
 import { defaultFactory } from "../app/runtime";
 import { usePageCrumbs } from "../app/shell";
 
@@ -27,5 +29,7 @@ function ItemPage() {
     ],
     item.factory,
   );
+  // A phone reads it as the same thread as in its channel.
+  if (usePhone()) return <ItemThread key={item.id} id={item.id} />;
   return <ItemView key={item.id} item={item} />;
 }

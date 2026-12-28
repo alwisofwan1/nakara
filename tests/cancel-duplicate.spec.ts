@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pick } from "./phone.ts";
 
 test("Cancel asks for confirmation and Duplicate creates a prefilled new item", async ({
   page,
@@ -35,12 +36,16 @@ test("Cancel asks for confirmation and Duplicate creates a prefilled new item", 
   );
   await expect(dialog).toContainText("Removed: the item's local worktree.");
   await page.screenshot({ path: testInfo.outputPath("cancel-desktop.png") });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(dialog).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath("cancel-mobile.png") });
-  await page.setViewportSize({ width: 1440, height: 900 });
   await dialog.getByRole("button", { name: "Keep working" }).click();
   await expect(dialog).toBeHidden();
+  // On a phone it is in the thread's menu.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await pick(page, "Thread menu", "Cancel");
+  await expect(dialog).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("cancel-mobile.png") });
+  await dialog.getByRole("button", { name: "Keep working" }).click();
+  await expect(dialog).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByLabel("Message the factory")).toBeVisible();
 
   await cancel.click();
@@ -57,7 +62,9 @@ test("Cancel asks for confirmation and Duplicate creates a prefilled new item", 
   await expect(modal.getByLabel("Repository")).toHaveValue("acme/gadgets");
   await expect(modal.getByLabel("Automation")).toHaveValue("issue-labeled");
   await page.screenshot({ path: testInfo.outputPath("duplicate-desktop.png") });
+  await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 390, height: 844 });
+  await card.getByRole("button", { name: "Duplicate as new work" }).click();
   await expect(modal).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("duplicate-mobile.png") });
   expect(
@@ -65,7 +72,9 @@ test("Cancel asks for confirmation and Duplicate creates a prefilled new item", 
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+  await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1440, height: 900 });
+  await card.getByRole("button", { name: "Duplicate as new work" }).click();
 
   const duplicated = page.waitForResponse(
     (r) =>

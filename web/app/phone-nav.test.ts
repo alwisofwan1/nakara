@@ -18,14 +18,14 @@ describe("phoneFrame", () => {
     ["/home", {}, "home"],
     ["/inbox", {}, "tab"],
     ["/home/activity", {}, "tab"],
-    ["/inbox", { item: 3 }, "page"],
+    ["/inbox", { item: 3 }, "thread"],
     ["/all", {}, "feed"],
     ["/all", { conversation: 3 }, "thread"],
     ["/f/harbor/threads", {}, "feed"],
     ["/f/harbor/threads/", {}, "feed"],
     ["/f/harbor/threads", { item: 3 }, "thread"],
     ["/f/harbor/activity", {}, "page"],
-    ["/items/3", {}, "page"],
+    ["/items/3", {}, "thread"],
     ["/home/connectors", {}, "page"],
   ])("%s %o is %s", (pathname, search, frame) => {
     expect(phoneFrame({ pathname, search })).toBe(frame);

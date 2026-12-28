@@ -26,7 +26,6 @@ it("offers Cancel on an open Work Item only", () => {
   expect(threadMenu({ ...at, kind: "item" })).toContain("cancel");
   expect(threadMenu({ ...at, kind: "item", closed: true })).toEqual([
     "details",
-    "open-page",
     "search",
     "new-work",
   ]);

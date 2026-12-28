@@ -287,21 +287,6 @@
     max-height: 45dvh;
     overscroll-behavior: contain;
   }
-  /* On a phone the thread keeps most of the screen: tighter cards, card
-     buttons on one row that scrolls sideways, and tall cards scroll inside a
-     lower cap (phone-thread.css). */
-  @variant max-drawer {
-    .item-panel-actions .ask-card {
-      @apply m-0 gap-2 p-3;
-    }
-    .item-panel-actions .card-actions {
-      @apply flex-nowrap overflow-x-auto;
-      scrollbar-width: none;
-    }
-    .item-panel-actions .card-actions > * {
-      @apply shrink-0;
-    }
-  }
   .item-panel-actions:empty {
     display: none;
   }

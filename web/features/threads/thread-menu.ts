@@ -6,7 +6,6 @@ export type ThreadMenuEntry =
   | "unarchive"
   | "delete"
   | "details"
-  | "open-page"
   | "cancel"
   | "search"
   | "new-work";
@@ -27,7 +26,7 @@ export function threadMenu(at: {
         ? ["rename", "unarchive", "delete"]
         : ["rename", "archive"]
       : at.closed
-        ? ["details", "open-page"]
-        : ["details", "open-page", "cancel"];
+        ? ["details"]
+        : ["details", "cancel"];
   return [...own, "search", "new-work"];
 }

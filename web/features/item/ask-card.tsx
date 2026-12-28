@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import {
   answerApproval,
@@ -93,8 +94,11 @@ function Chip({
 export function SpecAsk({
   card,
   said = false,
+  thread,
 }: {
   card: Card<"spec">;
+  /** The Work Item whose thread takes the changes; else a field here does. */
+  thread?: number | undefined;
   /** The message right above says it, so the card does not repeat it. */
   said?: boolean;
 }) {
@@ -147,13 +151,17 @@ export function SpecAsk({
             >
               Approve spec
             </button>
-            <button
-              type="button"
-              className="ghost bg-bg"
-              onClick={() => setChanges("")}
-            >
-              Request changes
-            </button>
+            {thread === undefined ? (
+              <button
+                type="button"
+                className="ghost bg-bg"
+                onClick={() => setChanges("")}
+              >
+                Request changes
+              </button>
+            ) : (
+              <ThreadLink item={thread}>Request changes</ThreadLink>
+            )}
             {card.refUrl && (
               <a href={card.refUrl} className="ghost bg-bg">
                 Read the spec
@@ -186,12 +194,59 @@ export function SpecAsk({
   );
 }
 
+/**
+ * A phone's thread has one text field (docs/specs/phone-redesign-3.md): what a
+ * Conversation's card would take in its own is written in the item's thread.
+ */
+function ThreadLink({ item, children }: { item: number; children: ReactNode }) {
+  return (
+    <Link
+      to="/items/$itemId"
+      params={{ itemId: String(item) }}
+      className="ghost bg-bg"
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** One row per suggested answer, sent on click. */
+export function SuggestedAnswers({ card }: { card: Card<"question"> }) {
+  const mutation = useItemMutation((text: string) =>
+    answerApproval(card.approvalId, { decision: "answer", answer: text }),
+  );
+  if (!card.options.length) return null;
+  return (
+    <>
+      <ul className="ask-options" aria-label="Suggested answers">
+        {card.options.map((option) => (
+          <li key={option}>
+            <button
+              type="button"
+              className="ask-option"
+              disabled={mutation.isPending}
+              onClick={() => mutation.mutate(option)}
+            >
+              <span>{option}</span>
+              <Icon name="send" className="size-icon-sm" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <FormError error={mutation.error} />
+    </>
+  );
+}
+
 /** The Foreman's question: one chip per suggested answer, or an answer of the Operator's own. */
 export function QuestionAsk({
   card,
   said = false,
+  thread,
 }: {
   card: Card<"question">;
+  /** The Work Item whose thread takes the answer; else a field here does. */
+  thread?: number | undefined;
   /** The message right above says it, so the card does not repeat it. */
   said?: boolean;
 }) {
@@ -207,56 +262,60 @@ export function QuestionAsk({
   return (
     <AskShell icon="message-circle-question" label="The Foreman asks you">
       {!said && <MarkdownText text={card.prompt} />}
-      {card.options.length > 0 && (
-        <ul className="ask-options" aria-label="Suggested answers">
-          {card.options.map((option) => (
-            <li key={option}>
-              <button
-                type="button"
-                className="ask-option"
-                disabled={mutation.isPending}
-                onClick={() => mutation.mutate(option)}
-              >
-                <span>{option}</span>
-                <Icon name="send" className="size-icon-sm" />
-              </button>
-            </li>
-          ))}
-        </ul>
+      <SuggestedAnswers card={card} />
+      {thread === undefined ? (
+        <form onSubmit={submit} className="grid gap-2">
+          <label className="ask-hint" htmlFor={answerId}>
+            {card.options.length > 0
+              ? "Or write your own answer"
+              : "Your answer"}
+          </label>
+          <div className="ask-answer">
+            <textarea
+              id={answerId}
+              rows={1}
+              placeholder="Type an answer…"
+              value={answer}
+              onChange={(event) => setAnswer(event.target.value)}
+            />
+            <button
+              type="submit"
+              className="primary flex shrink-0 items-center gap-1"
+              disabled={!answer.trim() || mutation.isPending}
+            >
+              <Icon name="send" className="h-3 w-3" />
+              Send answer
+            </button>
+          </div>
+          <FormError error={mutation.error} />
+        </form>
+      ) : (
+        <Actions>
+          <ThreadLink item={thread}>Write an answer</ThreadLink>
+        </Actions>
       )}
-      <form onSubmit={submit} className="grid gap-2">
-        <label className="ask-hint" htmlFor={answerId}>
-          {card.options.length > 0 ? "Or write your own answer" : "Your answer"}
-        </label>
-        <div className="ask-answer">
-          <textarea
-            id={answerId}
-            rows={1}
-            placeholder="Type an answer…"
-            value={answer}
-            onChange={(event) => setAnswer(event.target.value)}
-          />
-          <button
-            type="submit"
-            className="primary flex shrink-0 items-center gap-1"
-            disabled={!answer.trim() || mutation.isPending}
-          >
-            <Icon name="send" className="h-3 w-3" />
-            Send answer
-          </button>
-        </div>
-        <FormError error={mutation.error} />
-      </form>
     </AskShell>
   );
 }
 
-function HandoffAsk({ item, card }: { item: Item; card: Card<"pr"> }) {
+/** Nakara merges only a Pull Request whose checks passed, or that has none. */
+export const isGreen = (pr: { checks: string } | undefined) =>
+  pr?.checks === "passing" || pr?.checks === "none";
+
+/** What the Operator checks before a merge. */
+export function HandoffFacts({
+  item,
+  card,
+  children,
+}: {
+  item: Item;
+  card: Card<"pr">;
+  children?: ReactNode;
+}) {
   const { data: pr, error } = useQuery(pullRequestQuery(item.id));
-  const green = pr?.checks === "passing" || pr?.checks === "none";
   const verifyLine = prVerifyLine(item.verify);
   return (
-    <AskShell icon="git-pull-request" label="Handoff: confirm the merge">
+    <>
       <p className="ask-title">
         <a href={card.prUrl} className="hover:underline">
           {pr ? pr.title : card.prLabel}
@@ -326,10 +385,7 @@ function HandoffAsk({ item, card }: { item: Item; card: Card<"pr"> }) {
           )}
         </p>
       )}
-      <p className="ask-hint">
-        The foreman asks to merge this. Nakara merges only after you confirm
-        here; you can also merge on GitHub.
-      </p>
+      {children}
       {pr?.review && (
         <p role="note" className="ask-hint">
           {pr.review === "changes"
@@ -339,9 +395,24 @@ function HandoffAsk({ item, card }: { item: Item; card: Card<"pr"> }) {
               : "GitHub asks for an approval, so approve the pull request there first. You cannot approve one that your own account opened: give agents a separate account, or allow merges with admin rights in this factory's Settings."}
         </p>
       )}
+    </>
+  );
+}
+
+function HandoffAsk({ item, card }: { item: Item; card: Card<"pr"> }) {
+  const { data: pr } = useQuery(pullRequestQuery(item.id));
+  const green = isGreen(pr);
+  return (
+    <AskShell icon="git-pull-request" label="Handoff: confirm the merge">
+      <HandoffFacts item={item} card={card}>
+        <p className="ask-hint">
+          The foreman asks to merge this. Nakara merges only after you confirm
+          here; you can also merge on GitHub.
+        </p>
+      </HandoffFacts>
       <Actions>
         {/* Hidden until the checks are green, as the server refuses otherwise. */}
-        {green && (
+        {pr && green && (
           <MergeButton
             itemId={item.id}
             prLabel={card.prLabel}

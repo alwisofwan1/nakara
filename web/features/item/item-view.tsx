@@ -3,13 +3,13 @@ import { type ReactNode, useRef } from "react";
 import { raiseReviewLimit } from "../../lib/api";
 import { formatDuration, relativeTime, runDuration } from "../../lib/format";
 import { Icon } from "../../ui/icons";
-import { useDocked, usePhone } from "../../app/phone";
 import { useStickInElement } from "../../lib/stick-in-element";
 import { NewBelow } from "../threads/new-below";
 import { AskCard } from "./ask-card";
 import { Attempts } from "./attempts";
 import { Composer } from "./composer";
 import { Conversation } from "./conversation";
+import { threadKeys } from "./thread-keys";
 import { ConversationLink, ThreadHeader } from "./thread-header";
 import { LinkedItemLink, WaitingNote, WaitsForList } from "./item-links";
 import { showsWaitsFor } from "./links";
@@ -36,7 +36,7 @@ import { TONE_FILL, TONE_TEXT } from "../../ui/tone";
  * Threads panel (`panel`) it reads like a Slack thread: a compact header,
  * the conversation scrolling on its own and opening at its newest message,
  * and the ask card and composer pinned under it; Properties are the panel
- * bar's Details.
+ * bar's Details. A phone's thread is phone-item-view.tsx.
  */
 export function ItemView({
   item,
@@ -71,19 +71,9 @@ export function ItemView({
   );
 }
 
-/** What changes as a thread grows, so a new one shows as new activity. */
-const threadKeys = (item: Item) => [
-  ...item.conversation.map((entry) => `${entry.kind}:${entry.id}`),
-  ...(item.card.kind === "live" ? [`live:${item.card.run.id}`] : []),
-  `card:${item.card.kind}`,
-];
-
 function PanelItemView({ item, now }: { item: Item; now: number }) {
   const scroller = useRef<HTMLDivElement>(null);
   const bottom = useStickInElement(scroller, item.id, threadKeys(item));
-  const foot = useRef<HTMLDivElement>(null);
-  const phone = usePhone();
-  useDocked(foot, phone);
   const toNewest = () => {
     bottom.jump(false);
     scroller.current?.focus();
@@ -104,9 +94,9 @@ function PanelItemView({ item, now }: { item: Item; now: number }) {
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes focus to scroll by keyboard.
         tabIndex={0}
       >
-        <Conversation item={item} now={now} fold ask={false} bubbles={phone} />
+        <Conversation item={item} now={now} fold ask={false} />
       </section>
-      <div className="item-panel-foot" ref={foot}>
+      <div className="item-panel-foot">
         <NewBelow shown={bottom.newBelow} onJump={() => bottom.jump()} />
         <div className="item-panel-actions">
           <WaitingNote item={item} />
@@ -114,9 +104,7 @@ function PanelItemView({ item, now }: { item: Item; now: number }) {
           <ActionCard item={item} now={now} />
           <VerifyCard item={item} />
         </div>
-        {!item.closed && (
-          <Composer item={item} onUpFromEmpty={toNewest} phone={phone} />
-        )}
+        {!item.closed && <Composer item={item} onUpFromEmpty={toNewest} />}
       </div>
     </div>
   );

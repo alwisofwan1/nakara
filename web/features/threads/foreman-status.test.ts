@@ -4,12 +4,11 @@ import type {
   ConversationTurnDto,
 } from "../../../src/web/api.ts";
 import {
-  cardSize,
   elapsed,
   foremanStatus,
   lastChange,
   lastUpdate,
-  ringCount,
+  lineText,
   statusText,
 } from "./foreman-status";
 import { toolNoun } from "./tools";
@@ -199,25 +198,6 @@ describe("elapsed", () => {
   });
 });
 
-describe("ringCount", () => {
-  it("draws one ring per tool, at most four", () => {
-    expect(ringCount([])).toBe(0);
-    expect(ringCount(["a", "b"])).toBe(2);
-    expect(ringCount(["a", "b", "c", "d", "e"])).toBe(4);
-  });
-});
-
-describe("cardSize", () => {
-  const working = foremanStatus({ ...rest, turns: [turn("running")] });
-  it("is full, compact over the keyboard, or hidden", () => {
-    expect(cardSize({ status: working, keyboardOpen: false })).toBe("full");
-    expect(cardSize({ status: working, keyboardOpen: true })).toBe("compact");
-    expect(cardSize({ status: { kind: "hidden" }, keyboardOpen: true })).toBe(
-      "hidden",
-    );
-  });
-});
-
 describe("statusText", () => {
   const card = { since: START, factory: "harbor" };
   it("names the newest tool, then the earlier ones", () => {
@@ -242,6 +222,34 @@ describe("statusText", () => {
     expect(note([])).toBeNull();
     expect(note(["Read"])).toBe("1 tool used");
     expect(note(["Read", "Grep"])).toBe("2 tools used");
+  });
+});
+
+describe("lineText", () => {
+  const card = { since: START, factory: "harbor", tools: [LIST, "Read"] };
+  const line = (
+    kind: "working" | "writing" | "stopping" | "waiting",
+    home = false,
+  ) => {
+    const status = { kind, ...card };
+    return lineText(status, statusText(status, toolNoun, home), home);
+  };
+  it("leads with who works, then the tools", () => {
+    expect(line("working")).toEqual({
+      lead: "Foreman is working",
+      rest: "Files. Before: Work Items",
+    });
+  });
+  it("leads with the state otherwise, and names the factory at Home", () => {
+    expect(line("writing")).toEqual({
+      lead: "Writing the answer",
+      rest: "2 tools used",
+    });
+    expect(line("writing", true).rest).toBe(
+      "Foreman of #harbor is working. 2 tools used",
+    );
+    expect(line("stopping").lead).toBe("Stopping");
+    expect(line("waiting").lead).toBe("Waiting to start");
   });
 });
 

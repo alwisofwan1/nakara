@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import type { ConversationWorkItemDto } from "../../../src/web/api.ts";
+import { usePhone } from "../../app/phone";
 import { Icon } from "../../ui/icons";
 import { TONE_TEXT } from "../../ui/tone";
 import { QuestionAsk, SpecAsk } from "../item/ask-card";
@@ -33,6 +34,8 @@ function WorkItemCard({ item }: { item: ConversationWorkItemDto }) {
   const stage = STAGE[item.stage];
   const needs = item.needsYou;
   const approval = needs?.approval;
+  // A phone's thread has one text field, its composer.
+  const thread = usePhone() ? item.id : undefined;
   return (
     <>
       <p className="work-card-head">
@@ -55,6 +58,7 @@ function WorkItemCard({ item }: { item: ConversationWorkItemDto }) {
       </p>
       {needs?.kind === "spec" && approval ? (
         <SpecAsk
+          thread={thread}
           card={{
             kind: "spec",
             approvalId: approval.id,
@@ -65,6 +69,7 @@ function WorkItemCard({ item }: { item: ConversationWorkItemDto }) {
         />
       ) : needs?.kind === "question" && approval ? (
         <QuestionAsk
+          thread={thread}
           card={{
             kind: "question",
             approvalId: approval.id,

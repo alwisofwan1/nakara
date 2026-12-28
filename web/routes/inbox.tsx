@@ -13,6 +13,7 @@ import {
   Note,
   RowList,
 } from "../features/inbox/inbox-list";
+import { ItemThread } from "../features/threads/item-thread";
 import { InboxThread, NoThread } from "../features/inbox/inbox-thread";
 import {
   BudgetRow,
@@ -104,6 +105,8 @@ function Inbox() {
     });
   }, [loaded, item, first, navigate]);
 
+  // Only a link opens it here on a phone: the list leads to the channel.
+  if (phone && item) return <ItemThread key={item} id={item} />;
   return (
     <div className="inbox" data-selected={item ? "" : undefined}>
       <section className="inbox-list" aria-labelledby="inbox-title">

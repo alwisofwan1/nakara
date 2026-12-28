@@ -54,15 +54,6 @@ colors:
   log-hunk: "#93c5fd"
   log-bad: "#ff8a8a"
   scrim: "#14121c52"
-  phone-field: "#5b35f0"
-  on-phone-field: "#ffffff"
-  on-phone-field-muted: "#e6e0ff"
-  phone-field-selected: "#4a27d6"
-  bubble: "#5b35f0"
-  on-bubble: "#ffffff"
-  status-idle: "#19142e"
-  status-ring: "#b7a5ff"
-  status-core-idle: "#a89fc9"
 typography:
   page-title:
     fontSize: "21px"
@@ -185,8 +176,6 @@ rounded:
   card: "14px"
   modal: "18px"
   phone-sheet: "26px"
-  bubble: "22px"
-  bubble-tail: "6px"
   full: "999px"
 spacing:
   "0.5": "2px"
@@ -268,14 +257,6 @@ spacing:
   phone-disc: "40px"
   phone-chip: "34px"
   bottom-nav: "62px"
-  status-card: "118px"
-  status-card-compact: "44px"
-  drum: "96px"
-  drum-core: "26px"
-  ring-1: "40px"
-  ring-2: "57px"
-  ring-3: "74px"
-  ring-4: "91px"
   touch: "40px"
   switch: "46px"
   phone-field: "48px"
@@ -495,7 +476,7 @@ this file is the one to fix. General design-skill rules never override this file
 | D11 | `ok-soft` (light) at 4.499:1 under `ok` text | a touch lighter | 4.5:1 | #102 |
 | D12 | Current factory row in `accent-btn`; rail captions; Setup on the rail; a three-row channel header with eight tabs; a sidebar search and status footer | `accent-soft` row; tiles only; Setup and status in the top bar's health pill; one-row header with four tabs and Configure; one search in the top bar | the shell said each thing two or three times; the revamp keeps one way to each place (`docs/design/revamp-shell-activity.html`) | revamp |
 | D13 | Activity opened on rows of outcome, scorer and lesson tiles | one outcome strip, then the Work Items, then Quality and Learning cards and a lessons list. On a phone the Work Items come first, and the outcomes are rows below them | the tiles were the SaaS hero-metric row `PRODUCT.md` rules out | revamp |
-| D14 | The mockup's narrow layout is the desktop, stacked | the phone layout below `--breakpoint-drawer`: channels as in Slack: a bar of three pages, a header with Back, the desktop's posts and colours; its source is `docs/specs/phone-redesign-3.md` | one look on every screen, chosen by the Operator; it replaces direction C · Gema, of which the status card and the bubbles stay until the thread changes | #43 |
+| D14 | The mockup's narrow layout is the desktop, stacked | the phone layout below `--breakpoint-drawer`: channels as in Slack: a bar of three pages, a header with Back, the desktop's posts and colours; its source is `docs/specs/phone-redesign-3.md` | one look on every screen, chosen by the Operator; it replaces direction C · Gema | #43 |
 
 Radii, type sizes and component dimensions keep the mockup's values exactly; D9 touches insets and
 gaps only.
@@ -560,8 +541,7 @@ The shell: `top-bar` and `rail` on `chrome`; the `sidebar` and the content sit i
 | `--duration-toggle` | `180ms` | switches, scrim fade, chevron rotation |
 | `--duration-panel` | `220ms` | drawers, palette, a phone's sheets |
 | `--duration-slide` | `260ms` | on a phone, a page that slides in or out |
-| `--duration-enter` | `280ms` | a message or ask card arriving live; on a phone, a new status ring |
-| `--duration-ring` | `1800ms` | on a phone, the status card's outer ring breathing |
+| `--duration-enter` | `280ms` | a message or ask card arriving live |
 
 Restrained and state-only. A message or ask card that *arrives live* rises by `1` and fades in;
 messages present on first render do not animate. The live dot pulses and the log cursor blinks;
@@ -570,8 +550,6 @@ removes all of it.
 
 On a phone, a new page slides over the last one and Back reverses it, as a view transition; the
 pages of the bar change in place, and where the browser cannot tell the two apart nothing slides.
-The outer ring of the status card also breathes while the Foreman works, in `scale` and
-`opacity`, over `--duration-ring`. Nothing else loops. Reduced motion holds it still.
 
 ### Layers
 
@@ -603,9 +581,7 @@ labels for stage and outcome. Strategy: **Restrained**.
 
 - **Foreman Violet** (`accent`): links, the current tab's underline and icon, the current rail
   tile's icon, focus rings, the planning stage, selection text. Never a fill for large areas.
-  On a phone, `phone-field` fills the Foreman status card and `bubble` the Operator's messages, until
-  the thread changes (`docs/specs/phone-redesign-3.md`, PR 2). Nothing else is violet there that is
-  not violet on a desktop.
+  On a phone nothing is violet that is not violet on a desktop.
 - **Violet Button** (`accent-btn`, hover `accent-btn-hover`, text `on-accent`): the one filled
   action per view (Send, Approve Spec, Start), switches that are on.
 - **Violet Wash** (`accent-soft`) with **Violet Edge** (`accent-line`): the selected row in lists
@@ -617,7 +593,8 @@ labels for stage and outcome. Strategy: **Restrained**.
   `attn-dot` for badges, dots and the budget bar at 80% or more; `attn-soft` with `attn-line` for
   ask cards, attention tags and the needs-you feed post; `on-attn` for text on an `attn-dot` badge.
   On a phone, solid `attn-dot` fills only the counts of what waits: on Needs you in the bar, on a
-  factory's row on Home, and "17 need you" in a channel's header. Home's line for it is `attn-soft`.
+  factory's row on Home, and "17 need you" in a channel's header. Home's line for it is `attn-soft`,
+  as is what waits inside a thread's composer.
 
 ### Tertiary
 
@@ -673,23 +650,11 @@ ones as 8-digit hex.
 | accent-soft | `#8c76ff24` | log-bg | `#09080c` |
 | accent-line | `#8c76ff61` | scrim | `#0000008c` |
 
-Every other token outside the Phone table keeps its light value in dark.
+Every other token keeps its light value in dark.
 
 ### Phone
 
-Used only below `--breakpoint-drawer`. All other colours there are the ones above.
-
-| Token | Light | Dark | Use |
-|---|---|---|---|
-| `phone-field` | `#5b35f0` | `#251a5c` | the status card at work |
-| `on-phone-field` | `#ffffff` | `#ffffff` | text, icons and the focus ring on the card |
-| `on-phone-field-muted` | `#e6e0ff` | `#c9bdff` | notes on the card |
-| `phone-field-selected` | `#4a27d6` | `#33257a` | its pressed buttons |
-| `bubble` | `#5b35f0` | `#7256ff` | the Operator's messages |
-| `on-bubble` | `#ffffff` | `#ffffff` | text in a bubble |
-| `status-idle` | `#19142e` | `#2a2342` | the status card while waiting, stopping or reconnecting |
-| `status-ring` | `#b7a5ff` | `#8d77f5` | its rings |
-| `status-core-idle` | `#a89fc9` | `#a89fc9` | its core while idle |
+Below `--breakpoint-drawer` the colours are the ones above; a phone has none of its own.
 
 ### Named Rules
 
@@ -700,8 +665,8 @@ Operator can take, it is the wrong colour.
 **The One Violet Fill Rule.** `accent-btn` fills at most one action per view, plus the current
 sidebar row. A screen with three violet buttons has two that should be secondary.
 On a phone, Send is the `accent-btn` action, only while it can send. Another filled action (Open on
-Home's waiting line, the chosen filter) is `text` with a `bg` label. The status card, bubbles and
-unread dots are surfaces, not actions. A switch that is on is a state, not an action.
+Home's waiting line, the chosen filter) is `text` with a `bg` label. Unread
+dots are not actions. A switch that is on is a state, not an action.
 
 **The Word-and-Colour Rule.** No state is carried by colour alone. Every amber, red or green mark
 travels with a word or an icon ("Needs you", "Paused", a check, a cross).
@@ -743,7 +708,7 @@ values.
 - **`stat`**, **`stat-lg`**: numbers on Blueprint nodes, always tabular.
 - **`mono`**, **`log`**: code and Definition files; the run log.
 - On a phone only: **`phone-large`** (the title of Home, Needs you and Activity), **`phone-status`**
-  (the status card's main line, a page head's main line), **`phone-title`** (a header's name),
+  (a page head's main line), **`phone-title`** (a header's name),
   **`phone-heading`** (section names), **`phone-day`** (stage names), **`phone-row`** (a row's title),
   **`phone-message`** (messages and fields), **`phone-nav`** (the bar's words).
 
@@ -830,8 +795,8 @@ Compact and familiar; they look like buttons in Linear or GitHub, nothing more.
 ### Cards / Containers
 
 - **Corner Style:** `card` for cards, ask cards and the composer; `frame` for the shell frame, list
-  rows and run cards; `modal` for the palette. On a phone, `phone-sheet` for sheets, the
-  status card and the composer.
+  rows and run cards; `modal` for the palette. On a phone, `phone-sheet` for sheets and
+  the composer.
 - **Background:** `bg` for cards; `panel` for run cards; `attn-soft` for ask cards.
 - **Shadow Strategy:** none at rest (see Elevation).
 - **Border:** a `hairline` in `line`; `bad-line` for the danger zone in Settings.
@@ -917,9 +882,7 @@ The Work Item as a conversation, in time order.
   Do not build another harness or model select. A new harness starts in `src/domain/harness.ts`.
 - **Message:** an `avatar` tile in its `agent-*` colour (`me-*` for "You"), name at 700, the harness
   as a `tag`, time in `caption` and `faint`; text up to `message`. Hover fills `panel`.
-  On a phone, the Operator's message is a `bubble` at the right, at most 84% wide, `radius-bubble`
-  with a `radius-bubble-tail` corner, its time below. The Foreman's answer has no avatar and uses
-  the full width under its name. Agents in a Work Item keep their avatar.
+  On a phone every message looks so too, the Operator's included, with its text in `phone-message`.
 - **Message text:** Markdown, whoever wrote it (`MarkdownText` in `web/ui/markdown.tsx`): `muted` list
   markers, inline code with a `line` edge, code blocks on `code-bg` with their language and a Copy
   button. A GitHub pull request, issue or commit link carries its icon, and a bare one its short name
@@ -929,6 +892,8 @@ The Work Item as a conversation, in time order.
   `ok`, cross `bad`, or live `dot`), duration, cost and a chevron that rotates 90° over
   `--duration-toggle`. Open, it shows the `run-log` with `log-faint` line numbers, a blinking cursor
   while live, and `log-add`, `log-del`, `log-hunk` for diffs.
+  On a phone it is a `run-line`: its result, duration and cost in one row of `touch` height, which a
+  tap opens to its title, log and "Open run".
 - **Ask card** (`ask-card`): what waits on the Operator, inset by `message-gutter` (by
   `inset-thread` in the panel), with an inset `attn-line`, an uppercase `label` in `attn` with an
   icon, a `title`, then action chips and buttons. When the message right above already says the
@@ -939,23 +904,33 @@ The Work Item as a conversation, in time order.
   `composer-min` to `composer-max`, an @ button, the hint "Enter to send · Shift+Enter for a new
   line", and a `send` button in `accent-btn` (30% opacity while empty). Typing `@` opens a
   `mention-list` with `--shadow-float`.
-  On a phone, the composer is a `phone-composer` pill in `soft`. It grows to the lower of `composer-max` and 30% of the visible height. Send becomes Stop
-  while the Foreman answers. Where a toast leaves less room than that, its text and files shrink and
+  On a phone, the composer is a `phone-composer` pill in `soft`. It grows to the lower of `composer-max` and 30% of the visible height. Where a toast leaves less room than that, its text and files shrink and
   scroll: the newest toast stays whole, and a line of the text and the buttons stay in reach.
+- **One text field** (phone, `web/features/item/composer-purpose.ts`): what waits stands inside the
+  composer (`composer-ask`), above its field, at most 45% of the visible height; its text scrolls and
+  its buttons stay. The composer is then one plain `soft` card with a `line` hairline, no amber fill:
+  the title is a small `attn` label, the text reads at message size, and the field is a pill in `bg`
+  inside the card, which alone takes the focus ring. Over the keyboard only its title is left. The placeholder and the Send
+  button's name say what sending does. A question takes the text as its answer. A Spec or a Pull
+  Request takes it as changes only after Request changes; before that it is a message. In a
+  Conversation, a Work Item's card links to the item's thread instead of having a field.
 - **In the Threads panel** (`item-panel`), it reads like a Slack thread: a compact header (title,
   status pill, Cancel; one facts row of PR, budget and "Stage: X · n of 7"), the conversation
   scrolling on its own (`item-panel-scroll`), opening at its newest message and following new ones
   while the Operator is at its foot, with "New activity" when they read above; the ask, action
   and verify cards and the composer pinned under it (`item-panel-foot`, top `line`, the cards
-  capped at 45% of the screen, 28% on a phone, where card buttons keep one row that scrolls sideways). Past 20 rows the oldest fold behind "Show N earlier messages".
+  capped at 45% of the screen). Past 20 rows the oldest fold behind "Show N earlier messages".
   ArrowUp in an empty composer goes to the newest message. Properties are the bar's ⓘ Details
   popover (`popover-panel`, `--shadow-float`); the item page keeps them beside the thread.
 
-### Foreman status card (phone)
+### Status line (phone)
 
-A `phone-field` card docked above an open thread's composer while the Foreman answers: a small first
-line, a main line in `phone-status`, a note, and a drum of rings at the left. It is `status-card`
-high, and one line of `status-card-compact` while the keyboard is open.
+One line of `touch` height over an open thread's composer while the Foreman answers (`work-line`):
+a dot, what it does at 600, the time since the turn started, a note in `muted` that gives way first,
+and **Stop**. Send stays Send. The first two columns of words are what a screen reader hears;
+Working leads with the first line, every other state with the main line, and at Home the factory is
+named. A Work Item with an agent at work has the same line: "implement is working", the time, "Open
+run" and Stop.
 
 | State | Condition, first match wins | First line | Main line | Note |
 |---|---|---|---|---|
@@ -967,10 +942,7 @@ high, and one line of `status-card-compact` while the keyboard is open.
 | Working | a tool has started | "Foreman is working" | the latest new tool, as "Code search" | "Before: " and the earlier tools, newest first, at most two lines |
 | No detail | the turn is `running`, with no tool and no text | "Foreman is working" | "No tool yet" | |
 
-- **Rings:** one for each new tool the Foreman started, at most 4. Waiting, stopping and
-  reconnecting use `status-idle` and `status-core-idle`, and nothing moves.
-- **On a page:** a still drum of two rings also marks an empty, failed or unmatched page. It is
-  decoration, hidden from screen readers, and it never moves. Its rings count nothing.
+- **Dot:** `live` and breathing while it works or writes, else `faint` and still.
 - **Words:** a tool is a noun ("Code search"), never a file name or its input. It never says that a
   tool is running now or has ended, because the server does not send that. No percentage, remaining
   time, cost or share of a total.

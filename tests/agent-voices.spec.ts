@@ -47,13 +47,19 @@ for (const theme of ["light", "dark"] as const)
       await expect(triage.locator(".message-text")).toHaveText(said);
       await expect(conversation.getByText(said)).toHaveCount(1);
       // The run card stays attached to the agent's message.
-      await expect(triage.locator(".run-card")).toContainText(
-        "triage · claude opus",
-      );
-      await expect(triage.locator(".run-card")).toContainText("Succeeded");
-      await expect(
-        triage.getByRole("link", { name: "View log →" }),
-      ).toBeVisible();
+      if (width === 390)
+        await expect(triage.locator(".run-line")).toContainText(
+          "Run succeeded",
+        );
+      else {
+        await expect(triage.locator(".run-card")).toContainText(
+          "triage · claude opus",
+        );
+        await expect(triage.locator(".run-card")).toContainText("Succeeded");
+        await expect(
+          triage.getByRole("link", { name: "View log →" }),
+        ).toBeVisible();
+      }
       // The Foreman's own messages keep the Foreman's voice.
       await expect(
         conversation
@@ -71,9 +77,14 @@ for (const theme of ["light", "dark"] as const)
       const verify = conversation
         .getByRole("article")
         .filter({ has: page.getByText("verify", { exact: true }) });
-      await expect(verify.locator(".working-line")).toHaveText(
-        /^verify is working · \d+(s|m|h \d+m)$/,
-      );
+      if (width === 390)
+        await expect(verify.locator(".run-line")).toHaveText(
+          /^verify is working · \d+(s|m|h \d+m) · \$\d+\.\d\d$/,
+        );
+      else
+        await expect(verify.locator(".working-line")).toHaveText(
+          /^verify is working · \d+(s|m|h \d+m)$/,
+        );
       await expect(verify.locator(".message-tag")).toHaveText("codex");
 
       // The sidebar; on a phone, Home lists who works.

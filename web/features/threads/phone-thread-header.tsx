@@ -12,7 +12,6 @@ const ENTRY: Record<ThreadMenuEntry, { icon: IconName; label: string }> = {
   unarchive: { icon: "archive-restore", label: "Unarchive" },
   delete: { icon: "trash", label: "Delete permanently" },
   details: { icon: "info", label: "Details" },
-  "open-page": { icon: "square-arrow-out-up-right", label: "Open as a page" },
   cancel: { icon: "circle-stop", label: "Cancel" },
   search: { icon: "search", label: "Search" },
   "new-work": { icon: "plus", label: "New work" },
@@ -25,11 +24,14 @@ const ENTRY: Record<ThreadMenuEntry, { icon: IconName; label: string }> = {
  */
 export function PhoneThreadHeader({
   title,
+  up,
   facts,
   entries,
   onSelect,
 }: {
   title: string;
+  /** Where Back leads when the thread was opened from a link. */
+  up?: string | undefined;
   facts: ReactNode;
   entries: readonly ThreadMenuEntry[];
   /** The thread's own actions; Search and New work are done here. */
@@ -47,7 +49,7 @@ export function PhoneThreadHeader({
   };
   return (
     <header className="phone-header phone-thread-header">
-      <BackButton />
+      <BackButton up={up} />
       <div className="phone-header-text">
         <h1 className="phone-thread-title" title={title}>
           {title}

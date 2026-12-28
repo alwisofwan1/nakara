@@ -28,8 +28,8 @@ test("the composer sends on Enter, adds a line on Shift+Enter, and mentions an a
     await page.goto(`./items/${id}`);
     const conversation = page.getByRole("region", { name: "Conversation" });
     const input = page.getByRole("combobox", { name: "Message the factory" });
-    const send = page.getByRole("button", { name: "Send", exact: true });
-    await expect(input).toHaveAttribute("placeholder", "Reply to the Foreman…");
+    const send = page.getByRole("button", { name: /^Send( message)?$/ });
+    await expect(input).toHaveAttribute("placeholder", /^Reply to the Foreman/);
     await expect(page.getByText("Enter to send · Shift+Enter")).toHaveCount(1);
 
     // An empty box cannot send, by button or by Enter.

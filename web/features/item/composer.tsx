@@ -1,6 +1,9 @@
 import {
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -8,9 +11,11 @@ import {
 } from "react";
 import type { AgentPresenceDto } from "../../../src/web/api.ts";
 import { AGENT_TILE } from "../../app/sidebar";
+import { isPhone } from "../../app/phone";
 import { sendItemMessage } from "../../lib/api";
 import { Icon } from "../../ui/icons";
 import { useComposerTall } from "../threads/use-composer-tall";
+import type { Purpose } from "./composer-purpose";
 import { FormError, type Item, useItemMutation } from "./item-cards";
 
 /** The `@name` being typed right before the caret, if any. */
@@ -22,6 +27,12 @@ export function mentionAt(text: string, caret: number) {
 }
 
 /**
+ * What is being typed. When the screen turns past the drawer breakpoint, the
+ * other layout's composer takes it over.
+ */
+let typing: { item: number; text: string; phone: boolean } | null = null;
+
+/**
  * The work item's composer: messages the factory, as the Foreman reads them.
  * Enter sends, Shift+Enter adds a line, and `@` offers the factory's agents,
  * each with its presence on this item.
@@ -29,7 +40,7 @@ export function mentionAt(text: string, caret: number) {
 export function Composer({
   item,
   onUpFromEmpty,
-  phone = false,
+  phone,
 }: {
   item: Item;
   /**
@@ -37,13 +48,23 @@ export function Composer({
    * the newest message, as Slack and cookout do.
    */
   onUpFromEmpty?: () => void;
-  /** In a phone's open thread: one row until the text wraps (#43). */
-  phone?: boolean;
+  /** A phone's thread: its one text field, which takes answers too. */
+  phone?: {
+    purpose: Purpose;
+    send: (text: string) => Promise<unknown>;
+    onSent: () => void;
+    input: RefObject<HTMLTextAreaElement | null>;
+    /** What waits on the Operator, inside the composer over the field. */
+    above: ReactNode;
+  };
 }) {
   const id = useId();
   const listId = useId();
-  const input = useRef<HTMLTextAreaElement>(null);
-  const [message, setMessage] = useState("");
+  const own = useRef<HTMLTextAreaElement>(null);
+  const input = phone?.input ?? own;
+  const [message, setMessage] = useState(() =>
+    typing?.item === item.id && typing.phone !== isPhone() ? typing.text : "",
+  );
   const [mention, setMention] = useState<{
     start: number;
     query: string;
@@ -51,11 +72,21 @@ export function Composer({
   const [active, setActive] = useState(0);
   /** Where the caret goes once the text a mention changed is rendered. */
   const caretAt = useRef<number | null>(null);
+  useEffect(() => {
+    typing = { item: item.id, text: message, phone: isPhone() };
+  }, [item.id, message]);
+  useEffect(
+    () => () => {
+      // Closed, not turned: the next one starts empty.
+      if (typing?.phone === isPhone()) typing = null;
+    },
+    [],
+  );
   // The factory's agents, each working on this item or waking on mention;
   // the item's live updates carry their presence.
   const agents = item.agents;
   const mutation = useItemMutation((text: string) =>
-    sendItemMessage(item.id, text),
+    phone ? phone.send(text) : sendItemMessage(item.id, text),
   );
   const matches = mention
     ? agents.filter((agent) =>
@@ -65,7 +96,10 @@ export function Composer({
   const open = mention !== null;
   const value = message.trim();
 
-  const tall = useComposerTall(phone, message, input);
+  // Only a message reaches the Foreman, who routes a mention to its agent.
+  const mentions = !phone || phone.purpose.sends === "message";
+  const onPhone = phone !== undefined;
+  const tall = useComposerTall(onPhone, message, input);
 
   // Grows with its text, from composer-min to composer-max (CSS), then scrolls.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Measure whenever the text changes.
@@ -74,7 +108,7 @@ export function Composer({
     if (!el) return;
     el.style.height = "auto";
     // A phone's own CSS does it there (use-composer-tall.ts).
-    if (phone) el.style.height = "";
+    if (onPhone) el.style.height = "";
     else el.style.height = `${el.scrollHeight}px`;
     // Place the caret with the text that moved it, before any further key
     // lands: a frame later, fast typing would already be past it.
@@ -84,10 +118,10 @@ export function Composer({
       el.focus();
       el.setSelectionRange(at, at);
     }
-  }, [message, phone, tall]);
+  }, [message, onPhone, tall]);
 
   const track = (text: string, caret: number) => {
-    const next = mentionAt(text, caret);
+    const next = mentions ? mentionAt(text, caret) : null;
     if (next?.query !== mention?.query || !next !== !mention) setActive(0);
     setMention(next);
   };
@@ -98,6 +132,7 @@ export function Composer({
       onSuccess: () => {
         setMessage("");
         setMention(null);
+        phone?.onSent();
       },
     });
   };
@@ -165,9 +200,17 @@ export function Composer({
   };
 
   return (
-    <form onSubmit={submit} className="composer" data-tall={tall || undefined}>
+    <form
+      onSubmit={submit}
+      className="composer"
+      data-tall={tall || undefined}
+      data-sends={phone?.purpose.sends}
+      // A refusal belongs to the submitted text; editing clears it.
+      onChange={() => phone && mutation.error && mutation.reset()}
+    >
+      {phone?.above}
       <label className="sr-only" htmlFor={id}>
-        Message the factory
+        {phone?.purpose.label ?? "Message the factory"}
       </label>
       <textarea
         ref={input}
@@ -176,7 +219,7 @@ export function Composer({
         className="composer-input"
         // Not "Answer the Foreman…" while a question waits: this sends a
         // message, and only the question card's own field answers it.
-        placeholder="Reply to the Foreman…"
+        placeholder={phone?.purpose.placeholder ?? "Reply to the Foreman…"}
         value={message}
         role="combobox"
         aria-autocomplete="list"
@@ -219,24 +262,28 @@ export function Composer({
         </div>
       )}
       <div className="composer-bar">
-        <button
-          type="button"
-          className="composer-at"
-          aria-label="Mention an agent"
-          title="Mention an agent"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={startMention}
-        >
-          @
-        </button>
+        {mentions && (
+          <button
+            type="button"
+            className="composer-at"
+            aria-label="Mention an agent"
+            title="Mention an agent"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={startMention}
+          >
+            @
+          </button>
+        )}
         <span className="composer-hint">
           Enter to send · Shift+Enter for a new line
         </span>
         <button
           type="submit"
           className="composer-send"
-          aria-label="Send"
-          title="Send"
+          aria-label={phone?.purpose.button ?? "Send"}
+          title={phone?.purpose.button ?? "Send"}
+          // On a phone a tap keeps the field's focus, and the keyboard.
+          onMouseDown={(event) => phone && event.preventDefault()}
           disabled={!value || mutation.isPending}
         >
           <Icon

@@ -87,7 +87,7 @@
       @apply absolute inset-x-0 -inset-y-1;
     }
     .phone-header .health-pill {
-      @apply h-touch w-icon-button justify-center rounded-full bg-transparent p-0;
+      @apply size-touch justify-center rounded-full bg-transparent p-0;
     }
     .phone-alert {
       @apply flex size-pill items-center justify-center rounded-full bg-bad-soft text-bad;

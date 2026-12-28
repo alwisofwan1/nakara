@@ -23,6 +23,8 @@ export async function askInThread(page: Page, message: string) {
   await page.locator(".thread-composer-input").fill(message);
   await page.getByRole("button", { name: "Ask the Foreman" }).click();
   await expect(page).toHaveURL(/conversation=\d+/);
+  // The address changes first: until then Back is still the feed's.
+  await expect(page.locator(".phone-thread-title")).toBeVisible();
 }
 
 /**
@@ -31,7 +33,7 @@ export async function askInThread(page: Page, message: string) {
  */
 export async function stopAnswer(page: Page) {
   await page.getByRole("button", { name: "Stop the answer" }).click();
-  await expect(page.locator(".status-card")).toHaveCount(0);
+  await expect(page.locator(".work-line")).toHaveCount(0);
 }
 
 /**

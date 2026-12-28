@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { pick } from "./phone.ts";
 
 // Linked Work Items across factories (#148).
 
@@ -68,6 +69,7 @@ for (const width of [1440, 390]) {
       note.getByRole("button", { name: /^Go on without it/ }),
     ).toHaveCount(0);
     // Its status names what it waits on, not the Operator.
+    if (width === 390) await pick(page, "Thread menu", "Details");
     await expect(
       page.getByRole("complementary", { name: "Properties" }),
     ).toContainText(`Waits for default #${apiId}`);
@@ -75,9 +77,11 @@ for (const width of [1440, 390]) {
       path: testInfo.outputPath(`linked-waiting-${width}.png`),
       fullPage: true,
     });
+    if (width === 390) await page.keyboard.press("Escape");
     await note.getByRole("link", { name: `default #${apiId}` }).click();
     await expect(page).toHaveURL(new RegExp(`/items/${apiId}$`));
     // And the first shows what waits for it.
+    if (width === 390) await pick(page, "Thread menu", "Details");
     await expect(
       page.getByRole("link", { name: `harbor #${uiId}` }).first(),
     ).toBeVisible();
@@ -167,14 +171,14 @@ for (const width of [1440, 390]) {
 
     // Cancel one that it waits for, on its own page.
     await page.goto(`./items/${closing}`);
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    if (width === 390) await pick(page, "Thread menu", "Cancel");
+    else
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Cancel work item" })
       .click();
-    await expect(
-      page.getByRole("button", { name: "Cancel", exact: true }),
-    ).toHaveCount(0);
+    await expect(page.getByLabel("Message the factory")).toHaveCount(0);
 
     await page.goto(`./items/${last}`);
     const note = page.getByRole("note");
@@ -185,9 +189,11 @@ for (const width of [1440, 390]) {
     await expect(link(closing)).toContainText("· closed without merging");
     const goOn = note.getByRole("button", { name: /^Go on without it/ });
     await expect(goOn).toHaveCount(1);
+    if (width === 390) await pick(page, "Thread menu", "Details");
     await expect(
       page.getByRole("complementary", { name: "Properties" }),
     ).toContainText("Linked Work Item closed");
+    if (width === 390) await page.keyboard.press("Escape");
     await fits(note);
     await expect(goOn).toBeInViewport();
     await shot("graph-closed");
@@ -202,9 +208,11 @@ for (const width of [1440, 390]) {
     await expect(link(merged)).toContainText("· merged");
     await expect(link(open)).toContainText("· not merged yet");
     await expect(goOn).toHaveCount(0);
+    if (width === 390) await pick(page, "Thread menu", "Details");
     await expect(
       page.getByRole("complementary", { name: "Properties" }),
     ).toContainText(`Waits for default #${open}`);
+    if (width === 390) await page.keyboard.press("Escape");
     await fits(note);
     await shot("graph-went-on");
     expect(errors).toEqual([]);

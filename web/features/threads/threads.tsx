@@ -37,9 +37,8 @@ import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icons";
 import { Segmented } from "../../ui/segmented";
 import { TONE, TONE_FILL } from "../../ui/tone";
-import { CancelDialog, type Item, money, useNow } from "../item/item-cards";
-import { itemStatus } from "../item/thread-header";
-import { ItemView, Properties } from "../item/item-view";
+import { useNow } from "../item/item-cards";
+import { ItemView } from "../item/item-view";
 import { isLive, isQueued, waitsForTag } from "../item/links";
 import { Popover } from "../../ui/popover";
 import { NewWorkDialog } from "../new-work/newWork";
@@ -56,13 +55,10 @@ import { useFactoryMention } from "./factory-mention";
 import { loadedPosts, Older } from "./older";
 import { useFactories } from "../../app/factory";
 import { useDocked, usePhone } from "../../app/phone";
-import { useBack } from "../../app/phone-bar";
 import { composerExpanded } from "./composer-layout";
 import { FactoryBar } from "./channel-bar";
-import { PhoneThreadHeader } from "./phone-thread-header";
-import { threadMenu } from "./thread-menu";
+import { ItemThread, PanelDetails } from "./item-thread";
 import { useComposerTall } from "./use-composer-tall";
-import * as Dialog from "@radix-ui/react-dialog";
 import { NewBelow } from "./new-below";
 import {
   archivedTimeline,
@@ -688,16 +684,13 @@ function ThreadPanel({ slug, id }: { slug: string; id: number }) {
   const { data, error } = useQuery(itemQuery(id));
   const navigate = useNavigate();
   const phone = usePhone();
-  const { back } = useBack();
   const close = () =>
-    phone
-      ? back()
-      : void navigate({
-          to: "/f/$slug/threads",
-          params: { slug },
-          search: {},
-          resetScroll: false,
-        });
+    void navigate({
+      to: "/f/$slug/threads",
+      params: { slug },
+      search: {},
+      resetScroll: false,
+    });
   // Escape closes the panel, unless a field or an open menu wants it.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
@@ -708,8 +701,7 @@ function ThreadPanel({ slug, id }: { slug: string; id: number }) {
     )
       close();
   };
-  const [dialog, setDialog] = useState<"details" | "cancel" | null>(null);
-  const closeDialog = (open: boolean) => !open && setDialog(null);
+  if (phone) return <ItemThread id={id} />;
   return (
     <aside
       className="thread-panel"
@@ -721,85 +713,41 @@ function ThreadPanel({ slug, id }: { slug: string; id: number }) {
         edge="left"
         label="Resize the thread panel"
       />
-      {phone ? (
-        <>
-          <PhoneThreadHeader
-            title={data?.title ?? `Work Item #${id}`}
-            facts={
-              data &&
-              `${itemStatus(data).label} · ${money(data.budget.usedUsd)} of ${money(data.budget.limitUsd)}`
-            }
-            entries={
-              data
-                ? threadMenu({
-                    kind: "item",
-                    archived: false,
-                    closed: data.closed,
-                  })
-                : []
-            }
-            onSelect={(entry) => {
-              if (entry === "open-page")
-                void navigate({
-                  to: "/items/$itemId",
-                  params: { itemId: String(id) },
-                });
-              else if (entry === "details" || entry === "cancel")
-                setDialog(entry);
-            }}
-          />
-          {data && (
-            <>
-              <DetailsDialog
-                item={data}
-                open={dialog === "details"}
-                onOpenChange={closeDialog}
-              />
-              <CancelDialog
-                item={data}
-                open={dialog === "cancel"}
-                onOpenChange={closeDialog}
-              />
-            </>
-          )}
-        </>
-      ) : (
-        <div className="thread-panel-bar">
-          <span className="thread-panel-label">
-            Thread <span className="text-muted">#{id}</span>
-          </span>
-          {data && (
-            <Popover
-              label="Details"
-              title="Details: status, budget, runs"
-              className="item-details-popover"
-              button={<Icon name="info" className="size-icon" />}
-            >
-              <PanelDetails item={data} />
-            </Popover>
-          )}
-          <Link
-            className="channel-icon"
-            to="/items/$itemId"
-            params={{ itemId: String(id) }}
-            aria-label="Open as a page"
-            title="Open as a page"
+      <div className="thread-panel-bar">
+        <span className="thread-panel-label">
+          Thread <span className="text-muted">#{id}</span>
+        </span>
+        {data && (
+          <Popover
+            label="Details"
+            title="Details: status, budget, runs"
+            className="item-details-popover"
+            button={<Icon name="info" className="size-icon" />}
           >
-            <Icon name="square-arrow-out-up-right" className="size-icon" />
-          </Link>
-          <Link
-            className="channel-icon thread-close"
-            to="/f/$slug/threads"
-            params={{ slug }}
-            search={{}}
-            resetScroll={false}
-            aria-label="Close thread"
-            title="Close thread"
-          >
-            <Icon name="x" className="size-icon-rail" />
-          </Link>
-        </div>
-      )}
+            <PanelDetails item={data} />
+          </Popover>
+        )}
+        <Link
+          className="channel-icon"
+          to="/items/$itemId"
+          params={{ itemId: String(id) }}
+          aria-label="Open as a page"
+          title="Open as a page"
+        >
+          <Icon name="square-arrow-out-up-right" className="size-icon" />
+        </Link>
+        <Link
+          className="channel-icon thread-close"
+          to="/f/$slug/threads"
+          params={{ slug }}
+          search={{}}
+          resetScroll={false}
+          aria-label="Close thread"
+          title="Close thread"
+        >
+          <Icon name="x" className="size-icon-rail" />
+        </Link>
+      </div>
       <div className="thread-panel-body thread-panel-body-item">
         {data ? (
           <ItemView key={data.id} item={data} panel />
@@ -811,45 +759,6 @@ function ThreadPanel({ slug, id }: { slug: string; id: number }) {
       </div>
     </aside>
   );
-}
-
-/** The same Details from a phone's thread menu (#43), as a dialog. */
-function DetailsDialog({
-  item,
-  open,
-  onOpenChange,
-}: {
-  item: Item;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="modal-overlay" />
-        <Dialog.Content
-          className="modal phone-details"
-          aria-describedby={undefined}
-        >
-          <div className="modal-head">
-            <Dialog.Title className="font-semibold">Details</Dialog.Title>
-            <Dialog.Close className="icon-button" aria-label="Close">
-              ×
-            </Dialog.Close>
-          </div>
-          <div className="modal-body">
-            <PanelDetails item={item} />
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
-
-/** The panel's Details: the item page's Properties, in a popover. */
-function PanelDetails({ item }: { item: Item }) {
-  const now = useNow(30_000);
-  return <Properties item={item} now={now} />;
 }
 
 type Mode = "ask" | "work";

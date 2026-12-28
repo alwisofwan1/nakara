@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { pick } from "./phone.ts";
 
 /** Fixture items are found by title: other specs add items to the shared server. */
 async function itemId(page: Page, title: string): Promise<number> {
@@ -564,6 +565,7 @@ test("Raise budget: a chosen amount, with a review when none is left, and the co
 
   // Any other amount, without the review, on a phone.
   await page.setViewportSize({ width: 390, height: 844 });
+  await pick(page, "Thread menu", "Details");
   await properties.getByRole("button", { name: "Raise budget" }).click();
   await dialog.getByRole("radio", { name: "Other" }).check();
   await expect(dialog.getByRole("button", { name: "Raise" })).toBeDisabled();

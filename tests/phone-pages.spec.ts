@@ -370,6 +370,8 @@ test("thread and back: Activity as it was, from the arrow, Back, and a reload", 
 
   await page.goto("./f/default/threads");
   await page.locator(".thread-post a").first().click();
+  // Until the thread shows, Back is still the feed's, which only hides.
+  await expect(page.locator(".phone-thread-title")).toBeVisible();
   await backOf(page).click();
   await expect(page).toHaveURL(/\/threads$/);
 });

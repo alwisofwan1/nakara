@@ -25,13 +25,17 @@ export function useOpenNewWork() {
     });
 }
 
-/** Leave a page: back in the history, or up from a page opened by a link. */
-export function useBack(): { href: string; back: () => void } {
+/**
+ * Leave a page: back in the history, or up from a page opened by a link: to
+ * `up`, such as a Work Item's channel, or to where its URL leads.
+ */
+export function useBack(up?: string): { href: string; back: () => void } {
   const canGoBack = useCanGoBack();
   const router = useRouter();
-  const target = useRouterState({
+  const parent = useRouterState({
     select: ({ location }) => backTarget(location),
   });
+  const target = up ?? parent;
   const href = router.buildLocation({ to: target }).publicHref;
   return {
     href,
@@ -42,8 +46,8 @@ export function useBack(): { href: string; back: () => void } {
   };
 }
 
-export function BackButton() {
-  const { href, back } = useBack();
+export function BackButton({ up }: { up?: string | undefined }) {
+  const { href, back } = useBack(up);
   return (
     <a
       href={href}
